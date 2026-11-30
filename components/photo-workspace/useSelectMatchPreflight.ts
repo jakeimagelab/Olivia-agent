@@ -86,86 +86,95 @@ export function useSelectMatchPreflight({
     setRawRootDir(rawMatchDefaultFolder);
   }, [bridgeLinked, rawMatchDefaultFolder, rawRootDir]);
 
-  const buildIndex = useCallback((
-    overrideRawDir?: FileSystemDirectoryHandle,
-    onProgress?: (scannedCount: number) => void,
-  ) => buildRawIndex(
-    overrideRawDir ?? rawRootDir,
-    rootDir,
-    onProgress,
-    rawTargetBasenames,
-  ), [rawRootDir, rawTargetBasenames, rootDir]);
-
-  const runPreflight = useCallback(async (overrideRawDir?: FileSystemDirectoryHandle) => {
-    if (!authoritativeMatchTargets.size || (!rootDir && !rawRootDir && !overrideRawDir)) return;
-    if (overrideRawDir) setRawRootDir(overrideRawDir);
+  const runPreflightForDirectory = useCallback(async (directory: FileSystemDirectoryHandle | null) => {
+    if (!authoritativeMatchTargets.size || (!rootDir && !directory)) return;
+    if (directory) setRawRootDir(directory);
     const requestId = preflightRequestRef.current + 1;
     preflightRequestRef.current = requestId;
     setStep("preflight");
     setPreflight(null);
     setManualRawChoices({});
     setRawScanCount(0);
-    const rawIndex = await buildIndex(overrideRawDir, setRawScanCount);
-    if (preflightRequestRef.current !== requestId) return;
-    if (missingMatchTargetBasenames.length) {
+    const reportProgress = (count: number) => {
+      if (preflightRequestRef.current === requestId) setRawScanCount(count);
+    };
+    try {
+      const rawIndex = await buildRawIndex(directory, rootDir, reportProgress, rawTargetBasenames);
+      if (preflightRequestRef.current !== requestId) return;
+      if (missingMatchTargetBasenames.length) {
+        setRawDiscovery({
+          status: "error",
+          message: `선택 JPG ${missingMatchTargetBasenames.length}장의 원본 파일을 찾지 못했습니다. JPG 폴더를 다시 열어 주세요.`,
+        });
+      }
+      const capturePreflight = await buildCaptureMatchPreflight({
+        jpgSources: [...selectedJpgSources],
+        rawIndex,
+        concurrency: 8,
+        onProgress: reportProgress,
+      });
+      if (preflightRequestRef.current !== requestId) return;
+      rawIndexRef.current = rawIndex;
+      const unresolved = capturePreflight.items.filter((item) => item.status !== "confirmed" && !item.jpg.thumbUrl);
+      for (const item of unresolved) {
+        if (preflightRequestRef.current !== requestId) return;
+        try {
+          const url = await loadBrowserThumbnail(await item.jpg.handle.getFile(), 180);
+          if (!url) continue;
+          if (preflightRequestRef.current !== requestId) {
+            releaseObjectUrl(url);
+            return;
+          }
+          thumbnailUrlsRef.current.add(url);
+          item.jpg.thumbUrl = url;
+        } catch {
+          // 썸네일 실패는 촬영시각 안전 검사 결과에 영향을 주지 않는다.
+        }
+      }
+      if (preflightRequestRef.current === requestId) setPreflight(capturePreflight);
+    } catch (error) {
+      if (preflightRequestRef.current !== requestId) return;
       setRawDiscovery({
         status: "error",
-        message: `선택 JPG ${missingMatchTargetBasenames.length}장의 원본 파일을 찾지 못했습니다. JPG 폴더를 다시 열어 주세요.`,
+        message: error instanceof Error ? error.message : "RAW 폴더를 읽지 못했습니다.",
       });
+      setStep("raw_pick");
     }
-    const capturePreflight = await buildCaptureMatchPreflight({
-      jpgSources: [...selectedJpgSources],
-      rawIndex,
-      concurrency: 8,
-      onProgress: setRawScanCount,
-    });
-    if (preflightRequestRef.current !== requestId) return;
-    rawIndexRef.current = rawIndex;
-    const unresolved = capturePreflight.items.filter((item) => item.status !== "confirmed" && !item.jpg.thumbUrl);
-    for (const item of unresolved) {
-      if (preflightRequestRef.current !== requestId) return;
-      try {
-        const url = await loadBrowserThumbnail(await item.jpg.handle.getFile(), 180);
-        if (!url) continue;
-        if (preflightRequestRef.current !== requestId) {
-          releaseObjectUrl(url);
-          return;
-        }
-        thumbnailUrlsRef.current.add(url);
-        item.jpg.thumbUrl = url;
-      } catch {
-        // 썸네일 실패는 촬영시각 안전 검사 결과에 영향을 주지 않는다.
-      }
-    }
-    if (preflightRequestRef.current !== requestId) return;
-    setPreflight(capturePreflight);
-  }, [authoritativeMatchTargets, buildIndex, missingMatchTargetBasenames, rawRootDir, rootDir, selectedJpgSources, setStep, thumbnailUrlsRef]);
+  }, [authoritativeMatchTargets, missingMatchTargetBasenames, rawTargetBasenames, rootDir, selectedJpgSources, setStep, thumbnailUrlsRef]);
+
+  const runPreflight = useCallback(
+    (overrideRawDir?: FileSystemDirectoryHandle) => runPreflightForDirectory(overrideRawDir ?? rawRootDir),
+    [rawRootDir, runPreflightForDirectory],
+  );
 
   useEffect(() => {
     if (!bridgeLinked || step !== "raw_pick" || !authoritativeMatchTargets.size || !selectedJpgSources.length || !jpgRootDir) return;
     const selectionKey = Array.from(authoritativeMatchTargets).sort().join("|");
     const discoveryKey = `${jpgRootDir.name}::${rawMatchFolderCandidates.map((item) => `${item.distance}:${item.name}`).join("|")}::${selectionKey}`;
     if (rawDiscoveryKeyRef.current?.jpgFolder === jpgRootDir && rawDiscoveryKeyRef.current.key === discoveryKey) return;
-    rawDiscoveryKeyRef.current = { jpgFolder: jpgRootDir, key: discoveryKey };
+    const attempt = { jpgFolder: jpgRootDir, key: discoveryKey };
     let disposed = false;
 
     setRawDiscovery({ status: "searching", message: "JPG 폴더와 상위 두 단계에서 RAW 원본을 찾고 있습니다." });
     const roots = rawMatchFolderCandidates.map((candidate) => candidate.handle).reverse();
     if (rootDir) roots.push(rootDir);
-    void bridgeRawMatchCandidatesFromJpgFolder(jpgRootDir, roots).then((candidates) => discoverRawFolder({
-      candidates,
-      selectedNames: rawTargetBasenames,
-      onCandidate: (candidate, index, total) => {
-        if (!disposed) {
-          setRawDiscovery({
-            status: "searching",
-            message: `${candidate.name} 폴더 확인 중 (${index}/${total})`,
-            folderName: candidate.name,
-          });
-        }
-      },
-    })).then(async (result) => {
+    void bridgeRawMatchCandidatesFromJpgFolder(jpgRootDir, roots).then(async (candidates) => {
       if (disposed) return;
+      const result = await discoverRawFolder({
+        candidates,
+        selectedNames: rawTargetBasenames,
+        onCandidate: (candidate, index, total) => {
+          if (!disposed) {
+            setRawDiscovery({
+              status: "searching",
+              message: `${candidate.name} 폴더 확인 중 (${index}/${total})`,
+              folderName: candidate.name,
+            });
+          }
+        },
+      });
+      if (disposed) return;
+      rawDiscoveryKeyRef.current = attempt;
       if (!result.candidate) {
         const timedOut = result.attempts
           .filter((attempt) => attempt.status === "timeout")
@@ -177,15 +186,15 @@ export function useSelectMatchPreflight({
         return;
       }
       const folderName = result.candidate.name;
-      setRawRootDir(result.candidate.handle);
       setRawDiscovery({
         status: "found",
         folderName,
         message: `${folderName}에서 표본 ${result.matchedSamples}/${result.samples.length}개를 찾았습니다. 전체 선택 파일을 확인합니다.`,
       });
-      await runPreflight(result.candidate.handle);
+      await runPreflightForDirectory(result.candidate.handle);
     }).catch((error) => {
       if (disposed) return;
+      rawDiscoveryKeyRef.current = attempt;
       setRawDiscovery({
         status: "error",
         message: error instanceof Error ? error.message : "RAW 원본 폴더를 자동으로 찾지 못했습니다.",
@@ -193,7 +202,7 @@ export function useSelectMatchPreflight({
     });
 
     return () => { disposed = true; };
-  }, [authoritativeMatchTargets, bridgeLinked, jpgRootDir, rawMatchFolderCandidates, rawTargetBasenames, rootDir, runPreflight, selectedJpgSources.length, step]);
+  }, [authoritativeMatchTargets, bridgeLinked, jpgRootDir, rawMatchFolderCandidates, rawTargetBasenames, rootDir, runPreflightForDirectory, selectedJpgSources.length, step]);
 
   const pickRawFolder = useCallback(async () => {
     try {
