@@ -16,6 +16,7 @@ export function useOliviaBridgeToolLaunch({
   currentLocalFolder,
   remoteFolder,
   scanStatus,
+  workerOnline,
   selectedIds,
   selectedIdsRef,
   visibleJpgs,
@@ -28,6 +29,7 @@ export function useOliviaBridgeToolLaunch({
   currentLocalFolder: FileSystemDirectoryHandle | null;
   remoteFolder: RemoteNasSelection | null;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
+  workerOnline: boolean | null;
   selectedIds: ReadonlySet<string>;
   selectedIdsRef: { current: Set<string> };
   visibleJpgs: readonly BridgeJpgFile[];
@@ -37,7 +39,11 @@ export function useOliviaBridgeToolLaunch({
   setRawMatchTargetMode: Dispatch<SetStateAction<BridgeRawMatchTargetMode>>;
   setToolKey: Dispatch<SetStateAction<BridgeToolKey | undefined>>;
 }) {
+  const rawMatchWorkerReason = workerOnline === false
+    ? "Mac Studio가 꺼져 있어요"
+    : workerOnline === null ? "Mac Studio 연결 상태를 확인하고 있어요." : undefined;
   const openTool = useCallback((key: BridgeToolKey) => {
+    if (key === "raw-match" && rawMatchWorkerReason) return;
     if (!currentLocalFolder && !(remoteFolder && (key === "classification" || key === "raw-match"))) return;
     const toolSelection = resolveBridgeToolSelection(
       selectedIdsRef.current,
@@ -58,16 +64,17 @@ export function useOliviaBridgeToolLaunch({
       return;
     }
     setToolKey(key);
-  }, [currentLocalFolder, remoteFolder, selectedIdsRef, setRawMatchTargetMode, setSceneReviewOpen, setSelectedIds, setSelectedJpgFiles, setToolKey, visibleJpgs]);
+  }, [currentLocalFolder, rawMatchWorkerReason, remoteFolder, selectedIdsRef, setRawMatchTargetMode, setSceneReviewOpen, setSelectedIds, setSelectedJpgFiles, setToolKey, visibleJpgs]);
 
   const toolDisabledReason = useCallback((key: BridgeToolKey) => {
     if (scanStatus !== "ready") return "사진 폴더를 먼저 선택해 주세요.";
     if (!selectedIds.size && !visibleJpgs.length) return "현재 화면에 작업할 JPG가 없습니다.";
+    if (key === "raw-match" && rawMatchWorkerReason) return rawMatchWorkerReason;
     if (currentLocalFolder) return undefined;
     if (remoteFolder && (key === "classification" || key === "raw-match")) return undefined;
     if (remoteFolder) return "이 도구는 현재 로컬 폴더에서만 실행할 수 있습니다.";
     return "사진 폴더를 먼저 선택해 주세요.";
-  }, [currentLocalFolder, remoteFolder, scanStatus, selectedIds.size, visibleJpgs.length]);
+  }, [currentLocalFolder, rawMatchWorkerReason, remoteFolder, scanStatus, selectedIds.size, visibleJpgs.length]);
 
   return { openTool, toolDisabledReason };
 }

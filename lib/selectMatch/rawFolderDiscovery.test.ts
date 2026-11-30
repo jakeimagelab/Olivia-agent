@@ -47,7 +47,7 @@ describe("Bridge RAW folder discovery", () => {
 
     expect(result.candidate?.handle).toBe(parent);
     expect(result.matchedSamples).toBe(2);
-    expect(result.attempts.map((attempt) => attempt.name)).toEqual(["촬영본"]);
+    expect(result.attempts.map((attempt) => attempt.name)).toEqual(["JPG", "촬영본"]);
   });
 
   it("falls back to the closest candidate with the most sample matches", async () => {

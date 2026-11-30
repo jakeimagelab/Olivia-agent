@@ -6,6 +6,7 @@ import AiPhotoSelectPanel from "./AiPhotoSelectPanel";
 import type { PhotoSelectMode } from "./types";
 import styles from "./PhotoWorkspace.module.css";
 import { WorkspaceSubTabs } from "@/components/workspace-shell/WorkspaceSubTabs";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 
 const SelectMatchWorkspace = dynamic(() => import("./SelectMatchWorkspace").then((module) => module.SelectMatchWorkspace), {
@@ -27,12 +28,13 @@ const SELECT_TABS = [
   { mode: "tcut", label: "T컷 정리", icon: Scissors },
 ] as const;
 
-export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch, remote = false, bridgeEmbedded = false }: {
+export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch, remote = false, bridgeEmbedded = false, workFolder }: {
   value: PhotoSelectMode;
   onChange: (mode: PhotoSelectMode) => void;
   onStartRawMatch: () => void;
   remote?: boolean;
   bridgeEmbedded?: boolean;
+  workFolder?: RemoteNasSelection;
 }) {
   const { currentLocalFolder, selectedJpgNames, setCurrentLocalFolder, setSelectedJpgNames } = usePhotoStudioExecution();
   if (remote && value !== "tcut") return <RemotePhotoSelectWorkspace />;
@@ -52,7 +54,7 @@ export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch,
       />
       <div role="tabpanel" id={`photo-select-panel-${value}`} aria-labelledby={`photo-select-tab-${value}`}>
         {value === "ai" ? <AiPhotoSelectPanel initialFolder={currentLocalFolder} selectedJpgNames={selectedJpgNames} lockFolder={bridgeEmbedded} onSelectFolder={setCurrentLocalFolder} onConfirmSelection={setSelectedJpgNames} onStartRawMatch={(names) => { setSelectedJpgNames(names); onStartRawMatch(); }} /> : null}
-        {value === "manual" ? <SelectMatchWorkspace embedded initialView="manual" selectionOnly selectedJpgNames={selectedJpgNames} onSelectionComplete={setSelectedJpgNames} /> : null}
+        {value === "manual" ? <SelectMatchWorkspace embedded initialView="manual" selectionOnly ratingWorkFolder={workFolder} selectedJpgNames={selectedJpgNames} onSelectionComplete={setSelectedJpgNames} /> : null}
         {value === "tcut" ? (remote ? (
           <div className={styles.workspaceLoading}>T컷 정리는 이 기기에서 작업할 때 사용할 수 있습니다.</div>
         ) : <PhotoTcutWorkspace rootDir={currentLocalFolder} />) : null}

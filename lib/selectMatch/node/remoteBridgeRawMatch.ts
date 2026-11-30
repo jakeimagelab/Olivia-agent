@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
+import { writeMatchLog } from "@/lib/selectMatch/node/matchLog";
 import { SELECT_MATCH_RAW_EXTENSIONS } from "@/lib/selectMatch/nameParsing";
 import { copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFileOperation";
 import {
@@ -30,8 +31,9 @@ type RawCandidate = {
   absolutePath: string;
   relativePath: string;
   name: string;
-  size: number;
+  size: number | null;
   captureTimeMs: number | null;
+  readError?: string;
 };
 
 function fileKey(value: string): string {
@@ -43,8 +45,8 @@ function normalizedSegment(value: string): string {
 }
 
 function shouldSkipDirectory(name: string): boolean {
-  const normalized = normalizedSegment(name);
-  return normalized.includes("jpg")
+  const normalized = name.normalize("NFC").toLocaleLowerCase("en-US");
+  return normalized.startsWith("jpg")
     || normalized === "selected_raw"
     || isDeliveredRoundFolder(name.normalize("NFC"));
 }
@@ -68,14 +70,19 @@ async function collectRawCandidates(
       if (!SELECT_MATCH_RAW_EXTENSIONS.has(extension)) continue;
       const key = fileKey(entry.name);
       if (!selectedKeys.has(key)) continue;
-      const metadata = await stat(absolutePath);
       const candidate: RawCandidate = {
         absolutePath,
         relativePath: path.relative(projectRoot, absolutePath),
         name: entry.name,
-        size: metadata.size,
-        captureTimeMs: await readCaptureTimeMs(absolutePath),
+        size: null,
+        captureTimeMs: null,
       };
+      try {
+        candidate.size = (await stat(absolutePath)).size;
+        candidate.captureTimeMs = await readCaptureTimeMs(absolutePath);
+      } catch (error) {
+        candidate.readError = error instanceof Error ? error.message : "RAW를 읽을 수 없습니다.";
+      }
       result.set(key, [...(result.get(key) ?? []), candidate]);
     }
   };
@@ -110,8 +117,9 @@ export async function executeRemoteBridgeRawMatch(
   } = {},
 ): Promise<RemoteBridgeRawMatchResult> {
   const moveJpgs = payload.moveJpgs !== false;
-  const allowedRoots = await existingAllowedRoots(process.env);
-  if (!allowedRoots.length) throw new Error("Mac Studio에서 사진 저장소를 찾지 못했습니다.");
+  const hasExplicitRoot = !moveJpgs && /^root-\d+(?:[\\/]|$)/u.test(payload.projectRoot.relativePath ?? "");
+  const allowedRoots = hasExplicitRoot ? [] : await existingAllowedRoots(process.env);
+  if (!hasExplicitRoot && !allowedRoots.length) throw new Error("Mac Studio에서 사진 저장소를 찾지 못했습니다.");
   const samples: RootIdentitySample[] = moveJpgs ? payload.selectedJpgs.slice(0, 2).map((jpg) => ({
     relativePath: jpg.relativePath,
     expectedSize: jpg.size,
@@ -126,7 +134,7 @@ export async function executeRemoteBridgeRawMatch(
       samples,
       { cacheFilePath: options.rootCacheFilePath },
     )
-    : await resolveWorkerRootFromRemoteSelection(payload.projectRoot, allowedRoots, "NAS 촬영 폴더");
+    : await resolveWorkerRootFromRemoteSelection(payload.projectRoot, allowedRoots, "RAW 폴더");
   if (moveJpgs) {
     if (!payload.currentJpgDirectory) throw new Error("JPG 기준 폴더 경로가 없습니다.");
     const jpgDirectory = await realpath(path.resolve(projectRoot, payload.currentJpgDirectory));
@@ -148,6 +156,8 @@ export async function executeRemoteBridgeRawMatch(
     )
     : "";
   const failures: RemoteBridgeRawMatchFailure[] = [];
+  const warnings: NonNullable<RemoteBridgeRawMatchResult["warnings"]> = [];
+  const logRows: string[][] = [];
   let confirmed = 0;
   let copied = 0;
   let alreadyCopied = 0;
@@ -159,31 +169,34 @@ export async function executeRemoteBridgeRawMatch(
     if (await options.shouldCancel?.()) break;
     const jpg = payload.selectedJpgs[index];
     await options.onProgress?.({ current: index, total: payload.selectedJpgs.length, message: `${jpg.name} RAW 매칭 중` });
-    if (jpg.captureTimeMs === null) {
-      needsReview += 1;
-      failures.push({ stage: "match", fileName: jpg.name, error: "JPG 촬영시각 없음" });
-      continue;
-    }
     const rawCandidates = candidatesByKey.get(fileKey(jpg.name)) ?? [];
-    const raw = chooseCandidate(rawCandidates, jpg.captureTimeMs, jpg.relativePath);
+    const raw = jpg.captureTimeMs === null
+      ? !moveJpgs && rawCandidates.length === 1 ? rawCandidates[0] : null
+      : chooseCandidate(rawCandidates, jpg.captureTimeMs, jpg.relativePath);
+    const log = [
+      jpg.name,
+      jpg.relativePath,
+      jpg.captureTimeMs === null ? "" : new Date(jpg.captureTimeMs).toISOString(),
+      raw?.relativePath ?? "",
+      raw?.captureTimeMs == null ? "" : new Date(raw.captureTimeMs).toISOString(),
+    ];
     if (!raw) {
       needsReview += 1;
       const hasTimedCandidate = rawCandidates.some((candidate) => candidate.captureTimeMs !== null);
-      failures.push({
-        stage: "match",
-        fileName: jpg.name,
-        error: rawCandidates.length === 0
-          ? "같은 파일명의 RAW 없음"
+      const error = rawCandidates.length === 0
+        ? "같은 파일명의 RAW 없음"
+        : jpg.captureTimeMs === null
+          ? moveJpgs ? "JPG 촬영시각 없음" : "JPG 촬영시각 없음 · 같은 파일명의 RAW 후보 여러 개"
           : !hasTimedCandidate
             ? "RAW 촬영시각 없음"
-            : rawCandidates.length > 1
-              ? "촬영시각이 맞는 RAW 후보 여러 개"
-              : "촬영시각 불일치",
-      });
+            : rawCandidates.length > 1 ? "촬영시각이 맞는 RAW 후보 여러 개" : "촬영시각 불일치";
+      failures.push({ stage: "match", fileName: jpg.name, error });
+      logRows.push([...log, "실패", "-", error]);
       continue;
     }
     confirmed += 1;
     try {
+      if (raw.readError) throw new Error(raw.readError);
       const rawOperation = await copyOrMovePreservingMetadata({
         source: raw.absolutePath,
         destinationDirectory: outputDir,
@@ -191,8 +204,14 @@ export async function executeRemoteBridgeRawMatch(
       });
       if (rawOperation.alreadyExisted) alreadyCopied += 1;
       else copied += 1;
-    } catch (error) {
-      failures.push({ stage: "raw_copy", fileName: raw.name, error: error instanceof Error ? error.message : "RAW 복사 실패" });
+      const warning = jpg.captureTimeMs === null ? "촬영시각 없이 파일명으로 확정" : "";
+      if (warning) warnings.push({ fileName: jpg.name, warning });
+      const details = [...rawOperation.warnings, warning].filter(Boolean).join(" · ");
+      logRows.push([...log, rawOperation.alreadyExisted ? "이미 복사됨" : "복사 완료", "통과", details]);
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : "RAW 복사 실패";
+      failures.push({ stage: "raw_copy", fileName: jpg.name, error });
+      logRows.push([...log, "실패", "실패", error]);
       continue;
     }
 
@@ -220,11 +239,12 @@ export async function executeRemoteBridgeRawMatch(
     await options.onProgress?.({ current: index + 1, total: payload.selectedJpgs.length, message: `${index + 1}/${payload.selectedJpgs.length}장 처리` });
   }
 
-  if (confirmed === 0) {
+  if (!moveJpgs) await writeMatchLog(path.join(outputDir, "_match_log.csv"), logRows, "상세");
+  if (confirmed === 0 && moveJpgs) {
     const details = failures.slice(0, 5).map((failure) => `${failure.fileName}: ${failure.error}`).join(" · ");
     throw new Error(details ? `확정된 RAW가 없습니다. ${details}` : "확정된 RAW가 없습니다.");
   }
-  if (payload.openOutput && process.platform === "darwin") {
+  if (payload.openOutput && copied + alreadyCopied > 0 && process.platform === "darwin") {
     await execFileAsync("/usr/bin/open", [outputDir]).catch(() => undefined);
   }
   return {
@@ -241,5 +261,6 @@ export async function executeRemoteBridgeRawMatch(
     outputDir,
     deliveredDir,
     failures,
+    warnings,
   };
 }

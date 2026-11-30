@@ -146,6 +146,7 @@ function normalizeFolderPayload(requested: RemoteJobPayload): RemoteJobPayload {
   const remotePath = requested.remote_path;
   const root = requested.root;
   const foldersOnly = requested.folders_only;
+  const includeFolderDates = requested.include_folder_dates;
   if (remotePath !== undefined && remotePath !== null && typeof remotePath !== "string") {
     throw new Error("폴더 경로가 올바르지 않습니다.");
   }
@@ -153,11 +154,15 @@ function normalizeFolderPayload(requested: RemoteJobPayload): RemoteJobPayload {
   if (foldersOnly !== undefined && typeof foldersOnly !== "boolean") {
     throw new Error("folders_only는 boolean이어야 합니다.");
   }
+  if (includeFolderDates !== undefined && typeof includeFolderDates !== "boolean") {
+    throw new Error("include_folder_dates는 boolean이어야 합니다.");
+  }
   const safePath = remotePath ? normalizeRemoteNasRelativePath(remotePath) : "";
   if (root === true && safePath) throw new Error("root와 remote_path를 동시에 지정할 수 없습니다.");
   return {
     ...(root === true || !safePath ? { root: true } : { remote_path: safePath }),
     ...(foldersOnly === true ? { folders_only: true } : {}),
+    ...(includeFolderDates === true ? { include_folder_dates: true } : {}),
   };
 }
 

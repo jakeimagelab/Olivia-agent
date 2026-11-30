@@ -38,4 +38,5 @@ export type RemoteBridgeRawMatchResult = {
   outputDir: string;
   deliveredDir: string;
   failures: RemoteBridgeRawMatchFailure[];
+  warnings?: { fileName: string; warning: string }[];
 };

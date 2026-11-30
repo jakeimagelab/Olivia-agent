@@ -79,6 +79,7 @@ export default function OliviaBridgeWorkspace({
   const launchApp = useDesktopAppLauncher();
   const { routeHref } = useDesktopWindowRoute();
   const {
+    workerPresence,
     currentLocalFolder,
     setCurrentLocalFolder,
     setRawMatchDefaultFolder,
@@ -638,6 +639,7 @@ export default function OliviaBridgeWorkspace({
     currentLocalFolder,
     remoteFolder,
     scanStatus,
+    workerOnline: workerPresence.online,
     selectedIds,
     selectedIdsRef,
     visibleJpgs,

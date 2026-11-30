@@ -21,19 +21,19 @@ function normalizeRoot(value: unknown): JsonRecord {
   };
 }
 
-function normalizeJpg(value: unknown, index: number): JsonRecord {
+function normalizeJpg(value: unknown, index: number, moveJpgs: boolean): JsonRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`selectedJpgs[${index}]가 올바르지 않습니다.`);
   }
   const source = value as JsonRecord;
   const captureTimeMs = source.captureTimeMs === null
     ? null
-    : finiteNumber(source.captureTimeMs, `selectedJpgs[${index}].captureTimeMs`, 0, Number.MAX_SAFE_INTEGER, true);
+    : finiteNumber(source.captureTimeMs, `selectedJpgs[${index}].captureTimeMs`, 0, 8_640_000_000_000_000, true);
   if (captureTimeMs === undefined) throw new Error(`selectedJpgs[${index}].captureTimeMs가 필요합니다.`);
   return {
     name: safeLogText(source.name, `selectedJpgs[${index}].name`, 500),
     relativePath: safeWorkerRelativePath(source.relativePath, `selectedJpgs[${index}].relativePath`),
-    size: finiteNumber(source.size, `selectedJpgs[${index}].size`, 1, Number.MAX_SAFE_INTEGER, true),
+    size: finiteNumber(source.size, `selectedJpgs[${index}].size`, moveJpgs ? 1 : 0, Number.MAX_SAFE_INTEGER, true),
     captureTimeMs,
   };
 }
@@ -56,7 +56,7 @@ export function normalizeBridgeRawMatchRequestPayload(requested: JsonRecord): Js
       currentJpgDirectory: safeWorkerRelativePath(requested.currentJpgDirectory, "currentJpgDirectory"),
       deliveredFolderName,
     } : {}),
-    selectedJpgs: requested.selectedJpgs.map(normalizeJpg),
+    selectedJpgs: requested.selectedJpgs.map((jpg, index) => normalizeJpg(jpg, index, moveJpgs)),
     moveJpgs,
     ...(typeof requested.openOutput === "boolean" ? { openOutput: requested.openOutput } : {}),
   };

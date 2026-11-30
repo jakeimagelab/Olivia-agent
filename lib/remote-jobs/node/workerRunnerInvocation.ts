@@ -82,6 +82,14 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
     case "PHOTO_XMP_RATINGS":
       addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
       return runner(repoRoot, "photo-xmp-ratings-runner.ts", args);
+    case "PHOTO_XMP_RATING_WRITE": {
+      addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
+      const files = workerStringArrayValue(payload, "file_names");
+      if (!files?.length) throw new Error("PHOTO_XMP_RATING_WRITE에는 file_names가 필요합니다.");
+      addString(args, "--file-names-json", JSON.stringify(files));
+      addNumber(args, "--rating", workerNumberValue(payload, "rating"));
+      return runner(repoRoot, "photo-xmp-rating-write-runner.ts", args);
+    }
     case "PHOTO_PREPARE_SOURCE":
       addString(args, "--source-relative-path", workerStringValue(payload, "source_relative_path", true));
       return runner(repoRoot, "photo-prepare-source-runner.ts", args);

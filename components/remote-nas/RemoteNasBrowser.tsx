@@ -46,6 +46,8 @@ export type RemoteNasBrowserProps = {
   foldersOnly?: boolean;
   rootLabel?: string;
   workerLabel?: string;
+  folderPickerTitle?: string;
+  onFolderOpened?: (path: string) => void;
 };
 
 const REMOTE_NAS_DATE_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
@@ -108,7 +110,11 @@ export default function RemoteNasBrowser({
   foldersOnly = false,
   rootLabel,
   workerLabel = "Mac Studio",
+  folderPickerTitle,
+  onFolderOpened,
 }: RemoteNasBrowserProps) {
+  const explicitSelection = Boolean(folderPickerTitle);
+  const [sortByName, setSortByName] = useState(false);
   const [currentPath, setCurrentPath] = useState(() => normalizeRemoteNasRelativePath(initialPath));
   const [result, setResult] = useState<RemoteNasFolderResult | null>(null);
   const [query, setQuery] = useState("");
@@ -128,16 +134,16 @@ export default function RemoteNasBrowser({
     setLoading(true);
     setError("");
     setErrorConnection(null);
-    const request = currentPath
-      ? dataSource.listFolder(currentPath, { signal: controller.signal, foldersOnly })
-      : dataSource.listRoot({ signal: controller.signal, foldersOnly });
+    const options = { signal: controller.signal, foldersOnly, includeFolderDates: explicitSelection };
+    const request = currentPath ? dataSource.listFolder(currentPath, options) : dataSource.listRoot(options);
     request
       .then((nextResult) => {
         if (!active) return;
         setResult(nextResult);
         // 폴더를 열거나 상위 경로로 이동했을 때 이전에 골랐던 숨은 하위 폴더를
         // 그대로 적용하지 않는다. 현재 화면의 폴더를 기본 선택으로 맞춘다.
-        setSelectedFolder(remoteNasSelectionFromFolder(nextResult));
+        if (!explicitSelection) setSelectedFolder(remoteNasSelectionFromFolder(nextResult));
+        onFolderOpened?.(nextResult.path);
         setErrorConnection(null);
       })
       .catch((cause: unknown) => {
@@ -153,15 +159,19 @@ export default function RemoteNasBrowser({
       active = false;
       controller.abort();
     };
-  }, [currentPath, dataSource, foldersOnly, reloadKey]);
+  }, [currentPath, dataSource, explicitSelection, foldersOnly, onFolderOpened, reloadKey]);
 
   const breadcrumbs = useMemo(() => buildRemoteNasBreadcrumbs(currentPath), [currentPath]);
   const visibleEntries = useMemo(() => {
     const entries = result?.path === currentPath ? result.entries : [];
     const normalizedQuery = deferredQuery.trim().normalize("NFC").toLocaleLowerCase("ko-KR");
-    if (!normalizedQuery) return entries;
-    return entries.filter((entry) => entry.displayName.toLocaleLowerCase("ko-KR").includes(normalizedQuery));
-  }, [currentPath, deferredQuery, result]);
+    const matches = normalizedQuery
+      ? entries.filter((entry) => entry.displayName.toLocaleLowerCase("ko-KR").includes(normalizedQuery))
+      : entries;
+    if (!explicitSelection || sortByName) return matches;
+    const modified = (entry: RemoteNasEntry) => Date.parse(entry.modifiedAt ?? "") || 0;
+    return [...matches].sort((left, right) => modified(right) - modified(left));
+  }, [currentPath, deferredQuery, explicitSelection, result, sortByName]);
 
   const navigateTo = (path: string) => {
     setQuery("");
@@ -182,15 +192,19 @@ export default function RemoteNasBrowser({
     onSelect?.(selectedFolder.path, selectedFolder);
   };
 
-  const handleDirectoryTap = (entry: RemoteNasEntry) => {
-    const timestamp = Date.now();
-    const previousTap = lastTapRef.current;
-    const isDoubleTap = previousTap?.path === entry.path && timestamp - previousTap.timestamp <= DOUBLE_TAP_MS;
+  const stageDirectory = (entry: RemoteNasEntry) => {
     setSelectedFolder({
       path: entry.path,
       displayPath: entry.displayPath,
       rootName: result?.rootName || "Workstation(M.2SSD)",
     });
+  };
+
+  const handleDirectoryTap = (entry: RemoteNasEntry) => {
+    const timestamp = Date.now();
+    const previousTap = lastTapRef.current;
+    const isDoubleTap = previousTap?.path === entry.path && timestamp - previousTap.timestamp <= DOUBLE_TAP_MS;
+    stageDirectory(entry);
     if (isDoubleTap) {
       lastTapRef.current = null;
       navigateTo(entry.path);
@@ -201,9 +215,10 @@ export default function RemoteNasBrowser({
 
   const totalEntries = result?.path === currentPath ? result.entries.length : 0;
   const visibleFolderCount = visibleEntries.filter((entry) => entry.kind === "directory").length;
-  const displayLocation = result?.path === currentPath
-    ? result.displayPath
-    : currentPath ? toRemoteNasDisplayPath(currentPath) : rootLabel || "NAS Root";
+  const displaySegments = result?.path === currentPath ? result.displayPath.split("/") : [];
+  const displayLocation = explicitSelection
+    ? displaySegments.join(" › ") || "저장소"
+    : result?.path === currentPath ? result.displayPath : currentPath ? toRemoteNasDisplayPath(currentPath) : rootLabel || "NAS Root";
   const connection = errorConnection ?? result?.connection;
   const selectingCurrentFolder = selectedFolder?.path === currentPath;
   const sourceIsMock = connection?.source === "mock";
@@ -214,7 +229,7 @@ export default function RemoteNasBrowser({
   const nasLabel = nasState === "disconnected" ? "Disconnected" : nasState === "connected" ? "Connected" : unknownLabel;
 
   return (
-    <section className={`${styles.browser} ${foldersOnly ? styles.folderPicker : ""}`} aria-label={foldersOnly ? "원격 NAS 폴더 선택기" : "원격 NAS 파일 브라우저"}>
+    <section className={`${styles.browser} ${foldersOnly ? styles.folderPicker : ""} ${explicitSelection ? styles.scopedPicker : ""}`} aria-label={folderPickerTitle || (foldersOnly ? "원격 NAS 폴더 선택기" : "원격 NAS 파일 브라우저")}>
       <header className={styles.header}>
         <button type="button" className={styles.backButton} onClick={handleBack} aria-label={currentPath ? "상위 폴더로 이동" : "원격 파일 브라우저 닫기"}>
           {currentPath ? <ChevronLeft size={21} aria-hidden="true" /> : <X size={19} aria-hidden="true" />}
@@ -224,7 +239,7 @@ export default function RemoteNasBrowser({
           <span className={styles.identityIcon}><HardDrive size={22} strokeWidth={1.6} aria-hidden="true" /></span>
           <span>
             <small>OLIVIA REMOTE FILES</small>
-            <strong>{rootLabel || "Workstation(M.2SSD)"}</strong>
+            <strong>{folderPickerTitle || rootLabel || "Workstation(M.2SSD)"}</strong>
           </span>
         </div>
 
@@ -246,21 +261,26 @@ export default function RemoteNasBrowser({
       </header>
 
       <div className={styles.toolbar}>
-        <nav className={styles.breadcrumbs} aria-label="현재 NAS 경로">
-          {breadcrumbs.map((crumb, index) => (
-            <span key={crumb.path || "root"}>
-              {index > 0 ? <ChevronRight size={13} aria-hidden="true" /> : null}
-              <button
-                type="button"
-                onClick={() => navigateTo(crumb.path)}
-                aria-current={index === breadcrumbs.length - 1 ? "page" : undefined}
-                title={crumb.label}
-              >
-                {crumb.root ? <HardDrive size={15} strokeWidth={1.6} aria-hidden="true" /> : null}
-                {crumb.root && rootLabel ? rootLabel : crumb.label}
-              </button>
-            </span>
-          ))}
+        <nav className={styles.breadcrumbs} aria-label={explicitSelection ? "현재 저장소 경로" : "현재 NAS 경로"}>
+          {breadcrumbs.map((crumb, index) => {
+            const label = explicitSelection
+              ? crumb.root ? "저장소" : displaySegments[index - 1] || (index === 1 ? "저장소" : crumb.label)
+              : crumb.root && rootLabel ? rootLabel : crumb.label;
+            return (
+              <span key={crumb.path || "root"}>
+                {index > 0 ? <ChevronRight size={13} aria-hidden="true" /> : null}
+                <button
+                  type="button"
+                  onClick={() => navigateTo(crumb.path)}
+                  aria-current={index === breadcrumbs.length - 1 ? "page" : undefined}
+                  title={label}
+                >
+                  {crumb.root ? <HardDrive size={15} strokeWidth={1.6} aria-hidden="true" /> : null}
+                  {label}
+                </button>
+              </span>
+            );
+          })}
         </nav>
 
         <label className={styles.searchBox}>
@@ -271,7 +291,7 @@ export default function RemoteNasBrowser({
         </label>
       </div>
 
-      {hintVisible ? (
+      {hintVisible && !explicitSelection ? (
         <div className={styles.selectionHint}>
           <Info size={16} strokeWidth={1.8} aria-hidden="true" />
           <span><strong>한 번 탭:</strong> 폴더 선택 <i>·</i> <strong>두 번 탭:</strong> 폴더 열기</span>
@@ -283,6 +303,11 @@ export default function RemoteNasBrowser({
         <FolderOpen size={16} strokeWidth={1.7} aria-hidden="true" />
         <strong>{displayLocation}</strong>
         {loading ? <span className={styles.loadingLabel}>불러오는 중…</span> : <span className={styles.locationCount}>{visibleFolderCount}개의 폴더</span>}
+        {explicitSelection ? (
+          <button type="button" className={styles.sortButton} onClick={() => setSortByName((value) => !value)}>
+            {sortByName ? "최근 수정 순" : "이름순"}
+          </button>
+        ) : null}
       </div>
 
       <div className={styles.listArea} aria-busy={loading}>
@@ -330,6 +355,17 @@ export default function RemoteNasBrowser({
               </>
             );
 
+            if (explicitSelection && entry.kind === "directory") return (
+              <div key={entry.path} className={`${styles.pickerRow} ${selected ? styles.pickerRowSelected : ""}`} role="listitem">
+                <button type="button" className={styles.entryRow} onClick={() => navigateTo(entry.path)} title={entry.displayPath} aria-label={`${entry.displayName} 열기`}>
+                  {content}
+                </button>
+                <button type="button" className={styles.stageButton} onClick={() => stageDirectory(entry)} aria-label={`${entry.displayName} 선택`} aria-pressed={selected}>
+                  {selected ? "선택됨" : "선택"}
+                </button>
+              </div>
+            );
+
             return entry.kind === "directory" ? (
               <button
                 key={entry.path}
@@ -352,14 +388,20 @@ export default function RemoteNasBrowser({
       </div>
 
       <footer className={styles.footer}>
-        <div className={styles.footerMeta}>
+        {explicitSelection ? (
+          <div className={styles.selectedName} aria-live="polite">
+            선택: {selectedFolder?.displayPath.split("/").at(-1) || "없음"}
+          </div>
+        ) : <div className={styles.footerMeta}>
           <strong>{query ? `${visibleEntries.length} / ${totalEntries}` : totalEntries}개 {foldersOnly ? "폴더" : "항목"}</strong>
           <span><LockKeyhole size={13} strokeWidth={1.8} aria-hidden="true" /> 읽기 전용</span>
-        </div>
+        </div>}
         <div className={styles.footerActions}>
           <button type="button" className={styles.cancelButton} onClick={onCancel}>취소</button>
           <button type="button" className={styles.selectButton} onClick={handleSelect} disabled={!selectedFolder || loading || Boolean(error)}>
-            <FolderOpen size={17} strokeWidth={1.8} aria-hidden="true" /> {selectingCurrentFolder ? "현재 폴더 적용" : "선택한 폴더 적용"} ({selectedFolder ? 1 : 0}) <ArrowRight size={17} aria-hidden="true" />
+            {explicitSelection ? "선택 완료" : <>
+              <FolderOpen size={17} strokeWidth={1.8} aria-hidden="true" /> {selectingCurrentFolder ? "현재 폴더 적용" : "선택한 폴더 적용"} ({selectedFolder ? 1 : 0}) <ArrowRight size={17} aria-hidden="true" />
+            </>}
           </button>
         </div>
       </footer>

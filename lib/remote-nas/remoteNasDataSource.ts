@@ -278,12 +278,13 @@ export function createRemoteWorkerNasDataSource(
   ): Promise<RemoteNasFolderResult> => {
       const externalSignal = requestOptions?.signal;
       const foldersOnly = requestOptions?.foldersOnly === true;
+    const includeFolderDates = action === "PERSON_SELECT_LIST_FOLDER" && requestOptions?.includeFolderDates === true;
       const path = normalizeRemoteNasRelativePath(relativePath);
       if (!path && !allowRoot) {
         throw new Error("NAS 루트 조회는 빈 경로가 아니라 listRoot()를 사용해야 합니다.");
       }
       throwIfAborted(externalSignal);
-      const cacheKey = [action, targetWorker ?? "", rootName, path, foldersOnly ? "folders" : "all"].join("\u0000");
+      const cacheKey = [action, targetWorker ?? "", rootName, path, foldersOnly ? "folders" : "all", includeFolderDates ? "dated" : ""].join("\u0000");
       const cached = completedCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
       if (cached) completedCache.delete(cacheKey);
@@ -300,6 +301,7 @@ export function createRemoteWorkerNasDataSource(
             payload: {
               ...(path ? { remote_path: path } : { root: true }),
               ...(foldersOnly ? { folders_only: true } : {}),
+              ...(includeFolderDates ? { include_folder_dates: true } : {}),
             },
             ...(targetWorker ? { target_worker: targetWorker } : {}),
           }),

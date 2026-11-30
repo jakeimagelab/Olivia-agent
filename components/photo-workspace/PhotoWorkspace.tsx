@@ -25,7 +25,6 @@ import { DesktopWindowProvider } from "@/lib/desktopWindowContext";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import type { BridgeRawMatchTargetMode } from "@/lib/photo-bridge/rawMatchDelivery";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
-import RemoteBridgeRawMatchWorkspace from "./RemoteBridgeRawMatchWorkspace";
 
 const PhotoRawMatchWorkspace = dynamic(() => import("./PhotoRawMatchWorkspace"), {
   ssr: false,
@@ -82,6 +81,7 @@ export function PhotoWorkspaceEmbeddedTool({
   const [mode, setMode] = useState(initialMode);
   const [selectMode, setSelectMode] = useState(initialSelectMode);
   const [fileOpsMode, setFileOpsMode] = useState(initialFileOpsMode);
+  const [matchFromConfirmedSelection, setMatchFromConfirmedSelection] = useState(false);
   const { currentLocalFolder, selectedJpgNames } = usePhotoStudioExecution();
 
   return (
@@ -90,9 +90,13 @@ export function PhotoWorkspaceEmbeddedTool({
         <PhotoSelectWorkspace
           remote={false}
           bridgeEmbedded
+          workFolder={initialRemoteSelection}
           value={selectMode}
           onChange={setSelectMode}
-          onStartRawMatch={() => setMode("raw-match")}
+          onStartRawMatch={() => {
+            setMatchFromConfirmedSelection(true);
+            setMode("raw-match");
+          }}
         />
       ) : null}
       {mode === "jpg-prep" ? <PhotoJpgPrepWorkspace bridgeEmbedded onOpenPhotoSelect={() => { setSelectMode("manual"); setMode("select"); }} /> : null}
@@ -106,11 +110,13 @@ export function PhotoWorkspaceEmbeddedTool({
             </span>
             <span className={styles.workspaceToolFolder}>현재 작업 폴더: <b>{initialRemoteSelection?.displayPath ?? currentLocalFolder?.name ?? "선택 안 됨"}</b></span>
           </header>
-          {initialRemoteSelection ? (
-            <RemoteBridgeRawMatchWorkspace remoteSelection={initialRemoteSelection} selectedJpgs={initialRemoteJpgs} />
-          ) : (
-            <PhotoRawMatchWorkspace bridgeLinked bridgeTargetMode={rawMatchTargetMode} selectedJpgNames={selectedJpgNames} bridgeJpgs={initialRemoteJpgs} />
-          )}
+          <PhotoRawMatchWorkspace
+            bridgeLinked
+            bridgeTargetMode={matchFromConfirmedSelection ? "active-selection" : rawMatchTargetMode}
+            selectedJpgNames={selectedJpgNames}
+            bridgeJpgs={initialRemoteJpgs}
+            sourceFolder={initialRemoteSelection}
+          />
         </div>
       ) : null}
       {mode === "classification" ? <PhotoSortingWorkspace mode="embedded" clientId={clientId} workflowRunId={workflowRunId} initialRemoteSelection={initialRemoteSelection} onOpenPhotoSelect={() => { setSelectMode("manual"); setMode("select"); }} /> : null}

@@ -17,8 +17,6 @@ export function SelectMatchRawFolderView({
   targets,
   onCancel,
   onPick,
-  onPickNas,
-  nasDisabledReason,
   colors,
 }: {
   criteriaPanel: ReactNode;
@@ -28,8 +26,6 @@ export function SelectMatchRawFolderView({
   targets: ReadonlySet<string>;
   onCancel: () => void;
   onPick: () => void;
-  onPickNas?: () => void;
-  nasDisabledReason?: string;
   colors: SelectMatchControlColors;
 }) {
   const discoveryFailed = discovery.status === "not_found" || discovery.status === "error";
@@ -53,10 +49,10 @@ export function SelectMatchRawFolderView({
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <SelectMatchButton variant="secondary" onClick={onCancel}>취소</SelectMatchButton>
-          <SelectMatchButton variant={bridgeLinked ? "secondary" : undefined} onClick={onPick}>{bridgeLinked && onPickNas ? "이 기기에서 찾기" : bridgeLinked && discoveryFailed ? "RAW 폴더 직접 지정" : bridgeLinked ? "다른 RAW 폴더 선택" : "RAW 폴더 선택"}</SelectMatchButton>
-          {bridgeLinked && onPickNas ? <SelectMatchButton variant="secondary" disabled={Boolean(nasDisabledReason)} onClick={onPickNas}>NAS에서 찾기</SelectMatchButton> : null}
+          <SelectMatchButton variant={bridgeLinked ? "secondary" : undefined} onClick={onPick}>
+            {bridgeLinked ? discoveryFailed ? "RAW 폴더 직접 지정" : "다른 RAW 폴더 선택" : "RAW 폴더 선택"}
+          </SelectMatchButton>
         </div>
-        {bridgeLinked && onPickNas && nasDisabledReason ? <p style={{ margin: "10px 0 0", color: "#F0A98C", fontSize: 11 }}>{nasDisabledReason}</p> : null}
       </div>
     </div>
   );
@@ -65,10 +61,12 @@ export function SelectMatchRawFolderView({
 export function SelectMatchSelectionDoneView({
   selectedCount,
   onReset,
+  ratingAction,
   colors,
 }: {
   selectedCount: number;
   onReset: () => void;
+  ratingAction?: ReactNode;
   colors: SelectMatchControlColors;
 }) {
   return (
@@ -77,17 +75,41 @@ export function SelectMatchSelectionDoneView({
         <div style={{ fontSize: 28, marginBottom: 10 }}>✓</div>
         <div style={{ fontSize: 16, fontWeight: 600, color: colors.uiAccent }}>사진 셀렉 완료</div>
         <p style={{ margin: "8px 0 20px", color: colors.uiMuted, fontSize: 12, lineHeight: 1.7 }}>선택한 JPG {selectedCount.toLocaleString("ko-KR")}장을 사진 작업실에 저장했습니다. RAW 매칭 탭에서 이 목록만 사용합니다.</p>
-        <SelectMatchButton onClick={onReset}>다시 선택하기</SelectMatchButton>
+        <div style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", justifyContent: "center", gap: 8, color: colors.uiText }}>
+          <SelectMatchButton onClick={onReset}>다시 선택하기</SelectMatchButton>
+          {ratingAction}
+        </div>
       </div>
     </div>
   );
 }
 
-export function SelectMatchLoadingView({ message, colors }: { message: string; colors: SelectMatchControlColors }) {
+export function SelectMatchLoadingView({
+  message,
+  colors,
+  confirmedOnly,
+  error,
+  onRetry,
+}: {
+  message: string;
+  colors: SelectMatchControlColors;
+  confirmedOnly?: boolean;
+  error?: string;
+  onRetry?: () => void;
+}) {
   return (
     <div style={{ maxWidth: 500, margin: "60px auto", padding: "0 24px", textAlign: "center" }}>
-      <div style={{ fontSize: 13, color: colors.uiAccent, fontWeight: 500, marginBottom: 12 }}>씬 폴더 스캔 중...</div>
-      <div style={{ fontSize: 11, color: colors.uiHint }}>{message}</div>
+      {error ? (
+        <>
+          <p role="alert" style={{ fontSize: 13, color: colors.uiText, marginBottom: 12 }}>{error}</p>
+          <SelectMatchButton onClick={onRetry}>다시 시도</SelectMatchButton>
+        </>
+      ) : (
+        <div role="status">
+          {!confirmedOnly ? <div style={{ fontSize: 13, color: colors.uiAccent, fontWeight: 500, marginBottom: 12 }}>씬 폴더 스캔 중...</div> : null}
+          <div style={{ fontSize: 12, color: colors.uiMuted }}>{message}</div>
+        </div>
+      )}
     </div>
   );
 }

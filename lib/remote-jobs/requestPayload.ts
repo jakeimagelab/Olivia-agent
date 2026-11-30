@@ -5,6 +5,7 @@ import { normalizePhotoColorRequestPayload } from "./photoColorRequestPayload";
 import { normalizeRawMatchCopyRequestPayload } from "./rawMatchCopyRequestPayload";
 import { normalizeBridgeRawMatchRequestPayload } from "./bridgeRawMatchRequestPayload";
 import type { RemoteJobAction } from "./requestValidation";
+import { normalizePhotoXmpRatingWritePayload } from "./photoXmpRatingWriteRequestPayload";
 import { normalizeVideoRequestPayload } from "./videoRequestPayload";
 
 type RemoteJobPayload = Record<string, unknown>;
@@ -22,6 +23,7 @@ export function normalizeRemoteJobRequestPayload(
   const photoColor = normalizePhotoColorRequestPayload(action, requested);
   if (photoColor !== null) return photoColor;
 
+  if (action === "PHOTO_XMP_RATING_WRITE") return normalizePhotoXmpRatingWritePayload(requested);
   if (action === "PHOTO_RAW_MATCH_COPY") return normalizeRawMatchCopyRequestPayload(requested);
   if (action === "PHOTO_BRIDGE_RAW_MATCH") return normalizeBridgeRawMatchRequestPayload(requested);
 

@@ -100,6 +100,11 @@ async function listFolder(payload: WorkerJsonRecord): Promise<WorkerJsonRecord> 
   return result;
 }
 
+async function folderModifiedAt(folderPath: string): Promise<string | null> {
+  const metadata = await lstat(folderPath).catch(() => null);
+  return metadata?.isDirectory() ? metadata.mtime.toISOString() : null;
+}
+
 async function listPersonSelectFolder(payload: WorkerJsonRecord): Promise<WorkerJsonRecord> {
   const rootRequested = workerBooleanValue(payload, "root") === true;
   const requestedPath = workerStringValue(payload, "remote_path") ?? "";
@@ -108,16 +113,17 @@ async function listPersonSelectFolder(payload: WorkerJsonRecord): Promise<Worker
     throw new Error("PERSON_SELECT_LIST_FOLDER의 root와 remote_path를 동시에 지정할 수 없습니다.");
   }
   const foldersOnly = workerBooleanValue(payload, "folders_only") === true;
+  const includeFolderDates = workerBooleanValue(payload, "include_folder_dates") === true;
 
   if (!virtualPath) {
-    const entries = getPersonSelectRoots().map((root) => ({
+    const entries = await Promise.all(getPersonSelectRoots().map(async (root) => ({
       name: root.id,
       displayName: root.label,
       path: root.id,
       displayPath: root.label,
       type: "folder",
-      modifiedAt: null,
-    }));
+      modifiedAt: includeFolderDates ? await folderModifiedAt(root.path) : null,
+    })));
     return { ok: true, root: "PERSON_SELECT_ROOTS", path: "", displayPath: "허용 폴더", entries };
   }
 
@@ -139,7 +145,7 @@ async function listPersonSelectFolder(payload: WorkerJsonRecord): Promise<Worker
         displayPath: `${resolved.root.label}/${relativePath.split("/").map((part) => part.normalize("NFC")).join("/")}`,
         type: entry.isDirectory() ? "folder" : "file",
         ...(entry.isFile() && metadata ? { size: metadata.size } : {}),
-        modifiedAt: metadata ? metadata.mtime.toISOString() : null,
+        modifiedAt: metadata ? metadata.mtime.toISOString() : includeFolderDates ? await folderModifiedAt(childAbsolutePath) : null,
       });
     }
   } catch (error) {

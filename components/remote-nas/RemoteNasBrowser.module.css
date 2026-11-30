@@ -459,3 +459,76 @@ button.entryRow { touch-action: manipulation; }
   from { transform: translateX(-110%); }
   to { transform: translateX(310%); }
 }
+
+.scopedPicker {
+  width: min(1080px, calc(100vw - 48px));
+  height: min(760px, calc(100dvh - 48px));
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  min-height: 0;
+  border: 1px solid var(--nas-line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.scopedPicker .header,
+.scopedPicker .toolbar,
+.scopedPicker .locationBar,
+.scopedPicker .footer { flex-shrink: 0; }
+
+.scopedPicker .header { grid-template-columns: 42px minmax(0, 1fr) auto; }
+.scopedPicker .entries { margin: 0; border: 0; border-radius: 0; }
+.scopedPicker .entryName small { display: block; font-size: 10px; }
+.scopedPicker .locationCount { display: none; }
+.scopedPicker .locationBar > svg { flex-shrink: 0; }
+
+.sortButton,
+.stageButton {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--nas-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--nas-green);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sortButton { margin-inline-start: auto; }
+
+.pickerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-bottom: 1px solid var(--nas-line);
+  padding-inline-end: 18px;
+}
+
+.pickerRow .entryRow { border: 0; background: transparent; }
+.pickerRowSelected { background: var(--nas-mint); }
+.stageButton { min-width: 56px; }
+.stageButton[aria-pressed="true"] { border-color: var(--nas-green); }
+.stageButton:focus-visible,
+.sortButton:focus-visible { outline: 2px solid var(--nas-green); outline-offset: 2px; }
+
+.scopedPicker .footer { display: flex; gap: 8px; flex-wrap: wrap; }
+.scopedPicker .footerActions { display: flex; margin-inline-start: auto; }
+.scopedPicker .footerActions button { padding-inline: 12px; }
+.scopedPicker .footerActions .cancelButton { display: inline-flex; align-items: center; }
+.scopedPicker .footerActions .selectButton { width: auto; min-height: 44px; background: var(--nas-green); }
+.selectedName { min-width: 0; flex: 1 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; }
+
+@media (max-width: 640px) {
+  .scopedPicker .header { min-height: 62px; padding: 6px 10px; gap: 6px; }
+  .scopedPicker .backButton { width: 42px; height: 42px; }
+  .scopedPicker .toolbar { min-height: 84px; padding: 4px 10px; gap: 4px; }
+  .scopedPicker .breadcrumbs button { min-height: 30px; }
+  .scopedPicker .searchBox { min-height: 40px; }
+  .scopedPicker .searchBox input { min-height: 36px !important; }
+  .scopedPicker .locationBar { padding-inline: 10px; }
+  .scopedPicker .footer { min-height: 0; padding: 8px 10px; border-radius: 0; }
+  .pickerRow { padding-inline-end: 10px; }
+}

@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  collectConfirmedJpgs,
   collectJpgFolderGroups,
   type SelectMatchFolderGroup,
 } from "@/lib/selectMatch/folderScanner";
 import { isCaptureMatchTargetCountConsistent } from "@/lib/selectMatch/captureMatch";
 import { C } from "@/lib/theme";
+import { normalizePhotoToolSelectionKey, normalizePhotoToolFileKey } from "@/lib/photo-bridge/toolLinkage";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
+import BridgeRatingWriteAction from "./BridgeRatingWriteAction";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 import {
   nextDeliveredRoundFolderName,
@@ -52,15 +56,17 @@ type Step = "idle" | "loading" | "ready" | "preflight" | "matching" | "done" | "
 
 export type SelectMatchInitialView = "raw" | "manual" | "client";
 
+const EMPTY_JPG_NAMES: readonly string[] = [];
+
 export function SelectMatchWorkspace({
   embedded = false,
   bridgeLinked = false,
   bridgeTargetMode = "criteria",
   initialView = "raw",
   selectionOnly = false,
-  selectedJpgNames = [],
+  selectedJpgNames = EMPTY_JPG_NAMES,
   onSelectionComplete,
-  onPickNasRawFolder,
+  ratingWorkFolder,
 }: {
   embedded?: boolean;
   bridgeLinked?: boolean;
@@ -71,7 +77,7 @@ export function SelectMatchWorkspace({
   /** 사진 셀렉에서 확정한 JPG 이름. RAW 매칭 탭에서만 자동으로 이어받는다. */
   selectedJpgNames?: readonly string[];
   onSelectionComplete?: (names: string[]) => void;
-  onPickNasRawFolder?: (targetNames: readonly string[]) => void;
+  ratingWorkFolder?: RemoteNasSelection;
 } = {}) {
   const {
     currentLocalFolder,
@@ -85,6 +91,8 @@ export function SelectMatchWorkspace({
     rawMatchFolderPath,
     workerPresence,
   } = usePhotoStudioExecution();
+  const confirmedOnlyScan = bridgeLinked && initialView === "raw";
+  const [scanFailure, setScanFailure] = useState<{ directory: FileSystemDirectoryHandle; message: string } | null>(null);
   const [step,       setStep]       = useState<Step>("idle");
   const [rootDir,    setRootDir]    = useState<FileSystemDirectoryHandle | null>(null);
   useEffect(() => {
@@ -120,6 +128,7 @@ export function SelectMatchWorkspace({
   const [ratingLoading, setRatingLoading] = useState(false);
   const [jpgScanRootDir, setJpgScanRootDir] = useState<FileSystemDirectoryHandle | null>(null);
   const autoScannedFolderRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const lastScannedTargetsRef = useRef<ReadonlySet<string> | null>(null);
   const [moveMatchedJpgs, setMoveMatchedJpgs] = useState(true);
   const [deliveredFolderName, setDeliveredFolderName] = useState("1차보정본");
   const [deliveredFolderNameDirty, setDeliveredFolderNameDirty] = useState(false);
@@ -243,6 +252,7 @@ export function SelectMatchWorkspace({
   });
 
   useEffect(() => {
+    if (confirmedOnlyScan) return;
     if (!rootDir) {
       setJpgScanRootDir(null);
       return;
@@ -253,10 +263,11 @@ export function SelectMatchWorkspace({
       if (!disposed) setJpgScanRootDir(next);
     })();
     return () => { disposed = true; };
-  }, [rootDir]);
+  }, [confirmedOnlyScan, rootDir]);
 
+  const shouldCheckDeliveredFolder = !confirmedOnlyScan || step === "preflight";
   useEffect(() => {
-    if (!jpgScanRootDir) return;
+    if (!jpgScanRootDir || !shouldCheckDeliveredFolder) return;
     let disposed = false;
     void (async () => {
       const names: string[] = [];
@@ -270,7 +281,7 @@ export function SelectMatchWorkspace({
       if (!disposed && !deliveredFolderNameDirty) setDeliveredFolderName(nextDeliveredRoundFolderName(names));
     })();
     return () => { disposed = true; };
-  }, [deliveredFolderNameDirty, jpgScanRootDir]);
+  }, [deliveredFolderNameDirty, jpgScanRootDir, shouldCheckDeliveredFolder]);
 
   const completeSelection = useCallback((names: Set<string>) => {
     const selectedNames = Array.from(names);
@@ -300,6 +311,7 @@ export function SelectMatchWorkspace({
 
   useEffect(() => {
     if (selectionOnly || initialView !== "raw" || step !== "idle" || selectedJpgNames.length === 0 || !criteriaReady) return;
+    if (confirmedOnlyScan && currentLocalFolder) return;
     // The photo-select store keeps JPG basenames (the RAW matcher uses the
     // basename too), while pasted text may include extensions. Do not route
     // the stored list back through the text-only parser.
@@ -310,7 +322,7 @@ export function SelectMatchWorkspace({
         .filter(Boolean));
     setSelected(names);
     setStep("raw_pick");
-  }, [bridgeLinked, criteriaReady, initialView, resolvedBridgeTargets, selectedJpgNames, selectionOnly, step]);
+  }, [bridgeLinked, confirmedOnlyScan, criteriaReady, currentLocalFolder, initialView, resolvedBridgeTargets, selectedJpgNames, selectionOnly, step]);
 
   useEffect(() => {
     if (!bridgeLinked || initialView !== "raw" || (step !== "raw_pick" && step !== "preflight")) return;
@@ -319,46 +331,60 @@ export function SelectMatchWorkspace({
 
   /* ── 폴더 로드: 이름 규칙 없이 JPG 폴더 재귀 스캔 ── */
   const scanFolder = useCallback(async (dir: FileSystemDirectoryHandle) => {
-      resetSceneThumbnails();
-      setRootDir(dir);
-      setStep("loading");
-      setProgress({ cur: 0, total: 0, msg: "JPG 폴더 스캔 중..." });
+    resetSceneThumbnails();
+    setRootDir(dir);
+    setStep("loading");
+    setScanFailure(null);
+    setExpanded(new Set());
+    setDeliveredFolderNameDirty(false);
 
-      const scanDir = await resolveJpgScanRootDirectory(dir);
-      setJpgScanRootDir(scanDir);
-      setDeliveredFolderNameDirty(false);
-      const sceneList = await collectJpgFolderGroups(scanDir);
-      setScenes(sceneList);
-      setExpanded(new Set());
-
-      // XMP 사이드카 빠른 스캔 → 이후 JPG 내장 XMP 자동 딥스캔
-      if (!(bridgeLinked && initialView === "raw")) setStep("ready");
-      setRatingLoading(true);
-
-      // 1단계: .xmp 사이드카
-      const afterSidecar = await loadSidecarRatings(sceneList, jpgRatingsByName);
-      setScenes(afterSidecar);
-
-      // 2단계: 사이드카 없는 JPG는 내장 XMP 스캔
-      const afterEmbedded = await loadFolderEmbeddedRatings(afterSidecar);
-      setScenes(afterEmbedded);
-      setJpgRatingsByName(collectRatingsByName(afterEmbedded), { overwrite: false });
-
-      // Bridge RAW 매칭은 위의 "매칭 기준" 결과만 사용한다. 폴더 스캔에서 새로 발견한
-      // 하위 폴더 별점 JPG를 대상에 합치면 화면 수와 사전 확인 수가 달라진다.
-      const autoKeys = bridgeLinked && initialView === "raw"
-        ? new Set(resolvedBridgeTargets)
-        : new Set(selectedJpgNames
-          .map((name) => name.trim().replace(/\.[^.]+$/, "").normalize("NFC").toLocaleLowerCase("en-US"))
-          .filter(Boolean));
-      if (!(bridgeLinked && initialView === "raw")) {
-        for (const basename of collectRatedBasenames(afterEmbedded)) autoKeys.add(basename);
+    if (confirmedOnlyScan) {
+      const total = resolvedBridgeTargets.size;
+      const setConfirmedProgress = (found: number) => setProgress({
+        cur: found,
+        total,
+        msg: `확정한 JPG ${total}장 확인 중 (${found}/${total})`,
+      });
+      setConfirmedProgress(0);
+      try {
+        const jpgDirectory = total ? await resolveJpgScanRootDirectory(dir) : dir;
+        const jpgPrefix = `${jpgDirectory.name.trim().normalize("NFC").toLocaleLowerCase("en-US")}/`;
+        const scanDir = [...resolvedBridgeTargets].some((target) => target.startsWith(jpgPrefix)) ? dir : jpgDirectory;
+        setJpgScanRootDir(scanDir);
+        setScenes(await collectConfirmedJpgs(scanDir, resolvedBridgeTargets, setConfirmedProgress));
+        lastScannedTargetsRef.current = resolvedBridgeTargets;
+        setSelected(new Set(resolvedBridgeTargets));
+        setStep("raw_pick");
+      } catch (error) {
+        autoScannedFolderRef.current = null;
+        setScanFailure({
+          directory: dir,
+          message: error instanceof Error ? `확정한 JPG를 읽지 못했습니다. ${error.message}` : "확정한 JPG를 읽지 못했습니다.",
+        });
       }
-      setSelected(autoKeys);
+      return;
+    }
 
-      setRatingLoading(false);
-      if (bridgeLinked && initialView === "raw") setStep("raw_pick");
-  }, [bridgeLinked, initialView, jpgRatingsByName, resetSceneThumbnails, resolvedBridgeTargets, selectedJpgNames, setJpgRatingsByName, setProgress]);
+    setProgress({ cur: 0, total: 0, msg: "JPG 폴더 스캔 중..." });
+    const scanDir = await resolveJpgScanRootDirectory(dir);
+    setJpgScanRootDir(scanDir);
+    const sceneList = await collectJpgFolderGroups(scanDir);
+    setScenes(sceneList);
+    setStep("ready");
+    setRatingLoading(true);
+    const afterSidecar = await loadSidecarRatings(sceneList, jpgRatingsByName);
+    setScenes(afterSidecar);
+    const afterEmbedded = await loadFolderEmbeddedRatings(afterSidecar);
+    setScenes(afterEmbedded);
+    setJpgRatingsByName(collectRatingsByName(afterEmbedded), { overwrite: false });
+
+    const autoKeys = new Set(selectedJpgNames
+      .map((name) => name.trim().replace(/\.[^.]+$/, "").normalize("NFC").toLocaleLowerCase("en-US"))
+      .filter(Boolean));
+    for (const basename of collectRatedBasenames(afterEmbedded)) autoKeys.add(basename);
+    setSelected(autoKeys);
+    setRatingLoading(false);
+  }, [confirmedOnlyScan, jpgRatingsByName, resetSceneThumbnails, resolvedBridgeTargets, selectedJpgNames, setJpgRatingsByName, setProgress]);
 
   const loadFolder = useCallback(async () => {
     try {
@@ -371,14 +397,21 @@ export function SelectMatchWorkspace({
   }, [scanFolder]);
 
   useEffect(() => {
-    const shouldScanBridgeFolder = selectionOnly || (bridgeLinked && initialView === "raw");
+    const shouldScanBridgeFolder = selectionOnly || (confirmedOnlyScan && criteriaReady && selectedJpgNames.length > 0);
     if (!shouldScanBridgeFolder || !currentLocalFolder || step !== "idle" || autoScannedFolderRef.current === currentLocalFolder) return;
     autoScannedFolderRef.current = currentLocalFolder;
     void scanFolder(currentLocalFolder).catch((error) => {
       console.error("[photo-select] Bridge folder scan failed", error);
       setStep("idle");
     });
-  }, [bridgeLinked, currentLocalFolder, initialView, scanFolder, selectedJpgNames.length, selectionOnly, step]);
+  }, [confirmedOnlyScan, criteriaReady, currentLocalFolder, scanFolder, selectedJpgNames.length, selectionOnly, step]);
+
+  useEffect(() => {
+    if (!confirmedOnlyScan || !rootDir || step !== "raw_pick") return;
+    const previous = lastScannedTargetsRef.current;
+    if (previous?.size === resolvedBridgeTargets.size && [...resolvedBridgeTargets].every((target) => previous.has(target))) return;
+    void scanFolder(rootDir);
+  }, [confirmedOnlyScan, resolvedBridgeTargets, rootDir, scanFolder, step]);
 
   /* ── JPG 내장 XMP 딥스캔 (사이드카 없을 때) ── */
   const loadEmbeddedRatings = useCallback(async () => {
@@ -477,25 +510,33 @@ export function SelectMatchWorkspace({
     targets={authoritativeMatchTargets}
     onCancel={() => { setStep("idle"); setSelected(new Set()); }}
     onPick={() => void pickRawFolderAndPreflight()}
-    onPickNas={onPickNasRawFolder ? () => onPickNasRawFolder([...authoritativeMatchTargets]) : undefined}
-    nasDisabledReason={expectedMatchTargetCount === 0
-      ? "매칭할 사진이 없어요. 별점 또는 컬러 기준을 확인해 주세요."
-      : workerPresence.online === false
-        ? "Mac Studio가 꺼져 있어요. 켠 뒤 다시 시도해 주세요."
-        : workerPresence.online === null
-          ? "Mac Studio 연결 상태를 확인하고 있어요."
-          : undefined}
     colors={controlColors}
   />;
 
   if (step === "selection_done") return <SelectMatchSelectionDoneView
     selectedCount={selected.size}
     onReset={() => { setStep("idle"); setSelected(new Set()); }}
+    ratingAction={<BridgeRatingWriteAction
+      fileNames={[...new Set(scenes.flatMap((scene) => scene.photos
+        .filter((photo) => /\.jpe?g$/iu.test(photo.name) && (
+          selected.has(photo.basename.toLowerCase())
+          || selected.has(normalizePhotoToolFileKey(photo.name))
+          || selected.has(normalizePhotoToolSelectionKey(photo.relativePath))
+        ))
+        .map((photo) => photo.name)))]}
+      workFolder={ratingWorkFolder}
+    />}
     colors={controlColors}
   />;
 
   /* ── Loading ── */
-  if (step === "loading") return <SelectMatchLoadingView message={progress.msg} colors={controlColors} />;
+  if (step === "loading") return <SelectMatchLoadingView
+    message={progress.msg}
+    confirmedOnly={confirmedOnlyScan}
+    error={scanFailure?.message}
+    onRetry={scanFailure ? () => void scanFolder(scanFailure.directory) : undefined}
+    colors={controlColors}
+  />;
 
   /* ── Preflight ── */
   if (step === "preflight") return <SelectMatchPreflightView

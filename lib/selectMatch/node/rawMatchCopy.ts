@@ -1,11 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import {
-  open,
-  realpath,
-  rename,
-  rm,
-} from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -14,6 +8,7 @@ import type {
   RemoteRawMatchCopyResult,
   RemoteRawMatchCopyWarning,
 } from "@/lib/selectMatch/remoteRawMatch";
+import { writeMatchLog } from "@/lib/selectMatch/node/matchLog";
 import {
   copyOrMovePreservingMetadata,
   type PreservedOperationResult,
@@ -47,44 +42,6 @@ export type RawMatchCopyExecutionOptions = {
   shouldCancel?: () => Promise<boolean>;
   onProgress?: (progress: { current: number; total: number; message: string }) => Promise<void> | void;
 };
-
-function csvCell(value: string): string {
-  return `"${value.replaceAll('"', '""')}"`;
-}
-
-function buildWorkerMatchLog(
-  rows: RemoteRawMatchCopyPayload["logRows"],
-  attributesByPath: ReadonlyMap<string, "통과" | "실패">,
-): string {
-  const header = ["JPG 이름", "JPG 경로", "JPG 촬영시각", "RAW 경로", "RAW 촬영시각", "결과", "속성 확인"];
-  return `\uFEFF${[
-    header,
-    ...rows.map((row) => [
-      row.jpgName,
-      row.jpgPath,
-      row.jpgCaptureTime,
-      row.rawPath,
-      row.rawCaptureTime,
-      row.result,
-      attributesByPath.get(row.jpgPath) ?? attributesByPath.get(row.rawPath) ?? "-",
-    ]),
-  ].map((columns) => columns.map(csvCell).join(",")).join("\r\n")}`;
-}
-
-async function writeWorkerMatchLog(logPath: string, csv: string): Promise<void> {
-  const temporaryPath = path.join(path.dirname(logPath), `.match-log-${randomUUID()}.tmp`);
-  const file = await open(temporaryPath, "wx");
-  try {
-    try {
-      await file.writeFile(csv, "utf8");
-    } finally {
-      await file.close();
-    }
-    await rename(temporaryPath, logPath);
-  } finally {
-    await rm(temporaryPath, { force: true });
-  }
-}
 
 export async function executeRemoteRawMatchCopy(
   payload: RemoteRawMatchCopyPayload,
@@ -301,7 +258,10 @@ export async function executeRemoteRawMatchCopy(
       : "RAW 복사가 완료되지 않았습니다.");
   }
   const logPath = payload.logRows.length ? path.join(outputDir, "_match_log.csv") : "";
-  if (logPath) await writeWorkerMatchLog(logPath, buildWorkerMatchLog(payload.logRows, attributesByPath));
+  if (logPath) await writeMatchLog(logPath, payload.logRows.map((row) => [
+    row.jpgName, row.jpgPath, row.jpgCaptureTime, row.rawPath, row.rawCaptureTime, row.result,
+    attributesByPath.get(row.jpgPath) ?? attributesByPath.get(row.rawPath) ?? "-",
+  ]));
   if (payload.openOutput && process.platform === "darwin") {
     await execFileAsync("/usr/bin/open", [outputDir]).catch(() => undefined);
   }

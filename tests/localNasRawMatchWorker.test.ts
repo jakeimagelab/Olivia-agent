@@ -97,3 +97,53 @@ describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워
     }
   });
 });
+
+it.runIf(process.platform === "darwin")("copies RAW+JPG candidates once, skips output/JPG/delivery folders and lists partial failures", async () => {
+  const root = await temporaryRoot();
+  const project = "1118_프로젝트";
+  const projectRoot = path.join(root, project);
+  const folders = ["RAW+JPG", "두 번째 카드", "JPG전체", "2차보정본"];
+  await Promise.all(folders.map((folder) => mkdir(path.join(projectRoot, folder), { recursive: true })));
+  const raw = Buffer.from(makeTiff());
+  const files = {
+    "RAW+JPG/A.CR2": raw,
+    "RAW+JPG/B.CR2": raw,
+    "JPG전체/B.CR2": raw,
+    "JPG전체/M1.CR2": raw,
+    "2차보정본/M2.CR2": raw,
+    "RAW+JPG/D.CR2": raw,
+    "두 번째 카드/D.CR2": raw,
+  };
+  await Promise.all(Object.entries(files).map(([file, bytes]) => writeFile(path.join(projectRoot, file), bytes)));
+
+  const previousRoots = process.env.OLIVIA_PERSON_SELECT_ROOTS;
+  process.env.OLIVIA_PERSON_SELECT_ROOTS = JSON.stringify([root]);
+  try {
+    const captureTimeMs = parseCaptureTime(makeTiff())?.timestampMs ?? null;
+    const execute = () => executeRemoteBridgeRawMatch({
+      moveJpgs: false,
+      projectRoot: { projectKey: project, folderName: project, relativePath: `root-0/${project}`, kind: "raw" },
+      selectedJpgs: ["A", "B", "M1", "M2", "D"].map((name) => ({
+        name: `${name}.JPG`,
+        relativePath: `씬/${name}.JPG`,
+        size: 500,
+        captureTimeMs: name === "A" ? captureTimeMs : null,
+      })),
+    });
+
+    const first = await execute();
+    expect(first).toMatchObject({ copied: 2, alreadyCopied: 0, needsReview: 3, jpgMoved: 0, xmpMoved: 0 });
+    expect(first.failures.map((failure) => [failure.fileName, failure.error])).toEqual([
+      ["M1.JPG", "같은 파일명의 RAW 없음"],
+      ["M2.JPG", "같은 파일명의 RAW 없음"],
+      ["D.JPG", "JPG 촬영시각 없음 · 같은 파일명의 RAW 후보 여러 개"],
+    ]);
+    expect(first.warnings).toEqual([{ fileName: "B.JPG", warning: "촬영시각 없이 파일명으로 확정" }]);
+    expect(await readFile(path.join(first.outputDir, "_match_log.csv"), "utf8")).toContain("M2.JPG");
+    expect(await readFile(path.join(projectRoot, "RAW+JPG/B.CR2"))).toEqual(await readFile(path.join(first.outputDir, "B.CR2")));
+    expect(await execute()).toMatchObject({ copied: 0, alreadyCopied: 2, needsReview: 3 });
+  } finally {
+    if (previousRoots === undefined) delete process.env.OLIVIA_PERSON_SELECT_ROOTS;
+    else process.env.OLIVIA_PERSON_SELECT_ROOTS = previousRoots;
+  }
+});

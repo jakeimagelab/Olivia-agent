@@ -1,7 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { createPersonSelectRemoteDataSource, createRemoteWorkerNasDataSource, remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import styles from "./PhotoSourcePicker.module.css";
@@ -20,6 +22,7 @@ export default function PhotoSourcePicker({
   targetWorker,
   sourceScope = "photo",
   rootLabel,
+  purpose,
 }: {
   onCancel: () => void;
   onSelectRemote: (selection: RemoteNasSelection) => void;
@@ -28,18 +31,46 @@ export default function PhotoSourcePicker({
   sourceScope?: "photo" | "person-select";
   /** 같은 다중 루트 선택기를 작업 문맥에 맞는 이름으로 표시한다. */
   rootLabel?: string;
+  purpose?: "raw-match" | "xmp-rating";
 }) {
   const isMacBook = targetWorker === "jake-macbookpro-01";
+  const scopedPicker = Boolean(purpose);
   const dataSource = useMemo(() => {
-    if (sourceScope === "person-select") return createPersonSelectRemoteDataSource({ targetWorker });
+    if (scopedPicker || sourceScope === "person-select") return createPersonSelectRemoteDataSource({ targetWorker });
     return targetWorker ? createRemoteWorkerNasDataSource({ targetWorker }) : remoteWorkerNasDataSource;
-  }, [sourceScope, targetWorker]);
+  }, [scopedPicker, sourceScope, targetWorker]);
+  const storageKey = `olivia-last-photo-folder:${purpose}`;
+  const initialPath = useMemo(() => {
+    if (!purpose) return "";
+    try {
+      return normalizeRemoteNasRelativePath(localStorage.getItem(storageKey) ?? "");
+    } catch {
+      return "";
+    }
+  }, [purpose, storageKey]);
+  const rememberPath = useCallback((path: string) => {
+    try {
+      localStorage.setItem(storageKey, path);
+    } catch {
+      // 폴더 선택은 저장소 권한과 독립적으로 동작한다.
+    }
+  }, [storageKey]);
+
   const workerLabel = isMacBook ? "MacBook Pro" : "Mac Studio";
-  return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label={`${workerLabel} 작업 폴더 선택`}>
+  const title = purpose === "raw-match" ? "RAW 폴더 선택" : "작업 폴더 선택";
+  const picker = (
+    <div
+      className={`${styles.overlay} ${scopedPicker ? styles.scopedOverlay : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={scopedPicker ? title : `${workerLabel} 작업 폴더 선택`}
+    >
       <RemoteNasBrowser
         dataSource={dataSource}
+        initialPath={initialPath}
         rootLabel={rootLabel ?? (sourceScope === "person-select" ? "사진 가져오기 폴더" : isMacBook ? "MacBook Pro" : undefined)}
+        folderPickerTitle={scopedPicker ? title : undefined}
+        onFolderOpened={scopedPicker ? rememberPath : undefined}
         workerLabel={workerLabel}
         foldersOnly
         onCancel={onCancel}
@@ -47,4 +78,5 @@ export default function PhotoSourcePicker({
       />
     </div>
   );
+  return scopedPicker && typeof document !== "undefined" ? createPortal(picker, document.body) : picker;
 }
