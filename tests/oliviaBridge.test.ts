@@ -174,7 +174,8 @@ describe("Olivia Bridge", () => {
     const styles = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.module.css", "utf8");
 
     expect(sceneReview).toContain("Scene {selectedScenes.length.toLocaleString");
-    expect(adobeMarks).toContain("collectAdobeBridgeMarks");
+    expect(adobeMarks).toContain("collectLocalBridgeMarks");
+    expect(adobeMarks).toContain("loadRemoteBridgeRatings");
     expect(sceneReview).toContain("Olivia 또는 Adobe Bridge에서 분류할 JPG를 선택해 주세요.");
     expect(sceneReviewModel).toMatch(/sceneState\.analysis\.files\.filter\([\s\S]*rebuildBridgeSceneAnalysis\(selectedFiles\)/);
     expect(sceneReview).toContain("계획 적용하고 Scene 검토");
@@ -210,7 +211,7 @@ describe("Olivia Bridge", () => {
     const workspaceRuntime = `${workspace}\n${folderActions}`;
 
     expect(workspaceRuntime).toContain("saveBridgeFolderTrail(trail)");
-    expect(folderRestore).toContain("queryBridgeFolderTrailPermission(trail)");
+    expect(folderRestore).toContain('queryBridgeFolderTrailPermission(trail, "read")');
     expect(browserPanel).toContain("지난 폴더 다시 열기");
     expect(workspaceRuntime).toContain("bridgeRawMatchDefaultFolder(trail)");
   });
@@ -318,8 +319,10 @@ describe("Olivia Bridge", () => {
     const styles = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.module.css", "utf8");
 
     expect(localFolderLoading).toContain("const generation = ++loadGenerationRef.current");
-    expect(localFolderLoading).toMatch(/await loadLocalBridgeFolderSnapshot\([\s\S]*if \(generation !== loadGenerationRef\.current\) return;[\s\S]*setBreadcrumbs\(trail\)/);
-    expect(localFolderLoading).toMatch(/catch \(error\) \{\s*if \(generation !== loadGenerationRef\.current\) return;/);
+    expect(localFolderLoading).toContain("abortRef.current?.abort()");
+    expect(localFolderLoading).toContain("!controller.signal.aborted && generation === loadGenerationRef.current");
+    expect(localFolderLoading).toMatch(/const showScan = \(scan: BridgeFolderScan\) => \{\s*if \(!current\(\)\) return;/);
+    expect(localFolderLoading).toMatch(/await loadLocalBridgeFolderSnapshot\([\s\S]*if \(!current\(\)\) return;\s*showScan\(snapshot.scan\)/);
     expect(styles).toMatch(/\.fileCountSummary\s*\{[^}]*color:\s*var\(--ui2-run, #C94A1E\)/);
     expect(styles).toMatch(/\.bridge\[data-desktop-ui="true"\] \.browserHeader span\s*\{[^}]*color:\s*var\(--ui2-run, #C94A1E\)/);
   });

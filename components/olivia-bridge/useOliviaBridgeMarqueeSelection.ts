@@ -5,9 +5,11 @@ import {
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import {
   bridgeMarqueeSelection,
   bridgeMarqueeUsesAdditiveSelection,
@@ -32,17 +34,20 @@ type MarqueeSession = {
   currentSelection: Set<string>;
   started: boolean;
   cards: MarqueeCard[];
+  startScroll: BridgePoint;
 };
 
 type UseOliviaBridgeMarqueeSelectionOptions = {
   selectedIds: ReadonlySet<string>;
   visibleJpgs: readonly BridgeJpgFile[];
+  virtualLayoutRef: RefObject<BridgeVirtualLayout | null>;
   onCommit: (selection: Set<string>, focusedId: string | null) => void;
 };
 
 export function useOliviaBridgeMarqueeSelection({
   selectedIds,
   visibleJpgs,
+  virtualLayoutRef,
   onCommit,
 }: UseOliviaBridgeMarqueeSelectionOptions) {
   const fileAreaRef = useRef<HTMLDivElement>(null);
@@ -67,8 +72,13 @@ export function useOliviaBridgeMarqueeSelection({
     const fileArea = fileAreaRef.current;
     const marquee = marqueeRef.current;
     if (!session || !fileArea || !marquee || !session.started) return;
-    const rectangle = bridgeRectangleFromPoints(session.start, session.current);
-    const hits = new Set(session.cards
+    const layout = virtualLayoutRef.current;
+    const start = layout ? {
+      x: session.start.x + session.startScroll.x - fileArea.scrollLeft,
+      y: session.start.y + session.startScroll.y - fileArea.scrollTop,
+    } : session.start;
+    const rectangle = bridgeRectangleFromPoints(start, session.current);
+    const hits = new Set(layout ? layout.hits(rectangle) : session.cards
       .filter((card) => bridgeRectanglesIntersect(rectangle, card.rectangle))
       .map((card) => card.id));
     const selection = bridgeMarqueeSelection({
@@ -77,16 +87,17 @@ export function useOliviaBridgeMarqueeSelection({
       additive: session.additive,
     });
     session.currentSelection = selection;
-    for (const card of session.cards) {
-      card.element.dataset.marqueeSelected = selection.has(card.id) ? "true" : "false";
-    }
+    if (layout) fileArea.querySelectorAll<HTMLElement>("[data-bridge-photo-id]").forEach((element) => {
+      element.dataset.marqueeSelected = selection.has(element.dataset.bridgePhotoId ?? "") ? "true" : "false";
+    });
+    else for (const card of session.cards) card.element.dataset.marqueeSelected = selection.has(card.id) ? "true" : "false";
 
     const areaBounds = fileArea.getBoundingClientRect();
     marquee.style.display = "block";
     marquee.style.width = `${rectangle.right - rectangle.left}px`;
     marquee.style.height = `${rectangle.bottom - rectangle.top}px`;
     marquee.style.transform = `translate3d(${rectangle.left - areaBounds.left + fileArea.scrollLeft}px, ${rectangle.top - areaBounds.top + fileArea.scrollTop}px, 0)`;
-  }, []);
+  }, [virtualLayoutRef]);
 
   const schedulePaint = useCallback(() => {
     if (frameRef.current !== null) return;
@@ -122,10 +133,12 @@ export function useOliviaBridgeMarqueeSelection({
   }, [clearPresentation, onCommit, paint, visibleJpgs]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || event.pointerType !== "mouse") return;
+    if (event.button !== 0 || event.pointerType !== "mouse"
+      || (event.target instanceof Element && event.target.closest("[data-bridge-thumb-retry]"))) return;
     sessionRef.current = {
       pointerId: event.pointerId,
       start: { x: event.clientX, y: event.clientY },
+      startScroll: { x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop },
       current: { x: event.clientX, y: event.clientY },
       additive: bridgeMarqueeUsesAdditiveSelection(event),
       initialSelection: new Set(selectedIds),
@@ -146,7 +159,7 @@ export function useOliviaBridgeMarqueeSelection({
       const fileArea = event.currentTarget;
       fileArea.setPointerCapture(event.pointerId);
       fileArea.dataset.marqueeActive = "true";
-      session.cards = Array.from(fileArea.querySelectorAll<HTMLElement>("[data-bridge-photo-id]"))
+      if (!virtualLayoutRef.current) session.cards = Array.from(fileArea.querySelectorAll<HTMLElement>("[data-bridge-photo-id]"))
         .map((element) => {
           const bounds = element.getBoundingClientRect();
           return {
@@ -159,7 +172,7 @@ export function useOliviaBridgeMarqueeSelection({
     }
     event.preventDefault();
     schedulePaint();
-  }, [schedulePaint]);
+  }, [schedulePaint, virtualLayoutRef]);
 
   const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     end(event, true);

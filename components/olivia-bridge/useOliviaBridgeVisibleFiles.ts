@@ -30,6 +30,7 @@ import {
 type UseOliviaBridgeVisibleFilesOptions = {
   scan: BridgeFolderScan;
   jpgSortMode: BridgeJpgSortMode;
+  preserveScanOrder?: boolean;
   fileFilter: BridgeWorkspaceFileFilter;
   labelFilters: BridgeLabelFilters;
   filenameSearch: string;
@@ -48,6 +49,7 @@ type UseOliviaBridgeVisibleFilesOptions = {
 export function useOliviaBridgeVisibleFiles({
   scan,
   jpgSortMode,
+  preserveScanOrder,
   fileFilter,
   labelFilters,
   filenameSearch,
@@ -67,29 +69,37 @@ export function useOliviaBridgeVisibleFiles({
     [filenameSearch],
   );
   const hasLabelFilters = hasActiveBridgeLabelFilters(labelFilters);
-  const visibleJpgs = useMemo(() => sortBridgeJpgs(scan.jpgs.filter((photo) => {
-    const passesFileFilter = hasLabelFilters
-      ? matchesBridgeLabelFilters(photo.id, labelFilters, effectiveRatings, effectiveColorLabels)
-      : fileFilter === "raw" || fileFilter === "sidecar"
-        ? false
-        : fileFilter === "starred" || fileFilter === "colored" || fileFilter === "selected" || fileFilter === "unselected"
-          ? matchesBridgeSelectionView(photo.id, fileFilter, effectiveRatings, effectiveColorLabels)
-          : fileFilter === "excluded"
-            ? excludedIds.has(photo.id)
-            : true;
-    if (!passesFileFilter || !matchesBridgeFilenameSearch(photo.name, filenameSearchTokens)) return false;
-    const quality = qualityByBridgeId[photo.id];
-    if (qualityFilter === "eyes_closed" || qualityFilter === "face_too_dark" || qualityFilter === "motion_blur") {
-      if (!quality?.flags.includes(qualityFilter)) return false;
-    } else if (qualityFilter === "needs_review" && quality?.status !== "needs_review") return false;
-    else if (qualityFilter === "normal" && quality?.status !== "normal" && quality?.reviewStatus !== "confirmed_normal") return false;
-    return matchesCustomerSelectionComparison({
-      id: photo.id,
-      filter: comparisonFilter,
-      adminIds: selectedIds,
-      customerIds: customerSelectedIds,
+  const orderedJpgs = useMemo(
+    () => preserveScanOrder ? scan.jpgs : sortBridgeJpgs(scan.jpgs, jpgSortMode),
+    [jpgSortMode, preserveScanOrder, scan.jpgs],
+  );
+  const visibleJpgs = useMemo(() => {
+    if (!hasLabelFilters && (fileFilter === "all" || fileFilter === "jpg") && !filenameSearchTokens.length
+      && qualityFilter === "all" && comparisonFilter === "all") return orderedJpgs;
+    return orderedJpgs.filter((photo) => {
+      const passesFileFilter = hasLabelFilters
+        ? matchesBridgeLabelFilters(photo.id, labelFilters, effectiveRatings, effectiveColorLabels)
+        : fileFilter === "raw" || fileFilter === "sidecar"
+          ? false
+          : fileFilter === "starred" || fileFilter === "colored" || fileFilter === "selected" || fileFilter === "unselected"
+            ? matchesBridgeSelectionView(photo.id, fileFilter, effectiveRatings, effectiveColorLabels)
+            : fileFilter === "excluded"
+              ? excludedIds.has(photo.id)
+              : true;
+      if (!passesFileFilter || !matchesBridgeFilenameSearch(photo.name, filenameSearchTokens)) return false;
+      const quality = qualityByBridgeId[photo.id];
+      if (qualityFilter === "eyes_closed" || qualityFilter === "face_too_dark" || qualityFilter === "motion_blur") {
+        if (!quality?.flags.includes(qualityFilter)) return false;
+      } else if (qualityFilter === "needs_review" && quality?.status !== "needs_review") return false;
+      else if (qualityFilter === "normal" && quality?.status !== "normal" && quality?.reviewStatus !== "confirmed_normal") return false;
+      return matchesCustomerSelectionComparison({
+        id: photo.id,
+        filter: comparisonFilter,
+        adminIds: selectedIds,
+        customerIds: customerSelectedIds,
+      });
     });
-  }), jpgSortMode), [comparisonFilter, customerSelectedIds, effectiveColorLabels, effectiveRatings, excludedIds, fileFilter, filenameSearchTokens, hasLabelFilters, jpgSortMode, labelFilters, qualityByBridgeId, qualityFilter, scan.jpgs, selectedIds]);
+  }, [comparisonFilter, customerSelectedIds, effectiveColorLabels, effectiveRatings, excludedIds, fileFilter, filenameSearchTokens, hasLabelFilters, labelFilters, orderedJpgs, qualityByBridgeId, qualityFilter, selectedIds]);
 
   const visiblePhotoById = useMemo(
     () => new Map(visibleJpgs.map((photo) => [photo.id, photo] as const)),

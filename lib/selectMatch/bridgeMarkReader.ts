@@ -34,20 +34,27 @@ export function isFileSystemNotFoundError(error: unknown): boolean {
     : Boolean(error && typeof error === "object" && "name" in error && (error as { name?: unknown }).name === "NotFoundError");
 }
 
-export async function readBridgeMarkSidecar(
+export async function findBridgeMarkSidecar(
   directory: FileSystemDirectoryHandle,
   basename: string,
-): Promise<AdobeBridgeMark> {
+): Promise<File | null> {
   for (const extension of [".xmp", ".XMP"]) {
     try {
       const handle = await directory.getFileHandle(`${basename}${extension}`);
-      const file = await handle.getFile();
-      return readBridgeMarkFromXmpText(await file.text());
+      return await handle.getFile();
     } catch (error) {
       if (!isFileSystemNotFoundError(error)) throw error;
     }
   }
-  return { rating: null, colorLabel: null };
+  return null;
+}
+
+export async function readBridgeMarkSidecar(
+  directory: FileSystemDirectoryHandle,
+  basename: string,
+): Promise<AdobeBridgeMark> {
+  const file = await findBridgeMarkSidecar(directory, basename);
+  return file ? readBridgeMarkFromXmpText(await file.text()) : { rating: null, colorLabel: null };
 }
 
 export async function readRatingSidecar(
@@ -60,6 +67,27 @@ export async function readRatingSidecar(
 export async function readBridgeMarkEmbedded(file: File): Promise<AdobeBridgeMark> {
   const buffer = await file.slice(0, 1024 * 1024).arrayBuffer();
   return readBridgeMarkFromXmpText(new TextDecoder("utf-8", { fatal: false }).decode(buffer));
+}
+
+export async function readBridgeMarkFromJpegHeader(file: File): Promise<AdobeBridgeMark> {
+  const header = await file.slice(0, 128 * 1024).arrayBuffer();
+  const view = new DataView(header);
+  if (view.byteLength >= 4 && view.getUint16(0) === 0xffd8) {
+    for (let offset = 2; offset + 4 <= view.byteLength;) {
+      if (view.getUint8(offset) !== 0xff) break;
+      const marker = view.getUint8(offset + 1);
+      if (marker === 0xff) { offset += 1; continue; }
+      if (marker === 0xda || marker === 0xd9) {
+        // JPEG metadata precedes the first scan. Compressed pixels are not XMP.
+        return readBridgeMarkFromXmpText(new TextDecoder().decode(new Uint8Array(header, 0, offset)));
+      }
+      const length = view.getUint16(offset + 2);
+      if (length < 2) break;
+      offset += 2 + length;
+    }
+  }
+  if (file.size <= header.byteLength) return readBridgeMarkFromXmpText(new TextDecoder().decode(header));
+  return readBridgeMarkEmbedded(file);
 }
 
 export async function readRatingEmbedded(file: File): Promise<number | null> {

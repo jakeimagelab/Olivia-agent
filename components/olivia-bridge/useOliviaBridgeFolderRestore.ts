@@ -22,6 +22,7 @@ type ScanStatus = "idle" | "restoring" | "loading" | "ready" | "error";
 
 type UseOliviaBridgeFolderRestoreOptions = {
   remoteFolderQuery: string | null;
+  getFolderLoadGeneration: () => number;
   restoreTrail: BridgeFolderTrailItem[];
   setRestoreTrail: Dispatch<SetStateAction<BridgeFolderTrailItem[]>>;
   setRestoreMessage: Dispatch<SetStateAction<string>>;
@@ -33,6 +34,7 @@ type UseOliviaBridgeFolderRestoreOptions = {
 
 export function useOliviaBridgeFolderRestore({
   remoteFolderQuery,
+  getFolderLoadGeneration,
   restoreTrail,
   setRestoreTrail,
   setRestoreMessage,
@@ -63,18 +65,19 @@ export function useOliviaBridgeFolderRestore({
   }, [loadRemoteDirectory, remoteFolderQuery, setExecutionMode]);
 
   useEffect(() => {
-    if (restoreAttemptedRef.current) return;
-    restoreAttemptedRef.current = true;
+    if (restoreAttemptedRef.current || getFolderLoadGeneration()) return;
     let disposed = false;
 
     void readBridgeFolderTrail().then(async (trail) => {
-      if (disposed) return;
+      if (disposed || getFolderLoadGeneration()) return;
       if (!trail?.length) {
+        restoreAttemptedRef.current = true;
         setScanStatus("idle");
         return;
       }
-      const permission = await queryBridgeFolderTrailPermission(trail);
-      if (disposed) return;
+      const permission = await queryBridgeFolderTrailPermission(trail, "read");
+      if (disposed || getFolderLoadGeneration()) return;
+      restoreAttemptedRef.current = true;
       if (permission === "granted") {
         await loadDirectory(trail.at(-1)!.handle, trail);
         return;
@@ -85,21 +88,25 @@ export function useOliviaBridgeFolderRestore({
         : `${trail.at(-1)?.name ?? "지난 폴더"} 접근 권한을 다시 확인해 주세요.`);
       setScanStatus("idle");
     }).catch(async (error) => {
+      if (disposed || getFolderLoadGeneration()) return;
+      restoreAttemptedRef.current = true;
       console.error("[olivia-bridge] Failed to restore the last folder", error);
       await clearBridgeFolderTrail().catch(() => undefined);
-      if (disposed) return;
+      if (disposed || getFolderLoadGeneration()) return;
       setRestoreMessage("지난 폴더를 다시 열지 못했습니다. 새 폴더를 선택해 주세요.");
       setScanStatus("idle");
     });
 
     return () => { disposed = true; };
-  }, [loadDirectory, setRestoreMessage, setRestoreTrail, setScanStatus]);
+  }, [getFolderLoadGeneration, loadDirectory, setRestoreMessage, setRestoreTrail, setScanStatus]);
 
   return useCallback(async () => {
     if (!restoreTrail.length) return;
+    const generation = getFolderLoadGeneration();
     setRestoreMessage("");
     try {
-      const permission = await requestBridgeFolderTrailPermission(restoreTrail);
+      const permission = await requestBridgeFolderTrailPermission(restoreTrail, "read");
+      if (getFolderLoadGeneration() !== generation) return;
       if (permission !== "granted") {
         setRestoreMessage("지난 폴더의 접근 권한을 허용하지 않았습니다. 다른 폴더를 선택할 수 있습니다.");
         return;
@@ -109,5 +116,5 @@ export function useOliviaBridgeFolderRestore({
       console.error("[olivia-bridge] Failed to request the last folder permission", error);
       setRestoreMessage("지난 폴더를 다시 열지 못했습니다. 다른 폴더를 선택해 주세요.");
     }
-  }, [loadDirectory, restoreTrail, setRestoreMessage]);
+  }, [getFolderLoadGeneration, loadDirectory, restoreTrail, setRestoreMessage]);
 }

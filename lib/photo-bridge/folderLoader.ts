@@ -1,6 +1,7 @@
 import {
   scanBridgeFolder,
   type BridgeFolderScan,
+  type BridgeFolderScanOptions,
 } from "@/lib/photo-bridge/bridgeFiles";
 import {
   bridgeFolderMarksByName,
@@ -23,7 +24,7 @@ type StorageReader = Pick<Storage, "getItem">;
 type BridgeFolderScanner = (
   directory: FileSystemDirectoryHandle,
   folderPath: string,
-  options: { includeNestedJpgs: boolean; maxDepth: number },
+  options: BridgeFolderScanOptions,
 ) => Promise<BridgeFolderScan>;
 
 type RemoteThumbnailLoader = (
@@ -43,12 +44,14 @@ export async function loadLocalBridgeFolderSnapshot({
   includeNestedJpgs,
   storage,
   scanFolder = scanBridgeFolder,
+  localOptions,
 }: {
   directory: FileSystemDirectoryHandle;
   trail: readonly BridgeFolderTrailItem[];
   includeNestedJpgs: boolean;
   storage: StorageReader;
   scanFolder?: BridgeFolderScanner;
+  localOptions?: BridgeFolderScanOptions;
 }) {
   const folderPath = trail.map((item) => item.name).join(" / ");
   const selectionSourceKey = trail.map((item) => item.name).join("/");
@@ -58,10 +61,12 @@ export async function loadLocalBridgeFolderSnapshot({
     trail,
     folderPath,
     scanFolder,
+    options: localOptions,
   });
   const scan = cameraScopeScan ?? await scanFolder(directory, folderPath, {
     includeNestedJpgs,
     maxDepth: 5,
+    ...localOptions,
   });
   const marks = readBridgeFolderMarks(storage, folderPath);
 

@@ -2,6 +2,7 @@
 
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   CircleAlert,
   FolderOpen,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import type { RefObject } from "react";
 
+import type { BridgeRecentFoldersControl } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
 import type { BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
 import styles from "./OliviaBridgeWorkspace.module.css";
@@ -32,6 +34,36 @@ type AdobeMarkStatus = {
   firstError?: string | null;
 };
 
+const openedAtFormat = new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function BridgeRecentFolders({ folders }: { folders: BridgeRecentFoldersControl }) {
+  return <div className={styles.recentFolderControl} onBlur={(event) => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) folders.close();
+  }} onKeyDown={(event) => {
+    if (event.key !== "Escape" || !folders.open) return;
+    event.stopPropagation();
+    folders.close();
+    event.currentTarget.querySelector("button")?.focus();
+  }}>
+    <button type="button" className={`${styles.folderPickerButton} ${styles.recentFolderButton}`} aria-expanded={folders.open} onClick={folders.toggle}>최근 <ChevronDown size={13} /></button>
+    {folders.open ? <div className={styles.pathPopover} aria-label="최근에 연 폴더">
+      {folders.loading && !folders.recents.length ? <span role="status">최근 폴더를 읽는 중…</span> : null}
+      {folders.error ? <div className={styles.pathIssue}><span>{folders.error}</span><button type="button" onClick={() => void folders.retry()}>다시 시도</button></div> : null}
+      {!folders.loading && !folders.error && !folders.recents.length ? <span>최근에 연 폴더가 없습니다.</span> : null}
+      {folders.recents.map((entry) => {
+        const trail = entry.trail.map(({ name }) => name);
+        const unavailable = folders.unavailable.has(entry.id);
+        return <div key={entry.id} className={styles.recentFolderRow} data-unavailable={unavailable}>
+          <button type="button" disabled={unavailable} onClick={() => void folders.openRecent(entry)} title={trail.join(" / ")}>
+            <FolderOpen size={14} /><strong>{trail.at(-1)}</strong><time dateTime={new Date(entry.openedAt).toISOString()}>{openedAtFormat.format(entry.openedAt)}</time>
+          </button>
+          {unavailable ? <button type="button" onClick={() => folders.refind(entry.id)}>다시 찾기</button> : null}
+        </div>;
+      })}
+    </div> : null}
+  </div>;
+}
+
 export function OliviaBridgeTopBars({
   hasActiveFolder,
   sceneStatus,
@@ -40,6 +72,11 @@ export function OliviaBridgeTopBars({
   onOpenOlivia,
   folderSourceOpen,
   onOpenFolderSource,
+  recentFolders,
+  localStatus,
+  onRetryLocalLoad,
+  dropMessage,
+  toolFailure,
   selectionSource,
   onSelectionSourceChange,
   adobeSelectionLoading,
@@ -66,6 +103,20 @@ export function OliviaBridgeTopBars({
   onOpenOlivia: () => void;
   folderSourceOpen: boolean;
   onOpenFolderSource: () => void;
+  recentFolders: BridgeRecentFoldersControl;
+  localStatus?: {
+    id: string;
+    reading: boolean;
+    verifying: boolean;
+    failed: boolean;
+    total: number;
+    droppedLabel?: string;
+    unreadableFolders: readonly string[];
+    unreadableFiles: readonly string[];
+  };
+  onRetryLocalLoad: () => void;
+  dropMessage: string;
+  toolFailure?: { reason: string; retry: () => void };
   selectionSource: BridgeSelectionSource;
   onSelectionSourceChange: (source: BridgeSelectionSource) => void;
   adobeSelectionLoading: boolean;
@@ -120,6 +171,7 @@ export function OliviaBridgeTopBars({
         >
           <FolderOpen size={17} /> {hasActiveFolder ? "폴더 바꾸기" : "폴더 선택"}
         </button>
+        <BridgeRecentFolders folders={recentFolders} />
         <div className={styles.selectionSourceControl} role="group" aria-label="셀렉 기준">
           <span>셀렉 기준</span>
           {(["olivia", "adobe", "both"] as const).map((source) => (
@@ -134,16 +186,16 @@ export function OliviaBridgeTopBars({
             </button>
           ))}
         </div>
-        {selectionSource !== "olivia" ? (
+        {selectionSource !== "olivia" || (localStatus && adobeMarkStatus.failed) ? (
           <div
             className={styles.adobeMarkStatus}
             title={adobeMarkStatus.failedFileNames.length ? `실패: ${adobeMarkStatus.failedFileNames.join(", ")}${adobeMarkStatus.firstError ? ` · ${adobeMarkStatus.firstError}` : ""}` : undefined}
           >
-            <span>{adobeSelectionLoading
-              ? `어도비 별점 읽는 중… ${(adobeMarkStatus.read + adobeMarkStatus.failed).toLocaleString("ko-KR")}/${adobeMarkStatus.total.toLocaleString("ko-KR")}`
+            <span>{adobeSelectionLoading || (localStatus?.reading && !localStatus.verifying)
+              ? `${localStatus ? "별점 확인" : "어도비 별점 읽는 중…"} ${(adobeMarkStatus.read + adobeMarkStatus.failed).toLocaleString("ko-KR")}/${(adobeMarkStatus.total || localStatus?.total || 0).toLocaleString("ko-KR")}`
               : `어도비 별점 ${adobeMarkStatus.rated.toLocaleString("ko-KR")}장 · 컬러 ${adobeMarkStatus.colored.toLocaleString("ko-KR")}장`}</span>
             {adobeMarkStatus.failed ? <b>실패 {adobeMarkStatus.failed.toLocaleString("ko-KR")}장</b> : null}
-            <button type="button" disabled={adobeSelectionLoading} onClick={onRefreshAdobeMarks}>다시 읽기</button>
+            <button type="button" disabled={adobeSelectionLoading || localStatus?.reading} onClick={onRefreshAdobeMarks}>{localStatus && adobeMarkStatus.failed ? "다시 시도" : "다시 읽기"}</button>
           </div>
         ) : null}
         <div className={styles.breadcrumbs} aria-label="현재 폴더 경로">
@@ -152,7 +204,7 @@ export function OliviaBridgeTopBars({
               {index ? <ChevronRight size={12} /> : null}
               <button type="button" onClick={() => onOpenBreadcrumb(index)}>{item.name}</button>
             </span>
-          )) : <span>작업할 촬영 폴더를 선택해 주세요.</span>}
+          )) : <span>{localStatus?.droppedLabel ?? "작업할 촬영 폴더를 선택해 주세요."}</span>}
         </div>
         <label className={styles.nestedJpgPathToggle}>
           <input
@@ -163,7 +215,24 @@ export function OliviaBridgeTopBars({
           />
           <span>하위 폴더 JPG 포함</span>
         </label>
-        <span className={styles.fileCountSummary}>보이는 중 {visibleCount.toLocaleString("ko-KR")} · 전체 {totalCount.toLocaleString("ko-KR")}장</span>
+        {localStatus ? <span className={`${styles.fileCountSummary} ${styles.localFileCount}`} role="status">
+          {localStatus.failed ? "읽기 실패" : localStatus.verifying
+            ? `확인 중 · 전체 ${localStatus.total.toLocaleString("ko-KR")}장`
+            : localStatus.reading ? `읽는 중 ${localStatus.total.toLocaleString("ko-KR")}장…`
+              : `전체 ${localStatus.total.toLocaleString("ko-KR")}장`}
+        </span> : <span className={styles.fileCountSummary}>보이는 중 {visibleCount.toLocaleString("ko-KR")} · 전체 {totalCount.toLocaleString("ko-KR")}장</span>}
+        {localStatus && (localStatus.unreadableFolders.length > 0 || localStatus.unreadableFiles.length > 0) ? (
+          <details key={localStatus.id} className={styles.pathIssues}>
+            <summary>{[
+              localStatus.unreadableFolders.length ? `읽지 못한 폴더 ${localStatus.unreadableFolders.length.toLocaleString("ko-KR")}` : "",
+              localStatus.unreadableFiles.length ? `읽지 못한 파일 ${localStatus.unreadableFiles.length.toLocaleString("ko-KR")}` : "",
+            ].filter(Boolean).join(" · ")}</summary>
+            <div className={styles.pathPopover}>
+              <ul>{[...localStatus.unreadableFolders, ...localStatus.unreadableFiles].map((path) => <li key={path}>{path}</li>)}</ul>
+              <button type="button" onClick={onRetryLocalLoad}>다시 시도</button>
+            </div>
+          </details>
+        ) : null}
         <button
           ref={compactFilterButtonRef}
           type="button"
@@ -176,6 +245,8 @@ export function OliviaBridgeTopBars({
         </button>
         <button type="button" className={styles.compactInspectorEntry} onClick={onOpenSelection}><Check size={14} /> 선택한 파일</button>
         {topNotice ? <span className={styles.topNotice} role="status">{topNotice}</span> : null}
+        {dropMessage ? <div className={styles.dropNotice} role="status"><span>{dropMessage}</span><button type="button" onClick={() => recentFolders.refind()}>폴더 열기</button></div> : null}
+        {!dropMessage && toolFailure ? <div className={styles.dropNotice} role="status"><span>{toolFailure.reason}</span><button type="button" onClick={toolFailure.retry}>다시 시도</button></div> : null}
       </div>
     </>
   );

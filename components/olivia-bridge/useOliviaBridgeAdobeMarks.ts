@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
+import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
+import { saveBridgeLocalFolderSnapshot, type CachedBridgeMarks } from "@/lib/photo-bridge/recentFolder";
+import { collectLocalBridgeMarks, type BridgeLocalMarkPriority } from "@/lib/selectMatch/bridgeMarkCollector";
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import {
   projectAdobeBridgeMarks,
@@ -11,7 +14,7 @@ import { loadRemoteBridgeRatings } from "@/lib/photo-bridge/remoteRatings";
 import type { BridgeColorLabels } from "@/lib/photo-bridge/labels";
 import type { BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
-import { collectAdobeBridgeMarks, type AdobeBridgeMark } from "@/lib/selectMatch/bridgeRating";
+import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeRating";
 
 export type OliviaBridgeAdobeMarkStatus = {
   read: number;
@@ -34,9 +37,10 @@ const EMPTY_ADOBE_MARK_STATUS: OliviaBridgeAdobeMarkStatus = {
 };
 
 type UseOliviaBridgeAdobeMarksOptions = {
-  activeFolder: FileSystemDirectoryHandle | null;
+  localView: BridgeLocalFolderView | null;
+  visibleMarkIds: RefObject<readonly string[]>;
   remoteFolder: RemoteNasSelection | null;
-  scan: Pick<BridgeFolderScan, "jpgs" | "raws">;
+  scan: BridgeFolderScan;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
   selectionSource: BridgeSelectionSource;
   selectionSourceRef: RefObject<BridgeSelectionSource>;
@@ -45,8 +49,11 @@ type UseOliviaBridgeAdobeMarksOptions = {
   publishRatingsForSource: (source: BridgeSelectionSource, adobeRatings: Record<string, number>) => void;
 };
 
+type LocalMarkTask = { controller: AbortController; priority: BridgeLocalMarkPriority };
+
 export function useOliviaBridgeAdobeMarks({
-  activeFolder,
+  localView,
+  visibleMarkIds,
   remoteFolder,
   scan,
   scanStatus,
@@ -61,10 +68,22 @@ export function useOliviaBridgeAdobeMarks({
   const [adobeColorLabels, setAdobeColorLabels] = useState<BridgeColorLabels>({});
   const [rawAdobeMarks, setRawAdobeMarks] = useState<Record<string, AdobeBridgeMark>>({});
   const [adobeSelectionLoading, setAdobeSelectionLoading] = useState(false);
+  const [localMarkCompletedId, setLocalMarkCompletedId] = useState<string>();
+  const markTask = useRef<LocalMarkTask | null>(null);
+  const previewTask = useRef<AbortController | null>(null);
+  const urgentMarks = useRef(false);
+  const lastLocalMarks = useRef<{ id: string; marks: CachedBridgeMarks } | null>(null);
   const [adobeMarkStatus, setAdobeMarkStatus] = useState<OliviaBridgeAdobeMarkStatus>(EMPTY_ADOBE_MARK_STATUS);
 
   const resetAdobeMarks = useCallback(() => {
     generationRef.current += 1;
+    markTask.current?.controller.abort();
+    markTask.current = null;
+    previewTask.current?.abort();
+    previewTask.current = null;
+    lastLocalMarks.current = null;
+    urgentMarks.current = false;
+    setLocalMarkCompletedId(undefined);
     setAdobeRatings({});
     setAdobeColorLabels({});
     setRawAdobeMarks({});
@@ -84,83 +103,38 @@ export function useOliviaBridgeAdobeMarks({
     commitSelectedIds(manualSelectedIdsRef.current, projection.selectedIds);
   }, [commitSelectedIds, manualSelectedIdsRef, publishRatingsForSource, selectionSourceRef]);
 
-  const syncAdobeBridgeSelection = useCallback(async (signal?: AbortSignal) => {
+  const syncRemoteMarks = useCallback(async (signal?: AbortSignal) => {
     const generation = ++generationRef.current;
     if (selectionSourceRef.current === "olivia") {
       setAdobeSelectionLoading(false);
       return;
     }
 
-    if ((!scan.jpgs.length && !scan.raws.length) || (!activeFolder && !remoteFolder)) {
+    if ((!scan.jpgs.length && !scan.raws.length) || !remoteFolder) {
       resetAdobeMarks();
       commitSelectedIds(manualSelectedIdsRef.current, new Set());
       return;
     }
 
     setAdobeSelectionLoading(true);
-
-    if (!activeFolder && remoteFolder) {
-      try {
-        const remote = await loadRemoteBridgeRatings(remoteFolder.path, { signal });
-        if (signal?.aborted || generation !== generationRef.current) return;
-        const byKey = new Map(remote.ratings.map((item) => [item.key, item]));
-        const projected = projectAdobeBridgeMarks(scan.jpgs, scan.raws, byKey);
-        applyProjection(projected, {
-          read: remote.scanned,
-          total: remote.scanned,
-          rated: remote.ratings.filter((mark) => mark.rating !== null).length,
-          colored: remote.ratings.filter((mark) => mark.colorLabel !== null).length,
-          failed: 0,
-          failedFileNames: [],
-          firstError: null,
-        });
-      } catch (error) {
-        if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
-        console.error("[olivia-bridge] Failed to sync remote Adobe Bridge ratings", error);
-        setAdobeMarkStatus((current) => ({
-          ...current,
-          failed: Math.max(1, current.failed),
-          firstError: error instanceof Error ? error.message : String(error),
-        }));
-      } finally {
-        if (generation === generationRef.current) setAdobeSelectionLoading(false);
-      }
-      return;
-    }
-
     try {
-      const localPhotos = [...scan.jpgs, ...scan.raws]
-        .filter((photo) => Boolean(photo.handle || ("file" in photo && photo.file)))
-        .map((photo) => ({
-          name: photo.name,
-          sourceName: photo.sourceName,
-          file: ("file" in photo ? photo.file : undefined) as File | undefined,
-          handle: photo.handle,
-          parentHandle: photo.parentHandle,
-          relativeDirectory: photo.relativeDirectory,
-        }));
-      setAdobeMarkStatus({ ...EMPTY_ADOBE_MARK_STATUS, total: localPhotos.length });
-      const found = await collectAdobeBridgeMarks(activeFolder!, localPhotos, {
-        signal,
-        onProgress: (progress) => {
-          if (generation !== generationRef.current) return;
-          setAdobeMarkStatus((current) => ({ ...current, ...progress }));
-        },
-      });
+      const remote = await loadRemoteBridgeRatings(remoteFolder.path, { signal });
       if (signal?.aborted || generation !== generationRef.current) return;
-      const projected = projectAdobeBridgeMarks(scan.jpgs, scan.raws, found.marks);
+      const byKey = new Map(remote.ratings.map((item) => [item.key, item]));
+      const projected = projectAdobeBridgeMarks(scan.jpgs, scan.raws, byKey);
       applyProjection(projected, {
-        read: found.read,
-        total: found.total,
-        rated: found.rated,
-        colored: found.colored,
-        failed: found.failed,
-        failedFileNames: found.failedFileNames,
-        firstError: found.firstError,
+        read: remote.scanned,
+        total: remote.scanned,
+        rated: remote.ratings.filter((mark) => mark.rating !== null).length,
+        colored: remote.ratings.filter((mark) => mark.colorLabel !== null).length,
+        failed: 0,
+        failedFileNames: [],
+        firstError: null,
       });
     } catch (error) {
-      if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
-      console.error("[olivia-bridge] Failed to sync Adobe Bridge ratings", error);
+      if (signal?.aborted || generation !== generationRef.current
+        || (error instanceof DOMException && error.name === "AbortError")) return;
+      console.error("[olivia-bridge] Failed to sync remote Adobe Bridge ratings", error);
       setAdobeMarkStatus((current) => ({
         ...current,
         failed: Math.max(1, current.failed),
@@ -169,21 +143,157 @@ export function useOliviaBridgeAdobeMarks({
     } finally {
       if (generation === generationRef.current) setAdobeSelectionLoading(false);
     }
-  }, [activeFolder, applyProjection, commitSelectedIds, manualSelectedIdsRef, remoteFolder, resetAdobeMarks, scan.jpgs, scan.raws, selectionSourceRef]);
+  }, [applyProjection, commitSelectedIds, manualSelectedIdsRef, remoteFolder, resetAdobeMarks, scan.jpgs, scan.raws, selectionSourceRef]);
+
+  const projectLocal = useCallback((marks: CachedBridgeMarks) => projectAdobeBridgeMarks(
+    scan.jpgs, scan.raws, new Map(Object.entries(marks).map(([id, entry]) => [id, entry.mark])), "id",
+  ), [scan.jpgs, scan.raws]);
+  const projectionRef = useRef(applyProjection);
+  useEffect(() => { projectionRef.current = applyProjection; }, [applyProjection]);
+
+  const syncLocalMarks = useCallback(async (refresh = false) => {
+    if (!localView || scanStatus !== "ready" || markTask.current) return;
+    previewTask.current?.abort();
+    previewTask.current = null;
+    const task: LocalMarkTask = { controller: new AbortController(), priority: { urgent: urgentMarks.current || refresh } };
+    markTask.current = task;
+    const { signal } = task.controller;
+    const persisted = lastLocalMarks.current?.id === localView.id ? lastLocalMarks.current.marks : localView.marks;
+    const { directory, cacheIdentity } = localView;
+    const save = (marks: CachedBridgeMarks) => {
+      if (!directory || !cacheIdentity) return;
+      void saveBridgeLocalFolderSnapshot({
+        id: cacheIdentity, directory, directoryName: directory.name.normalize("NFC"),
+        nestedJpgs: localView.nestedJpgs, openedAt: localView.openedAt,
+        scan, marks: { ...marks },
+      }).catch((error) => console.warn("[olivia-bridge] Failed to save Adobe marks", error));
+    };
+    setLocalMarkCompletedId(undefined);
+    setAdobeSelectionLoading(true);
+    try {
+      let lastRead = Object.keys(persisted).length;
+      let savedPartially = false;
+      const found = await collectLocalBridgeMarks([...scan.jpgs, ...scan.raws], {
+        cached: persisted,
+        refresh,
+        signal,
+        priority: task.priority,
+        visibleIds: () => visibleMarkIds.current,
+        onProgress: (partial, status) => {
+          if (signal.aborted) return;
+          projectionRef.current(projectLocal(partial), status);
+          if (status.read > lastRead && status.read < status.total && (!savedPartially || status.read - lastRead >= 800)) {
+            lastRead = status.read;
+            savedPartially = true;
+            save(partial);
+          }
+        },
+      });
+      if (signal.aborted) return;
+      lastLocalMarks.current = { id: localView.id, marks: found.marks };
+      save(found.marks);
+      if (!found.status.failed) setLocalMarkCompletedId(localView.id);
+      localView.diagnostics.marksComplete();
+    } catch (error) {
+      if (signal.aborted) return;
+      setAdobeMarkStatus((status) => ({
+        ...status, failed: Math.max(status.failed, 1), firstError: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      if (markTask.current === task) {
+        markTask.current = null;
+        setAdobeSelectionLoading(false);
+      }
+    }
+  }, [localView, projectLocal, scan, scanStatus, visibleMarkIds]);
+
+  const prioritizeLocalMarks = useCallback(() => {
+    urgentMarks.current = true;
+    if (markTask.current) {
+      markTask.current.priority.urgent = true;
+      markTask.current.priority.wake?.();
+    }
+  }, []);
+
+  const syncAdobeBridgeSelection = useCallback(async () => {
+    if (localView) {
+      prioritizeLocalMarks();
+      await syncLocalMarks(true);
+    } else await syncRemoteMarks();
+  }, [localView, prioritizeLocalMarks, syncLocalMarks, syncRemoteMarks]);
 
   useEffect(() => {
-    if (scanStatus !== "ready" || selectionSource === "olivia") return;
+    if (!localView || !localView.verifying || scanStatus !== "loading") return;
+    const projection = projectLocal(localView.marks);
+    projectionRef.current(projection, {
+      ...EMPTY_ADOBE_MARK_STATUS, read: Object.keys(localView.marks).length, total: scan.jpgs.length + scan.raws.length,
+      rated: Object.keys(projection.ratings).length, colored: Object.keys(projection.colorLabels).length,
+    });
+  }, [localView, projectLocal, scan.jpgs.length, scan.raws.length, scanStatus]);
+
+  useEffect(() => {
+    if (!localView || localView.verifying || scanStatus !== "loading" || selectionSource === "olivia" || previewTask.current) return;
+    const cached = lastLocalMarks.current?.id === localView.id ? lastLocalMarks.current.marks : {};
+    const visible = new Set(visibleMarkIds.current);
+    const photos = scan.jpgs.filter((photo) => visible.has(photo.id) && !cached[photo.id]);
+    if (!photos.length) return;
+
     const controller = new AbortController();
-    void syncAdobeBridgeSelection(controller.signal);
-    return () => controller.abort();
-  }, [scanStatus, selectionSource, syncAdobeBridgeSelection]);
+    previewTask.current = controller;
+    void collectLocalBridgeMarks(photos, {
+      cached: {},
+      refresh: false,
+      signal: controller.signal,
+      priority: { urgent: true },
+      visibleIds: () => visibleMarkIds.current,
+      onProgress: () => undefined,
+    }).then(({ marks, status }) => {
+      if (controller.signal.aborted) return;
+      const merged = { ...cached, ...marks };
+      lastLocalMarks.current = { id: localView.id, marks: merged };
+      const projection = projectLocal(merged);
+      projectionRef.current(projection, {
+        ...status,
+        total: scan.jpgs.length + scan.raws.length,
+        read: Object.keys(merged).length,
+        rated: Object.keys(projection.ratings).length,
+        colored: Object.keys(projection.colorLabels).length,
+      });
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) console.warn("[olivia-bridge] Failed to read visible Adobe marks", error);
+    }).finally(() => {
+      if (previewTask.current === controller) previewTask.current = null;
+    });
+  }, [localView, projectLocal, scan.jpgs, scan.raws.length, scanStatus, selectionSource, visibleMarkIds]);
 
   useEffect(() => {
-    if (scanStatus !== "ready" || selectionSource === "olivia") return;
-    const refresh = () => { void syncAdobeBridgeSelection(); };
+    if (!localView || scanStatus !== "ready") return;
+    void syncLocalMarks();
+    // Read a folder's snapshot once. Sorting/grouping the same files does not restart those reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localView?.id, scanStatus]);
+
+  useEffect(() => {
+    if (scanStatus !== "ready" || (!localView && selectionSource === "olivia")) return;
+    const refresh = () => {
+      if (localView) void syncLocalMarks(true);
+      else void syncRemoteMarks();
+    };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [scanStatus, selectionSource, syncAdobeBridgeSelection]);
+  }, [localView, scanStatus, selectionSource, syncLocalMarks, syncRemoteMarks]);
+
+  useEffect(() => {
+    if (localView || scanStatus !== "ready" || selectionSource === "olivia") return;
+    const controller = new AbortController();
+    void syncRemoteMarks(controller.signal);
+    return () => controller.abort();
+  }, [localView, scanStatus, selectionSource, syncRemoteMarks]);
+
+  useEffect(() => () => {
+    markTask.current?.controller.abort();
+    previewTask.current?.abort();
+  }, []);
 
   return {
     adobeRatings,
@@ -193,5 +303,7 @@ export function useOliviaBridgeAdobeMarks({
     adobeMarkStatus,
     resetAdobeMarks,
     syncAdobeBridgeSelection,
+    prioritizeLocalMarks,
+    localMarksReady: Boolean(localView && localView.id === localMarkCompletedId && scanStatus === "ready"),
   };
 }

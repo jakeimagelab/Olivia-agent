@@ -1,3 +1,6 @@
+import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
+import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeMarkTypes";
+
 export type BridgeFolderTrailItem = {
   name: string;
   handle: FileSystemDirectoryHandle;
@@ -11,32 +14,76 @@ export type BridgeRawFolderCandidate = BridgeFolderTrailItem & {
 export type BridgeFolderPermission = "granted" | "prompt" | "denied";
 
 const DATABASE_NAME = "olivia-bridge";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = "workspace-state";
 const LAST_FOLDER_KEY = "last-folder-trail";
+const RECENT_FOLDERS_KEY = "recent-folders";
+const SNAPSHOT_STORE = "folder-snapshots";
+const SCROLL_KEY = "folder-scroll-positions";
+const SNAPSHOT_LIMIT = 30;
+
+export type BridgeRecentFolder = {
+  id: string;
+  trail: BridgeFolderTrailItem[];
+  openedAt: number;
+};
+
+export type CachedBridgeMark = { version: string; mark: AdobeBridgeMark };
+export type CachedBridgeMarks = Record<string, CachedBridgeMark>;
+
+export type BridgeLocalFolderSnapshot = {
+  id: string;
+  directory: FileSystemDirectoryHandle;
+  directoryName: string;
+  nestedJpgs: boolean;
+  openedAt: number;
+  scan: BridgeFolderScan;
+  marks: CachedBridgeMarks;
+};
 
 type PermissionHandle = FileSystemDirectoryHandle & {
-  queryPermission?: (options: { mode: "readwrite" }) => Promise<BridgeFolderPermission>;
-  requestPermission?: (options: { mode: "readwrite" }) => Promise<BridgeFolderPermission>;
+  queryPermission?: (options: { mode: "readwrite" | "read" }) => Promise<BridgeFolderPermission>;
+  requestPermission?: (options: { mode: "readwrite" | "read" }) => Promise<BridgeFolderPermission>;
 };
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    let blocked = false;
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) request.result.createObjectStore(STORE_NAME);
+      if (!request.result.objectStoreNames.contains(SNAPSHOT_STORE)) {
+        const store = request.result.createObjectStore(SNAPSHOT_STORE, { keyPath: "id" });
+        store.createIndex("directoryName", "directoryName");
+        store.createIndex("openedAt", "openedAt");
+      }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("최근 폴더 저장소가 다른 창에서 열려 있습니다."));
+    };
+    request.onsuccess = () => {
+      const database = request.result;
+      if (blocked) database.close();
+      else {
+        database.onversionchange = () => database.close();
+        resolve(database);
+      }
+    };
     request.onerror = () => reject(request.error ?? new Error("최근 Bridge 폴더 저장소를 열지 못했습니다."));
   });
 }
 
-async function transact<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function transact<T>(
+  mode: IDBTransactionMode,
+  action: (store: IDBObjectStore) => IDBRequest<T>,
+  storeName = STORE_NAME,
+): Promise<T> {
   const database = await openDatabase();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const transaction = database.transaction(STORE_NAME, mode);
-      const request = action(transaction.objectStore(STORE_NAME));
+      const transaction = database.transaction(storeName, mode);
+      const request = action(transaction.objectStore(storeName));
       let result: T;
       request.onsuccess = () => { result = request.result; };
       request.onerror = () => reject(request.error ?? new Error("최근 Bridge 폴더를 처리하지 못했습니다."));
@@ -118,6 +165,7 @@ export async function bridgeRawMatchCandidatesFromJpgFolder(
 export async function saveBridgeFolderTrail(trail: readonly BridgeFolderTrailItem[]): Promise<void> {
   if (!trail.length) return;
   await transact("readwrite", (store) => store.put(trail.map((item) => ({ name: item.name, handle: item.handle })), LAST_FOLDER_KEY));
+  await rememberBridgeRecentFolders([trail]);
 }
 
 export async function readBridgeFolderTrail(): Promise<BridgeFolderTrailItem[] | null> {
@@ -129,24 +177,141 @@ export async function clearBridgeFolderTrail(): Promise<void> {
   await transact("readwrite", (store) => store.delete(LAST_FOLDER_KEY));
 }
 
-export async function queryBridgeFolderTrailPermission(trail: readonly BridgeFolderTrailItem[]): Promise<BridgeFolderPermission> {
+export async function queryBridgeFolderTrailPermission(trail: readonly BridgeFolderTrailItem[], mode: "read" | "readwrite" = "readwrite"): Promise<BridgeFolderPermission> {
   if (!trail.length) return "denied";
   let result: BridgeFolderPermission = "granted";
   for (const item of trail) {
     const handle = item.handle as PermissionHandle;
     if (typeof handle.queryPermission !== "function") return "prompt";
-    const permission = await handle.queryPermission({ mode: "readwrite" });
+    const permission = await handle.queryPermission({ mode });
     if (permission === "denied") return "denied";
     if (permission === "prompt") result = "prompt";
   }
   return result;
 }
 
-export async function requestBridgeFolderTrailPermission(trail: readonly BridgeFolderTrailItem[]): Promise<BridgeFolderPermission> {
+export async function requestBridgeFolderTrailPermission(trail: readonly BridgeFolderTrailItem[], mode: "read" | "readwrite" = "readwrite"): Promise<BridgeFolderPermission> {
   const root = trail[0]?.handle as PermissionHandle | undefined;
   if (!root) return "denied";
   if (typeof root.requestPermission !== "function") return "granted";
-  const permission = await root.requestPermission({ mode: "readwrite" });
+  const permission = await root.requestPermission({ mode });
   if (permission !== "granted") return permission;
-  return queryBridgeFolderTrailPermission(trail);
+  return queryBridgeFolderTrailPermission(trail, mode);
+}
+
+async function isSameFolder(left: FileSystemDirectoryHandle, right: FileSystemDirectoryHandle) {
+  if (left === right) return true;
+  if (left.name.normalize("NFC") !== right.name.normalize("NFC") || typeof left.isSameEntry !== "function") return false;
+  try {
+    return await left.isSameEntry(right);
+  } catch {
+    return false;
+  }
+}
+
+export async function readBridgeRecentFolders(): Promise<BridgeRecentFolder[]> {
+  const value = await transact<unknown>("readonly", (store) => store.get(RECENT_FOLDERS_KEY));
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is BridgeRecentFolder =>
+    Boolean(entry && typeof entry.id === "string" && Number.isFinite(entry.openedAt) && isFolderTrail(entry.trail)));
+}
+
+let recentFolderWrites = Promise.resolve();
+
+export function rememberBridgeRecentFolders(trails: ReadonlyArray<readonly BridgeFolderTrailItem[]>): Promise<void> {
+  const queued = recentFolderWrites.catch(() => undefined).then(async () => {
+    const entries = await readBridgeRecentFolders();
+    for (const trail of [...trails].reverse()) {
+      const directory = trail.at(-1)?.handle;
+      if (!directory) continue;
+      let matching: BridgeRecentFolder | undefined;
+      for (const [index, entry] of entries.entries()) {
+        const stored = entry.trail.at(-1)?.handle;
+        if (stored && await isSameFolder(stored, directory)) {
+          [matching] = entries.splice(index, 1);
+          break;
+        }
+      }
+      entries.unshift({
+        id: matching?.id ?? crypto.randomUUID(),
+        trail: [...trail],
+        openedAt: Date.now(),
+      });
+    }
+    await transact("readwrite", (store) => store.put(entries.slice(0, 10), RECENT_FOLDERS_KEY));
+  });
+  recentFolderWrites = queued;
+  return queued;
+}
+
+export async function readBridgeLocalFolderSnapshot(directory: FileSystemDirectoryHandle): Promise<BridgeLocalFolderSnapshot | null> {
+  const records = await transact<BridgeLocalFolderSnapshot[]>("readonly", (store) =>
+    store.index("directoryName").getAll(directory.name.normalize("NFC")), SNAPSHOT_STORE);
+  for (const record of records) {
+    if (await isSameFolder(record.directory, directory)) return record;
+  }
+  return null;
+}
+
+export async function saveBridgeLocalFolderSnapshot(record: BridgeLocalFolderSnapshot): Promise<void> {
+  const { scan } = record;
+  const jpgs = scan.jpgs.map((photo) => {
+    const stored = { ...photo };
+    delete stored.file;
+    delete stored.xmpFile;
+    return stored;
+  });
+  const stripXmpFiles = (photos: BridgeFolderScan["raws"]) => photos.map((photo) => {
+    const stored = { ...photo };
+    delete stored.xmpFile;
+    return stored;
+  });
+  const value = { ...record, scan: { ...scan, jpgs, raws: stripXmpFiles(scan.raws), sidecars: stripXmpFiles(scan.sidecars) } };
+  const database = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(SNAPSHOT_STORE, "readwrite");
+      const store = transaction.objectStore(SNAPSHOT_STORE);
+      store.put(value);
+      let index = 0;
+      const cursor = store.index("openedAt").openKeyCursor(null, "prev");
+      cursor.onsuccess = () => {
+        const entry = cursor.result;
+        if (!entry) return;
+        if (index++ >= SNAPSHOT_LIMIT) store.delete(entry.primaryKey);
+        entry.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("폴더 목록을 저장하지 못했습니다."));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function readBridgeScrollTop(id: string): Promise<number> {
+  const positions = await transact<Record<string, { y: number; at: number }> | undefined>(
+    "readonly", (store) => store.get(SCROLL_KEY),
+  );
+  return positions?.[id]?.y ?? 0;
+}
+
+export async function saveBridgeScrollTop(id: string, y: number) {
+  const database = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.get(SCROLL_KEY);
+      request.onsuccess = () => {
+        const positions: Record<string, { y: number; at: number }> = { ...request.result, [id]: { y, at: Date.now() } };
+        const recent = Object.entries(positions).sort((a, b) => b[1].at - a[1].at).slice(0, SNAPSHOT_LIMIT);
+        store.put(Object.fromEntries(recent), SCROLL_KEY);
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("스크롤 위치를 저장하지 못했습니다."));
+    });
+  } finally {
+    database.close();
+  }
 }

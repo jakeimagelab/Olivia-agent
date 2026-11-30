@@ -28,6 +28,10 @@ export type BridgeJpgFile = {
   parentHandle?: FileSystemDirectoryHandle;
   file?: File;
   thumbnailUrl?: string;
+  /** Stable identity of the local folder whose thumbnails can be reused. */
+  thumbnailFolderKey?: string;
+  /** null means the directory was checked and has no matching XMP. */
+  xmpFile?: File | null;
   size: number;
   lastModified: number;
   captureTimestamp?: number;
@@ -48,6 +52,9 @@ export type BridgeFolderScan = {
   ignoredCount: number;
   nestedJpgCount: number;
   unreadableFolderCount: number;
+  unreadableFolders?: string[];
+  unreadableFiles?: string[];
+  folderImageCounts?: Record<string, number>;
   classificationScope?: {
     outputDirectory: FileSystemDirectoryHandle;
     folderPath: string[];
@@ -58,6 +65,11 @@ export type BridgeFolderScan = {
 export type BridgeFolderScanOptions = {
   includeNestedJpgs?: boolean;
   maxDepth?: number;
+  directoryConcurrency?: number;
+  signal?: AbortSignal;
+  onBatch?: (scan: BridgeFolderScan) => void;
+  thumbnailFolderKey?: string;
+  trackSidecars?: boolean;
 };
 
 export type BridgeScene = {
@@ -109,13 +121,11 @@ export function partitionBridgeFileNames(names: readonly string[]) {
   return { jpg, raw, sidecar, other };
 }
 
-const naturalSort = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name, "ko", {
-  numeric: true,
-  sensitivity: "base",
-});
+const fileCollator = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
+const naturalSort = (left: { name: string }, right: { name: string }) => fileCollator.compare(left.name, right.name);
 
 const bridgeFileSort = (left: Pick<BridgeJpgFile, "relativePath">, right: Pick<BridgeJpgFile, "relativePath">) => (
-  left.relativePath.localeCompare(right.relativePath, "ko", { numeric: true, sensitivity: "base" })
+  fileCollator.compare(left.relativePath, right.relativePath)
 );
 
 export function sortBridgeJpgs(files: readonly BridgeJpgFile[], mode: BridgeJpgSortMode) {
@@ -164,48 +174,125 @@ export async function readBridgeCaptureMetadata(
   return output;
 }
 
+export async function readBridgePhotoFile(photo: BridgeJpgFile): Promise<File> {
+  if (photo.file) return photo.file;
+  if (photo.handle) return photo.handle.getFile();
+  throw new Error(`${photo.name} 원본 파일을 읽을 수 없습니다.`);
+}
+
+type BridgeFileEntry = {
+  name: string;
+  kind: Exclude<BridgeFileKind, "other">;
+  handle: FileSystemFileHandle;
+};
+
+function localBridgeFile(
+  entry: BridgeFileEntry,
+  file: File,
+  folderKey: string,
+  relativeDirectory: string,
+  parentHandle?: FileSystemDirectoryHandle,
+  thumbnailFolderKey?: string,
+): BridgeJpgFile {
+  const name = entry.name.normalize("NFC");
+  const relativePath = relativeDirectory ? `${relativeDirectory}/${name}` : name;
+  return {
+    id: `${folderKey.normalize("NFC")}:${relativePath}:${file.size}:${file.lastModified}`,
+    name,
+    relativeDirectory,
+    relativePath,
+    extension: extensionOf(name).toLocaleUpperCase("en-US"),
+    size: file.size,
+    lastModified: file.lastModified,
+    handle: entry.handle,
+    parentHandle,
+    thumbnailFolderKey,
+    ...(entry.kind === "jpg" ? { file } : {}),
+  };
+}
+
+function xmpKey(name: string) {
+  return name.replace(/\.[^.]+$/u, "").normalize("NFC").toLocaleLowerCase("en-US");
+}
+
+type LocalDirectory = {
+  handle: FileSystemDirectoryHandle;
+  relativeDirectory: string;
+  depth: number;
+};
+
 export async function scanBridgeFolder(
   directory: FileSystemDirectoryHandle,
   folderKey = directory.name,
   options: BridgeFolderScanOptions = {},
 ): Promise<BridgeFolderScan> {
-  const includeNestedJpgs = options.includeNestedJpgs === true;
   const maxDepth = Math.min(10, Math.max(1, Math.trunc(options.maxDepth ?? 5)));
+  const directoryConcurrency = Math.min(6, Math.max(1, options.directoryConcurrency ?? 6));
   const folders: FileSystemDirectoryHandle[] = [];
   const jpgs: BridgeJpgFile[] = [];
   const raws: BridgeRawFile[] = [];
   const sidecars: BridgeSidecarFile[] = [];
-  const fileHandles: Array<{
-    name: string;
-    kind: "jpg" | "raw" | "sidecar";
-    handle: FileSystemFileHandle;
-    parentHandle: FileSystemDirectoryHandle;
-    relativeDirectory: string;
-  }> = [];
+  const directories: LocalDirectory[] = [];
+  const unreadableFolders: string[] = [];
+  const unreadableFiles: string[] = [];
+  const folderImageCounts: Record<string, number> = Object.create(null);
   let ignoredCount = 0;
-  let unreadableFolderCount = 0;
+  let nestedJpgCount = 0;
+  let batchCount = 0;
+  let batchTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const collect = async (
-    target: FileSystemDirectoryHandle,
-    relativeDirectory: string,
-    depth: number,
-  ): Promise<void> => {
-    const iterable = target as FileSystemDirectoryHandle & {
+  const snapshot = (): BridgeFolderScan => ({
+    folders: [...folders],
+    jpgs: [...jpgs],
+    raws: [...raws],
+    sidecars: [...sidecars],
+    ignoredCount,
+    nestedJpgCount,
+    unreadableFolderCount: unreadableFolders.length,
+    ...(unreadableFolders.length ? { unreadableFolders: [...unreadableFolders] } : {}),
+    ...(unreadableFiles.length ? { unreadableFiles: [...unreadableFiles] } : {}),
+    ...(options.includeNestedJpgs ? { folderImageCounts: { ...folderImageCounts } } : {}),
+  });
+  const emitBatch = () => {
+    clearTimeout(batchTimer);
+    batchTimer = undefined;
+    batchCount = 0;
+    if (!options.signal?.aborted) options.onBatch?.(snapshot());
+  };
+  const queueBatch = () => {
+    if (!options.onBatch) return;
+    batchCount += 1;
+    if (batchCount >= 200) emitBatch();
+    else batchTimer ??= setTimeout(emitBatch, 150);
+  };
+
+  const visit = async ({ handle, relativeDirectory, depth }: LocalDirectory) => {
+    const entries: BridgeFileEntry[] = [];
+    const localSidecars = new Map<string, FileSystemFileHandle>();
+    const xmpReads = new Map<FileSystemFileHandle, Promise<File | undefined>>();
+    const topFolder = relativeDirectory.split("/", 1)[0];
+    const iterable = handle as FileSystemDirectoryHandle & {
       entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
     };
     try {
-      for await (const [name, handle] of iterable.entries()) {
+      for await (const [name, item] of iterable.entries()) {
+        options.signal?.throwIfAborted();
         if (isHiddenSystemFile(name)) {
           ignoredCount += 1;
           continue;
         }
-        if (handle.kind === "directory") {
-          if (depth === 0) folders.push(handle as FileSystemDirectoryHandle);
-          if (includeNestedJpgs && depth < maxDepth && !isDeliveredRoundFolder(name)) {
-            const nextDirectory = relativeDirectory
-              ? `${relativeDirectory}/${name.normalize("NFC")}`
-              : name.normalize("NFC");
-            await collect(handle as FileSystemDirectoryHandle, nextDirectory, depth + 1);
+        if (item.kind === "directory") {
+          const subfolder = item as FileSystemDirectoryHandle;
+          if (depth === 0) {
+            folders.push(subfolder);
+            folderImageCounts[name.normalize("NFC")] = 0;
+          }
+          if (options.includeNestedJpgs && depth < maxDepth && !isDeliveredRoundFolder(name)) {
+            directories.push({
+              handle: subfolder,
+              relativeDirectory: [relativeDirectory, name.normalize("NFC")].filter(Boolean).join("/"),
+              depth: depth + 1,
+            });
           }
           continue;
         }
@@ -214,63 +301,102 @@ export async function scanBridgeFolder(
           ignoredCount += 1;
           continue;
         }
-        // RAW와 사이드카는 현재 폴더만 표시한다. 재귀 탐색은 JPG 보기 전용이다.
-        if (depth > 0 && kind !== "jpg") continue;
-        fileHandles.push({
-          name,
-          kind,
-          handle: handle as FileSystemFileHandle,
-          parentHandle: target,
-          relativeDirectory,
-        });
+        if (topFolder && (kind === "jpg" || kind === "raw")) {
+          folderImageCounts[topFolder] = (folderImageCounts[topFolder] ?? 0) + 1;
+        }
+        const fileHandle = item as FileSystemFileHandle;
+        if (kind === "sidecar" && options.trackSidecars) localSidecars.set(xmpKey(name), fileHandle);
+        if (!depth || kind === "jpg") entries.push({ name, kind, handle: fileHandle });
       }
     } catch (error) {
-      if (depth === 0) throw error;
-      unreadableFolderCount += 1;
+      if (!depth || options.signal?.aborted) throw error;
+      unreadableFolders.push(relativeDirectory);
+      queueBatch();
     }
-  };
 
-  await collect(directory, "", 0);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(16, Math.max(1, fileHandles.length)) }, async () => {
-    while (true) {
-      const index = cursor++;
-      if (index >= fileHandles.length) return;
-      const { name, kind, handle, parentHandle, relativeDirectory } = fileHandles[index];
-      const file = await handle.getFile();
-      const normalizedName = name.normalize("NFC");
-      const normalizedDirectory = relativeDirectory.normalize("NFC");
-      const relativePath = normalizedDirectory ? `${normalizedDirectory}/${normalizedName}` : normalizedName;
-      const base = {
-        id: `${folderKey.normalize("NFC")}:${relativePath}:${file.size}:${file.lastModified}`,
-        name: normalizedName,
-        relativeDirectory: normalizedDirectory,
-        relativePath,
-        extension: extensionOf(name).toLocaleUpperCase("en-US"),
-        handle,
-        parentHandle,
-        size: file.size,
-        lastModified: file.lastModified,
-      };
-      if (kind === "jpg") jpgs.push({ ...base, file });
-      else if (kind === "raw") raws.push(base);
-      else sidecars.push(base);
+    for (let index = 0; index < entries.length; index += 8) {
+      options.signal?.throwIfAborted();
+      await Promise.all(entries.slice(index, index + 8).map(async (entry) => {
+        try {
+          const file = await entry.handle.getFile();
+          const photo = localBridgeFile(entry, file, folderKey, relativeDirectory, handle, options.thumbnailFolderKey);
+          if (options.trackSidecars && entry.kind !== "sidecar") {
+            const xmpHandle = localSidecars.get(xmpKey(entry.name));
+            if (!xmpHandle) photo.xmpFile = null;
+            else {
+              const xmpRead = xmpReads.get(xmpHandle) ?? xmpHandle.getFile().catch(() => undefined);
+              xmpReads.set(xmpHandle, xmpRead);
+              photo.xmpFile = await xmpRead;
+            }
+          }
+          if (options.signal?.aborted) return;
+          if (entry.kind === "jpg") {
+            jpgs.push(photo);
+            if (depth) nestedJpgCount += 1;
+          } else if (entry.kind === "raw") raws.push(photo);
+          else sidecars.push(photo);
+          queueBatch();
+        } catch {
+          if (options.signal?.aborted) return;
+          unreadableFiles.push([relativeDirectory, entry.name].filter(Boolean).join("/"));
+          queueBatch();
+        }
+      }));
     }
-  });
-  await Promise.all(workers);
-  folders.sort(naturalSort);
-  jpgs.sort(bridgeFileSort);
-  raws.sort(naturalSort);
-  sidecars.sort(naturalSort);
-  return {
-    folders,
-    jpgs,
-    raws,
-    sidecars,
-    ignoredCount,
-    nestedJpgCount: jpgs.reduce((count, entry) => count + (entry.relativeDirectory ? 1 : 0), 0),
-    unreadableFolderCount,
   };
+  try {
+    await visit({ handle: directory, relativeDirectory: "", depth: 0 });
+    options.signal?.throwIfAborted();
+    emitBatch();
+    let index = 0;
+    while (index < directories.length) {
+      options.signal?.throwIfAborted();
+      const batch = directories.slice(index, index + directoryConcurrency);
+      index += batch.length;
+      await Promise.all(batch.map(visit));
+    }
+    options.signal?.throwIfAborted();
+    folders.sort(naturalSort);
+    jpgs.sort(bridgeFileSort);
+    raws.sort(naturalSort);
+    sidecars.sort(naturalSort);
+    return snapshot();
+  } finally {
+    clearTimeout(batchTimer);
+  }
+}
+
+export async function scanDroppedBridgeFiles(
+  handles: readonly FileSystemFileHandle[],
+  folderKey: string,
+  signal: AbortSignal,
+): Promise<BridgeFolderScan> {
+  const result: BridgeFolderScan = {
+    folders: [], jpgs: [], raws: [], sidecars: [], ignoredCount: 0, nestedJpgCount: 0, unreadableFolderCount: 0,
+  };
+  const seen = new Set<string>();
+  for (const handle of handles) {
+    signal.throwIfAborted();
+    const kind = bridgeFileKind(handle.name);
+    if (kind === "other") {
+      result.ignoredCount += 1;
+      continue;
+    }
+    try {
+      const file = await handle.getFile();
+      const photo = localBridgeFile({ name: handle.name, handle, kind }, file, folderKey, "");
+      // Files from different folders can share a name and metadata in an untethered drop.
+      if (seen.has(photo.id)) photo.id += `:${seen.size}`;
+      seen.add(photo.id);
+      if (kind === "jpg") result.jpgs.push(photo);
+      else if (kind === "raw") result.raws.push(photo);
+      else result.sidecars.push(photo);
+    } catch {
+      (result.unreadableFiles ??= []).push(handle.name);
+    }
+  }
+  signal.throwIfAborted();
+  return result;
 }
 
 export function updateBridgeSelection(input: {

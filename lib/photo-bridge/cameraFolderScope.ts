@@ -1,7 +1,9 @@
 import {
   bridgeFileKind,
   scanBridgeFolder,
+  sortBridgeJpgs,
   type BridgeFolderScan,
+  type BridgeFolderScanOptions,
   type BridgeJpgFile,
 } from "@/lib/photo-bridge/bridgeFiles";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
@@ -12,7 +14,7 @@ import { isHiddenSystemFile } from "@/lib/photo/extensions";
 type BridgeFolderScanner = (
   directory: FileSystemDirectoryHandle,
   folderPath: string,
-  options: { includeNestedJpgs: boolean; maxDepth: number },
+  options: BridgeFolderScanOptions,
 ) => Promise<BridgeFolderScan>;
 
 function isJpgIntegratedFolder(name: string): boolean {
@@ -55,13 +57,14 @@ function uniqueCameraOutputNames(jpgs: readonly BridgeJpgFile[]): BridgeJpgFile[
   });
 }
 
-async function inspectJpgRoot(directory: FileSystemDirectoryHandle) {
+async function inspectJpgRoot(directory: FileSystemDirectoryHandle, signal?: AbortSignal) {
   const cameraDirectories: FileSystemDirectoryHandle[] = [];
   let directJpgCount = 0;
   let meaningfulDirectoryCount = 0;
   for await (const [name, handle] of (directory as FileSystemDirectoryHandle & {
     entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
   }).entries()) {
+    signal?.throwIfAborted();
     if (isHiddenSystemFile(name) || isDeliveredRoundFolder(name)) continue;
     if (handle.kind === "file") {
       if (bridgeFileKind(name) === "jpg") directJpgCount += 1;
@@ -79,11 +82,13 @@ export async function scanBridgeCameraFolderScope({
   trail,
   folderPath,
   scanFolder = scanBridgeFolder,
+  options,
 }: {
   directory: FileSystemDirectoryHandle;
   trail: readonly BridgeFolderTrailItem[];
   folderPath: string;
   scanFolder?: BridgeFolderScanner;
+  options?: BridgeFolderScanOptions;
 }): Promise<BridgeFolderScan | null> {
   const active = trail.at(-1);
   const parent = trail.at(-2);
@@ -101,46 +106,90 @@ export async function scanBridgeCameraFolderScope({
     .slice(0, activeIsCameraChild ? -1 : undefined)
     .map((item) => item.name)
     .join(" / ");
-  const inspected = await inspectJpgRoot(outputDirectory);
+  const inspected = await inspectJpgRoot(outputDirectory, options?.signal);
   if (!inspected.cameraDirectories.length) return null;
   if (activeIsJpgRoot && (inspected.directJpgCount > 0 || inspected.meaningfulDirectoryCount > 0)) return null;
 
-  const scans = await Promise.all(inspected.cameraDirectories.map(async (sourceDirectory) => {
-    const scan = await scanFolder(sourceDirectory, `${outputFolderPath || folderPath}/${sourceDirectory.name}`, {
-      includeNestedJpgs: true,
-      maxDepth: 2,
-    });
-    const prefix = sourceDirectory.name.normalize("NFC");
+  const scans = new Map<string, BridgeFolderScan>();
+  const appendOrder = new Map<string, BridgeJpgFile>();
+  const onBatch = options?.onBatch;
+  let emittedCount = 0;
+  let batchTimer: ReturnType<typeof setTimeout> | undefined;
+  const snapshot = (jpgs: BridgeJpgFile[]): BridgeFolderScan => {
+    const values = [...scans.entries()];
+    const unreadableFolders = values.flatMap(([prefix, scan]) => (scan.unreadableFolders ?? []).map((location) => location ? `${prefix}/${location}` : prefix));
+    const unreadableFiles = values.flatMap(([prefix, scan]) => (scan.unreadableFiles ?? []).map((location) => `${prefix}/${location}`));
     return {
-      ...scan,
-      jpgs: scan.jpgs.map((photo) => {
-        const relativeDirectory = photo.relativeDirectory
-          ? `${prefix}/${photo.relativeDirectory}`
-          : prefix;
-        return {
-          ...photo,
-          sourceName: photo.sourceName ?? photo.name,
-          relativeDirectory,
-          relativePath: `${relativeDirectory}/${photo.sourceName ?? photo.name}`,
-        };
-      }),
+      folders: inspected.cameraDirectories,
+      jpgs,
+      raws: [],
+      sidecars: [],
+      ignoredCount: values.reduce((sum, [, scan]) => sum + scan.ignoredCount, 0),
+      nestedJpgCount: jpgs.length,
+      unreadableFolderCount: values.reduce((sum, [, scan]) => sum + scan.unreadableFolderCount, 0),
+      unreadableFolders,
+      unreadableFiles,
+      folderImageCounts: Object.fromEntries(values.map(([prefix, scan]) => [
+        prefix, scan.jpgs.length + scan.raws.length,
+      ])),
+      classificationScope: {
+        outputDirectory,
+        folderPath: trail.map((item) => item.name),
+        sourceFolderNames: inspected.cameraDirectories.map((item) => item.name),
+      },
     };
-  }));
-
-  const jpgs = uniqueCameraOutputNames(scans.flatMap((scan) => scan.jpgs));
-  jpgs.sort((left, right) => left.relativePath.localeCompare(right.relativePath, "ko", { numeric: true, sensitivity: "base" }));
-  return {
-    folders: inspected.cameraDirectories,
-    jpgs,
-    raws: [],
-    sidecars: [],
-    ignoredCount: scans.reduce((sum, scan) => sum + scan.ignoredCount, 0),
-    nestedJpgCount: jpgs.length,
-    unreadableFolderCount: scans.reduce((sum, scan) => sum + scan.unreadableFolderCount, 0),
-    classificationScope: {
-      outputDirectory,
-      folderPath: trail.map((item) => item.name),
-      sourceFolderNames: inspected.cameraDirectories.map((item) => item.name),
-    },
   };
+  const emit = () => {
+    clearTimeout(batchTimer);
+    batchTimer = undefined;
+    emittedCount = appendOrder.size;
+    if (!options?.signal?.aborted) onBatch?.(snapshot([...appendOrder.values()]));
+  };
+  const scanCameraDirectory = async (sourceDirectory: FileSystemDirectoryHandle) => {
+    const prefix = sourceDirectory.name.normalize("NFC");
+    const update = (scan: BridgeFolderScan) => {
+      if (options?.signal?.aborted) return;
+      scans.set(prefix, scan);
+      for (const photo of scan.jpgs) {
+        if (appendOrder.has(photo.id)) continue;
+        const relativeDirectory = photo.relativeDirectory ? `${prefix}/${photo.relativeDirectory}` : prefix;
+        const sourceName = photo.sourceName ?? photo.name;
+        appendOrder.set(photo.id, { ...photo, sourceName, relativeDirectory, relativePath: `${relativeDirectory}/${sourceName}` });
+      }
+      if (!onBatch) return;
+      if ((!emittedCount && appendOrder.size) || appendOrder.size - emittedCount >= 200) emit();
+      else batchTimer ??= setTimeout(emit, 150);
+    };
+    try {
+      update(await scanFolder(sourceDirectory, `${outputFolderPath || folderPath}/${sourceDirectory.name}`, {
+        includeNestedJpgs: true,
+        maxDepth: 2,
+        directoryConcurrency: 1,
+        signal: options?.signal,
+        trackSidecars: options?.trackSidecars,
+        thumbnailFolderKey: options?.thumbnailFolderKey,
+        onBatch: onBatch ? update : undefined,
+      }));
+    } catch (error) {
+      if (options?.signal?.aborted) throw error;
+      update({ folders: [], jpgs: [], raws: [], sidecars: [], ignoredCount: 0, nestedJpgCount: 0, unreadableFolderCount: 1, unreadableFolders: [""] });
+    }
+  };
+  try {
+    const current = activeIsCameraChild ? inspected.cameraDirectories.find((item) => item.name === directory.name) : undefined;
+    if (current) {
+      await scanCameraDirectory(current);
+      if (onBatch) emit();
+    }
+    const remaining = inspected.cameraDirectories.filter((item) => item !== current);
+    for (let index = 0; index < remaining.length; index += 6) {
+      options?.signal?.throwIfAborted();
+      await Promise.all(remaining.slice(index, index + 6).map(scanCameraDirectory));
+    }
+    options?.signal?.throwIfAborted();
+    const ordered = sortBridgeJpgs([...appendOrder.values()], "filename");
+    return snapshot(uniqueCameraOutputNames(ordered));
+  } finally {
+    clearTimeout(batchTimer);
+  }
 }

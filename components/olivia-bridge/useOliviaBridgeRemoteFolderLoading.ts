@@ -10,7 +10,6 @@ import {
   projectBridgeColorLabelsByName,
   projectBridgeRatingsByName,
 } from "@/lib/photo-bridge/selectionProjection";
-import { resetBridgeThumbnailCache } from "@/lib/photo-bridge/thumbnailCache";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 
 const EMPTY_SCAN: BridgeFolderScan = {
@@ -55,7 +54,6 @@ export function useOliviaBridgeRemoteFolderLoading(
 
   return useCallback(async (selection: RemoteNasSelection) => {
     const generation = ++loadGenerationRef.current;
-    resetBridgeThumbnailCache();
     setRemoteLoadProgress(null);
     setScanStatus("loading");
     setScanError(undefined);

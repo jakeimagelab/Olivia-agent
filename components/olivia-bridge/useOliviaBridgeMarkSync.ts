@@ -36,6 +36,7 @@ export function useOliviaBridgeRatingPublisher({
   jpgs,
   selectionSource,
   jpgRatingsByName,
+  loadingLocalFolder = false,
   setJpgRatingsByName,
   setRatings,
   ratingsRef,
@@ -44,6 +45,7 @@ export function useOliviaBridgeRatingPublisher({
   jpgs: readonly BridgeJpgFile[];
   selectionSource: BridgeSelectionSource;
   jpgRatingsByName: Readonly<Record<string, number>>;
+  loadingLocalFolder?: boolean;
   setJpgRatingsByName: (
     entries: Readonly<Record<string, number | null | undefined>>,
     options?: { overwrite?: boolean },
@@ -71,6 +73,7 @@ export function useOliviaBridgeRatingPublisher({
   }, []);
 
   useEffect(() => {
+    if (loadingLocalFolder) return;
     const next = resolveBridgeRatingsByName(jpgs, jpgRatingsByName);
     const published = lastPublishedRatingsRef.current;
     if (published && sameRatings(published, next)) {
@@ -79,7 +82,7 @@ export function useOliviaBridgeRatingPublisher({
     }
     if (selectionSource !== "olivia") return;
     setRatings((current) => sameRatings(current, next) ? current : next);
-  }, [jpgRatingsByName, jpgs, selectionSource, setRatings]);
+  }, [jpgRatingsByName, jpgs, loadingLocalFolder, selectionSource, setRatings]);
 
   return {
     publishRatingsForSource,

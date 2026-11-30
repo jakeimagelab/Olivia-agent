@@ -1,6 +1,11 @@
+import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import type { CachedBridgeMark, CachedBridgeMarks } from "@/lib/photo-bridge/recentFolder";
 import { normalizePhotoToolFileKey } from "@/lib/photo-bridge/toolLinkage";
 import {
   isFileSystemNotFoundError,
+  findBridgeMarkSidecar,
+  readBridgeMarkFromJpegHeader,
+  readBridgeMarkFromXmpText,
   readBridgeMarkEmbedded,
   readBridgeMarkSidecar,
 } from "@/lib/selectMatch/bridgeMarkReader";
@@ -128,4 +133,116 @@ export async function collectAdobeBridgeRatings(
     const mark = result.marks.get(key);
     return mark?.rating === null || mark?.rating === undefined ? [] : [[key, mark.rating] as const];
   }));
+}
+
+export type BridgeLocalMarkPriority = {
+  urgent: boolean;
+  wake?: () => void;
+};
+
+type LocalMarkProgress = AdobeBridgeMarksProgress & {
+  failedFileNames: string[];
+  firstError: string | null;
+};
+
+function localMarkVersion(photo: Pick<BridgeJpgFile, "size" | "lastModified">, xmp?: File | null) {
+  if (xmp === undefined) return null;
+  return [photo.size, photo.lastModified, xmp?.size ?? "-", xmp?.lastModified ?? "-"].join(":");
+}
+
+async function waitForLocalMarkIdle(priority: BridgeLocalMarkPriority, signal: AbortSignal) {
+  if (priority.urgent) return;
+  await new Promise<void>((resolve) => {
+    const idle = typeof window.requestIdleCallback === "function";
+    const finish = () => {
+      if (idle) window.cancelIdleCallback(id);
+      else window.clearTimeout(id);
+      signal.removeEventListener("abort", finish);
+      priority.wake = undefined;
+      resolve();
+    };
+    priority.wake = finish;
+    signal.addEventListener("abort", finish, { once: true });
+    const id = idle ? window.requestIdleCallback(finish, { timeout: 300 }) : window.setTimeout(finish, 24);
+  });
+}
+
+export async function collectLocalBridgeMarks(
+  photos: readonly BridgeJpgFile[],
+  options: {
+    cached: CachedBridgeMarks;
+    refresh: boolean;
+    signal: AbortSignal;
+    priority: BridgeLocalMarkPriority;
+    visibleIds: () => readonly string[];
+    onProgress: (marks: CachedBridgeMarks, progress: LocalMarkProgress) => void;
+  },
+) {
+  const marks: CachedBridgeMarks = {};
+  const pending = new Map<string, BridgeJpgFile>();
+  const status: LocalMarkProgress = {
+    total: photos.length, read: 0, rated: 0, colored: 0, failed: 0, failedFileNames: [], firstError: null,
+  };
+  const remember = (id: string, entry: CachedBridgeMark) => {
+    marks[id] = entry;
+    status.read += 1;
+    if (entry.mark.rating !== null) status.rated += 1;
+    if (entry.mark.colorLabel !== null) status.colored += 1;
+  };
+
+  for (const photo of photos) {
+    const previous = options.cached[photo.id];
+    const version = localMarkVersion(photo, photo.xmpFile);
+    if (!options.refresh && version && previous?.version === version) remember(photo.id, previous);
+    else pending.set(photo.id, photo);
+  }
+
+  const report = () => options.onProgress(marks, { ...status, failedFileNames: [...status.failedFileNames] });
+  report();
+  let lastReport = performance.now();
+  while (pending.size) {
+    options.signal.throwIfAborted();
+    const visible = options.visibleIds().flatMap((id) => pending.get(id) ?? []);
+    if (!visible.length) await waitForLocalMarkIdle(options.priority, options.signal);
+    options.signal.throwIfAborted();
+    const batch = visible.length ? visible.slice(0, 8) : Array.from(pending.values()).slice(0, 8);
+    await Promise.all(batch.map(async (photo) => {
+      pending.delete(photo.id);
+      try {
+        const original = options.refresh && photo.handle ? await photo.handle.getFile() : photo.file;
+        const metadata = original ?? photo;
+        const xmp = (options.refresh || photo.xmpFile === undefined) && photo.parentHandle
+          ? await findBridgeMarkSidecar(photo.parentHandle, (photo.sourceName ?? photo.name).replace(/\.[^.]+$/u, ""))
+          : photo.xmpFile ?? null;
+        const version = localMarkVersion(metadata, xmp)!;
+        const cached = options.cached[photo.id];
+        if (cached?.version === version) {
+          remember(photo.id, cached);
+          return;
+        }
+        const sidecar = xmp ? readBridgeMarkFromXmpText(await xmp.text()) : { rating: null, colorLabel: null };
+        const file = original ?? await photo.handle?.getFile();
+        let embedded = sidecar;
+        if (file && (sidecar.rating === null || sidecar.colorLabel === null)) {
+          embedded = /^(?:jpe?g)$/iu.test(photo.extension)
+            ? await readBridgeMarkFromJpegHeader(file)
+            : await readBridgeMarkEmbedded(file);
+        }
+        remember(photo.id, {
+          version,
+          mark: { rating: sidecar.rating ?? embedded.rating, colorLabel: sidecar.colorLabel ?? embedded.colorLabel },
+        });
+      } catch (error) {
+        status.failed += 1;
+        if (status.failedFileNames.length < 20) status.failedFileNames.push(photo.relativePath || photo.name);
+        status.firstError ??= error instanceof Error ? error.message : String(error);
+      }
+    }));
+    options.signal.throwIfAborted();
+    if (visible.length || !pending.size || performance.now() - lastReport >= 150) {
+      report();
+      lastReport = performance.now();
+    }
+  }
+  return { marks, status };
 }

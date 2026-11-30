@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -34,6 +35,7 @@ import { useOliviaBridgePhotoNavigation } from "@/components/olivia-bridge/useOl
 import { useOliviaBridgeVisibleFiles } from "@/components/olivia-bridge/useOliviaBridgeVisibleFiles";
 import { useOliviaBridgeSelectionState } from "@/components/olivia-bridge/useOliviaBridgeSelectionState";
 import { useOliviaBridgeFolderLoading } from "@/components/olivia-bridge/useOliviaBridgeFolderLoading";
+import { useOliviaBridgeLocalOpen } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
 import { useOliviaBridgeFolderActions } from "@/components/olivia-bridge/useOliviaBridgeFolderActions";
 import { useOliviaBridgeToolLaunch } from "@/components/olivia-bridge/useOliviaBridgeToolLaunch";
 import { useOliviaBridgeWorkspaceSync } from "@/components/olivia-bridge/useOliviaBridgeWorkspaceSync";
@@ -52,6 +54,9 @@ import {
 import { OliviaBridgeOverlayLayer } from "@/components/olivia-bridge/OliviaBridgeOverlayLayer";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
 import { type BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
+import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
+import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
 import {
   normalizePhotoToolFileKey,
 } from "@/lib/photo-bridge/toolLinkage";
@@ -107,6 +112,7 @@ export default function OliviaBridgeWorkspace({
     setScanStatus,
     remoteLoadProgress,
     setRemoteLoadProgress,
+    scanError,
     setScanError,
     includeNestedJpgs,
     setIncludeNestedJpgs,
@@ -145,6 +151,9 @@ export default function OliviaBridgeWorkspace({
   const [rawMatchTargetMode, setRawMatchTargetMode] = useState<BridgeRawMatchTargetMode>("criteria");
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
   const [thumbnailSize, setThumbnailSize] = useState(THUMBNAIL_SIZE_DEFAULT);
+  const [localView, setLocalView] = useState<BridgeLocalFolderView | null>(null);
+  const [waitingTool, setWaitingTool] = useState<{ key: ToolKey; folderId: string } | null>(null);
+  const [toolFailure, setToolFailure] = useState<{ key: ToolKey; folderId: string; reason: string } | null>(null);
   const [jpgSortMode, setJpgSortMode] = useState<BridgeJpgSortMode>("filename");
   const [focusedPlainId, setFocusedPlainId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -153,6 +162,8 @@ export default function OliviaBridgeWorkspace({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const compactFilterButtonRef = useRef<HTMLButtonElement>(null);
   const previewPanelRef = useRef<HTMLElement>(null);
+  const virtualLayoutRef = useRef<BridgeVirtualLayout | null>(null);
+  const visibleMarkIds = useRef<readonly string[]>([]);
   const {
     topNotice,
     showTopNotice,
@@ -194,7 +205,10 @@ export default function OliviaBridgeWorkspace({
     focusedId,
     setJpgRatingsByName,
   });
-  const folderImageCounts = useOliviaBridgeFolderCounts(activeFolder, scan.folders);
+  const countedFolderImages = useOliviaBridgeFolderCounts(
+    activeFolder, scan.folders, !localView || (scanStatus === "ready" && !scan.folderImageCounts),
+  );
+  const folderImageCounts = scan.folderImageCounts ?? countedFolderImages;
   const captureMetadataState = useOliviaBridgeCaptureMetadata({
     jpgSortMode,
     scanStatus,
@@ -282,6 +296,7 @@ export default function OliviaBridgeWorkspace({
     jpgs: scan.jpgs,
     selectionSource,
     jpgRatingsByName,
+    loadingLocalFolder: Boolean(localView && scanStatus === "loading"),
     setJpgRatingsByName,
     setRatings,
     ratingsRef,
@@ -296,8 +311,11 @@ export default function OliviaBridgeWorkspace({
     adobeMarkStatus,
     resetAdobeMarks,
     syncAdobeBridgeSelection,
+    prioritizeLocalMarks,
+    localMarksReady,
   } = useOliviaBridgeAdobeMarks({
-    activeFolder,
+    localView,
+    visibleMarkIds,
     remoteFolder,
     scan,
     scanStatus,
@@ -373,9 +391,16 @@ export default function OliviaBridgeWorkspace({
     manualSelectedIds: manualSelectedIdsRef.current,
     labelFilters,
   });
+  const hasLabelFilters = hasActiveBridgeLabelFilters(labelFilters);
+  const filtersUseAdobe = selectionSource !== "olivia" && (hasLabelFilters
+    || fileFilter === "starred" || fileFilter === "colored" || fileFilter === "selected" || fileFilter === "unselected");
+  const waitForMarkFilters = Boolean(localView && filtersUseAdobe && !localMarksReady);
+  useEffect(() => {
+    if (waitForMarkFilters) prioritizeLocalMarks();
+  }, [localView?.id, prioritizeLocalMarks, waitForMarkFilters]);
+
   const {
     filenameSearchTokens,
-    hasLabelFilters,
     visibleJpgs,
     visiblePhotoById,
     comparisonCounts,
@@ -389,8 +414,9 @@ export default function OliviaBridgeWorkspace({
   } = useOliviaBridgeVisibleFiles({
     scan,
     jpgSortMode,
-    fileFilter,
-    labelFilters,
+    preserveScanOrder: Boolean(localView && (scanStatus === "loading" || (localView.directory && jpgSortMode === "filename"))),
+    fileFilter: waitForMarkFilters ? "jpg" : fileFilter,
+    labelFilters: waitForMarkFilters ? EMPTY_BRIDGE_LABEL_FILTERS : labelFilters,
     filenameSearch,
     effectiveRatings,
     effectiveColorLabels,
@@ -423,6 +449,7 @@ export default function OliviaBridgeWorkspace({
   } = useOliviaBridgeMarqueeSelection({
     selectedIds,
     visibleJpgs,
+    virtualLayoutRef,
     onCommit: commitMarqueeSelection,
   });
 
@@ -476,8 +503,9 @@ export default function OliviaBridgeWorkspace({
     setPreviewSize,
   });
 
-  const { loadDirectory, loadRemoteDirectory } = useOliviaBridgeFolderLoading({
+  const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryLocalLoad, getFolderLoadGeneration } = useOliviaBridgeFolderLoading({
     includeNestedJpgs,
+    setIncludeNestedJpgs,
     rootRef,
     setRemoteLoadProgress,
     setExecutionMode,
@@ -507,7 +535,7 @@ export default function OliviaBridgeWorkspace({
     setJpgRatingsByName,
     setJpgColorLabelsByName,
     rememberPublishedRatings,
-  });
+  }, setLocalView);
 
   const {
     folderSourceOpen,
@@ -543,6 +571,9 @@ export default function OliviaBridgeWorkspace({
     setToolKey,
     showTopNotice,
   });
+  const { dragEvents, dragging, recentFolders, dropMessage } = useOliviaBridgeLocalOpen({
+    loadDirectory, loadDroppedFiles, pickLocalFolder, folderId: localView?.id, getFolderLoadGeneration,
+  });
 
   const remoteFolderQuery = useMemo(() => {
     if (!routeHref) return sp.get("remoteFolder");
@@ -554,6 +585,7 @@ export default function OliviaBridgeWorkspace({
   }, [routeHref, sp]);
   const restoreLastFolder = useOliviaBridgeFolderRestore({
     remoteFolderQuery,
+    getFolderLoadGeneration,
     restoreTrail,
     setRestoreTrail,
     setRestoreMessage,
@@ -590,6 +622,7 @@ export default function OliviaBridgeWorkspace({
     focusedId,
     focusedIndex,
     fileAreaRef,
+    virtualLayoutRef,
     suppressThumbnailClickRef,
     selectionSourceRef,
     setSelectedIds,
@@ -635,7 +668,7 @@ export default function OliviaBridgeWorkspace({
   const closeSceneReview = useCallback(() => setSceneReviewOpen(false), []);
   const closeTool = useCallback(() => setToolKey(undefined), []);
 
-  const { openTool, toolDisabledReason } = useOliviaBridgeToolLaunch({
+  const { openTool: launchTool, toolDisabledReason } = useOliviaBridgeToolLaunch({
     currentLocalFolder,
     remoteFolder,
     scanStatus,
@@ -649,6 +682,53 @@ export default function OliviaBridgeWorkspace({
     setRawMatchTargetMode,
     setToolKey,
   });
+  const launchLocalTool = useCallback((key: ToolKey, folderId: string) => {
+    const reason = toolDisabledReason(key);
+    if (reason) {
+      setToolFailure({ key, folderId, reason });
+      return;
+    }
+    try {
+      launchTool(key);
+    } catch (error) {
+      setToolFailure({ key, folderId, reason: error instanceof Error ? error.message : "선택한 도구를 열지 못했습니다." });
+    }
+  }, [launchTool, toolDisabledReason]);
+
+  const openTool = useCallback((key: ToolKey) => {
+    setWaitingTool(null);
+    setToolFailure(null);
+    if (!localView) {
+      launchTool(key);
+      return;
+    }
+    if ((key === "raw-match" || key === "select") && selectionSource !== "olivia" && !localMarksReady) {
+      const reason = toolDisabledReason(key);
+      if (reason) {
+        setToolFailure({ key, folderId: localView.id, reason });
+        return;
+      }
+      setWaitingTool({ key, folderId: localView.id });
+      prioritizeLocalMarks();
+      showTopNotice(adobeMarkStatus.failed && !adobeSelectionLoading
+        ? "별점을 읽지 못한 사진이 있습니다. 별점 확인에서 다시 시도해 주세요."
+        : "별점을 모두 확인한 뒤 선택한 도구를 엽니다.");
+      return;
+    }
+    launchLocalTool(key, localView.id);
+  }, [adobeMarkStatus.failed, adobeSelectionLoading, launchLocalTool, launchTool, localMarksReady, localView, prioritizeLocalMarks, selectionSource, showTopNotice, toolDisabledReason]);
+
+  useEffect(() => {
+    if (!waitingTool) return;
+    if (waitingTool.folderId !== localView?.id || selectionSource === "olivia") {
+      setWaitingTool(null);
+      return;
+    }
+    if (localMarksReady) {
+      setWaitingTool(null);
+      launchLocalTool(waitingTool.key, waitingTool.folderId);
+    }
+  }, [launchLocalTool, localMarksReady, localView?.id, selectionSource, waitingTool]);
   const openClassificationReview = useCallback(() => {
     openTool("classification");
   }, [openTool]);
@@ -745,8 +825,9 @@ export default function OliviaBridgeWorkspace({
     resetComparisonFilter,
     syncAdobeBridgeSelection,
   });
+  const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
   return (
-    <div ref={rootRef} className={styles.bridge} data-desktop-ui={desktopWindowMode ? "true" : "false"} tabIndex={0} onKeyDown={handleKeyboard} aria-label="Olivia Bridge 사진 작업공간">
+    <div ref={rootRef} className={styles.bridge} data-desktop-ui={desktopWindowMode ? "true" : "false"} tabIndex={0} onKeyDown={handleKeyboard} {...dragEvents} aria-label="Olivia Bridge 사진 작업공간">
       <OliviaBridgeTopBars
         hasActiveFolder={hasActiveFolder}
         sceneStatus={sceneState}
@@ -755,6 +836,18 @@ export default function OliviaBridgeWorkspace({
         onOpenOlivia={openOliviaPreview}
         folderSourceOpen={folderSourceOpen}
         onOpenFolderSource={openFolderSourceChooser}
+        recentFolders={recentFolders}
+        dropMessage={dropMessage}
+        toolFailure={toolFailure && toolFailure.folderId === localView?.id
+          ? { reason: toolFailure.reason, retry: () => openTool(toolFailure.key) }
+          : undefined}
+        localStatus={localView ? {
+          id: localView.id, reading: scanStatus === "loading", verifying: localView.verifying && scanStatus === "loading", failed: scanStatus === "error",
+          total: scan.jpgs.length, droppedLabel,
+          unreadableFolders: scan.unreadableFolders ?? [],
+          unreadableFiles: scan.unreadableFiles ?? [],
+        } : undefined}
+        onRetryLocalLoad={retryLocalLoad}
         selectionSource={selectionSource}
         onSelectionSourceChange={changeSelectionSource}
         adobeSelectionLoading={adobeSelectionLoading}
@@ -831,7 +924,7 @@ export default function OliviaBridgeWorkspace({
         />
 
         <OliviaBridgeBrowserPanel
-          activeFolderName={activeFolder?.name}
+          activeFolderName={droppedLabel ?? activeFolder?.name}
           filenameSearch={filenameSearch}
           filenameSearchActive={filenameSearchTokens.length > 0}
           searchInputRef={searchInputRef}
@@ -840,6 +933,11 @@ export default function OliviaBridgeWorkspace({
           scan={scan}
           scanStatus={scanStatus}
           loadProgress={remoteLoadProgress}
+          scanError={scanError}
+          localView={localView}
+          virtualLayoutRef={virtualLayoutRef}
+          visibleMarkIds={visibleMarkIds}
+          onRetryLocalLoad={retryLocalLoad}
           restoreTrailAvailable={restoreTrail.length > 0}
           restoreMessage={restoreMessage}
           activeRatingFilterName={activeRatingFilterName}
@@ -947,7 +1045,7 @@ export default function OliviaBridgeWorkspace({
         retouchDisabledReason={retouchDisabledReason}
         activeRatingFilterName={activeRatingFilterName}
         activeColorFilterName={activeColorFilterName}
-        unreadableFolderCount={scan.unreadableFolderCount}
+        unreadableFolderCount={localView ? 0 : scan.unreadableFolderCount}
         ignoredCount={scan.ignoredCount}
       />
 
@@ -1058,6 +1156,7 @@ export default function OliviaBridgeWorkspace({
         } : null}
       />
 
+      {dragging ? <div className={styles.dropOverlay} role="status">여기에 놓으면 폴더가 열립니다</div> : null}
     </div>
   );
 }

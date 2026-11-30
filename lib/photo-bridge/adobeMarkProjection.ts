@@ -18,6 +18,7 @@ export function projectAdobeBridgeMarks(
   jpgs: readonly AdobeMarkPhoto[],
   raws: readonly AdobeMarkRaw[],
   marksByFileKey: ReadonlyMap<string, AdobeBridgeMark>,
+  key: "file-name" | "id" = "file-name",
 ): AdobeBridgeMarkProjection {
   const ratings: Record<string, number> = {};
   const colorLabels: BridgeColorLabels = {};
@@ -25,14 +26,14 @@ export function projectAdobeBridgeMarks(
   const selectedIds = new Set<string>();
 
   for (const photo of jpgs) {
-    const mark = marksByFileKey.get(normalizePhotoToolFileKey(photo.name));
-    if (!mark) continue;
+    const mark = marksByFileKey.get(key === "id" ? photo.id : normalizePhotoToolFileKey(photo.name));
+    if (!mark || (mark.rating === null && mark.colorLabel === null)) continue;
     if (mark.rating) ratings[photo.id] = mark.rating;
     if (mark.colorLabel) colorLabels[photo.id] = mark.colorLabel;
     selectedIds.add(photo.id);
   }
   for (const raw of raws) {
-    const mark = marksByFileKey.get(normalizePhotoToolFileKey(raw.name));
+    const mark = marksByFileKey.get(key === "id" ? raw.id : normalizePhotoToolFileKey(raw.name));
     if (mark) rawMarks[raw.id] = mark;
   }
 

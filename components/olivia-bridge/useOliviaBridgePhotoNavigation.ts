@@ -18,6 +18,7 @@ import {
 } from "@/lib/photo-bridge/gridNavigation";
 import { bridgeKeyboardRangeSelection } from "@/lib/photo-bridge/reviewMode";
 import type { BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
+import { bridgeGridTargetIndex, type BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 
 type SelectionSetter = (value: Set<string> | ((current: Set<string>) => Set<string>)) => void;
 
@@ -29,6 +30,7 @@ type UseOliviaBridgePhotoNavigationOptions = {
   focusedId: string | null;
   focusedIndex: number;
   fileAreaRef: RefObject<HTMLDivElement | null>;
+  virtualLayoutRef: RefObject<BridgeVirtualLayout | null>;
   suppressThumbnailClickRef: RefObject<boolean>;
   selectionSourceRef: RefObject<BridgeSelectionSource>;
   setSelectedIds: SelectionSetter;
@@ -52,6 +54,7 @@ export function useOliviaBridgePhotoNavigation({
   focusedId,
   focusedIndex,
   fileAreaRef,
+  virtualLayoutRef,
   suppressThumbnailClickRef,
   selectionSourceRef,
   setSelectedIds,
@@ -88,17 +91,20 @@ export function useOliviaBridgePhotoNavigation({
     setSelectedIds(new Set([next.id]));
     setAnchorId(next.id);
     setPreviewSize(undefined);
-    document.querySelector<HTMLElement>(`[data-bridge-photo-id="${CSS.escape(next.id)}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [focusedIndex, setAnchorId, setFocusedId, setFocusedPlainId, setPreviewSize, setSelectedIds, visibleJpgs]);
+    const layout = virtualLayoutRef.current;
+    if (layout) layout.scrollToIndex(nextIndex);
+    else document.querySelector<HTMLElement>(`[data-bridge-photo-id="${CSS.escape(next.id)}"]`)
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [focusedIndex, setAnchorId, setFocusedId, setFocusedPlainId, setPreviewSize, setSelectedIds, virtualLayoutRef, visibleJpgs]);
 
   const moveGridFocus = useCallback((direction: BridgeGridDirection, extendRange = false) => {
     const fileArea = fileAreaRef.current;
     if (!fileArea || !visibleJpgs.length) return;
-    const visibleIds = new Set(visibleJpgs.map((photo) => photo.id));
-    const elements = Array.from(fileArea.querySelectorAll<HTMLElement>("[data-bridge-photo-id]"))
-      .filter((element) => visibleIds.has(element.dataset.bridgePhotoId ?? ""));
-    const targetId = bridgeGridNavigationTarget({
+    const layout = virtualLayoutRef.current;
+    const elements = layout ? [] : Array.from(fileArea.querySelectorAll<HTMLElement>("[data-bridge-photo-id]"))
+      .filter((element) => visiblePhotoById.has(element.dataset.bridgePhotoId ?? ""));
+    const targetIndex = layout ? bridgeGridTargetIndex(focusedIndex, visibleJpgs.length, layout.columns, direction) : -1;
+    const targetId = layout ? visibleJpgs[targetIndex]?.id : bridgeGridNavigationTarget({
       currentId: focusedId,
       direction,
       items: elements.map((element) => {
@@ -128,9 +134,13 @@ export function useOliviaBridgePhotoNavigation({
       setAnchorId(targetId);
     }
     setPreviewSize(undefined);
-    elements.find((element) => element.dataset.bridgePhotoId === targetId)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [anchorId, fileAreaRef, focusedId, setAnchorId, setFocusedId, setPreviewSize, setSelectedIds, visibleJpgs]);
+    if (layout) {
+      fileArea.focus({ preventScroll: true });
+      layout.scrollToIndex(targetIndex);
+    }
+    else elements.find((element) => element.dataset.bridgePhotoId === targetId)
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [anchorId, fileAreaRef, focusedId, focusedIndex, setAnchorId, setFocusedId, setPreviewSize, setSelectedIds, virtualLayoutRef, visibleJpgs, visiblePhotoById]);
 
   const selectAllVisibleJpgs = useCallback(() => {
     if (!visibleJpgs.length) return;

@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- Local thumbnails and previews use browser blob URLs. */
+
 import {
   ArrowDown,
   ArrowUp,
@@ -10,12 +12,13 @@ import {
   Images,
   LoaderCircle,
   Maximize2,
+  RotateCcw,
   Star,
   X,
 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
-import type { BridgeJpgFile, BridgeRawFile } from "@/lib/photo-bridge/bridgeFiles";
+import { readBridgePhotoFile, type BridgeJpgFile, type BridgeRawFile } from "@/lib/photo-bridge/bridgeFiles";
 import {
   BRIDGE_COLOR_LABELS,
   type BridgeColorLabel,
@@ -26,7 +29,7 @@ import {
 } from "@/lib/photo-bridge/reviewMode";
 import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeRating";
 import type { PublicPhotoQualityResult } from "@/lib/photo-quality/types";
-import { getBridgeThumbnailUrl } from "@/lib/photo-bridge/thumbnailCache";
+import { subscribeBridgeThumbnail, type BridgeThumbnailPriority } from "@/lib/photo-bridge/thumbnailCache";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
 export function formatBridgeTimestamp(photo: BridgeJpgFile) {
@@ -52,37 +55,84 @@ export function BridgeThumbnail({
   photo,
   alt = "",
   eager = false,
+  priority,
+  attempt = 0,
+  onFailure,
+  onShown,
 }: {
   photo: BridgeJpgFile;
   alt?: string;
   eager?: boolean;
+  priority?: BridgeThumbnailPriority;
+  attempt?: number;
+  onFailure?: (message: string | undefined) => void;
+  onShown?: (cached: boolean) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [url, setUrl] = useState<string>();
+  const sourceRef = useRef(photo);
+  const priorityRef = useRef<BridgeThumbnailPriority>(priority ?? 0);
+  const [result, setResult] = useState<{ id: string; attempt: number; url: string; cached: boolean }>();
+  const [failure, setFailure] = useState<{ id: string; attempt: number; message: string }>();
+  const subscriptionRef = useRef<ReturnType<typeof subscribeBridgeThumbnail>>(null);
+  const shown = useRef<string | undefined>(undefined);
+  const { id, thumbnailFolderKey, thumbnailUrl } = photo;
+  const scheduled = priority !== undefined || eager;
+  useEffect(() => { sourceRef.current = photo; }, [photo]);
 
   useEffect(() => {
-    let active = true;
-    const load = () => void getBridgeThumbnailUrl(photo)
-      .then((next) => { if (active) setUrl(next); })
-      .catch(() => undefined);
-    if (eager || !hostRef.current || typeof IntersectionObserver === "undefined") load();
+    if (thumbnailUrl) return;
+    let observer: IntersectionObserver | undefined;
+    const load = () => {
+      subscriptionRef.current = subscribeBridgeThumbnail(sourceRef.current, {
+        priority: priorityRef.current,
+        onUrl: (url, cached) => {
+          setResult({ id, attempt, url, cached });
+          setFailure(undefined);
+          onFailure?.(undefined);
+        },
+        onError: (message) => {
+          setFailure({ id, attempt, message });
+          onFailure?.(message);
+        },
+      }, attempt > 0);
+    };
+    if (scheduled || !hostRef.current || typeof IntersectionObserver === "undefined") load();
     else {
-      const observer = new IntersectionObserver((entries) => {
+      observer = new IntersectionObserver((entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
+        observer?.disconnect();
         load();
       }, { rootMargin: "500px" });
       observer.observe(hostRef.current);
-      return () => { active = false; observer.disconnect(); };
     }
-    return () => { active = false; };
-  }, [eager, photo]);
+    return () => {
+      observer?.disconnect();
+      subscriptionRef.current?.release();
+      subscriptionRef.current = null;
+    };
+  }, [attempt, id, onFailure, scheduled, thumbnailFolderKey, thumbnailUrl]);
+  useEffect(() => {
+    priorityRef.current = priority ?? 0;
+    subscriptionRef.current?.priority(priorityRef.current);
+  }, [attempt, id, priority, thumbnailFolderKey]);
+
+  const localResult = result?.id === id && result.attempt === attempt ? result : undefined;
+  const error = failure?.id === id && failure.attempt === attempt ? failure.message : undefined;
+  const url = thumbnailUrl ?? localResult?.url;
 
   return (
     <div ref={hostRef} className={styles.thumbnailMedia}>
-      {url
-        ? <img src={url} alt={alt} draggable={false} decoding="async" />
-        : <LoaderCircle className={styles.spin} size={18} aria-label="썸네일 불러오는 중" />}
+      {url && !error
+        ? <img src={url} alt={alt} draggable={false} decoding="async" loading={thumbnailUrl && !eager ? "lazy" : undefined} onLoad={() => {
+          if (shown.current === id) return;
+          shown.current = id;
+          onShown?.(localResult?.cached ?? false);
+        }} onError={thumbnailUrl ? undefined : () => {
+          const message = "썸네일 이미지를 읽지 못했습니다.";
+          setFailure({ id, attempt, message });
+          onFailure?.(message);
+        }} />
+        : error ? <span className={styles.thumbnailReadError} title={error}><CircleAlert size={16} />{error}</span> : <LoaderCircle className={styles.spin} size={18} aria-label="썸네일 불러오는 중" />}
     </div>
   );
 }
@@ -100,6 +150,8 @@ export const BridgePhotoCard = memo(function BridgePhotoCard({
   colorLabel,
   quality,
   rawMark,
+  thumbnailPriority,
+  onThumbnailShown,
 }: {
   photo: BridgeJpgFile;
   selected: boolean;
@@ -113,10 +165,14 @@ export const BridgePhotoCard = memo(function BridgePhotoCard({
   colorLabel?: BridgeColorLabel;
   quality?: PublicPhotoQualityResult;
   rawMark?: AdobeBridgeMark;
+  thumbnailPriority?: BridgeThumbnailPriority;
+  onThumbnailShown?: (cached: boolean) => void;
 }) {
+  const [thumbnailError, setThumbnailError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
   const color = colorLabel ? BRIDGE_COLOR_LABELS[colorLabel] : null;
   const rawColor = rawMark?.colorLabel ? BRIDGE_COLOR_LABELS[rawMark.colorLabel] : null;
-  return (
+  const card = (
     <button
       type="button"
       data-bridge-photo-id={photo.id}
@@ -126,7 +182,7 @@ export const BridgePhotoCard = memo(function BridgePhotoCard({
       aria-label={`${photo.name}${adobeSelected ? ", Adobe 선택" : manualSelected ? ", 직접 선택" : ""}${customerSelected ? ", 고객 선택" : ""}${focused ? ", 현재 포커스" : ""}`}
       aria-pressed={selected}
     >
-      <BridgeThumbnail photo={photo} alt={photo.name} />
+      <BridgeThumbnail photo={photo} alt={photo.name} priority={thumbnailPriority} attempt={attempt} onFailure={setThumbnailError} onShown={onThumbnailShown} />
       {adobeSelected ? <span className={styles.sourceBadge}>Adobe</span> : null}
       {selected ? <span className={styles.adminSelectionBadge}>내 셀렉</span> : null}
       {customerSelected ? <span className={styles.customerSelectionBadge}>고객{customerRating ? ` ★${customerRating}` : ""}</span> : null}
@@ -140,25 +196,52 @@ export const BridgePhotoCard = memo(function BridgePhotoCard({
       {excluded ? <span className={styles.rejectMark}>X</span> : null}
     </button>
   );
+  if (thumbnailPriority === undefined) return card;
+  return <div className={styles.thumbnailCell}>
+    {card}
+    {thumbnailError ? <button type="button" className={styles.thumbnailRetry} data-bridge-thumb-retry title={thumbnailError} aria-label={`${photo.name} 썸네일 다시 시도`} onClick={(event) => {
+      event.stopPropagation();
+      setThumbnailError(undefined);
+      setAttempt((value) => value + 1);
+    }}><RotateCcw size={15} /></button> : null}
+  </div>;
 });
 
 export function BridgePreviewImage({
   photo,
   onSize,
+  allowRetry = true,
 }: {
   photo: BridgeJpgFile;
   onSize?: (size: { width: number; height: number }) => void;
+  allowRetry?: boolean;
 }) {
-  const [url, setUrl] = useState<string>();
+  const [result, setResult] = useState<{ id: string; url?: string; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const photoRef = useRef(photo);
+  const { id, thumbnailUrl } = photo;
+  useEffect(() => { photoRef.current = photo; }, [photo]);
   useEffect(() => {
-    if (!photo.file) {
-      setUrl(photo.thumbnailUrl);
-      return;
-    }
-    const next = URL.createObjectURL(photo.file);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [photo]);
+    if (thumbnailUrl) return;
+    let active = true;
+    let url: string | undefined;
+    void readBridgePhotoFile(photoRef.current).then((file) => {
+      if (!active) return;
+      url = URL.createObjectURL(file);
+      setResult({ id, url });
+    }, (error: unknown) => {
+      if (active) setResult({ id, error: error instanceof Error ? error.message : "사진을 읽지 못했습니다." });
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [attempt, id, thumbnailUrl]);
+  const url = thumbnailUrl ?? (result?.id === id ? result.url : undefined);
+  if (result?.id === id && result.error) return <span className={styles.previewReadError}>{result.error} {allowRetry ? <button type="button" onClick={() => {
+    setResult(undefined);
+    setAttempt((value) => value + 1);
+  }}>다시 시도</button> : null}</span>;
   return url ? (
     <img
       src={url}
@@ -272,7 +355,7 @@ export function BridgeSelectionReview({
         {layout === "grid" ? <div className={styles.reviewGrid}>{photos.map((photo) => photoCard(photo, photo.id === activePhoto?.id))}</div> : null}
         {layout === "deck" ? <div className={styles.reviewDeck}>{deck.map(({ item, offset }) => {
           const active = offset === 0;
-          return <button key={item.id} type="button" className={styles.reviewDeckCard} data-offset={offset} data-active={active ? "true" : "false"} onClick={() => onFocus(item.id)} aria-label={`${item.name}${active ? ", 현재 사진" : ""}`}>{active ? <BridgePreviewImage photo={item} /> : <BridgeThumbnail photo={item} alt={item.name} eager />}<span>{item.name}</span></button>;
+          return <button key={item.id} type="button" className={styles.reviewDeckCard} data-offset={offset} data-active={active ? "true" : "false"} onClick={() => onFocus(item.id)} aria-label={`${item.name}${active ? ", 현재 사진" : ""}`}>{active ? <BridgePreviewImage photo={item} allowRetry={false} /> : <BridgeThumbnail photo={item} alt={item.name} eager />}<span>{item.name}</span></button>;
         })}</div> : null}
       </div>
       <footer className={styles.reviewFooter}>
