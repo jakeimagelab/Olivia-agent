@@ -54,6 +54,7 @@ import {
 import { OliviaBridgeOverlayLayer } from "@/components/olivia-bridge/OliviaBridgeOverlayLayer";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
 import { type BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import { bridgeLocalFolderPath, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
@@ -65,6 +66,7 @@ import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudi
 import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
 import { storePhotoRetouchHandoff } from "@/lib/photo-retouch/handoff";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
 const THUMBNAIL_SIZE_MIN = 96;
@@ -128,6 +130,15 @@ export default function OliviaBridgeWorkspace({
     hasActiveFolder,
     remoteProjectSelection,
   } = useOliviaBridgeFolderSession();
+  const [remoteRoot, setRemoteRoot] = useState<RemoteNasSelection | null>(null);
+  const remoteTreeRoot = remoteFolder ? (remoteRoot ?? remoteFolder) : null;
+  const localRoot = breadcrumbs[0];
+  const folderTreeRoot = useMemo<BridgeFolderTreeEntry | null>(() => {
+    if (remoteTreeRoot) return bridgeRemoteFolderEntry(remoteTreeRoot);
+    if (!localRoot) return null;
+    return { kind: "local", path: localRoot.name, name: localRoot.name.normalize("NFC"), trail: [localRoot] };
+  }, [localRoot, remoteTreeRoot]);
+  const activeTreePath = remoteFolder?.path ?? bridgeLocalFolderPath(breadcrumbs);
   const {
     selectedIds,
     selectedIdsRef,
@@ -536,6 +547,10 @@ export default function OliviaBridgeWorkspace({
     setJpgColorLabelsByName,
     rememberPublishedRatings,
   }, setLocalView);
+  const openRemoteRoot = useCallback((selection: RemoteNasSelection) => {
+    setRemoteRoot(selection);
+    return loadRemoteDirectory(selection);
+  }, [loadRemoteDirectory]);
 
   const {
     folderSourceOpen,
@@ -561,7 +576,7 @@ export default function OliviaBridgeWorkspace({
     breadcrumbs,
     rootRef,
     loadDirectory,
-    loadRemoteDirectory,
+    loadRemoteDirectory: openRemoteRoot,
     setIncludeNestedJpgs,
     setBreadcrumbs,
     setRawMatchFolderPath,
@@ -592,16 +607,16 @@ export default function OliviaBridgeWorkspace({
     setScanStatus,
     setExecutionMode,
     loadDirectory,
-    loadRemoteDirectory,
+    loadRemoteDirectory: openRemoteRoot,
   });
   const {
-    openRootFolder,
-    openChildFolder,
+    openTreeFolder,
     openBreadcrumb,
     restoreBrowserFolder,
   } = useOliviaBridgeFolderNavigation({
     breadcrumbs,
     loadDirectory,
+    loadRemoteDirectory,
     restoreLastFolder,
   });
 
@@ -874,10 +889,10 @@ export default function OliviaBridgeWorkspace({
           panelRef={folderPanelRef}
           compactOpen={compactFiltersOpen}
           onCloseCompact={closeCompactFilters}
-          rootName={breadcrumbs[0]?.name ?? "촬영 폴더"}
+          root={folderTreeRoot}
+          activePath={activeTreePath}
+          localScanId={localView?.id}
           rootCount={scan.jpgs.length + scan.raws.length + scan.sidecars.length}
-          canOpenRoot={Boolean(breadcrumbs[0])}
-          onOpenRoot={openRootFolder}
           includeNestedJpgs={includeNestedJpgs}
           canToggleNestedJpgs={Boolean(activeFolder) && scanStatus !== "loading"}
           nestedJpgCount={scan.nestedJpgCount}
@@ -901,10 +916,8 @@ export default function OliviaBridgeWorkspace({
           qualityMessage={qualityMessage}
           onStartQuality={startLinkedQualityAnalysis}
           onControlQuality={controlLinkedQualityAnalysis}
-          folders={scan.folders}
-          folderImageCounts={folderImageCounts}
-          hasActiveFolder={Boolean(activeFolder)}
-          onOpenFolder={openChildFolder}
+          folderImageCounts={scanStatus === "ready" ? folderImageCounts : undefined}
+          onOpenFolder={openTreeFolder}
           selectedCount={selectedIds.size}
           labeledCount={labeledCount}
           excludedCount={excludedIds.size}
@@ -924,7 +937,7 @@ export default function OliviaBridgeWorkspace({
         />
 
         <OliviaBridgeBrowserPanel
-          activeFolderName={droppedLabel ?? activeFolder?.name}
+          activeFolderName={droppedLabel ?? (activeFolderName || undefined)}
           filenameSearch={filenameSearch}
           filenameSearchActive={filenameSearchTokens.length > 0}
           searchInputRef={searchInputRef}

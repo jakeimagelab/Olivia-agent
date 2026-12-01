@@ -25,6 +25,7 @@ const EMPTY_SCAN: BridgeFolderScan = {
 export function useOliviaBridgeRemoteFolderLoading(
   bindings: OliviaBridgeFolderLoadingBindings,
   loadGenerationRef: MutableRefObject<number>,
+  abortRef: MutableRefObject<AbortController | null>,
 ) {
   const {
     rootRef,
@@ -53,7 +54,11 @@ export function useOliviaBridgeRemoteFolderLoading(
   } = bindings;
 
   return useCallback(async (selection: RemoteNasSelection) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const generation = ++loadGenerationRef.current;
+    const current = () => !controller.signal.aborted && generation === loadGenerationRef.current;
     setRemoteLoadProgress(null);
     setScanStatus("loading");
     setScanError(undefined);
@@ -79,14 +84,15 @@ export function useOliviaBridgeRemoteFolderLoading(
         selection,
         storage: localStorage,
         selectionSource: nextSelectionSource,
+        signal: controller.signal,
         onProgress: (progress) => {
-          if (generation !== loadGenerationRef.current) return;
+          if (!current()) return;
           setScan({ ...EMPTY_SCAN, jpgs: progress.jpgs });
           setRemoteLoadProgress({ received: progress.received, total: progress.total });
           setFocusedId((current) => current ?? progress.jpgs[0]?.id ?? null);
         },
       });
-      if (generation !== loadGenerationRef.current) return;
+      if (!current()) return;
       setScan({ ...EMPTY_SCAN, jpgs: snapshot.jpgs });
       rememberPublishedRatings({});
       setJpgRatingsByName(projectBridgeRatingsByName(snapshot.jpgs, {}), { overwrite: true });
@@ -96,13 +102,14 @@ export function useOliviaBridgeRemoteFolderLoading(
       setRemoteLoadProgress(null);
       rootRef.current?.focus();
     } catch (error) {
-      if (generation !== loadGenerationRef.current) return;
+      if (!current()) return;
       console.error("[olivia-bridge] Failed to read remote folder", error);
       setScanStatus("error");
       setRemoteLoadProgress(null);
       setScanError(error instanceof Error ? error.message : "원격 썸네일을 읽지 못했습니다.");
     }
   }, [
+    abortRef,
     loadGenerationRef,
     rememberPublishedRatings,
     resetAdobeMarks,

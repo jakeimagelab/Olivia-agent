@@ -16,9 +16,8 @@ export function useOliviaBridgeFolderLoading(
   const getFolderLoadGeneration = useCallback(() => loadGenerationRef.current, []);
   const abortRef = useRef<AbortController | null>(null);
   const local = useOliviaBridgeLocalFolderLoading(bindings, loadGenerationRef, abortRef, setLocalView);
-  const remote = useOliviaBridgeRemoteFolderLoading(bindings, loadGenerationRef);
+  const remote = useOliviaBridgeRemoteFolderLoading(bindings, loadGenerationRef, abortRef);
   const loadRemoteDirectory = useCallback((selection: RemoteNasSelection) => {
-    abortRef.current?.abort();
     setLocalView(null);
     return remote(selection);
   }, [remote, setLocalView]);

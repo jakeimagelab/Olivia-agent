@@ -78,6 +78,21 @@ describe("photo thumbs runner", () => {
     expect(result.thumbs[0]?.name).toBe("GROUP_0001.JPG");
   });
 
+  it("opens sibling folders without a JPG전체 child, including folders with no JPGs", async () => {
+    const { root } = await fixture();
+    const edited = path.join(root, "shoot", "보정본");
+    await mkdir(edited);
+    await mkdir(path.join(root, "shoot", "RAW"));
+    await sharp({ create: { width: 120, height: 160, channels: 3, background: "#155855" } })
+      .jpeg()
+      .toFile(path.join(edited, "EDITED.JPG"));
+    process.env.OLIVIA_PERSON_SELECT_ROOTS = JSON.stringify([root]);
+
+    const photos = await createPhotoThumbPage({ remotePath: "root-0/shoot/보정본" });
+    expect(photos.thumbs.map(({ name }) => name)).toEqual(["EDITED.JPG"]);
+    await expect(createPhotoThumbPage({ remotePath: "root-0/shoot/RAW" })).resolves.toMatchObject({ thumbs: [], total: 0 });
+  });
+
   it("reads Adobe sidecar ratings from a virtual person-select root", async () => {
     const { root, folder } = await fixture();
     process.env.OLIVIA_PERSON_SELECT_ROOTS = JSON.stringify([root]);

@@ -94,12 +94,18 @@ export async function createPhotoThumbPage(input: {
   const canonicalSelected = resolved.canonicalPath;
 
   const selectedSegments = canonicalSelected.split(path.sep).map((segment) => segment.normalize("NFC"));
-  const jpgFolder = selectedSegments.includes(JPG_INTEGRATED_DIRECTORY)
-    ? canonicalSelected
-    : path.join(canonicalSelected, JPG_INTEGRATED_DIRECTORY);
-  const jpgMetadata = await lstat(jpgFolder);
-  if (jpgMetadata.isSymbolicLink() || !jpgMetadata.isDirectory()) throw new Error(`${JPG_INTEGRATED_DIRECTORY} 폴더를 찾을 수 없습니다.`);
-  const canonicalJpgFolder = await realpath(jpgFolder);
+  let canonicalJpgFolder = canonicalSelected;
+  if (!selectedSegments.includes(JPG_INTEGRATED_DIRECTORY)) {
+    const integratedFolder = path.join(canonicalSelected, JPG_INTEGRATED_DIRECTORY);
+    const metadata = await lstat(integratedFolder).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (metadata) {
+      if (metadata.isSymbolicLink() || !metadata.isDirectory()) throw new Error(`${JPG_INTEGRATED_DIRECTORY} 폴더를 찾을 수 없습니다.`);
+      canonicalJpgFolder = await realpath(integratedFolder);
+    }
+  }
   if (!isInside(resolved.rootPath, canonicalJpgFolder)) throw new Error(`${JPG_INTEGRATED_DIRECTORY} 폴더가 SOURCE_ROOT 밖을 가리킵니다.`);
 
   const names = (await readdir(canonicalJpgFolder, { withFileTypes: true }))

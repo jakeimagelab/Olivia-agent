@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { bridgeRemoteFolderEntry, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import { bridgeGridNavigationTarget, type BridgeGridItem } from "@/lib/photo-bridge/gridNavigation";
 import {
   bridgeRawMatchDefaultFolder,
@@ -8,6 +9,7 @@ import {
   requestBridgeFolderTrailPermission,
   type BridgeFolderTrailItem,
 } from "@/lib/photo-bridge/recentFolder";
+import type { RemoteNasFolderResult } from "@/lib/remote-nas/types";
 
 function grid(columns: number, count: number): BridgeGridItem[] {
   return Array.from({ length: count }, (_, index) => {
@@ -93,5 +95,55 @@ describe("Olivia Bridge remembered folders", () => {
     const trail = [{ name: root.name, handle: root }];
     expect(await requestBridgeFolderTrailPermission(trail)).toBe("granted");
     expect((root as any).requestPermission).toHaveBeenCalledWith({ mode: "readwrite" });
+  });
+});
+
+describe("Olivia Bridge folder tree", () => {
+  it("lists local directories without reading photos and preserves the full trail through empty or camera folders", async () => {
+    const empty = folder("빈 폴더");
+    const camera = Object.assign(folder("100MSDCF"), { async *entries() { yield [empty.name, empty]; } });
+    const jpg = Object.assign(folder("JPG전체"), { async *entries() { yield [camera.name, camera]; } });
+    const root = Object.assign(folder("촬영본"), {
+      async *entries() {
+        yield [jpg.name, jpg];
+        yield ["RAW", folder("RAW")];
+        yield ["IMG.JPG", { kind: "file" }];
+        yield [".hidden", folder(".hidden")];
+      },
+    });
+    const entry: BridgeFolderTreeEntry = { kind: "local", name: root.name, path: root.name, trail: [{ name: root.name, handle: root }] };
+    const signal = new AbortController().signal;
+
+    const { folders } = await listBridgeFolderChildren(entry, signal);
+    expect(folders.map(({ name }) => name)).toEqual(["JPG전체", "RAW"]);
+    const firstLevel = await listBridgeFolderChildren(folders[0], signal);
+    const nextLevel = await listBridgeFolderChildren(firstLevel.folders[0], signal);
+    expect(nextLevel.folders[0]).toMatchObject({
+      path: "촬영본/JPG전체/100MSDCF/빈 폴더",
+      trail: [root, jpg, camera, empty].map((handle) => ({ name: handle.name, handle })),
+    });
+  });
+
+  it("uses the storage label from the remote worker and retains the raw paths for navigation", async () => {
+    const signal = new AbortController().signal;
+    const parent = bridgeRemoteFolderEntry({ path: "root-2/프로젝트", rootName: "Workstation(M.2SSD)", displayPath: "root-2/프로젝트" });
+    const rawName = "납품 폴더".normalize("NFD");
+    const result: RemoteNasFolderResult = {
+      rootName: "PERSON_SELECT_ROOTS", path: parent.path, displayPath: "Seagate/프로젝트",
+      connection: { macStudio: "online", nas: "connected", source: "worker" }, readOnly: true,
+      entries: [{
+        kind: "directory", name: rawName, path: `${parent.path}/${rawName}`, displayName: "납품 폴더",
+        displayPath: "Seagate/프로젝트/납품 폴더", sizeBytes: null, modifiedAt: null,
+      }],
+    };
+    const listFolder = vi.fn(async () => result);
+    const listing = await listBridgeFolderChildren(parent, signal, { listFolder, listRoot: vi.fn() });
+
+    expect(listFolder).toHaveBeenCalledWith(parent.path, { foldersOnly: true, signal });
+    expect(listing.displayPath).toBe("Seagate/프로젝트");
+    expect(listing.folders[0]).toMatchObject({
+      name: "납품 폴더", path: `${parent.path}/${rawName}`,
+      selection: { rootName: "PERSON_SELECT_ROOTS", path: `${parent.path}/${rawName}`, displayPath: "Seagate/프로젝트/납품 폴더" },
+    });
   });
 });

@@ -2,7 +2,9 @@
 
 import { useCallback } from "react";
 
+import type { BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 
 type LoadDirectory = (
   directory: FileSystemDirectoryHandle,
@@ -12,20 +14,21 @@ type LoadDirectory = (
 export function useOliviaBridgeFolderNavigation({
   breadcrumbs,
   loadDirectory,
+  loadRemoteDirectory,
   restoreLastFolder,
 }: {
   breadcrumbs: BridgeFolderTrailItem[];
   loadDirectory: LoadDirectory;
+  loadRemoteDirectory: (selection: RemoteNasSelection) => Promise<void>;
   restoreLastFolder: () => Promise<void>;
 }) {
-  const openRootFolder = useCallback(() => {
-    const root = breadcrumbs[0];
-    if (root) void loadDirectory(root.handle, breadcrumbs.slice(0, 1));
-  }, [breadcrumbs, loadDirectory]);
-
-  const openChildFolder = useCallback((folder: FileSystemDirectoryHandle) => {
-    void loadDirectory(folder, [...breadcrumbs, { name: folder.name, handle: folder }]);
-  }, [breadcrumbs, loadDirectory]);
+  const openTreeFolder = useCallback((entry: BridgeFolderTreeEntry) => {
+    if (entry.kind === "remote") {
+      void loadRemoteDirectory(entry.selection);
+    } else {
+      void loadDirectory(entry.trail[entry.trail.length - 1].handle, entry.trail);
+    }
+  }, [loadDirectory, loadRemoteDirectory]);
 
   const openBreadcrumb = useCallback((index: number) => {
     const item = breadcrumbs[index];
@@ -37,8 +40,7 @@ export function useOliviaBridgeFolderNavigation({
   }, [restoreLastFolder]);
 
   return {
-    openRootFolder,
-    openChildFolder,
+    openTreeFolder,
     openBreadcrumb,
     restoreBrowserFolder,
   };

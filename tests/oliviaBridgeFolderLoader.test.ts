@@ -79,14 +79,16 @@ describe("Bridge folder loader", () => {
       return { folder: "root/JPG", total: 1, thumbs };
     });
     const progress = vi.fn();
+    const signal = new AbortController().signal;
     const snapshot = await loadRemoteBridgeFolderSnapshot({
       selection: { path: "root/JPG", displayPath: "NAS/root/JPG", rootName: "NAS" },
       storage: storageWith({ "olivia-bridge-selection-source:root/JPG": "adobe" }),
       loadThumbnails,
+      signal,
       onProgress: progress,
     });
 
-    expect(loadThumbnails).toHaveBeenCalledWith("root/JPG", expect.objectContaining({ onPage: expect.any(Function) }));
+    expect(loadThumbnails).toHaveBeenCalledWith("root/JPG", expect.objectContaining({ signal, onPage: expect.any(Function) }));
     expect(snapshot.selectionSource).toBe("adobe");
     expect(snapshot.total).toBe(1);
     expect(snapshot.jpgs[0]).toMatchObject({

@@ -29,7 +29,7 @@ type BridgeFolderScanner = (
 
 type RemoteThumbnailLoader = (
   folderPath: string,
-  options?: { onPage?: (page: RemoteBridgeThumbnailPage) => void },
+  options?: { signal?: AbortSignal; onPage?: (page: RemoteBridgeThumbnailPage) => void },
 ) => Promise<RemoteBridgeThumbnailResult>;
 
 export type RemoteBridgeFolderProgress = {
@@ -84,18 +84,21 @@ export async function loadRemoteBridgeFolderSnapshot({
   storage,
   selectionSource: suppliedSelectionSource,
   loadThumbnails = loadRemoteBridgeThumbnails,
+  signal,
   onProgress,
 }: {
   selection: RemoteNasSelection;
   storage: StorageReader;
   selectionSource?: BridgeSelectionSource;
   loadThumbnails?: RemoteThumbnailLoader;
+  signal?: AbortSignal;
   onProgress?: (progress: RemoteBridgeFolderProgress) => void;
 }) {
   const selectionSource = suppliedSelectionSource
     ?? readBridgeFolderSelectionSource(storage, selection.path);
   const progressiveJpgs: BridgeFolderScan["jpgs"] = [];
   const result = await loadThumbnails(selection.path, {
+    signal,
     onPage: (page) => {
       progressiveJpgs.push(...remoteBridgeThumbnailsToJpgs(selection.path, page.thumbs));
       onProgress?.({

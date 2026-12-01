@@ -266,6 +266,8 @@
 
 .folderPanelScroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: rgba(255, 255, 255, .22) transparent; scrollbar-width: thin; }
 .folderPanelScroll .folderList { overflow: visible; }
+.folderPanel.folderNavigator { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.folderNavigator .panelTitle { min-height: 38px; }
 
 .paneDivider {
   position: relative;
@@ -332,6 +334,20 @@
 .rootFolder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rootFolder b { color: rgba(255, 255, 255, .55); font-size: 10px; font-weight: 500; }
 .rootFolder:disabled { color: rgba(255, 255, 255, .35); border-color: transparent; background: rgba(255, 255, 255, .035); cursor: default; }
+.folderNavigator .rootFolder { width: calc(100% - 24px); padding-block: 7px; }
+.rootFolder .rootFolderPath { display: grid; gap: 2px; white-space: normal; }
+.rootFolderPath small { font-size: 10px; font-weight: 500; }
+.rootFolderPath strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+}
 
 .nestedJpgToggle {
   min-height: 44px;
@@ -361,6 +377,14 @@
 .folderList button:hover { color: #fff; background: rgba(255, 255, 255, .06); }
 .folderList button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folderList p { margin: 10px 8px; color: rgba(255, 255, 255, .35); font-size: 9.5px; }
+
+.folderTreeList { margin: 0; padding: 0; list-style: none; }
+.folderTreeRow { display: grid; grid-template-columns: 24px minmax(0, 1fr); min-width: 0; align-items: stretch; }
+.folderTree .folderTreeToggle { display: grid; place-items: center; grid-template-columns: none; min-height: 30px; padding: 0; }
+.folderTree .folderTreeFolder { grid-template-columns: 16px minmax(0, 1fr) auto; min-height: 30px; padding-inline: 4px; gap: 6px; }
+.folderTree .folderTreeFolder[aria-current="location"] { color: #dffff6; background: rgba(79, 216, 184, .11); }
+.folderTreeStatus { margin: 4px 8px 6px; color: inherit; overflow-wrap: anywhere; }
+.folderTreeStatus button { display: inline-block; width: auto; min-height: 28px; }
 
 .filterList { padding: 12px 11px; border-top: 1px solid var(--bridge-line); }
 .filterList button { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; border: 0; border-radius: 7px; color: rgba(255, 255, 255, .55); background: transparent; font: 500 10px/1 inherit; cursor: pointer; }
@@ -993,6 +1017,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
   color: var(--ui2-text);
   background: var(--ui2-card);
 }
+.bridge[data-desktop-ui="true"] .folderPanel.folderNavigator { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .bridge[data-desktop-ui="true"] .panelTitle { display: flex; color: var(--ui2-text); font-size: var(--ui2-f2); }
 .bridge[data-desktop-ui="true"] .rootFolder {
   display: grid;
@@ -1002,6 +1027,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .bridge[data-desktop-ui="true"] .rootFolder > svg { color: var(--ui2-green); }
 .bridge[data-desktop-ui="true"] .rootFolder span,
 .bridge[data-desktop-ui="true"] .rootFolder b { color: var(--ui2-dim); font-size: var(--ui2-f1); }
+.bridge[data-desktop-ui="true"] .rootFolderPath strong { color: var(--ui2-green); font-size: var(--ui2-f2); }
 .bridge[data-desktop-ui="true"] .nestedJpgToggle { display: grid; color: var(--ui2-dim); background: var(--ui2-card); }
 .bridge[data-desktop-ui="true"] .nestedJpgToggle input { accent-color: var(--ui2-green); }
 .bridge[data-desktop-ui="true"] .filterList { overflow: visible; padding-block: 6px; border-top: 1px solid var(--ui2-line); }
@@ -1030,6 +1056,11 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .bridge[data-desktop-ui="true"] .folderList button > svg { color: var(--ui2-green); }
 .bridge[data-desktop-ui="true"] .folderList button b { color: var(--ui2-dim); font-size: var(--ui2-f1); font-weight: 500; font-variant-numeric: tabular-nums; }
 .bridge[data-desktop-ui="true"] .folderList button > svg:last-child { color: var(--ui2-faint); }
+.bridge[data-desktop-ui="true"] .folderTree .folderTreeToggle { grid-template-columns: none; }
+.bridge[data-desktop-ui="true"] .folderTree .folderTreeFolder { grid-template-columns: 16px minmax(0, 1fr) auto; }
+.bridge[data-desktop-ui="true"] .folderTree .folderTreeFolder[aria-current="location"] { color: var(--ui2-green); background: var(--ui2-green-soft); box-shadow: inset 2px 0 var(--ui2-green); }
+.bridge[data-desktop-ui="true"] .folderTreeStatus,
+.bridge[data-desktop-ui="true"] .folderTreeStatus p { color: var(--ui2-dim); font-size: var(--ui2-f1); }
 .bridge[data-desktop-ui="true"] .folderSummary { color: var(--ui2-dim); border-color: var(--ui2-line); background: var(--ui2-sunk); }
 .bridge[data-desktop-ui="true"] .folderSummary b { color: var(--ui2-text); font-size: var(--ui2-f2); }
 .bridge[data-desktop-ui="true"] .folderSummary span { color: var(--ui2-dim); font-size: var(--ui2-f1); }
@@ -1132,6 +1163,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
   .bridge[data-desktop-ui="true"] .previewPanel { display: none; }
   .bridge[data-desktop-ui="true"] .workspace[data-compact-preview="true"] .previewPanel { position: absolute; z-index: 25; inset: 0 0 0 auto; width: min(330px, 92%); display: grid; border-left: 1px solid var(--ui2-line); box-shadow: -16px 0 34px rgba(27,42,39,.16); }
   .bridge[data-desktop-ui="true"] .folderPanel[data-compact-open="true"] { position: absolute; z-index: 31; inset: 0 auto 0 0; width: min(310px, 92%); display: grid; grid-template-rows: 42px minmax(0,1fr) auto auto; border-right: 1px solid var(--ui2-line); box-shadow: 16px 0 34px rgba(27,42,39,.18); outline: 0; }
+  .bridge[data-desktop-ui="true"] .folderPanel.folderNavigator[data-compact-open="true"] { grid-template-rows: auto minmax(0, 1fr) auto auto; }
   .bridge[data-desktop-ui="true"] .compactFilterBackdrop { position: absolute; z-index: 30; inset: 0; display: block; border: 0; background: rgba(16,62,54,.18); }
   .bridge[data-desktop-ui="true"] .compactFilterClose { display: grid; width: 30px; height: 30px; margin-left: auto; place-items: center; border: 0; border-radius: 7px; color: var(--ui2-green); background: transparent; }
   .bridge[data-desktop-ui="true"] .compactPreviewButton { min-height: 30px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgba(255,255,255,.2); border-radius: 7px; color: #fff; background: rgba(255,255,255,.06); font: 500 var(--ui2-f1)/1 inherit; }
