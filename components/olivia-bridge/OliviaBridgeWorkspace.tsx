@@ -26,6 +26,7 @@ import { useOliviaBridgeCaptureMetadata } from "@/components/olivia-bridge/useOl
 import { useOliviaBridgePersonSelectionImport } from "@/components/olivia-bridge/useOliviaBridgePersonSelectionImport";
 import { useOliviaBridgeCustomerSelectionImport } from "@/components/olivia-bridge/useOliviaBridgeCustomerSelectionImport";
 import { useOliviaBridgeFolderCounts } from "@/components/olivia-bridge/useOliviaBridgeFolderCounts";
+import { useOliviaBridgeFolderCatalog } from "@/components/olivia-bridge/useOliviaBridgeFolderCatalog";
 import { useOliviaBridgeMarqueeSelection } from "@/components/olivia-bridge/useOliviaBridgeMarqueeSelection";
 import { useOliviaBridgeSelectionReview } from "@/components/olivia-bridge/useOliviaBridgeSelectionReview";
 import { useOliviaBridgeSelectionLabels } from "@/components/olivia-bridge/useOliviaBridgeSelectionLabels";
@@ -54,7 +55,7 @@ import {
 import { OliviaBridgeOverlayLayer } from "@/components/olivia-bridge/OliviaBridgeOverlayLayer";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
 import { type BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
-import { bridgeLocalFolderPath, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
@@ -133,12 +134,13 @@ export default function OliviaBridgeWorkspace({
   const [remoteRoot, setRemoteRoot] = useState<RemoteNasSelection | null>(null);
   const remoteTreeRoot = remoteFolder ? (remoteRoot ?? remoteFolder) : null;
   const localRoot = breadcrumbs[0];
-  const folderTreeRoot = useMemo<BridgeFolderTreeEntry | null>(() => {
+  const folderTreeRoot = useMemo(() => {
     if (remoteTreeRoot) return bridgeRemoteFolderEntry(remoteTreeRoot);
-    if (!localRoot) return null;
-    return { kind: "local", path: localRoot.name, name: localRoot.name.normalize("NFC"), trail: [localRoot] };
+    return localRoot ? bridgeLocalFolderEntry([localRoot]) : null;
   }, [localRoot, remoteTreeRoot]);
-  const activeTreePath = remoteFolder?.path ?? bridgeLocalFolderPath(breadcrumbs);
+  const displayedFolder = useMemo(() => remoteFolder ? bridgeRemoteFolderEntry(remoteFolder) : bridgeLocalFolderEntry(breadcrumbs), [breadcrumbs, remoteFolder]);
+  const displayedFolderKey = displayedFolder ? bridgeFolderKey(displayedFolder) : null;
+  const folderCatalog = useOliviaBridgeFolderCatalog();
   const {
     selectedIds,
     selectedIdsRef,
@@ -216,10 +218,10 @@ export default function OliviaBridgeWorkspace({
     focusedId,
     setJpgRatingsByName,
   });
-  const countedFolderImages = useOliviaBridgeFolderCounts(
-    activeFolder, scan.folders, !localView || (scanStatus === "ready" && !scan.folderImageCounts),
+  const { folderImageCounts, folderTotals } = useOliviaBridgeFolderCounts(
+    displayedFolderKey, scan.folders, scan.jpgs.length + scan.raws.length + scan.sidecars.length,
+    scan.folderImageCounts, scanStatus === "ready",
   );
-  const folderImageCounts = scan.folderImageCounts ?? countedFolderImages;
   const captureMetadataState = useOliviaBridgeCaptureMetadata({
     jpgSortMode,
     scanStatus,
@@ -514,7 +516,7 @@ export default function OliviaBridgeWorkspace({
     setPreviewSize,
   });
 
-  const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryLocalLoad, getFolderLoadGeneration } = useOliviaBridgeFolderLoading({
+  const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryFolderLoad, getFolderLoadGeneration, awaitingFolderScan } = useOliviaBridgeFolderLoading({
     includeNestedJpgs,
     setIncludeNestedJpgs,
     rootRef,
@@ -548,13 +550,14 @@ export default function OliviaBridgeWorkspace({
     rememberPublishedRatings,
   }, setLocalView);
   const openRemoteRoot = useCallback((selection: RemoteNasSelection) => {
-    setRemoteRoot(selection);
-    return loadRemoteDirectory(selection);
+    return loadRemoteDirectory(selection, () => setRemoteRoot(selection));
   }, [loadRemoteDirectory]);
 
   const {
     folderSourceOpen,
     nasPickerOpen,
+    localFolderPickerError,
+    localFolderPickerBusy,
     rawRootPromptOpen,
     rawRootPromptError,
     changeNestedJpgVisibility,
@@ -569,8 +572,6 @@ export default function OliviaBridgeWorkspace({
     selectNasFolder,
     closeFolderDialogs,
   } = useOliviaBridgeFolderActions({
-    clientId,
-    workflowRunId,
     activeFolder,
     activeFolderName,
     breadcrumbs,
@@ -609,16 +610,32 @@ export default function OliviaBridgeWorkspace({
     loadDirectory,
     loadRemoteDirectory: openRemoteRoot,
   });
-  const {
-    openTreeFolder,
-    openBreadcrumb,
-    restoreBrowserFolder,
-  } = useOliviaBridgeFolderNavigation({
-    breadcrumbs,
+  const [parentHelpFolderKey, setParentHelpFolderKey] = useState<string | null>(null);
+  const showParentHelp = useCallback(() => setParentHelpFolderKey(displayedFolderKey), [displayedFolderKey]);
+  const pickParentFolder = useCallback(() => {
+    setParentHelpFolderKey(null);
+    void pickLocalFolder();
+  }, [pickLocalFolder]);
+  const folderNavigation = useOliviaBridgeFolderNavigation({
+    root: folderTreeRoot,
+    activeFolder: displayedFolder,
+    awaitingFolderScan,
+    folderError: scanStatus === "error",
+    catalog: folderCatalog,
+    onLocalRootUp: showParentHelp,
     loadDirectory,
     loadRemoteDirectory,
     restoreLastFolder,
   });
+  const { openTreeFolder, restoreBrowserFolder, handleFolderShortcut } = folderNavigation;
+  const openLocalBreadcrumb = useCallback((index: number) => {
+    const entry = bridgeLocalFolderEntry(breadcrumbs.slice(0, index + 1));
+    if (entry) openTreeFolder(entry);
+  }, [breadcrumbs, openTreeFolder]);
+  const openChildFolder = useCallback((entry: BridgeFolderTreeEntry) => {
+    rootRef.current?.focus({ preventScroll: true });
+    openTreeFolder(entry);
+  }, [openTreeFolder]);
 
   const {
     moveFocus,
@@ -711,6 +728,7 @@ export default function OliviaBridgeWorkspace({
   }, [launchTool, toolDisabledReason]);
 
   const openTool = useCallback((key: ToolKey) => {
+    if (awaitingFolderScan) return;
     setWaitingTool(null);
     setToolFailure(null);
     if (!localView) {
@@ -731,7 +749,7 @@ export default function OliviaBridgeWorkspace({
       return;
     }
     launchLocalTool(key, localView.id);
-  }, [adobeMarkStatus.failed, adobeSelectionLoading, launchLocalTool, launchTool, localMarksReady, localView, prioritizeLocalMarks, selectionSource, showTopNotice, toolDisabledReason]);
+  }, [adobeMarkStatus.failed, adobeSelectionLoading, awaitingFolderScan, launchLocalTool, launchTool, localMarksReady, localView, prioritizeLocalMarks, selectionSource, showTopNotice, toolDisabledReason]);
 
   useEffect(() => {
     if (!waitingTool) return;
@@ -796,6 +814,8 @@ export default function OliviaBridgeWorkspace({
     openTool,
     selectAllVisibleJpgs,
     moveGridFocus,
+    handleFolderShortcut,
+    awaitingFolderScan,
   });
 
   const centerFileCount = visibleJpgs.length + (showRaws ? scan.raws.length : 0) + (showSidecars ? scan.sidecars.length : 0);
@@ -862,7 +882,7 @@ export default function OliviaBridgeWorkspace({
           unreadableFolders: scan.unreadableFolders ?? [],
           unreadableFiles: scan.unreadableFiles ?? [],
         } : undefined}
-        onRetryLocalLoad={retryLocalLoad}
+        onRetryLocalLoad={retryFolderLoad}
         selectionSource={selectionSource}
         onSelectionSourceChange={changeSelectionSource}
         adobeSelectionLoading={adobeSelectionLoading}
@@ -870,7 +890,7 @@ export default function OliviaBridgeWorkspace({
         onRefreshAdobeMarks={refreshAdobeMarks}
         remoteFolderPath={remoteFolder?.displayPath}
         breadcrumbs={breadcrumbs}
-        onOpenBreadcrumb={openBreadcrumb}
+        onOpenBreadcrumb={openLocalBreadcrumb}
         includeNestedJpgs={includeNestedJpgs}
         canToggleNestedJpgs={Boolean(activeFolder) && scanStatus !== "loading"}
         onNestedJpgsChange={changeNestedJpgVisibility}
@@ -890,9 +910,15 @@ export default function OliviaBridgeWorkspace({
           compactOpen={compactFiltersOpen}
           onCloseCompact={closeCompactFilters}
           root={folderTreeRoot}
-          activePath={activeTreePath}
-          localScanId={localView?.id}
-          rootCount={scan.jpgs.length + scan.raws.length + scan.sidecars.length}
+          tree={{
+            activePath: folderNavigation.activePath,
+            catalog: folderCatalog,
+            expanded: folderNavigation.expanded,
+            folderImageCounts,
+            folderTotals,
+            onFolderExpanded: folderNavigation.setFolderExpanded,
+            onOpenFolder: openTreeFolder,
+          }}
           includeNestedJpgs={includeNestedJpgs}
           canToggleNestedJpgs={Boolean(activeFolder) && scanStatus !== "loading"}
           nestedJpgCount={scan.nestedJpgCount}
@@ -916,8 +942,6 @@ export default function OliviaBridgeWorkspace({
           qualityMessage={qualityMessage}
           onStartQuality={startLinkedQualityAnalysis}
           onControlQuality={controlLinkedQualityAnalysis}
-          folderImageCounts={scanStatus === "ready" ? folderImageCounts : undefined}
-          onOpenFolder={openTreeFolder}
           selectedCount={selectedIds.size}
           labeledCount={labeledCount}
           excludedCount={excludedIds.size}
@@ -947,10 +971,16 @@ export default function OliviaBridgeWorkspace({
           scanStatus={scanStatus}
           loadProgress={remoteLoadProgress}
           scanError={scanError}
+          awaitingFolderScan={awaitingFolderScan}
+          displayedFolderKey={displayedFolderKey}
+          navigation={folderNavigation}
+          showParentHelp={folderNavigation.isLocalRoot && parentHelpFolderKey !== null && parentHelpFolderKey === displayedFolderKey}
+          onPickParentFolder={pickParentFolder}
+          onOpenChild={openChildFolder}
           localView={localView}
           virtualLayoutRef={virtualLayoutRef}
           visibleMarkIds={visibleMarkIds}
-          onRetryLocalLoad={retryLocalLoad}
+          onRetryFolderLoad={retryFolderLoad}
           restoreTrailAvailable={restoreTrail.length > 0}
           restoreMessage={restoreMessage}
           activeRatingFilterName={activeRatingFilterName}
@@ -1004,6 +1034,7 @@ export default function OliviaBridgeWorkspace({
         />
 
         <OliviaBridgePreviewPanel
+          awaitingFolderScan={awaitingFolderScan}
           panelRef={previewPanelRef}
           previewTab={previewTab}
           onPreviewTabChange={setPreviewTab}
@@ -1128,6 +1159,8 @@ export default function OliviaBridgeWorkspace({
           onClose: closeFullscreenPreview,
         } : null}
         folderSourceDialog={folderSourceOpen ? {
+          error: localFolderPickerError,
+          localPickerBusy: localFolderPickerBusy,
           onClose: closeFolderSourceChooser,
           onPickLocal: pickLocalFolder,
           onPickNas: pickNasFolder,
@@ -1164,6 +1197,7 @@ export default function OliviaBridgeWorkspace({
           onUseCurrent: openRawMatchWithCurrentScope,
         } : null}
         nasPicker={nasPickerOpen ? {
+          initialPath: remoteFolder?.path && /^root-\d+(?:\/|$)/u.test(remoteFolder.path) ? remoteFolder.path : undefined,
           onCancel: cancelNasPicker,
           onSelectRemote: selectNasFolder,
         } : null}

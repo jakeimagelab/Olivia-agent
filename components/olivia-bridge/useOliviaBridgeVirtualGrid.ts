@@ -27,6 +27,7 @@ export function useOliviaBridgeVirtualGrid({
   fileAreaRef,
   layoutRef,
   visibleMarkIds,
+  leadingFolderCount,
 }: {
   view: BridgeLocalFolderView | null;
   photos: readonly BridgeJpgFile[];
@@ -36,6 +37,7 @@ export function useOliviaBridgeVirtualGrid({
   fileAreaRef: RefObject<HTMLDivElement | null>;
   layoutRef: RefObject<BridgeVirtualLayout | null>;
   visibleMarkIds: RefObject<readonly string[]>;
+  leadingFolderCount: number;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [metrics, setMetrics] = useState<BridgeGridMetrics>();
@@ -74,7 +76,7 @@ export function useOliviaBridgeVirtualGrid({
     observer.observe(grid);
     for (const probe of probes) observer.observe(probe);
     return () => observer.disconnect();
-  }, [fileAreaRef, hasGrid, id, thumbnailSize]);
+  }, [fileAreaRef, hasGrid, id, leadingFolderCount, thumbnailSize]);
 
   const cardKinds = useMemo(() => id ? photos.map((photo) =>
     (photo.relativeDirectory ? 2 : 0) + (selectedIds.has(photo.id) ? 1 : 0)) : [], [id, photos, selectedIds]);

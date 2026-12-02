@@ -1,75 +1,52 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { bridgeFolderDisplayPath, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import type { BridgeFolderCatalog } from "@/components/olivia-bridge/useOliviaBridgeFolderCatalog";
+import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
-type FolderTreeProps = {
+export type FolderTreeProps = {
   activePath: string;
-  localScanId?: string;
-  folderImageCounts?: Record<string, number>;
+  catalog: BridgeFolderCatalog;
+  expanded: Readonly<Record<string, boolean>>;
+  folderImageCounts: Record<string, Record<string, number>>;
+  folderTotals: Record<string, number>;
+  onFolderExpanded: (path: string, open: boolean) => void;
   onOpenFolder: (entry: BridgeFolderTreeEntry) => void;
 };
 
-type FolderChildrenResult = { parent: BridgeFolderTreeEntry } & (
-  | { folders: BridgeFolderTreeEntry[] }
-  | { error: string }
-);
-
-function FolderChildren({ parent, depth, onDisplayPath, ...tree }: FolderTreeProps & {
+function FolderChildren({ parent, depth, ...tree }: FolderTreeProps & {
   parent: BridgeFolderTreeEntry;
   depth: number;
-  onDisplayPath?: (entry: BridgeFolderTreeEntry, displayPath: string) => void;
 }) {
-  const [result, setResult] = useState<FolderChildrenResult>();
-  const [attempt, setAttempt] = useState(0);
-  const activeLocalScanId = parent.kind === "local" && parent.path === tree.activePath ? tree.localScanId : undefined;
+  const { loadChildren, listings } = tree.catalog;
+  const key = bridgeFolderKey(parent);
+  const result = listings[key];
   useEffect(() => {
-    const controller = new AbortController();
-    void listBridgeFolderChildren(parent, controller.signal).then(
-      ({ folders, displayPath }) => {
-        if (controller.signal.aborted) return;
-        setResult((previous) => {
-          if (previous?.parent !== parent || !("folders" in previous)) return { parent, folders };
-          const previousFolders = new Map(previous.folders.map((folder) => [folder.path, folder]));
-          return { parent, folders: folders.map((folder) => previousFolders.get(folder.path) ?? folder) };
-        });
-        onDisplayPath?.(parent, displayPath);
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted) {
-          setResult({ parent, error: error instanceof Error ? error.message : "폴더를 읽지 못했습니다." });
-        }
-      },
-    );
-    return () => controller.abort();
-  }, [activeLocalScanId, attempt, onDisplayPath, parent]);
+    loadChildren(parent);
+  }, [loadChildren, parent]);
 
   const paddingInlineStart = Math.min(depth, 6) * 12;
-  if (result?.parent !== parent) {
+  if (!result?.folders && !result?.error) {
     return <p className={styles.folderTreeStatus} style={{ paddingInlineStart }} role="status">폴더 읽는 중…</p>;
   }
-  if ("error" in result) {
-    return <div className={styles.folderTreeStatus} style={{ paddingInlineStart }}>
+  return <>
+    {result?.folders?.length ? <ul className={styles.folderTreeList}>
+      {result.folders.map((folder) => <FolderBranch
+        {...tree}
+        key={folder.path}
+        folder={folder}
+        depth={depth}
+        imageCount={tree.folderImageCounts[key]?.[folder.name] ?? tree.folderTotals[bridgeFolderKey(folder)]}
+      />)}
+    </ul> : !result?.error ? <p className={styles.folderTreeStatus} style={{ paddingInlineStart }}>하위 폴더가 없습니다.</p> : null}
+    {result?.error ? <div className={styles.folderTreeStatus} style={{ paddingInlineStart }}>
       <p role="alert">{result.error}</p>
-      <button type="button" onClick={() => { setResult(undefined); setAttempt((current) => current + 1); }}>다시 시도</button>
-    </div>;
-  }
-  if (!result.folders.length) {
-    return <p className={styles.folderTreeStatus} style={{ paddingInlineStart }}>하위 폴더가 없습니다.</p>;
-  }
-
-  return <ul className={styles.folderTreeList}>
-    {result.folders.map((folder) => <FolderBranch
-      {...tree}
-      key={folder.path}
-      folder={folder}
-      depth={depth}
-      imageCount={parent.kind === "local" && parent.path === tree.activePath ? tree.folderImageCounts?.[folder.name] : undefined}
-    />)}
-  </ul>;
+      <button type="button" onClick={() => loadChildren(parent, true)}>다시 시도</button>
+    </div> : null}
+  </>;
 }
 
 function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & {
@@ -77,17 +54,29 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
   depth: number;
   imageCount?: number;
 }) {
-  const [expanded, setExpanded] = useState<boolean>();
   const current = tree.activePath === folder.path;
-  const open = expanded ?? (current || tree.activePath.startsWith(`${folder.path}/`));
+  const open = tree.expanded[folder.path] ?? (current || tree.activePath.startsWith(`${folder.path}/`));
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!current) return;
+    const row = rowRef.current;
+    const scroll = row?.closest<HTMLElement>(`.${styles.folderPanelScroll}`);
+    if (!row || !scroll || !scroll.clientHeight) return;
+    const rowBounds = row.getBoundingClientRect();
+    const bounds = scroll.getBoundingClientRect();
+    if (rowBounds.top < bounds.top) scroll.scrollTop -= bounds.top - rowBounds.top;
+    else if (rowBounds.bottom > bounds.bottom) scroll.scrollTop += rowBounds.bottom - bounds.bottom;
+  }, [current]);
+
   return <li>
-    <div className={styles.folderTreeRow} style={{ paddingInlineStart: Math.min(depth, 6) * 12 }}>
+    <div ref={rowRef} className={styles.folderTreeRow} style={{ paddingInlineStart: Math.min(depth, 6) * 12 }}>
       <button
         type="button"
         className={styles.folderTreeToggle}
         aria-label={`${folder.name} 하위 폴더 ${open ? "접기" : "펼치기"}`}
         aria-expanded={open}
-        onClick={() => setExpanded(!open)}
+        onClick={() => tree.onFolderExpanded(folder.path, !open)}
       >
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
@@ -96,7 +85,7 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
         className={styles.folderTreeFolder}
         aria-current={current ? "location" : undefined}
         title={bridgeFolderDisplayPath(folder)}
-        onClick={() => { setExpanded(true); tree.onOpenFolder(folder); }}
+        onClick={() => { tree.onFolderExpanded(folder.path, true); tree.onOpenFolder(folder); }}
       >
         {open ? <FolderOpen size={15} /> : <Folder size={15} />}
         <span>{folder.name}</span>
@@ -107,12 +96,11 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
   </li>;
 }
 
-export function OliviaBridgeFolderTree({ root, onRootPath, ...tree }: FolderTreeProps & {
+export function OliviaBridgeFolderTree({ root, ...tree }: FolderTreeProps & {
   root: BridgeFolderTreeEntry;
-  onRootPath: (entry: BridgeFolderTreeEntry, displayPath: string) => void;
 }) {
   return <div className={`${styles.folderList} ${styles.folderTree}`}>
     <small>하위 폴더</small>
-    <FolderChildren {...tree} parent={root} depth={0} onDisplayPath={onRootPath} />
+    <FolderChildren {...tree} parent={root} depth={0} />
   </div>;
 }

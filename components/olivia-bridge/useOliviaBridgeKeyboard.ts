@@ -45,6 +45,8 @@ type UseOliviaBridgeKeyboardOptions = {
   openTool: (key: BridgeToolKey) => void;
   selectAllVisibleJpgs: () => void;
   moveGridFocus: (direction: BridgeGridDirection, extendRange?: boolean) => void;
+  handleFolderShortcut: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
+  awaitingFolderScan: boolean;
 };
 
 type BridgeSelectAllShortcutEvent = Pick<
@@ -93,6 +95,8 @@ export function useOliviaBridgeKeyboard({
   openTool,
   selectAllVisibleJpgs,
   moveGridFocus,
+  handleFolderShortcut,
+  awaitingFolderScan,
 }: UseOliviaBridgeKeyboardOptions) {
   return useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && compactFiltersOpen) {
@@ -105,6 +109,7 @@ export function useOliviaBridgeKeyboard({
       closeDialogs();
       return;
     }
+    if (dialogOpen) return;
     if (handleSearchFilterShortcut(event)) return;
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       if (event.code === "Equal" || event.key === "+" || event.key === "=") {
@@ -163,6 +168,8 @@ export function useOliviaBridgeKeyboard({
       else if (toolKey) closeTool();
       return;
     }
+    if (!toolKey && !sceneReviewOpen && handleFolderShortcut(event)) return;
+    if (awaitingFolderScan) return;
     const toolShortcut = bridgeToolShortcutFromEvent(event);
     if (toolShortcut) {
       event.preventDefault();
@@ -179,5 +186,5 @@ export function useOliviaBridgeKeyboard({
     else if (/^[0-5]$/.test(event.key)) applyRating(Number(event.key));
     else if (/^[6-9]$/.test(event.key)) applyColorLabel(Number(event.key) as BridgeColorLabel);
     else if (event.key.toLocaleLowerCase("en-US") === "x" || (event.altKey && event.key === "Delete")) { event.preventDefault(); toggleExcluded(); }
-  }, [applyColorLabel, applyRating, closeCompactFilters, closeDialogs, closeFullscreenPreview, closeSceneReview, closeSelectionReview, closeTool, compactFiltersOpen, dialogOpen, fullscreenPreviewOpen, handleSearchFilterShortcut, moveFullscreenPreview, moveGridFocus, moveReview, openFullscreenPreview, openSelectionReview, openTool, removeReviewPhoto, resizeThumbnails, restoreReviewPhoto, sceneReviewOpen, selectAllVisibleJpgs, selectionReviewOpen, toggleExcluded, toolKey]);
+  }, [applyColorLabel, applyRating, awaitingFolderScan, closeCompactFilters, closeDialogs, closeFullscreenPreview, closeSceneReview, closeSelectionReview, closeTool, compactFiltersOpen, dialogOpen, fullscreenPreviewOpen, handleFolderShortcut, handleSearchFilterShortcut, moveFullscreenPreview, moveGridFocus, moveReview, openFullscreenPreview, openSelectionReview, openTool, removeReviewPhoto, resizeThumbnails, restoreReviewPhoto, sceneReviewOpen, selectAllVisibleJpgs, selectionReviewOpen, toggleExcluded, toolKey]);
 }

@@ -21,11 +21,8 @@ import {
   type BridgeRawFolderCandidate,
 } from "@/lib/photo-bridge/recentFolder";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
-import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 
 export function useOliviaBridgeFolderActions({
-  clientId,
-  workflowRunId,
   activeFolder,
   activeFolderName,
   breadcrumbs,
@@ -41,8 +38,6 @@ export function useOliviaBridgeFolderActions({
   setToolKey,
   showTopNotice,
 }: {
-  clientId?: string;
-  workflowRunId?: string;
   activeFolder: FileSystemDirectoryHandle | null;
   activeFolderName: string;
   breadcrumbs: BridgeFolderTrailItem[];
@@ -63,9 +58,10 @@ export function useOliviaBridgeFolderActions({
   showTopNotice: (message: string, duration?: number) => void;
 }) {
   const picker = usePhotoFolderPicker();
-  const desktopWindowMode = useDesktopWindowMode();
-  const { navigate } = useDesktopWindowRoute();
   const [folderSourceOpen, setFolderSourceOpen] = useState(false);
+  const [localFolderPickerBusy, setLocalFolderPickerBusy] = useState(false);
+  const [showLocalFolderPickerError, setShowLocalFolderPickerError] = useState(false);
+  const localPickerPending = useRef(false);
   const [nasPickerOpen, setNasPickerOpen] = useState(false);
   const [rawRootPromptOpen, setRawRootPromptOpen] = useState(false);
   const [rawRootPromptError, setRawRootPromptError] = useState("");
@@ -81,25 +77,32 @@ export function useOliviaBridgeFolderActions({
     void loadDirectory(activeFolder, breadcrumbs, checked);
   }, [activeFolder, breadcrumbs, loadDirectory, setIncludeNestedJpgs]);
 
-  const chooseFolder = useCallback(async () => {
-    const directory = await picker.pick("readwrite");
-    if (!directory) return;
-    if (!desktopWindowMode) {
-      navigate?.("/olivia-bridge", "Olivia Bridge", {
-        clientId,
-        projectId: workflowRunId,
-        workflowRunId,
-      });
-    }
-    await loadDirectory(directory, [{ name: directory.name, handle: directory }]);
-  }, [clientId, desktopWindowMode, loadDirectory, navigate, picker, workflowRunId]);
-
-  const openFolderSourceChooser = useCallback(() => setFolderSourceOpen(true), []);
+  const openFolderSourceChooser = useCallback(() => {
+    setShowLocalFolderPickerError(false);
+    setFolderSourceOpen(true);
+  }, []);
   const closeFolderSourceChooser = useCallback(() => setFolderSourceOpen(false), []);
-  const pickLocalFolder = useCallback(() => {
+  const { pick } = picker;
+  const pickLocalFolder = useCallback(async () => {
+    if (localPickerPending.current) return;
+    localPickerPending.current = true;
+    setFolderSourceOpen(true);
+    setLocalFolderPickerBusy(true);
+    setShowLocalFolderPickerError(false);
+    let directory: FileSystemDirectoryHandle | null;
+    try {
+      directory = await pick("readwrite");
+    } finally {
+      localPickerPending.current = false;
+      setLocalFolderPickerBusy(false);
+    }
+    if (!directory) {
+      setShowLocalFolderPickerError(true);
+      return;
+    }
     setFolderSourceOpen(false);
-    void chooseFolder();
-  }, [chooseFolder]);
+    await loadDirectory(directory, [{ name: directory.name, handle: directory }]);
+  }, [loadDirectory, pick]);
   const pickNasFolder = useCallback(() => {
     setFolderSourceOpen(false);
     setNasPickerOpen(true);
@@ -151,7 +154,7 @@ export function useOliviaBridgeFolderActions({
 
   const cancelNasPicker = useCallback(() => {
     setNasPickerOpen(false);
-    rootRef.current?.focus();
+    rootRef.current?.focus({ preventScroll: true });
   }, [rootRef]);
   const selectNasFolder = useCallback((selection: RemoteNasSelection) => {
     setNasPickerOpen(false);
@@ -169,6 +172,8 @@ export function useOliviaBridgeFolderActions({
   return {
     folderSourceOpen,
     nasPickerOpen,
+    localFolderPickerBusy,
+    localFolderPickerError: showLocalFolderPickerError ? picker.error : "",
     rawRootPromptOpen,
     rawRootPromptError,
     changeNestedJpgVisibility,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, type MutableRefObject } from "react";
+import { useCallback, useRef, type MutableRefObject } from "react";
 
 import type { OliviaBridgeFolderLoadingBindings } from "@/components/olivia-bridge/oliviaBridgeFolderLoadingTypes";
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
@@ -21,15 +21,19 @@ const EMPTY_SCAN: BridgeFolderScan = {
   nestedJpgCount: 0,
   unreadableFolderCount: 0,
 };
+const REMOTE_FOLDER_CACHE_TTL = 30_000;
+const MAX_CACHED_REMOTE_FOLDERS = 5;
 
 export function useOliviaBridgeRemoteFolderLoading(
   bindings: OliviaBridgeFolderLoadingBindings,
   loadGenerationRef: MutableRefObject<number>,
   abortRef: MutableRefObject<AbortController | null>,
+  retryRef: MutableRefObject<(() => Promise<void>) | null>,
 ) {
   const {
     rootRef,
     setRemoteLoadProgress,
+    setAwaitingFolderScan,
     setScanStatus,
     setScanError,
     setToolKey,
@@ -42,6 +46,8 @@ export function useOliviaBridgeRemoteFolderLoading(
     setScan,
     setRemoteFolder,
     setBreadcrumbs,
+    setRestoreTrail,
+    setRestoreMessage,
     resetAdobeMarks,
     setAnchorId,
     setFocusedId,
@@ -52,34 +58,73 @@ export function useOliviaBridgeRemoteFolderLoading(
     setJpgColorLabelsByName,
     rememberPublishedRatings,
   } = bindings;
+  const snapshots = useRef(new Map<string, { jpgs: BridgeFolderScan["jpgs"]; loadedAt: number }>());
 
-  return useCallback(async (selection: RemoteNasSelection) => {
+  return useCallback(async function load(selection: RemoteNasSelection, onActivate: () => void, refresh = false) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     const generation = ++loadGenerationRef.current;
     const current = () => !controller.signal.aborted && generation === loadGenerationRef.current;
+    retryRef.current = () => load(selection, onActivate, true);
+    setAwaitingFolderScan(true);
     setRemoteLoadProgress(null);
     setScanStatus("loading");
     setScanError(undefined);
     setToolKey(undefined);
     setSceneReviewOpen(false);
-    setRemoteFolder(selection);
-    const nextSelectionSource = readBridgeFolderSelectionSource(localStorage, selection.path);
-    resetSelectionState(nextSelectionSource);
-    setScan(EMPTY_SCAN);
-    setBreadcrumbs([]);
-    setCurrentLocalFolder(null);
-    setRawMatchFolderPath(selection.path);
-    setAnchorId(null);
-    setFocusedId(null);
-    setPreviewSize(undefined);
-    setRatings({});
-    resetAdobeMarks();
-    setRatingEdits({});
-    setColorLabels({});
-    setExcludedIds(new Set());
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+
+    const cache = snapshots.current;
+    const cached = cache.get(selection.path);
+    if (cached) {
+      cache.delete(selection.path);
+      cache.set(selection.path, cached);
+    }
+
     try {
+      const nextSelectionSource = readBridgeFolderSelectionSource(localStorage, selection.path);
+      let activated = false;
+      const showScan = (jpgs: BridgeFolderScan["jpgs"]) => {
+        if (!current()) return;
+        if (!activated) {
+          activated = true;
+          onActivate();
+          setRemoteFolder(selection);
+          setBreadcrumbs([]);
+          setRestoreTrail([]);
+          setRestoreMessage("");
+          setCurrentLocalFolder(null);
+          setRawMatchFolderPath(selection.path);
+          resetSelectionState(nextSelectionSource);
+          resetAdobeMarks();
+          setAnchorId(null);
+          setFocusedId(null);
+          setPreviewSize(undefined);
+          setRatings({});
+          setRatingEdits({});
+          setColorLabels({});
+          setExcludedIds(new Set());
+          setAwaitingFolderScan(false);
+        }
+        setScan({ ...EMPTY_SCAN, jpgs });
+      };
+      const finish = (jpgs: BridgeFolderScan["jpgs"]) => {
+        showScan(jpgs);
+        rememberPublishedRatings({});
+        setJpgRatingsByName(projectBridgeRatingsByName(jpgs, {}), { overwrite: true });
+        setJpgColorLabelsByName(projectBridgeColorLabelsByName(jpgs, {}), { overwrite: true });
+        setScanStatus("ready");
+        setRemoteLoadProgress(null);
+      };
+      if (cached) {
+        if (!refresh && Date.now() - cached.loadedAt < REMOTE_FOLDER_CACHE_TTL) {
+          finish(cached.jpgs);
+          return;
+        }
+        showScan(cached.jpgs);
+      }
       const snapshot = await loadRemoteBridgeFolderSnapshot({
         selection,
         storage: localStorage,
@@ -87,23 +132,18 @@ export function useOliviaBridgeRemoteFolderLoading(
         signal: controller.signal,
         onProgress: (progress) => {
           if (!current()) return;
-          setScan({ ...EMPTY_SCAN, jpgs: progress.jpgs });
+          if (!cached) showScan(progress.jpgs);
           setRemoteLoadProgress({ received: progress.received, total: progress.total });
-          setFocusedId((current) => current ?? progress.jpgs[0]?.id ?? null);
         },
       });
       if (!current()) return;
-      setScan({ ...EMPTY_SCAN, jpgs: snapshot.jpgs });
-      rememberPublishedRatings({});
-      setJpgRatingsByName(projectBridgeRatingsByName(snapshot.jpgs, {}), { overwrite: true });
-      setJpgColorLabelsByName(projectBridgeColorLabelsByName(snapshot.jpgs, {}), { overwrite: true });
-      setFocusedId(snapshot.jpgs[0]?.id ?? null);
-      setScanStatus("ready");
-      setRemoteLoadProgress(null);
-      rootRef.current?.focus();
+      cache.set(selection.path, { jpgs: snapshot.jpgs, loadedAt: Date.now() });
+      if (cache.size > MAX_CACHED_REMOTE_FOLDERS) cache.delete(cache.keys().next().value!);
+      finish(snapshot.jpgs);
     } catch (error) {
       if (!current()) return;
       console.error("[olivia-bridge] Failed to read remote folder", error);
+      setAwaitingFolderScan(false);
       setScanStatus("error");
       setRemoteLoadProgress(null);
       setScanError(error instanceof Error ? error.message : "원격 썸네일을 읽지 못했습니다.");
@@ -114,8 +154,10 @@ export function useOliviaBridgeRemoteFolderLoading(
     rememberPublishedRatings,
     resetAdobeMarks,
     resetSelectionState,
+    retryRef,
     rootRef,
     setAnchorId,
+    setAwaitingFolderScan,
     setBreadcrumbs,
     setColorLabels,
     setCurrentLocalFolder,
@@ -129,6 +171,8 @@ export function useOliviaBridgeRemoteFolderLoading(
     setRawMatchFolderPath,
     setRemoteFolder,
     setRemoteLoadProgress,
+    setRestoreTrail,
+    setRestoreMessage,
     setScan,
     setScanError,
     setScanStatus,

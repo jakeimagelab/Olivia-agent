@@ -240,12 +240,12 @@ describe("Olivia Bridge", () => {
     expect(dialogs).toContain("NAS 폴더");
     expect(workspace).toContain("pickLocalFolder");
     expect(workspace).toContain("pickNasFolder");
-    expect(workspaceRuntime).toContain("void chooseFolder()");
+    expect(folderActions).toContain('await pick("readwrite")');
     expect(workspaceUi).toContain("<PhotoSourcePicker");
     expect(dialogs).toContain('aria-label="폴더 선택 닫기"');
-    expect(folderActions).toMatch(/const chooseFolder[\s\S]*navigate\?\.\("\/olivia-bridge", "Olivia Bridge"[\s\S]*loadDirectory/);
+    expect(folderActions).not.toMatch(/navigate|router\.push|location\.assign/);
     expect(workspaceRuntime).toContain("setRemoteFolder(selection)");
-    expect(workspaceRuntime).toContain("setScan(EMPTY_SCAN)");
+    expect(workspaceRuntime).not.toContain("setScan(EMPTY_SCAN)");
     expect(workspaceRuntime).toContain("loadRemoteBridgeFolderSnapshot");
     expect(folderLoader).toContain("loadRemoteBridgeThumbnails");
     expect(workspace).toContain('sp.get("remoteFolder")');
@@ -278,8 +278,8 @@ describe("Olivia Bridge", () => {
 
     expect(remoteThumbnails).toContain("options.onPage?.");
     expect(folderLoading).toContain("onProgress: (progress)");
-    expect(folderLoading).toContain("setScan({ ...EMPTY_SCAN, jpgs: progress.jpgs })");
-    expect(browserPanel).toContain('scanStatus === "loading" && scan.jpgs.length');
+    expect(folderLoading).toContain("if (!cached) showScan(progress.jpgs)");
+    expect(browserPanel).toContain('scanStatus === "loading" && !initialLoad');
     expect(browserPanel).toContain("NAS 사진을 불러오는 중");
   });
 

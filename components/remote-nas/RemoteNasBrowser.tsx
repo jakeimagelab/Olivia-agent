@@ -174,9 +174,15 @@ export default function RemoteNasBrowser({
   }, [currentPath, deferredQuery, explicitSelection, result, sortByName]);
 
   const navigateTo = (path: string) => {
+    const nextPath = normalizeRemoteNasRelativePath(path);
     setQuery("");
+    if (nextPath === currentPath) {
+      if (!explicitSelection && result?.path === currentPath) setSelectedFolder(remoteNasSelectionFromFolder(result));
+      return;
+    }
     setSelectedFolder(null);
-    setCurrentPath(normalizeRemoteNasRelativePath(path));
+    lastTapRef.current = null;
+    setCurrentPath(nextPath);
   };
 
   const handleBack = () => {

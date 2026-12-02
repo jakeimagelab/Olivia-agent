@@ -34,12 +34,12 @@ export function usePhotoFolderPicker(): {
     try {
       // File System Access API는 사용자 제스처가 유지되는 첫 번째 await에서 호출해야 한다.
       try {
-        return await picker({ mode, ...options });
+        return await picker.call(window, { mode, ...options });
       } catch (cause) {
         const startInUnsupported = cause instanceof TypeError
           || (cause instanceof DOMException && cause.name === "NotSupportedError");
         if (!options.startIn || !startInUnsupported) throw cause;
-        return await picker({ mode });
+        return await picker.call(window, { mode });
       }
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return null;

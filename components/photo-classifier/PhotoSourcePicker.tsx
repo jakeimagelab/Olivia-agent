@@ -23,6 +23,7 @@ export default function PhotoSourcePicker({
   sourceScope = "photo",
   rootLabel,
   purpose,
+  initialPath: startPath,
 }: {
   onCancel: () => void;
   onSelectRemote: (selection: RemoteNasSelection) => void;
@@ -32,6 +33,7 @@ export default function PhotoSourcePicker({
   /** 같은 다중 루트 선택기를 작업 문맥에 맞는 이름으로 표시한다. */
   rootLabel?: string;
   purpose?: "raw-match" | "xmp-rating";
+  initialPath?: string;
 }) {
   const isMacBook = targetWorker === "jake-macbookpro-01";
   const scopedPicker = Boolean(purpose);
@@ -41,13 +43,12 @@ export default function PhotoSourcePicker({
   }, [scopedPicker, sourceScope, targetWorker]);
   const storageKey = `olivia-last-photo-folder:${purpose}`;
   const initialPath = useMemo(() => {
-    if (!purpose) return "";
     try {
-      return normalizeRemoteNasRelativePath(localStorage.getItem(storageKey) ?? "");
+      return normalizeRemoteNasRelativePath(startPath ?? (purpose ? localStorage.getItem(storageKey) ?? "" : ""));
     } catch {
       return "";
     }
-  }, [purpose, storageKey]);
+  }, [purpose, startPath, storageKey]);
   const rememberPath = useCallback((path: string) => {
     try {
       localStorage.setItem(storageKey, path);

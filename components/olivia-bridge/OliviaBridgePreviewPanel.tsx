@@ -35,6 +35,7 @@ type PreviewSize = { width: number; height: number };
 
 export const OliviaBridgePreviewPanel = memo(function OliviaBridgePreviewPanel({
   panelRef,
+  awaitingFolderScan,
   previewTab,
   onPreviewTabChange,
   onCloseCompact,
@@ -71,6 +72,7 @@ export const OliviaBridgePreviewPanel = memo(function OliviaBridgePreviewPanel({
   onToggleFocusedSelection,
 }: {
   panelRef: RefObject<HTMLElement | null>;
+  awaitingFolderScan: boolean;
   previewTab: OliviaBridgePreviewTab;
   onPreviewTabChange: (tab: OliviaBridgePreviewTab) => void;
   onCloseCompact: () => void;
@@ -107,7 +109,7 @@ export const OliviaBridgePreviewPanel = memo(function OliviaBridgePreviewPanel({
   onToggleFocusedSelection: () => void;
 }) {
   return (
-    <aside ref={panelRef} id="olivia-bridge-preview-panel" className={styles.previewPanel} aria-label="선택한 사진 미리보기">
+    <aside ref={panelRef} id="olivia-bridge-preview-panel" className={styles.previewPanel} aria-label="선택한 사진 미리보기" inert={awaitingFolderScan}>
       <header className={styles.previewHeader}>
         <strong>선택한 파일</strong>
         <button type="button" className={styles.compactPreviewClose} onClick={onCloseCompact} aria-label="미리보기 닫기"><X size={15} /></button>

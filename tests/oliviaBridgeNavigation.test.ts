@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { bridgeRemoteFolderEntry, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { bridgeFolderBreadcrumbs, bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import { bridgeGridNavigationTarget, type BridgeGridItem } from "@/lib/photo-bridge/gridNavigation";
 import {
   bridgeRawMatchDefaultFolder,
@@ -99,6 +99,25 @@ describe("Olivia Bridge remembered folders", () => {
 });
 
 describe("Olivia Bridge folder tree", () => {
+  it("builds parent navigation only within the selected NAS root without altering raw path segments", () => {
+    const root = bridgeRemoteFolderEntry({ path: "root-1/행사".normalize("NFD"), rootName: "Workstation(M.2SSD)", displayPath: "root-1/행사" });
+    const relative = "JPG전체/2. 본공연".normalize("NFD");
+    const active = bridgeRemoteFolderEntry({ path: `${root.path}/${relative}`, rootName: "PERSON_SELECT_ROOTS", displayPath: "UGnasync/행사/JPG전체/2. 본공연" });
+    const crumbs = bridgeFolderBreadcrumbs(root, active);
+
+    expect(crumbs.map(({ name }) => name)).toEqual(["행사", "JPG전체", "2. 본공연"]);
+    expect(crumbs[1]).toMatchObject({ path: `${root.path}/${relative.split("/")[0]}`, selection: { displayPath: "UGnasync/행사/JPG전체" } });
+    expect(bridgeFolderBreadcrumbs(root, root)).toEqual([root]);
+    expect(bridgeFolderBreadcrumbs(root, bridgeRemoteFolderEntry({ path: "root-1", rootName: "PERSON_SELECT_ROOTS", displayPath: "UGnasync" }))).toEqual([]);
+  });
+
+  it("separates local folder caches when two selected roots have the same name", () => {
+    const roots = [folder("촬영본"), folder("촬영본")];
+    const entries = roots.map((handle) => bridgeLocalFolderEntry([{ name: handle.name, handle }])!);
+    expect(bridgeFolderKey(entries[0])).not.toBe(bridgeFolderKey(entries[1]));
+    expect(bridgeFolderKey(entries[0])).toBe(bridgeFolderKey(bridgeLocalFolderEntry([{ name: roots[0].name, handle: roots[0] }])!));
+  });
+
   it("lists local directories without reading photos and preserves the full trail through empty or camera folders", async () => {
     const empty = folder("빈 폴더");
     const camera = Object.assign(folder("100MSDCF"), { async *entries() { yield [empty.name, empty]; } });

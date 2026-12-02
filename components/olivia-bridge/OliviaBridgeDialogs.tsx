@@ -49,10 +49,14 @@ export type GalleryCustomerSelectionResult = {
 };
 
 export function BridgeFolderSourceDialog({
+  error,
+  localPickerBusy,
   onClose,
   onPickLocal,
   onPickNas,
 }: {
+  error: string;
+  localPickerBusy: boolean;
   onClose: () => void;
   onPickLocal: () => void;
   onPickNas: () => void;
@@ -64,9 +68,10 @@ export function BridgeFolderSourceDialog({
           <div><strong id="bridge-folder-source-title">폴더 선택</strong><span>사진이 있는 위치를 선택해 주세요.</span></div>
           <button type="button" onClick={onClose} aria-label="폴더 선택 닫기"><X size={18} /></button>
         </header>
+        {error ? <p className={styles.rawRootPromptAlert} role="alert">{error}</p> : null}
         <div>
-          <button type="button" onClick={onPickLocal}><Monitor size={19} /><span><strong>이 Mac의 폴더</strong><small>현재 기기에 있는 폴더를 엽니다.</small></span></button>
-          <button type="button" onClick={onPickNas}><HardDrive size={19} /><span><strong>NAS 폴더</strong><small>Mac Studio에서 NAS 폴더를 엽니다.</small></span></button>
+          <button type="button" disabled={localPickerBusy} onClick={onPickLocal}><Monitor size={19} /><span><strong>이 Mac의 폴더</strong><small>현재 기기에 있는 폴더를 엽니다.</small></span></button>
+          <button type="button" disabled={localPickerBusy} onClick={onPickNas}><HardDrive size={19} /><span><strong>NAS 폴더</strong><small>Mac Studio에서 NAS 폴더를 엽니다.</small></span></button>
         </div>
       </section>
     </div>

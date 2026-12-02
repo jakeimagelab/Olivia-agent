@@ -75,6 +75,7 @@ export function OliviaBridgeOverlayLayer({
   personSelectionDialog: ComponentProps<typeof BridgePersonSelectionDialog> | null;
   rawRootPromptDialog: ComponentProps<typeof BridgeRawRootPromptDialog> | null;
   nasPicker: {
+    initialPath?: string;
     onCancel: () => void;
     onSelectRemote: (selection: RemoteNasSelection) => void;
   } | null;

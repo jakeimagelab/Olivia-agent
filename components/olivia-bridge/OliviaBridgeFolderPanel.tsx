@@ -1,12 +1,12 @@
 "use client";
 
 import { FolderOpen, Sparkles, X } from "lucide-react";
-import { memo, useCallback, useState } from "react";
+import { memo } from "react";
 import type { RefObject } from "react";
 
 import PhotoQualityJobProgressView from "@/components/photo-quality/PhotoQualityJobProgress";
-import { OliviaBridgeFolderTree } from "@/components/olivia-bridge/OliviaBridgeFolderTree";
-import { bridgeFolderDisplayPath, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { OliviaBridgeFolderTree, type FolderTreeProps } from "@/components/olivia-bridge/OliviaBridgeFolderTree";
+import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeSelectionView } from "@/lib/photo-bridge/labels";
 import type { PhotoQualityFlag } from "@/lib/photo-quality/types";
 import type { CustomerSelectionComparisonFilter } from "@/lib/select-gallery/customerBridge";
@@ -22,9 +22,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   compactOpen,
   onCloseCompact,
   root,
-  rootCount,
-  activePath,
-  localScanId,
+  tree,
   includeNestedJpgs,
   canToggleNestedJpgs,
   nestedJpgCount,
@@ -48,8 +46,6 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   qualityMessage,
   onStartQuality,
   onControlQuality,
-  folderImageCounts,
-  onOpenFolder,
   selectedCount,
   labeledCount,
   excludedCount,
@@ -63,9 +59,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   compactOpen: boolean;
   onCloseCompact: () => void;
   root: BridgeFolderTreeEntry | null;
-  rootCount: number;
-  activePath: string;
-  localScanId?: string;
+  tree: FolderTreeProps;
   includeNestedJpgs: boolean;
   canToggleNestedJpgs: boolean;
   nestedJpgCount: number;
@@ -89,8 +83,6 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   qualityMessage: string;
   onStartQuality: () => void;
   onControlQuality: (action: "pause" | "resume" | "retry") => void;
-  folderImageCounts?: Record<string, number>;
-  onOpenFolder: (folder: BridgeFolderTreeEntry) => void;
   selectedCount: number;
   labeledCount: number;
   excludedCount: number;
@@ -116,9 +108,9 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
     ["admin-only", "나만 선택"],
     ["customer-only", "고객만 선택"],
   ];
-  const [resolvedRoot, setResolvedRoot] = useState<{ entry: BridgeFolderTreeEntry; path: string }>();
-  const onRootPath = useCallback((entry: BridgeFolderTreeEntry, path: string) => setResolvedRoot({ entry, path }), []);
-  const rootPath = root ? (resolvedRoot?.entry === root ? resolvedRoot.path : bridgeFolderDisplayPath(root)) : "";
+  const rootKey = root ? bridgeFolderKey(root) : "";
+  const rootPath = root ? (tree.catalog.listings[rootKey]?.displayPath ?? bridgeFolderDisplayPath(root)) : "";
+  const rootCount = tree.folderTotals[rootKey];
 
   return (
     <aside ref={panelRef} id="olivia-bridge-folder-panel" className={`${styles.folderPanel} ${styles.folderNavigator}`} data-compact-open={compactOpen ? "true" : "false"} tabIndex={-1} aria-label="폴더와 파일 필터">
@@ -127,10 +119,10 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
           <span>폴더와 필터</span>
           {compactOpen ? <button type="button" className={styles.compactFilterClose} onClick={onCloseCompact} aria-label="필터 닫기"><X size={15} /></button> : null}
         </div>
-        {root ? <button type="button" className={styles.rootFolder} title={rootPath} aria-current={activePath === root.path ? "location" : undefined} onClick={() => onOpenFolder(root)}>
+        {root ? <button type="button" className={styles.rootFolder} title={rootPath} aria-current={tree.activePath === root.path ? "location" : undefined} onClick={() => tree.onOpenFolder(root)}>
           <FolderOpen size={17} />
           <span className={styles.rootFolderPath}><small>루트</small><strong>{rootPath}</strong></span>
-          {activePath === root.path ? <b>{rootCount.toLocaleString("ko-KR")}</b> : null}
+          {rootCount !== undefined ? <b>{rootCount.toLocaleString("ko-KR")}</b> : null}
         </button> : null}
       </div>
       <div className={styles.folderPanelScroll}>
@@ -139,8 +131,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
           <span>하위 폴더 JPG 포함</span>
           {nestedJpgCount ? <b>{nestedJpgCount.toLocaleString("ko-KR")}</b> : null}
         </label>
-        {root ? <OliviaBridgeFolderTree key={`${root.kind}:${root.path}`} root={root} activePath={activePath}
-          localScanId={localScanId} folderImageCounts={folderImageCounts} onOpenFolder={onOpenFolder} onRootPath={onRootPath} /> : null}
+        {root ? <OliviaBridgeFolderTree key={rootKey} root={root} {...tree} /> : null}
         <div className={styles.filterList}>
           <small>파일 필터</small>
           {fileFilters.map((filter) => <button key={filter.key} type="button" data-zero={filter.count === 0 ? "true" : undefined} className={!hasLabelFilters && fileFilter === filter.key ? styles.activeFilter : ""} onClick={() => onChooseFileFilter(filter.key)}><span>{filter.label}</span><b>{filter.count.toLocaleString("ko-KR")}</b></button>)}

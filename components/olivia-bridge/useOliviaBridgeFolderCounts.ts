@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { bridgeFileKind } from "@/lib/photo-bridge/bridgeFiles";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
@@ -36,22 +36,32 @@ export async function countOliviaBridgeFolderImages(
 }
 
 export function useOliviaBridgeFolderCounts(
-  activeFolder: FileSystemDirectoryHandle | null,
+  folderKey: string | null,
   folders: readonly FileSystemDirectoryHandle[],
-  enabled = true,
+  total: number,
+  knownCounts: Record<string, number> | undefined,
+  ready: boolean,
 ) {
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [counts, setCounts] = useState<Record<string, Record<string, number>>>({});
+  const [totals, setTotals] = useState<Record<string, number>>({});
+  const checkedAt = useRef(new Map<string, number>());
 
   useEffect(() => {
-    if (!enabled || !activeFolder || !folders.length) {
-      setCounts({});
+    if (!folderKey || !ready) return;
+    setTotals((current) => current[folderKey] === total ? current : { ...current, [folderKey]: total });
+  }, [folderKey, ready, total]);
+
+  useEffect(() => {
+    if (!folderKey || !ready) return;
+    if (knownCounts) {
+      setCounts((current) => ({ ...current, [folderKey]: knownCounts }));
       return;
     }
+    if (!folders.length || Date.now() - (checkedAt.current.get(folderKey) ?? 0) < 30_000) return;
 
     const controller = new AbortController();
     const { signal } = controller;
     let cursor = 0;
-    setCounts({});
 
     const scanNext = async () => {
       while (!signal.aborted) {
@@ -63,16 +73,18 @@ export function useOliviaBridgeFolderCounts(
         if (signal.aborted) return;
         setCounts((current) => ({
           ...current,
-          [folder.name.normalize("NFC")]: count,
+          [folderKey]: { ...current[folderKey], [folder.name.normalize("NFC")]: count },
         }));
       }
     };
 
     const workerCount = Math.min(FOLDER_COUNT_CONCURRENCY, folders.length);
-    for (let index = 0; index < workerCount; index += 1) void scanNext();
+    void Promise.all(Array.from({ length: workerCount }, scanNext)).then(() => {
+      if (!signal.aborted) checkedAt.current.set(folderKey, Date.now());
+    });
 
     return () => controller.abort();
-  }, [activeFolder, enabled, folders]);
+  }, [folderKey, folders, knownCounts, ready]);
 
-  return counts;
+  return { folderImageCounts: counts, folderTotals: totals };
 }

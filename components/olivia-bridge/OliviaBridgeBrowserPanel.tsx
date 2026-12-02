@@ -1,14 +1,16 @@
 "use client";
 
-import { memo, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
-import { CircleAlert, FolderOpen, Images, LayoutGrid, LoaderCircle, Maximize2, Minus, Plus, Search, X } from "lucide-react";
+import { memo, useLayoutEffect, useRef, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, Images, LayoutGrid, LoaderCircle, Maximize2, Minus, Plus, Search, X } from "lucide-react";
 
 import { BridgePhotoCard, PlainFileCard } from "@/components/olivia-bridge/OliviaBridgeMedia";
 import { useOliviaBridgeVirtualGrid } from "@/components/olivia-bridge/useOliviaBridgeVirtualGrid";
+import type { useOliviaBridgeFolderNavigation } from "@/components/olivia-bridge/useOliviaBridgeFolderNavigation";
 import type { BridgeFolderScan, BridgeJpgFile, BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import type { BridgeColorLabels, BridgeLabelFilterCommand, BridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
+import { bridgeFolderDisplayPath, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import { normalizePhotoToolFileKey, type BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
 import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeRating";
 import type { PublicPhotoQualityResult } from "@/lib/photo-quality/types";
@@ -31,10 +33,17 @@ type OliviaBridgeBrowserPanelProps = {
   scan: BridgeFolderScan;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
   scanError?: string;
+  awaitingFolderScan: boolean;
+  displayedFolderKey: string | null;
+  navigation: Pick<ReturnType<typeof useOliviaBridgeFolderNavigation>,
+    "crumbs" | "children" | "childrenPending" | "canGoUp" | "isLocalRoot" | "canGoBack" | "canGoForward" | "openBreadcrumb" | "openParent" | "moveHistory">;
+  showParentHelp: boolean;
+  onPickParentFolder: () => void;
+  onOpenChild: (folder: BridgeFolderTreeEntry) => void;
   localView: BridgeLocalFolderView | null;
   virtualLayoutRef: RefObject<BridgeVirtualLayout | null>;
   visibleMarkIds: RefObject<readonly string[]>;
-  onRetryLocalLoad: () => void;
+  onRetryFolderLoad: () => void;
   loadProgress: { received: number; total: number } | null;
   restoreTrailAvailable: boolean;
   restoreMessage: string;
@@ -89,10 +98,16 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   scan,
   scanStatus,
   scanError,
+  awaitingFolderScan,
+  displayedFolderKey,
+  navigation,
+  showParentHelp,
+  onPickParentFolder,
+  onOpenChild,
   localView,
   virtualLayoutRef,
   visibleMarkIds,
-  onRetryLocalLoad,
+  onRetryFolderLoad,
   loadProgress,
   restoreTrailAvailable,
   restoreMessage,
@@ -136,8 +151,10 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   onFileAreaPointerCancel,
   onFocusPlainFile,
 }: OliviaBridgeBrowserPanelProps) {
+  const { crumbs, children, childrenPending, canGoUp, isLocalRoot, canGoBack, canGoForward, openBreadcrumb, openParent, moveHistory } = navigation;
+  const initialLoad = scanStatus === "loading" && !displayedFolderKey && !localView;
   const grid = useOliviaBridgeVirtualGrid({
-    view: localView && scanStatus !== "error" ? localView : null,
+    view: localView,
     photos: visibleJpgs,
     selectedIds,
     thumbnailSize,
@@ -145,11 +162,36 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
     fileAreaRef,
     layoutRef: virtualLayoutRef,
     visibleMarkIds,
+    leadingFolderCount: children.length,
   });
+  const remoteScrollPositions = useRef(new Map<string, number>());
+  const remoteScrollKey = localView ? null : displayedFolderKey;
+  useLayoutEffect(() => {
+    const area = fileAreaRef.current;
+    if (!area || !remoteScrollKey) return;
+    const positions = remoteScrollPositions.current;
+    area.scrollTop = positions.get(remoteScrollKey) ?? 0;
+    const rememberScroll = () => positions.set(remoteScrollKey, area.scrollTop);
+    area.addEventListener("scroll", rememberScroll, { passive: true });
+    return () => area.removeEventListener("scroll", rememberScroll);
+  }, [fileAreaRef, remoteScrollKey]);
+
   return <section id="olivia-bridge-file-panel" className={styles.browserPanel} aria-label="현재 폴더 파일">
     <div className={styles.browserHeader}>
       <div className={styles.browserTitle}>
-        <strong>{activeFolderName ?? "폴더 내용"}</strong>
+        {crumbs.length ? <nav className={styles.folderNavigation} aria-label="폴더 이동">
+          <div className={`${styles.thumbnailControls} ${styles.folderHistoryControls}`}>
+            <button type="button" className={styles.folderParentButton} aria-label="상위 폴더" title="상위 폴더 (⌘↑)" aria-keyshortcuts="Meta+ArrowUp" aria-disabled={!canGoUp && !isLocalRoot} onClick={openParent}><ArrowUp size={14} aria-hidden="true" /><span>상위</span></button>
+            <button type="button" aria-label="뒤로" title="뒤로 (⌘[)" aria-keyshortcuts="Meta+[" aria-disabled={!canGoBack} onClick={() => moveHistory(-1)}><ArrowLeft size={14} aria-hidden="true" /></button>
+            <button type="button" aria-label="앞으로" title="앞으로 (⌘])" aria-keyshortcuts="Meta+]" aria-disabled={!canGoForward} onClick={() => moveHistory(1)}><ArrowRight size={14} aria-hidden="true" /></button>
+          </div>
+          <ol className={styles.folderBreadcrumbs} aria-label="현재 폴더 경로">
+            {crumbs.map((crumb, index) => <li key={crumb.path}>
+              {index > 0 ? <ChevronRight size={12} aria-hidden="true" /> : null}
+              <button type="button" title={bridgeFolderDisplayPath(crumb)} aria-current={index === crumbs.length - 1 ? "location" : undefined} onClick={() => openBreadcrumb(index)}>{crumb.name}</button>
+            </li>)}
+          </ol>
+        </nav> : <strong>{activeFolderName ?? "폴더 내용"}</strong>}
         <span>{filenameSearchActive ? `검색 ${visibleJpgs.length.toLocaleString("ko-KR")}장` : `${centerFileCount.toLocaleString("ko-KR")}개의 파일${scan.nestedJpgCount ? ` · 하위 JPG ${scan.nestedJpgCount.toLocaleString("ko-KR")}장` : ""}`}</span>
         {localView?.droppedFileCount !== undefined ? <span>파일이 든 폴더를 열려면 폴더째 끌어다 놓아 주세요.</span> : null}
         {activeRatingFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "rating", rating: labelFilters.rating! })}>{activeRatingFilterName}<X size={11} /></button> : null}
@@ -172,16 +214,13 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
       </div>
     </div>
 
-    {scanStatus === "idle" ? <div className={styles.emptyState}><FolderOpen size={34} /><strong>{restoreTrailAvailable ? "지난 작업 폴더를 다시 열까요?" : "촬영 폴더를 선택해 주세요"}</strong><p>{restoreMessage || "JPG는 썸네일로, RAW와 사이드카는 파일 정보로 표시합니다."}</p>{restoreTrailAvailable ? <div className={styles.restoreActions}><button type="button" onClick={onRestoreLastFolder}>지난 폴더 다시 열기</button></div> : null}</div> : null}
-    {scanStatus === "restoring" ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>지난 작업 폴더를 확인하는 중입니다</strong><p>권한이 유지되어 있으면 마지막 폴더를 그대로 엽니다.</p></div> : null}
-    {scanStatus === "loading" && !scan.jpgs.length ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>폴더를 읽는 중입니다</strong><p>화면에 필요한 JPG부터 썸네일을 만듭니다.</p></div> : null}
-    {scanStatus === "error" ? <div className={styles.emptyState}><CircleAlert size={30} /><strong>폴더를 읽지 못했습니다</strong><p>{localView && scanError ? scanError : "폴더가 옮겨졌거나 이름이 바뀌었을 수 있습니다. 다시 골라 주세요."}</p>{localView ? <div className={styles.restoreActions}><button type="button" onClick={onRetryLocalLoad}>다시 시도</button></div> : null}</div> : null}
-    {scanStatus === "ready" || (scanStatus === "loading" && scan.jpgs.length) ? (
+    <div className={styles.browserBody}>
       <div
         ref={fileAreaRef}
         className={styles.fileArea}
         data-bridge-virtual={localView ? "true" : undefined}
         tabIndex={localView ? -1 : undefined}
+        inert={awaitingFolderScan}
         onClickCapture={onFileAreaClickCapture}
         onClick={onFileAreaClick}
         onContextMenu={onFileAreaContextMenu}
@@ -191,8 +230,32 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
         onPointerCancel={onFileAreaPointerCancel}
       >
         <div ref={marqueeRef} className={styles.selectionMarquee} aria-hidden="true" />
-        {scanStatus === "loading" && !localView ? <div className={styles.incrementalLoading} role="status"><LoaderCircle className={styles.spin} size={13} /> NAS 사진을 불러오는 중 · {(loadProgress?.received ?? scan.jpgs.length).toLocaleString("ko-KR")}/{(loadProgress?.total ?? scan.jpgs.length).toLocaleString("ko-KR")}장</div> : null}
-        {visibleJpgs.length ? <div ref={grid.gridRef} data-bridge-thumbnail-grid data-bridge-columns={grid.columns} className={styles.thumbnailGrid} style={{
+        {scanStatus === "idle" ? <div className={styles.emptyState}><FolderOpen size={34} /><strong>{restoreTrailAvailable ? "지난 작업 폴더를 다시 열까요?" : "촬영 폴더를 선택해 주세요"}</strong><p>{restoreMessage || "JPG는 썸네일로, RAW와 사이드카는 파일 정보로 표시합니다."}</p>{restoreTrailAvailable ? <div className={styles.restoreActions}><button type="button" onClick={onRestoreLastFolder}>지난 폴더 다시 열기</button></div> : null}</div> : null}
+        {scanStatus === "restoring" ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>지난 작업 폴더를 확인하는 중입니다</strong><p>권한이 유지되어 있으면 마지막 폴더를 그대로 엽니다.</p></div> : null}
+        {initialLoad ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>폴더를 읽는 중입니다</strong><p>화면에 필요한 JPG부터 썸네일을 만듭니다.</p></div> : null}
+        {children.length ? <div className={`${styles.thumbnailGrid} ${styles.childFolderGrid}`} style={{
+          gridTemplateColumns: `repeat(auto-fill, minmax(min(${thumbnailSize}px, 100%), 1fr))`,
+        }}>
+          {children.map((folder) => <button
+            type="button"
+            className={`${styles.thumbnailCard} ${styles.childFolderCard}`}
+            key={folder.path}
+            data-bridge-folder-path={folder.path}
+            title={`${folder.name} · 두 번 클릭하여 열기 (⌘↓)`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); }}
+            onDoubleClick={() => onOpenChild(folder)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              onOpenChild(folder);
+            }}
+          >
+            <span className={styles.thumbnailMedia}><Folder size={32} aria-hidden="true" /></span>
+            <span className={styles.photoName}>{folder.name}</span>
+          </button>)}
+        </div> : null}
+        <div ref={grid.gridRef} data-bridge-thumbnail-grid data-bridge-columns={grid.columns} className={styles.thumbnailGrid} hidden={!visibleJpgs.length} style={{
           gridTemplateColumns: `repeat(${grid.columns ?? "auto-fill"}, minmax(${thumbnailSize}px, 1fr))`,
           gridTemplateRows: localView ? grid.rowHeights.map((height) => `${height}px`).join(" ") : undefined,
           paddingTop: localView ? grid.paddingTop : undefined,
@@ -228,11 +291,14 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
               onThumbnailShown={localView?.diagnostics.firstThumbnail}
             />;
           })}
-        </div> : null}
+        </div>
         {showRaws && scan.raws.length ? <section className={styles.plainFileSection}><header><strong>RAW</strong><span>미리보기 없이 형식과 파일명만 표시</span></header><div>{scan.raws.map((file) => <PlainFileCard key={file.id} file={file} mark={rawAdobeMarks[file.id]} active={focusedPlainId === file.id} onClick={() => onFocusPlainFile(file.id)} />)}</div></section> : null}
         {showSidecars && scan.sidecars.length ? <section className={styles.plainFileSection}><header><strong>사이드카</strong><span>원본과 함께 유지되는 설정 파일</span></header><div>{scan.sidecars.map((file) => <PlainFileCard key={file.id} file={file} active={focusedPlainId === file.id} onClick={() => onFocusPlainFile(file.id)} />)}</div></section> : null}
-        {!visibleJpgs.length && (!showRaws || !scan.raws.length) && (!showSidecars || !scan.sidecars.length) && scanStatus === "ready" ? <div className={styles.noPhotos}><Images size={27} /><span>이 조건에 맞는 파일이 없습니다.</span></div> : null}
+        {!childrenPending && !children.length && !visibleJpgs.length && (!showRaws || !scan.raws.length) && (!showSidecars || !scan.sidecars.length) && scanStatus === "ready" ? <div className={styles.noPhotos}><Images size={27} /><span>이 조건에 맞는 파일이 없습니다.</span></div> : null}
       </div>
-    ) : null}
+      {showParentHelp ? <div className={`${styles.incrementalLoading} ${styles.browserLoadAction}`} role="status"><span>브라우저 보안상 열린 폴더 위로는 이동할 수 없습니다. 상위 폴더를 다시 선택해 주세요.</span><button type="button" onClick={onPickParentFolder}>상위 폴더 선택</button></div> : null}
+      {scanStatus === "loading" && !initialLoad && !showParentHelp ? <div className={styles.incrementalLoading} role="status"><LoaderCircle className={styles.spin} size={13} />{loadProgress ? `NAS 사진을 불러오는 중 · ${loadProgress.received.toLocaleString("ko-KR")}/${loadProgress.total.toLocaleString("ko-KR")}장` : "폴더를 읽는 중…"}</div> : null}
+      {scanStatus === "error" && !showParentHelp ? <div className={`${styles.incrementalLoading} ${styles.browserLoadAction}`} role="alert"><CircleAlert size={14} /><span>{scanError || "폴더를 읽지 못했습니다."}</span><button type="button" onClick={onRetryFolderLoad}>다시 시도</button></div> : null}
+    </div>
   </section>;
 });

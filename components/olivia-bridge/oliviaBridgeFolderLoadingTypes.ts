@@ -28,6 +28,7 @@ export type OliviaBridgeFolderLoadingBindings = {
   setIncludeNestedJpgs?: Dispatch<SetStateAction<boolean>>;
   rootRef: RefObject<HTMLDivElement | null>;
   setRemoteLoadProgress: Dispatch<SetStateAction<BridgeRemoteLoadProgress>>;
+  setAwaitingFolderScan: Dispatch<SetStateAction<boolean>>;
   setExecutionMode: (mode: ExecutionMode) => void;
   setScanStatus: Dispatch<SetStateAction<BridgeScanStatus>>;
   setScanError: Dispatch<SetStateAction<string | undefined>>;
