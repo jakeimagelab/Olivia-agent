@@ -2,9 +2,10 @@ import type { Dirent } from "node:fs";
 import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { getPersonSelectRoots, resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
+import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { REMOTE_NAS_ROOT_NAME, type RemoteNasSelection } from "@/lib/remote-nas/types";
 import {
-  BRIDGE_NAS_SEARCH_DEPTH, BRIDGE_NAS_SEARCH_FOLDERS, BRIDGE_NAS_SEARCH_MS,
+  BRIDGE_NAS_RECENT_LIMIT, BRIDGE_NAS_SEARCH_DEPTH, BRIDGE_NAS_SEARCH_FOLDERS, BRIDGE_NAS_SEARCH_MS,
   bridgeNasPhotoKind, bridgeNasTrailMatches, compareBridgeNasSignatures, isBridgeNasVisibleName,
   normalizeBridgeNasLinkRequest, readBridgeNasFolderSignature,
   type BridgeNasCandidate, type BridgeNasFindRequest, type BridgeNasFindResult,
@@ -173,9 +174,14 @@ async function findFolders(request: BridgeNasFindRequest): Promise<BridgeNasFind
 
   const work = async (): Promise<BridgeNasFindResult> => {
     const roots = await getSearchRoots();
-    const recent = await recentSearchFolders(roots, request.recentPaths);
+    const workerRecents = (process.env.OLIVIA_BRIDGE_NAS_RECENT_PATHS ?? "").split(/\r?\n/u)
+      .map(normalizeRemoteNasRelativePath)
+      .filter(Boolean)
+      .slice(0, BRIDGE_NAS_RECENT_LIMIT);
+    const recent = await recentSearchFolders(roots, [...new Set([...workerRecents, ...request.recentPaths])]);
     const recentComplete = await search(recent, RECENT_SEARCH_DEPTH, RECENT_SEARCH_FOLDERS);
-    const rootFolders = roots.filter((root) => root.prefix).map((root) => ({ root, absolutePath: root.canonical, names: [], depth: 0 }));
+    await verifyCandidates();
+    const rootFolders = roots.map((root) => ({ root, absolutePath: root.canonical, names: [], depth: 0 }));
     // Check the roots and the immediate project containers first using the known
     // path suffix. Expand farther only when that search hasn't found a verified match.
     const initialDepth = Math.min(BRIDGE_NAS_SEARCH_DEPTH, request.trail.length + 1);

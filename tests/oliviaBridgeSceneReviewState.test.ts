@@ -65,10 +65,12 @@ describe("Olivia Bridge Scene 검토 상태", () => {
     expect(bridgeFiles).toContain("await setCachedFeatures(cacheEntries)");
   });
 
-  it("Bridge 계획은 이전 원격 실행 모드와 무관하게 Scene 검토로 적용한다", () => {
+  it("일반 Bridge 계획은 이전 실행 모드와 무관하게 적용하고 NAS 연결 폴더는 워커로 보낸다", () => {
     const workspace = readFileSync("components/photo-classifier/PhotoSortingWorkspace.tsx", "utf8");
 
-    expect(workspace).toContain("enabled: isEmbedded,");
+    expect(workspace).toContain("enabled: isEmbedded && !linkedNasSource,");
+    expect(workspace).toContain('const executionMode = linkedNasSource ? "REMOTE_WORKER" : studioExecutionMode;');
+    expect(workspace).toContain("linkedPhotoPaths: linkedNasSource?.photoPaths,");
     expect(workspace).not.toContain("enabled: isEmbedded && executionMode === \"LOCAL_DIRECT\"");
   });
 });

@@ -104,7 +104,7 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
         inSession.current = [{ directory, selection }, ...inSession.current].slice(0, 30);
         publish({ status: "linked", selection });
       } else if (decision === "choose") {
-        publish({ status: "choose", candidates: found.candidates });
+        publish({ status: "choose", candidates: found.candidates.filter(({ match }) => match !== "different") });
       } else {
         publish({ status: "missing", detail: found.complete ? undefined : "NAS 자동 검색 범위 안에서 같은 폴더를 확인하지 못했습니다.", nearbyPath: found.nearbyPath });
       }

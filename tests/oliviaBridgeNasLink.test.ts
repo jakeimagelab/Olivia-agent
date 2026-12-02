@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,8 +9,11 @@ import {
 } from "@/lib/photo-bridge/nasFolderLink";
 import { lookupBridgeNasFolder } from "@/lib/photo-bridge/node/nasFolderLink";
 import { findBridgeNasFolderLink } from "@/lib/photo-bridge/recentFolder";
+import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { stageProjectJpgToWorkStorage } from "@/lib/photo-classifier/node/photoJpgCopy";
+import { resolveColorMatchFolder } from "@/lib/photo-edit/node/colorMatchFiles";
 import { normalizeRemoteJobRequestPayload } from "@/lib/remote-jobs/requestPayload";
+import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
 import { createRunnerInvocation } from "@/lib/remote-jobs/node/workerRunnerInvocation";
 import { consumePhotoRetouchHandoff, storePhotoRetouchHandoff } from "@/lib/photo-retouch/handoff";
 
@@ -53,12 +56,13 @@ describe("Bridge NAS folder connection", () => {
     expect(local.sample).toEqual((await signature(files.toReversed())).sample);
   });
 
-  it("connects one exact candidate only; multiple, differing and incomplete results need a choice", () => {
+  it("offers exact and unverified candidates and asks for a choice when the result is ambiguous", () => {
     const exact = { selection: remoteSelection, match: "exact" } as const;
     expect(resolveBridgeNasFindResult({ mode: "find", candidates: [exact], complete: true })).toBe("linked");
     expect(resolveBridgeNasFindResult({ mode: "find", candidates: [exact], complete: false })).toBe("choose");
     expect(resolveBridgeNasFindResult({ mode: "find", candidates: [exact, { ...exact, match: "different", selection: { ...remoteSelection, path: `root-1/${projectName}` } }], complete: true })).toBe("choose");
-    expect(resolveBridgeNasFindResult({ mode: "find", candidates: [{ ...exact, match: "different" }], complete: true })).toBe("choose");
+    expect(resolveBridgeNasFindResult({ mode: "find", candidates: [{ ...exact, match: "unverified" }], complete: false })).toBe("choose");
+    expect(resolveBridgeNasFindResult({ mode: "find", candidates: [{ ...exact, match: "different" }], complete: true })).toBe("missing");
     expect(resolveBridgeNasFindResult({ mode: "find", candidates: [], complete: true })).toBe("missing");
   });
 
@@ -83,7 +87,7 @@ describe("Bridge NAS worker", () => {
   let fixture: string | undefined;
 
   async function createFixture() {
-    fixture = await mkdtemp(path.join(tmpdir(), "olivia-nas-link-"));
+    fixture = await realpath(await mkdtemp(path.join(tmpdir(), "olivia-nas-link-")));
     const nas = path.join(fixture, "NAS");
     const work = path.join(fixture, "Agentstation");
     const project = path.join(nas, projectName.normalize("NFD"));
@@ -148,6 +152,62 @@ describe("Bridge NAS worker", () => {
     expect(found).toMatchObject({ mode: "find", complete: true, candidates: [{ match: "exact" }] });
     if (found.mode !== "find") throw new Error("Expected NAS search result");
     expect(resolveBridgeNasFindResult(found)).toBe("linked");
+  });
+
+  it("searches the configured photo source root when it is separate from the person-select roots", async () => {
+    const { work } = await createFixture();
+    const relativePath = "행사/JPG전체";
+    const folder = path.join(work, relativePath);
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, photoName), "test jpg");
+    vi.stubEnv("SOURCE_ROOT", work);
+
+    const found = await lookupBridgeNasFolder({
+      mode: "find", trail: relativePath.split("/"), signature: await signature([photoName]), recentPaths: [],
+    });
+    expect(found).toMatchObject({ mode: "find", complete: true, candidates: [{ match: "exact" }] });
+    if (found.mode !== "find") throw new Error("Expected NAS search result");
+    expect(found.candidates[0].selection.path.normalize("NFC")).toBe(relativePath);
+    expect(resolveBridgeNasFindResult(found)).toBe("linked");
+  });
+
+  it("finds a deep active RAID project from a worker hint and resolves it for browsing and photo tools", async () => {
+    const { nas } = await createFixture();
+    const backup = path.resolve(nas, "../BackUp(RAID)");
+    const relativeProjectPath = `Projects/2026/${projectName}/R5`;
+    const relativeJpgPath = `${relativeProjectPath}/JPG전체`;
+    const jpgFolder = path.join(backup, relativeJpgPath);
+    await mkdir(jpgFolder, { recursive: true });
+    await writeFile(path.join(jpgFolder, photoName), "test jpg");
+    await mkdir(path.join(nas, "JPG전체"));
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([nas, backup]));
+    vi.stubEnv("OLIVIA_BRIDGE_NAS_RECENT_PATHS", `root-1/${relativeJpgPath}`);
+
+    const found = await lookupBridgeNasFolder({
+      mode: "find", trail: ["JPG전체"], signature: await signature([photoName]), recentPaths: [],
+    });
+    expect(found.mode).toBe("find");
+    if (found.mode !== "find") throw new Error("Expected NAS search result");
+    const { selection } = found.candidates[0];
+    expect(resolveBridgeNasFindResult(found)).toBe("choose");
+    expect(selection.path.normalize("NFC")).toBe(`root-1/${relativeJpgPath}`);
+    expect(found.candidates[0].match).toBe("exact");
+    const rawFolder = linkedNasRawSearchFolder(selection);
+    expect((await resolvePhotoWorkPath(rawFolder.path)).canonicalPath.normalize("NFC")).toBe(path.join(backup, relativeProjectPath));
+    const colorFolder = await resolveColorMatchFolder(selection.path, true);
+    expect(colorFolder.canonicalPath.normalize("NFC")).toBe(jpgFolder);
+    expect(colorFolder.virtualPath(`${jpgFolder}_색맞춤`)).toBe(`root-1/${relativeJpgPath}_색맞춤`);
+
+    const action = "PERSON_SELECT_LIST_FOLDER";
+    const options = { workerId: "test-worker" };
+    const list = (payload: Record<string, unknown>) =>
+      executeWorkerBuiltIn({ action, payload: normalizeRemoteJobRequestPayload(action, payload) }, options);
+    await expect(list({ root: true, folders_only: true })).resolves.toMatchObject({
+      entries: [{ path: "root-0" }, { path: "root-1", displayName: "BackUp(RAID)" }],
+    });
+    await expect(list({ remote_path: selection.path })).resolves.toMatchObject({
+      entries: [{ displayName: photoName, type: "file" }],
+    });
   });
 
   it("maps actual NAS spelling and never substitutes another relative path with the same basename", async () => {

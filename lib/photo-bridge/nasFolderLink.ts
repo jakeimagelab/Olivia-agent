@@ -123,7 +123,7 @@ export function compareBridgeNasSignatures(local: BridgeNasFolderSignature, remo
 }
 
 export function resolveBridgeNasFindResult(result: BridgeNasFindResult): "linked" | "choose" | "missing" {
-  if (!result.candidates.length) return "missing";
+  if (!result.candidates.some(({ match }) => match !== "different")) return "missing";
   return result.complete && result.candidates.length === 1 && result.candidates[0].match === "exact" ? "linked" : "choose";
 }
 
