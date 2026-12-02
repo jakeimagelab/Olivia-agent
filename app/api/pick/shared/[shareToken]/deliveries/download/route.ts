@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sh
   try {
     const { db, event, reviewer } = await contextFor(shareToken);
     await enforcePublicSelectionRateLimit({ db, request, token: `delivery-nas:${reviewer.id}`, action: "person-shared-delivery-nas", limit: 12, windowSeconds: 300, identityOnly: true });
-    const job = await createDeliveryNasDownloadJob(db, { eventId: event.id, title: event.title });
+    const job = await createDeliveryNasDownloadJob(db, { eventId: event.id, reviewOnly: Boolean(event.delivery_mode), title: event.title });
     return Response.json({ ok: true, job });
   } catch (error) {
     if (error instanceof DeliveryNasDownloadUnavailableError) return Response.json({ ok: false, error: error.message }, { status: 503 });
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ sha
     const { db, event } = await contextFor(shareToken);
     const jobId = request.nextUrl.searchParams.get("jobId")?.trim();
     if (!jobId) return Response.json({ ok: false, error: "다운로드 작업 ID가 필요합니다." }, { status: 400 });
-    const job = await readDeliveryNasDownloadJob(db, { eventId: event.id, title: event.title }, jobId);
+    const job = await readDeliveryNasDownloadJob(db, { eventId: event.id, reviewOnly: Boolean(event.delivery_mode), title: event.title }, jobId);
     if (job.status === "COMPLETED" && !event.delivery_downloaded_at) {
       const now = new Date().toISOString();
       await db.from("person_select_events").update({ delivery_downloaded_at: now, updated_at: now }).eq("id", event.id);

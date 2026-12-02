@@ -1,3 +1,5 @@
+import type { PersonSelectDeliveryMode, PersonSelectGallerySettings } from "./gallery";
+
 export type PersonSelectCategory = {
   key: string;
   label: string;
@@ -29,6 +31,11 @@ export type PersonSelectEvent = {
   access_mode?: PersonSelectAccessMode;
   customer_view_mode?: PersonSelectCustomerViewMode;
   customer_stage?: PersonSelectCustomerStage;
+  delivery_mode?: PersonSelectDeliveryMode;
+  delivery_published_at?: string | null;
+  brand_settings?: PersonSelectGallerySettings;
+  staff_pin_hash?: string | null;
+  staff_label_value?: string;
   delivery_retention_days?: number;
   delivery_state?: "none" | "reviewing" | "revision_sent" | "approved";
   delivery_approved_at?: string | null;
@@ -105,10 +112,9 @@ export type PersonSelectPerson = {
 };
 
 export type PersonSelectSession = {
-  personId: string;
   eventId: string;
   expiresAt: number;
-};
+} & ({ role: "attendee"; personId: string } | { role: "staff"; pinCredentialId: string });
 
 export const DEFAULT_PERSON_SELECT_CATEGORIES: PersonSelectCategory[] = [
   { key: "profile", label: "선생님 프로필", pick: 1 },

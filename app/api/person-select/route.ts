@@ -7,6 +7,7 @@ import { parseSeoulDateTime } from "@/lib/person-select/date";
 import { newPersonSelectProjectDefaults, normalizePersonSelectProjectSettings } from "@/lib/person-select/projectSettings";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { databaseApiFailure } from "@/lib/supabase/apiError";
+import { personSelectAdminEvent } from "@/lib/person-select/adminData";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ async function getPersonSelectListResponse(request: NextRequest) {
   const rows = eventRows.map((event) => {
     const sharedSubmittedAt = latestSharedSubmission.get(event.id) ?? null;
     return {
-      ...event,
+      ...personSelectAdminEvent(event),
       people_count: peopleCounts.get(event.id) ?? 0,
       submitted_count: event.access_mode === "project_shared" ? (sharedSubmittedAt ? 1 : 0) : submittedCounts.get(event.id) ?? 0,
       shared_submitted_at: sharedSubmittedAt,
@@ -101,5 +102,5 @@ export async function POST(request: NextRequest) {
     memo_max: 300, status: "draft",
   }).select("*").single();
   if (error) return Response.json({ ok: false, error: error.message }, { status: 400 });
-  return Response.json({ ok: true, event: data }, { status: 201 });
+  return Response.json({ ok: true, event: personSelectAdminEvent(data) }, { status: 201 });
 }

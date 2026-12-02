@@ -22,7 +22,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
     const ctx = await contextFor(request, eventSlug);
     const db = getSupabaseAdmin();
     await enforcePublicSelectionRateLimit({ db, request, token: `delivery-nas:${ctx.person.id}`, action: "person-delivery-nas", limit: 12, windowSeconds: 300, identityOnly: true });
-    const job = await createDeliveryNasDownloadJob(db, { eventId: ctx.event.id, personId: ctx.person.id, title: ctx.event.title });
+    const job = await createDeliveryNasDownloadJob(db, { eventId: ctx.event.id, personId: ctx.person.id, reviewOnly: Boolean(ctx.event.delivery_mode), title: ctx.event.title });
     return Response.json({ ok: true, job });
   } catch (error) {
     if (error instanceof DeliveryNasDownloadUnavailableError) return Response.json({ ok: false, error: error.message }, { status: 503 });
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
     const jobId = request.nextUrl.searchParams.get("jobId")?.trim();
     if (!jobId) return Response.json({ ok: false, error: "다운로드 작업 ID가 필요합니다." }, { status: 400 });
     const db = getSupabaseAdmin();
-    const job = await readDeliveryNasDownloadJob(db, { eventId: ctx.event.id, personId: ctx.person.id, title: ctx.event.title }, jobId);
+    const job = await readDeliveryNasDownloadJob(db, { eventId: ctx.event.id, personId: ctx.person.id, reviewOnly: Boolean(ctx.event.delivery_mode), title: ctx.event.title }, jobId);
     if (job.status === "COMPLETED" && !ctx.person.delivery_downloaded_at) {
       const now = new Date().toISOString();
       await db.from("person_select_people").update({ delivery_downloaded_at: now, updated_at: now }).eq("id", ctx.person.id);

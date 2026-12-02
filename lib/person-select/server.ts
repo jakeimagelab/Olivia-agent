@@ -4,6 +4,7 @@ import { sessionFromRequest } from "./session";
 import type { PersonSelectEvent, PersonSelectPerson } from "./types";
 import { canAccessImageRecord } from "./core";
 import { isIndividualPersonSelectAccessAllowed } from "./projectSettings";
+import type { PersonSelectDeliveryMode } from "./gallery";
 
 export const PERSON_SELECT_BUCKET = "person-select";
 const PERSON_SELECT_SIGNED_URL_BATCH_SIZE = 1_000;
@@ -58,9 +59,13 @@ export async function signedImageUrls(paths: string[], expiresIn = 600) {
   return signed;
 }
 
-export async function getPublicSessionContext(request: NextRequest, slug: string) {
+export async function getPublicSessionContext(
+  request: NextRequest,
+  slug: string,
+  deliveryMode: PersonSelectDeliveryMode = "review",
+) {
   const session = sessionFromRequest(request);
-  if (!session) return null;
+  if (!session || session.role !== "attendee") return null;
   const db = getSupabaseAdmin();
   const [{ data: event }, personResult] = await Promise.all([
     db.from("person_select_events").select("*").eq("id", session.eventId).eq("slug", slug).maybeSingle(),
@@ -72,7 +77,8 @@ export async function getPublicSessionContext(request: NextRequest, slug: string
     if (fallback.error) throw fallback.error;
     person = fallback.data as PersonSelectPerson | null;
   } else if (personResult.error) throw personResult.error;
-  if (!event || !person || !isIndividualPersonSelectAccessAllowed(event.access_mode)) return null;
+  if (!event || !person || (event.delivery_mode ?? "review") !== deliveryMode) return null;
+  if (deliveryMode === "review" && !isIndividualPersonSelectAccessAllowed(event.access_mode)) return null;
   return { event: event as PersonSelectEvent, person: person as PersonSelectPerson };
 }
 

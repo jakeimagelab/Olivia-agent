@@ -17,7 +17,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ sh
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const action = body.action;
     if (action !== "submit_revisions" && action !== "finalize") return Response.json({ ok: false, error: "올바른 제출 작업이 아닙니다." }, { status: 400 });
-    const { data, error } = await db.from("person_select_deliveries").select("status").eq("event_id", event.id).is("person_id", null);
+    const deliveries = db.from("person_select_deliveries").select("status").eq("event_id", event.id).is("person_id", null);
+    if (event.delivery_mode) deliveries.is("delivery_kind", null);
+    const { data, error } = await deliveries;
     if (error) throw error;
     const statuses = (data ?? []).map((item) => item.status as PersonSelectDeliveryStatus);
     const now = new Date().toISOString();

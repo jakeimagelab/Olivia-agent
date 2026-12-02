@@ -18,8 +18,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
   const db = getSupabaseAdmin();
   try { await enforcePublicSelectionRateLimit({ db, request, token: `delivery:${ctx.person.id}`, action: "person-delivery-submit", limit: 30, identityOnly: true }); }
   catch (error) { return publicSelectionErrorResponse(error); }
-  const { data, error } = await db.from("person_select_deliveries").select("status")
+  const deliveries = db.from("person_select_deliveries").select("status")
     .eq("event_id", ctx.event.id).eq("person_id", ctx.person.id);
+  if (ctx.event.delivery_mode) deliveries.is("delivery_kind", null);
+  const { data, error } = await deliveries;
   if (error) throw error;
   const statuses = (data ?? []).map((item) => item.status as PersonSelectDeliveryStatus);
   const now = new Date().toISOString();

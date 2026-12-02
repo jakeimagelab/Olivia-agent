@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { countCustomerSelection, normalizeCustomerColorLabel, normalizeCustomerRating } from "../customerSelection";
 import { extraPickCount, priceOrder, requiredPickCount, selectionStatus } from "../core";
 import { loadAdminDeliveryItems } from "../deliveryServer";
+import { personSelectAdminEvent } from "../adminData";
+import { galleryPhotoOwnerIds, isGalleryPersonalKind, isGallerySharedKind } from "../gallery";
 import { customerSelectionSnapshotFromRows } from "../domain/selectionSnapshot";
 import { firstPersonSelectImageByCategory, firstPersonSelectImageByOwner } from "../matching";
 import { canPersonSelectReviewerFinalize } from "../reviewerPermissions";
@@ -73,8 +75,12 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
   }
   const failureCountFor = (actorType: "person" | "reviewer", actorId: string) => failureCounts.get(`${actorType}:${actorId}`) ?? 0;
 
-  const deliveryRows = await loadAdminDeliveryItems(db, eventId);
-  const deliveriesByPerson = rowsByKey(deliveryRows, (delivery) => delivery.person_id);
+  const deliveryRows = await loadAdminDeliveryItems(db, eventId, event.delivery_mode, event.staff_label_value !== undefined);
+  const ownedDeliveries = deliveryRows.flatMap((delivery) => event.delivery_mode === "gallery"
+    ? isGalleryPersonalKind(delivery.delivery_kind)
+      ? galleryPhotoOwnerIds(delivery).map((personId) => ({ personId, delivery })) : []
+    : [{ personId: delivery.person_id, delivery }]);
+  const deliveriesByPerson = rowsByKey(ownedDeliveries, (entry) => entry.personId);
   const choicesByPerson = rowsByKey(choiceRows, (choice) => choice.person_id);
   const peopleRows = people.map((person) => {
     const ownChoices = choicesByPerson.get(person.id) ?? [];
@@ -82,7 +88,7 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
     const imageCounts: Record<string, number> = { ...(personCounts.get(person.id) ?? {}) };
     imageCounts.homeroom = person.group_label ? groupCounts[person.group_label] ?? 0 : 0;
     const needCounts = Object.fromEntries(categories.map((category) => [category.key, requiredPickCount(category.pick, imageCounts[category.key] ?? 0)]));
-    const personDeliveries = deliveriesByPerson.get(person.id) ?? [];
+    const personDeliveries = (deliveriesByPerson.get(person.id) ?? []).map((entry) => entry.delivery);
     return {
       ...person,
       choices: ownChoices,
@@ -126,7 +132,7 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
     .map(([label, image_count]) => ({ label, image_count }));
 
   let shared: Record<string, unknown> | null = null;
-  if (event.access_mode === "project_shared") {
+  if (event.access_mode === "project_shared" && event.delivery_mode !== "gallery") {
     const { reviewers, drafts, selections, latestByReviewer, selectedItems } = await loadSharedAdminProjectState(db, eventId);
     const draftItemsByReviewer = new Map<string, Array<Record<string, unknown>>>(drafts.map((draft) => [
       draft.reviewer_id,
@@ -213,8 +219,9 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
   }
 
   return {
-    event,
+    event: personSelectAdminEvent(event),
     people: peopleRows,
+    ...(event.delivery_mode === "gallery" ? { gallerySharedPhotos: deliveryRows.filter((photo) => isGallerySharedKind(photo.delivery_kind)) } : {}),
     groups,
     shared,
     sync: {

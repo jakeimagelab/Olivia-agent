@@ -12,6 +12,7 @@ import type {
   PersonSelectAdminDeliveryItem,
   PersonSelectAdminPerson,
 } from "@/lib/person-select/adminPerson";
+import type { PersonSelectDeliveryMode, PersonSelectGallerySettings } from "@/lib/person-select/gallery";
 
 export type PersonSelectAdminCategory = { key: string; label: string; pick: number };
 
@@ -35,6 +36,11 @@ export type PersonSelectAdminEvent = {
   access_mode?: PersonSelectAccessMode;
   customer_view_mode?: PersonSelectCustomerViewMode;
   customer_stage?: "select" | "delivery";
+  delivery_mode?: PersonSelectDeliveryMode;
+  delivery_published_at?: string | null;
+  brand_settings?: PersonSelectGallerySettings;
+  staff_label_value?: string;
+  staff_pin_configured?: boolean;
   delivery_retention_days?: number;
   delivery_state?: string;
   delivery_approved_at?: string | null;
@@ -47,6 +53,11 @@ export type PersonSelectAdminEvent = {
   customer_ai_results_visible?: boolean;
   offers_open?: boolean;
 };
+
+export function personSelectAdminEvent<T extends Record<string, unknown>>(event: T) {
+  const { staff_pin_hash, ...fields } = event;
+  return { ...fields, ...(staff_pin_hash !== undefined ? { staff_pin_configured: Boolean(staff_pin_hash) } : {}) };
+}
 
 export type PersonSelectAdminImage = {
   id: string;
@@ -120,6 +131,7 @@ export type PersonSelectSyncAdminData = {
 export type PersonSelectAdminGroup = { label: string; image_count: number };
 
 export type PersonSelectAdminData = {
+  gallerySharedPhotos?: PersonSelectAdminDeliveryItem[];
   event: PersonSelectAdminEvent;
   people: PersonSelectAdminPerson[];
   groups: PersonSelectAdminGroup[];

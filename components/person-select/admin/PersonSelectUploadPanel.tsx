@@ -3,6 +3,7 @@
 import { FolderOpen, Monitor, Server, Sparkles, Upload, UserRound, UsersRound } from "lucide-react";
 
 import type { PersonSelectAdminPerson } from "@/lib/person-select/adminPerson";
+import { isPersonSelectDeliveryKind, PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_KINDS, type PersonSelectDeliveryMode } from "@/lib/person-select/gallery";
 import type { PersonSelectImportLayout } from "@/lib/person-select/localImport";
 import { DeliveryImportResult } from "@/components/person-select/upload/DeliveryImportResult";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
@@ -16,6 +17,7 @@ export function PersonSelectUploadPanel({
   currentLayout,
   onLayoutChange,
   isShared,
+  deliveryMode,
   workerOnline,
   people,
   sourceRelativePath,
@@ -25,6 +27,7 @@ export function PersonSelectUploadPanel({
   currentLayout: PersonSelectImportLayout;
   onLayoutChange: (layout: PersonSelectImportLayout) => void;
   isShared: boolean;
+  deliveryMode?: PersonSelectDeliveryMode;
   workerOnline: boolean | null;
   people: PersonSelectAdminPerson[];
   sourceRelativePath: string | null | undefined;
@@ -45,6 +48,9 @@ export function PersonSelectUploadPanel({
     jobId,
     result,
     deliveryJobId,
+    deliveryBusy,
+    deliveryKind,
+    setDeliveryKind,
     deliveryResult,
     deliveryAssignments,
     eventUploadJob,
@@ -75,6 +81,39 @@ export function PersonSelectUploadPanel({
     if (desktopWindowMode) launchApp(href, "사진 보정");
     else window.location.assign(href);
   };
+
+  if (deliveryMode === "gallery") return <div className={styles.uploadGrid}>
+    <section className={styles.uploadCard}>
+      <h2>행사 사진 올리기</h2>
+      <div className={styles.field}>
+        <label htmlFor="gallery-delivery-kind">사진 종류</label>
+        <select id="gallery-delivery-kind" className={styles.select} value={deliveryKind} disabled={deliveryBusy}
+          onChange={(event) => setDeliveryKind(isPersonSelectDeliveryKind(event.target.value) ? event.target.value : "")}>
+          <option value="">사진 종류를 선택하세요</option>
+          {PERSON_SELECT_GALLERY_KINDS.map((kind) => <option key={kind} value={kind}>{PERSON_SELECT_GALLERY_KIND_LABELS[kind]}</option>)}
+        </select>
+      </div>
+      {workerOnline === false ? <div className={styles.warning}>Mac Studio가 꺼져 있어요. 켜진 뒤 다시 시도해 주세요.</div> : null}
+      <div className={styles.selectedPath}>{path || "Mac Studio에서 사진 폴더를 선택해 주세요."}</div>
+      <button type="button" className={styles.secondary} disabled={workerOnline !== true || deliveryBusy}
+        onClick={() => { setSourceMode("remote"); setPickerOpen(true); }}><FolderOpen size={15} />폴더 선택</button>
+      <label className={styles.field} style={{ marginTop: 14 }}>폴더 경로
+        <input className={styles.input} value={path} onChange={(event) => setPath(event.target.value)} disabled={deliveryBusy} />
+      </label>
+      <div className={styles.formActions}>
+        <button type="button" className={styles.primary} disabled={workerOnline !== true || !deliveryKind || !path || deliveryBusy}
+          onClick={() => void startDeliveryImport()}><Upload size={15} />{deliveryBusy ? "처리 중" : "행사 사진 올리기"}</button>
+      </div>
+      {deliveryResult ? <DeliveryImportResult result={deliveryResult} people={people} isShared={false} gallery
+        assignments={deliveryAssignments} busy={deliveryBusy || workerOnline !== true} onRetry={() => void startDeliveryImport()}
+        onAssignmentChange={updateDeliveryAssignment} onAssign={(deliveryId) => void assignDelivery(deliveryId)} /> : null}
+    </section>
+    <aside className={styles.uploadCard}>
+      <h2>사진 종류별 공개 범위</h2>
+      <p className={styles.summary}>포토존·클로즈업은 파일명 앞 이름과 폴더 이름으로 참석자를 찾습니다. 연결하지 못한 사진은 업로드 결과에서 참석자를 지정할 수 있습니다.</p>
+      <p className={styles.summary}>단체사진은 모든 참석자가 원본을 받을 수 있습니다. 강연·스케치는 미리보기만 공개합니다.</p>
+    </aside>
+  </div>;
 
   return <div className={styles.uploadGrid}>
     <section className={styles.uploadCard}>

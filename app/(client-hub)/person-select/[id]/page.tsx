@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
@@ -28,6 +29,10 @@ import type { SelectionMediaVariant } from "@/lib/select-gallery/mediaLoading";
 import type { PersonSelectAdminImage } from "@/lib/person-select/adminData";
 
 type Layout = PersonSelectImportLayout;
+const PersonSelectGalleryFolderUpload = dynamic(() => import("@/components/person-select/admin/PersonSelectGalleryFolderUpload")
+  .then((module) => module.PersonSelectGalleryFolderUpload), {
+  loading: () => <p className={styles.summary} role="status">폴더 업로드를 불러오는 중이에요.</p>,
+});
 
 export default function PersonSelectDetailPage() {
   const params = useParams<{ id: string }>();
@@ -88,7 +93,7 @@ export default function PersonSelectDetailPage() {
 
   const isShared = presentation?.isShared ?? false;
   const currentLayout: Layout = presentation?.currentLayout ?? layout ?? "person-folders";
-  const importController = usePersonSelectImportController({ eventId: id, projectTitle: data?.event.title ?? "", layout: currentLayout, isShared, load, onOriginalImportComplete: () => undefined, setMessage: setError });
+  const importController = usePersonSelectImportController({ eventId: id, projectTitle: data?.event.title ?? "", layout: currentLayout, isShared, deliveryMode: data?.event.delivery_mode, load, onOriginalImportComplete: () => undefined, setMessage: setError });
   const routeSearch = windowRoute.routeHref
     ? new URL(windowRoute.routeHref, "https://olivia.local").searchParams
     : typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
@@ -122,9 +127,11 @@ export default function PersonSelectDetailPage() {
   const rawStatus = displayedRawResult ? <>
     <RawMatchResult result={displayedRawResult} at={rawResult ? null : data.event.raw_matched_at ?? null} busy={rawBusy} onClear={() => void startRawMatch(true)} onRetry={openRawMatchDialog} />
   </> : null;
-  const uploadPanel = <PersonSelectUploadPanel eventId={id} controller={importController} currentLayout={currentLayout} onLayoutChange={setLayout} isShared={isShared} workerOnline={workerOnline} people={data.people} sourceRelativePath={data.event.source_relative_path} />;
+  const uploadPanel = data.event.delivery_mode === "gallery" && data.event.staff_label_value !== undefined
+    ? <PersonSelectGalleryFolderUpload eventId={id} onUploaded={load} />
+    : <PersonSelectUploadPanel eventId={id} controller={importController} currentLayout={currentLayout} onLayoutChange={setLayout} isShared={isShared} deliveryMode={data.event.delivery_mode} workerOnline={workerOnline} people={data.people} sourceRelativePath={data.event.source_relative_path} />;
   const settingsPanel = <>
-    <PersonSelectSettingsPanel data={data} onDataChange={setData} reviewerActions={reviewerActions} publicPath={publicPath} loginGuide={loginGuide} notice={notice} onSave={saveSettings} onDelete={openDeleteDialog} />
+    <PersonSelectSettingsPanel data={data} onDataChange={setData} reviewerActions={reviewerActions} publicPath={publicPath} loginGuide={loginGuide} notice={notice} onSave={saveSettings} onReload={load} onDelete={openDeleteDialog} />
     {data.groups.length ? <section className={styles.uploadCard} style={{ marginTop: 16 }}><h2>담임 반 연결</h2><p className={styles.summary}>반 사진을 담당 고객에게 연결합니다.</p><div className={styles.groupRows}>{data.groups.map((group) => <div className={styles.groupRow} key={group.label}><strong>{group.label}</strong><select className={styles.select} value={assignments[group.label] || ""} onChange={(event) => setAssignments({ ...assignments, [group.label]: event.target.value })}><option value="">미연결</option>{data.people.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select><span>{group.image_count}장</span></div>)}</div><div className={styles.formActions}><button className={styles.secondary} onClick={() => void saveGroups()}>담임 반 연결 저장</button></div></section> : null}
   </>;
 
@@ -142,6 +149,10 @@ export default function PersonSelectDetailPage() {
         onOpenPinList={() => setPinListOpen(true)} onOpenSync={() => setSyncDialogOpen(true)} onCopyNotice={() => void navigator.clipboard.writeText(notice)}
         onDeliveryAction={changeDeliveryOwner}
         onDeliveryDrop={async (fileNames) => {
+          if (data.event.delivery_mode === "gallery") {
+            setError("행사 사진 올리기에서 사진 종류와 Mac Studio 폴더를 선택해 주세요.");
+            return;
+          }
           importController.setUploadKind("delivery"); importController.setSourceMode("remote");
           if (workerOnline !== true) { setError("Mac Studio가 꺼져 있어요. 켠 뒤 다시 시도해 주세요."); return; }
           if (!importController.path) { setError(`${fileNames.length}개 파일을 놓았습니다. 먼저 Mac Studio 보정본 폴더를 연결해 주세요.`); setPickerOpen(true); return; }

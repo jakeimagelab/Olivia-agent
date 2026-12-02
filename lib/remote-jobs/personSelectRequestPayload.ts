@@ -1,12 +1,28 @@
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { parsePhotoEditRecipe, parsePhotoMeasurement } from "@/lib/photo-edit/recipeValidation";
+import { isGalleryPersonalKind, isPersonSelectDeliveryKind } from "@/lib/person-select/gallery";
 import {
   isRemoteJobUuid,
   safePersonSelectSourcePath,
+  safeProjectSubpath,
   type RemoteJobAction,
 } from "./requestValidation";
 
 type RemoteJobPayload = Record<string, unknown>;
+
+export function normalizeGalleryImportPayload(requested: RemoteJobPayload) {
+  const { event_id, delivery_kind, source_file, person_id } = requested;
+  if (!isRemoteJobUuid(event_id)) throw new Error("올바른 event_id가 필요합니다.");
+  if (!isPersonSelectDeliveryKind(delivery_kind)) throw new Error("올릴 사진의 종류를 선택해 주세요.");
+  const source_relative_path = safePersonSelectSourcePath(requested.source_relative_path);
+  if (source_file === undefined && person_id === undefined) return { event_id, delivery_kind, source_relative_path };
+  if (!isGalleryPersonalKind(delivery_kind) || !isRemoteJobUuid(person_id)) {
+    throw new Error("개인 사진을 연결할 참석자를 선택해 주세요.");
+  }
+  const relativePath = safeProjectSubpath(source_file, "").normalize("NFC");
+  if (relativePath.length > 2_000 || !/\.jpe?g$/iu.test(relativePath)) throw new Error("연결할 JPG 파일을 확인해 주세요.");
+  return { event_id, delivery_kind, source_relative_path, source_file: relativePath, person_id };
+}
 
 function safeColorMatchRelativeFile(value: unknown, required = false): string | undefined {
   if (value === undefined || value === null || value === "") {
@@ -180,18 +196,34 @@ export function normalizePersonSelectRequestPayload(
         event_id: requested.event_id,
         source_relative_path: safePersonSelectSourcePath(requested.source_relative_path),
       };
-    case "PERSON_SELECT_DELIVERY_DOWNLOAD": {
+    case "PERSON_SELECT_GALLERY_IMPORT":
+      return normalizeGalleryImportPayload(requested);
+    case "PERSON_SELECT_DELIVERY_DOWNLOAD":
+    case "PERSON_SELECT_GALLERY_DOWNLOAD": {
       if (!isRemoteJobUuid(requested.event_id)) throw new Error("올바른 event_id가 필요합니다.");
       if (requested.person_id !== undefined && !isRemoteJobUuid(requested.person_id)) throw new Error("올바른 person_id가 필요합니다.");
       if (typeof requested.scope_key !== "string" || requested.scope_key.length > 200) throw new Error("보정본 전달 범위가 올바르지 않습니다.");
       if (typeof requested.fingerprint !== "string" || !/^[0-9a-f]{32}$/iu.test(requested.fingerprint)) throw new Error("보정본 전달 버전이 올바르지 않습니다.");
       if (!Number.isInteger(requested.photo_count) || Number(requested.photo_count) < 1 || Number(requested.photo_count) > 5_000) throw new Error("보정본 장수가 올바르지 않습니다.");
+      if (action === "PERSON_SELECT_GALLERY_DOWNLOAD") {
+        const { gallery_scope, delivery_id, person_id } = requested;
+        if ((gallery_scope === "mine") !== Boolean(person_id)
+          || (gallery_scope !== "mine" && gallery_scope !== "group" && gallery_scope !== "staff")
+          || (gallery_scope === "staff" && !delivery_id)
+          || (delivery_id !== undefined && !isRemoteJobUuid(delivery_id))) {
+          throw new Error("행사 사진 다운로드 범위가 올바르지 않습니다.");
+        }
+      }
       return {
         event_id: requested.event_id,
         ...(requested.person_id ? { person_id: requested.person_id } : {}),
         scope_key: requested.scope_key,
         fingerprint: requested.fingerprint,
         photo_count: requested.photo_count,
+        ...(action === "PERSON_SELECT_GALLERY_DOWNLOAD" ? {
+          gallery_scope: requested.gallery_scope,
+          ...(requested.delivery_id ? { delivery_id: requested.delivery_id } : {}),
+        } : {}),
       };
     }
     case "PERSON_SELECT_COLOR_MATCH":

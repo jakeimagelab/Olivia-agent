@@ -1,3 +1,5 @@
+import type { PersonSelectDeliveryKind } from "./gallery";
+
 export type PersonSelectAdminChoice = {
   id: string;
   image_id: string;
@@ -23,6 +25,7 @@ export type PersonSelectAdminDeliveryItem = {
   id: string;
   person_id: string | null;
   group_label: string | null;
+  delivery_kind?: PersonSelectDeliveryKind | null;
   display_name: string;
   current_version: number;
   status: "pending" | "revision_requested" | "revised" | "approved";

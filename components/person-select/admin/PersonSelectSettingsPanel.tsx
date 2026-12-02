@@ -3,6 +3,7 @@
 import { Clipboard, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 import { OfferSettings } from "@/components/person-select/admin/OfferSettings";
+import { PersonSelectGallerySettings } from "@/components/person-select/admin/PersonSelectGallerySettings";
 import type { usePersonSelectReviewerActions } from "@/components/person-select/admin/hooks/usePersonSelectReviewerActions";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
@@ -24,6 +25,7 @@ export function PersonSelectSettingsPanel({
   loginGuide,
   notice,
   onSave,
+  onReload,
   onDelete,
 }: {
   data: PersonSelectAdminData;
@@ -33,9 +35,11 @@ export function PersonSelectSettingsPanel({
   loginGuide: string;
   notice: string;
   onSave: (patch: Record<string, unknown>) => void | Promise<void>;
+  onReload: () => Promise<void>;
   onDelete: () => void;
 }) {
   const isShared = data.event.access_mode === "project_shared";
+  const isGallery = data.event.delivery_mode === "gallery";
   const categories = data.event.categories ?? [];
   const sharedReviewers = data.shared?.reviewers ?? [];
   const finalizeReviewerCount = sharedReviewers.filter((reviewer) => reviewer.active && canPersonSelectReviewerFinalize(reviewer)).length;
@@ -59,6 +63,8 @@ export function PersonSelectSettingsPanel({
   return <section className={styles.panel} style={{ padding: 22 }}>
     <div className={styles.formGrid}>
       <div className={`${styles.field} ${styles.fieldFull}`}><label>프로젝트명</label><input className={styles.input} value={data.event.title} onChange={(event) => updateEvent({ title: event.target.value })} /></div>
+      <PersonSelectGallerySettings key={data.event.id} event={data.event} onSaved={updateEvent} onReload={onReload} />
+      {!isGallery ? <>
       <div className={styles.field}><label>마감일 (KST)</label><input className={styles.input} type="datetime-local" value={formatSeoulDateTimeInput(data.event.deadline_at)} onChange={(event) => updateEvent({ deadline_at: event.target.value })} /></div>
       <div className={styles.field}><label>상태</label><select className={styles.select} value={data.event.status} onChange={(event) => updateEvent({ status: event.target.value })}><option value="draft">준비 중 (고객 접속 안 됨)</option><option value="open">열림 (고객 선택 가능)</option><option value="closed">마감</option></select></div>
       <div className={styles.field}><label>프로젝트 유형</label><select className={styles.select} value={data.event.project_type ?? "general"} onChange={(event) => updateEvent({ project_type: event.target.value as PersonSelectProjectType })}>{Object.entries(PERSON_SELECT_PROJECT_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
@@ -86,7 +92,8 @@ export function PersonSelectSettingsPanel({
           </article>;
         })}</div>
       </div> : null}
+      </> : null}
     </div>
-    <div className={styles.formActions}><button type="button" className={styles.danger} onClick={onDelete}><Trash2 size={15} />프로젝트 삭제</button><button className={styles.secondary} onClick={() => onSave({ title: data.event.title, deadline_at: data.event.deadline_at, status: data.event.status, categories, project_type: data.event.project_type ?? "general", access_mode: data.event.access_mode ?? "individual", customer_view_mode: data.event.customer_view_mode ?? "classic", customer_stage: data.event.customer_stage ?? "select", delivery_retention_days: data.event.delivery_retention_days ?? 30, nas_download_url: data.event.nas_download_url ?? null, customer_ai_results_visible: data.event.customer_ai_results_visible === true, offer_notice: data.event.offer_notice ?? "", extra_price: data.event.extra_price ?? 0, extra_max: data.event.extra_max ?? 0, offers: data.event.offers ?? [], offers_open: data.event.offers_open === true })}>설정 저장</button></div>
+    <div className={styles.formActions}><button type="button" className={styles.danger} onClick={onDelete}><Trash2 size={15} />프로젝트 삭제</button><button className={styles.secondary} onClick={() => onSave(isGallery ? { title: data.event.title } : { title: data.event.title, deadline_at: data.event.deadline_at, status: data.event.status, categories, project_type: data.event.project_type ?? "general", access_mode: data.event.access_mode ?? "individual", customer_view_mode: data.event.customer_view_mode ?? "classic", customer_stage: data.event.customer_stage ?? "select", delivery_retention_days: data.event.delivery_retention_days ?? 30, nas_download_url: data.event.nas_download_url ?? null, customer_ai_results_visible: data.event.customer_ai_results_visible === true, offer_notice: data.event.offer_notice ?? "", extra_price: data.event.extra_price ?? 0, extra_max: data.event.extra_max ?? 0, offers: data.event.offers ?? [], offers_open: data.event.offers_open === true })}>{isGallery ? "프로젝트명 저장" : "설정 저장"}</button></div>
   </section>;
 }

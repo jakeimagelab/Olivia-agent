@@ -9,6 +9,7 @@ import {
   type PersonSelectSourceMode,
 } from "@/components/person-select/admin/hooks/usePersonSelectOriginalImportController";
 import type { PersonSelectImportLayout } from "@/lib/person-select/localImport";
+import type { PersonSelectDeliveryMode } from "@/lib/person-select/gallery";
 
 export type { PersonSelectSourceMode };
 export type PersonSelectUploadKind = "original" | "delivery";
@@ -18,6 +19,7 @@ export function usePersonSelectImportController({
   projectTitle,
   layout,
   isShared,
+  deliveryMode,
   load,
   onOriginalImportComplete,
   setMessage,
@@ -26,6 +28,7 @@ export function usePersonSelectImportController({
   projectTitle: string;
   layout: PersonSelectImportLayout;
   isShared: boolean;
+  deliveryMode?: PersonSelectDeliveryMode;
   load: () => Promise<void>;
   onOriginalImportComplete: () => void;
   setMessage: (message: string) => void;
@@ -42,6 +45,7 @@ export function usePersonSelectImportController({
   const deliveryController = usePersonSelectDeliveryImportController({
     eventId,
     isShared,
+    deliveryMode,
     path: originalController.path,
     load,
     setMessage,
@@ -58,6 +62,9 @@ export function usePersonSelectImportController({
     uploadKind,
     setUploadKind,
     deliveryJobId: deliveryController.deliveryJobId,
+    deliveryBusy: deliveryController.deliveryBusy,
+    deliveryKind: deliveryController.deliveryKind,
+    setDeliveryKind: deliveryController.setDeliveryKind,
     deliveryResult: deliveryController.deliveryResult,
     deliveryAssignments: deliveryController.deliveryAssignments,
     startDeliveryImport: deliveryController.startDeliveryImport,

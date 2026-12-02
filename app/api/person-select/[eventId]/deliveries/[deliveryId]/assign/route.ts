@@ -11,7 +11,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
   const personId = typeof body.personId === "string" && body.personId ? body.personId : null;
   const groupLabel = typeof body.groupLabel === "string" ? body.groupLabel.trim().slice(0, 200) : null;
   const db = getSupabaseAdmin();
-  const { data: event } = await db.from("person_select_events").select("id,access_mode").eq("id", eventId).maybeSingle();
+  const { data: event } = await db.from("person_select_events").select("*").eq("id", eventId).maybeSingle();
   if (!event) return Response.json({ ok: false, error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
   if (event.access_mode === "individual") {
     if (!personId) return Response.json({ ok: false, error: "연결할 고객을 선택해 주세요." }, { status: 400 });
@@ -21,8 +21,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
   const update = event.access_mode === "project_shared"
     ? { person_id: null, group_label: groupLabel, link_method: "manual", updated_at: new Date().toISOString() }
     : { person_id: personId, group_label: null, link_method: "manual", updated_at: new Date().toISOString() };
-  const { data, error } = await db.from("person_select_deliveries").update(update)
-    .eq("id", deliveryId).eq("event_id", eventId).select("*").single();
+  const query = db.from("person_select_deliveries").update(update).eq("id", deliveryId).eq("event_id", eventId);
+  if (event.staff_label_value !== undefined) query.is("source_path", null);
+  const { data, error } = await query.select("*").maybeSingle();
   if (error) return Response.json({ ok: false, error: error.message }, { status: 400 });
+  if (!data) return Response.json({ ok: false, error: "배정할 사진을 찾을 수 없습니다. 폴더에서 올린 사진의 배정은 파일명으로 정합니다." }, { status: 404 });
   return Response.json({ ok: true, delivery: data });
 }

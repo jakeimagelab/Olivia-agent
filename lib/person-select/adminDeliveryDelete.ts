@@ -7,6 +7,7 @@ type AdminDeliveryRow = {
   event_id: string;
   person_id: string | null;
   display_name: string;
+  delivery_kind?: string | null;
 };
 
 type DeliveryVersionPaths = {
@@ -29,10 +30,12 @@ export function collectDeliveryStoragePaths(versions: readonly DeliveryVersionPa
 
 async function resetOwnerStateIfEmpty(db: SupabaseClient, delivery: AdminDeliveryRow) {
   if (!delivery.person_id) return null;
-  const { count, error: countError } = await db.from("person_select_deliveries")
+  const remaining = db.from("person_select_deliveries")
     .select("id", { count: "exact", head: true })
     .eq("event_id", delivery.event_id)
     .eq("person_id", delivery.person_id);
+  if ("delivery_kind" in delivery) remaining.is("delivery_kind", null);
+  const { count, error: countError } = await remaining;
   if (countError) return countError.message;
   if ((count ?? 0) > 0) return null;
   const { error: updateError } = await db.from("person_select_people").update({
@@ -51,7 +54,7 @@ export async function deleteAdminDelivery(
   scope: { eventId: string; deliveryId: string },
 ) {
   const { data, error: deliveryError } = await db.from("person_select_deliveries")
-    .select("id,event_id,person_id,display_name")
+    .select("*")
     .eq("event_id", scope.eventId)
     .eq("id", scope.deliveryId)
     .maybeSingle();
@@ -79,7 +82,7 @@ export async function deleteAdminDelivery(
   if (deleteError) throw deleteError;
   if (!deleted) throw new AdminDeliveryNotFoundError();
 
-  const stateCleanupWarning = await resetOwnerStateIfEmpty(db, delivery);
+  const stateCleanupWarning = delivery.delivery_kind ? null : await resetOwnerStateIfEmpty(db, delivery);
   return {
     id: delivery.id,
     displayName: delivery.display_name,

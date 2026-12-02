@@ -6,6 +6,10 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 
 import { ensurePersonSelectDownloadBucket, PERSON_SELECT_DOWNLOAD_BUCKET } from "@/lib/person-select/downloads";
+import { deliveryFilesFingerprint, galleryDeliveryArchivePrefix } from "@/lib/person-select/deliveryNasDownload";
+import { galleryPhotoStoragePath, isGalleryPublished } from "@/lib/person-select/gallery";
+import { loadGalleryBundleRows } from "@/lib/person-select/galleryDeliveryRepository";
+import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
 import { resolvePersonSelectSourceFile } from "@/lib/person-select/sourceRoots";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -50,25 +54,40 @@ async function main() {
   const eventId = arg("--event-id");
   const personId = arg("--person-id");
   const fingerprint = arg("--fingerprint");
+  const galleryScope = arg("--gallery-scope");
+  const deliveryId = arg("--delivery-id");
   if (!eventId || !fingerprint) throw new Error("event_id와 다운로드 묶음 식별자가 필요합니다.");
   const db = getSupabaseAdmin();
-  const { data: event, error: eventError } = await db.from("person_select_events").select("id,title").eq("id", eventId).single();
+  const { data: event, error: eventError } = await db.from("person_select_events").select("*").eq("id", eventId).single();
   if (eventError || !event) throw new Error(eventError?.message ?? "프로젝트를 찾지 못했습니다.");
-  let deliveryQuery = db.from("person_select_deliveries")
-    .select("id,display_name,group_label,current_version")
-    .eq("event_id", eventId)
-    .order("sort_order").order("id");
-  deliveryQuery = personId ? deliveryQuery.eq("person_id", personId) : deliveryQuery.is("person_id", null);
-  const { data: deliveries, error: deliveryError } = await deliveryQuery;
-  if (deliveryError) throw deliveryError;
+  const gallery = event.delivery_mode === "gallery";
+  if (gallery !== Boolean(galleryScope) || (gallery && !isGalleryPublished(event))) {
+    throw new Error("공개된 행사 갤러리에서 다운로드를 다시 요청해 주세요.");
+  }
+  const deliveries = await (async () => {
+    if (galleryScope === "mine" || galleryScope === "group" || galleryScope === "staff") {
+      if ((galleryScope === "mine") !== Boolean(personId)) throw new Error("다운로드할 참석자를 확인해 주세요.");
+      return loadGalleryBundleRows(db, eventId, { scope: galleryScope, personId, deliveryId, multiOwner: event.staff_label_value !== undefined });
+    }
+    if (galleryScope) throw new Error("행사 사진의 다운로드 범위를 확인해 주세요.");
+    const query = db.from("person_select_deliveries")
+      .select("id,display_name,group_label,current_version")
+      .eq("event_id", eventId);
+    if (personId) query.eq("person_id", personId);
+    else query.is("person_id", null);
+    if (event.delivery_mode) query.is("delivery_kind", null);
+    const { data, error } = await query.order("sort_order").order("id");
+    if (error) throw error;
+    return data ?? [];
+  })();
   if (!deliveries?.length) throw new Error("전달할 보정본이 없습니다.");
+  if (gallery && deliveryFilesFingerprint(deliveries) !== fingerprint) throw new Error("갤러리 사진이 변경되었습니다. 다시 다운로드해 주세요.");
   const versions: Array<{ delivery_id: string; version: number; storage_path_original: string | null; source_virtual_path: string | null }> = [];
   for (let index = 0; index < deliveries.length; index += 200) {
     const chunk = deliveries.slice(index, index + 200).map((delivery) => delivery.id);
-    const { data, error } = await db.from("person_select_delivery_versions")
-      .select("delivery_id,version,storage_path_original,source_virtual_path").in("delivery_id", chunk);
-    if (error) throw error;
-    versions.push(...(data ?? []));
+    versions.push(...await readAllPersonSelectRows<(typeof versions)[number]>((from, to) => db.from("person_select_delivery_versions")
+      .select("delivery_id,version,storage_path_original,source_virtual_path").in("delivery_id", chunk)
+      .order("delivery_id").order("version").range(from, to)));
   }
   const current = new Map(versions.map((version) => [`${version.delivery_id}:${version.version}`, version]));
   const temporary = await mkdtemp(path.join(tmpdir(), "olivia-delivery-download-"));
@@ -88,7 +107,8 @@ async function main() {
         const source = await resolvePersonSelectSourceFile(version.source_virtual_path);
         await stat(source.canonicalPath);
         await dittoCopy(source.canonicalPath, destination);
-      } else if (version.storage_path_original) {
+      } else if (version.storage_path_original && (!gallery
+        || version.storage_path_original === galleryPhotoStoragePath(eventId, delivery.id, delivery.current_version, "original"))) {
         const { data, error } = await db.storage.from(PERSON_SELECT_BUCKET).download(version.storage_path_original);
         if (error || !data) throw new Error(error?.message ?? `${delivery.display_name} 원본을 읽지 못했습니다.`);
         await writeFile(destination, new Uint8Array(await data.arrayBuffer()));
@@ -99,11 +119,11 @@ async function main() {
     }
     await createZip(staging, archive);
     await ensurePersonSelectDownloadBucket();
-    const storagePath = `deliveries/${eventId}/${personId ?? "shared"}/${fingerprint}.zip`;
+    const prefix = gallery ? galleryDeliveryArchivePrefix(eventId, personId, deliveryId) : `deliveries/${eventId}/${personId ?? "shared"}`;
+    const storagePath = `${prefix}/${fingerprint}.zip`;
     const { error: uploadError } = await db.storage.from(PERSON_SELECT_DOWNLOAD_BUCKET)
       .upload(storagePath, await readFile(archive), { contentType: "application/zip", upsert: true });
     if (uploadError) throw uploadError;
-    const prefix = `deliveries/${eventId}/${personId ?? "shared"}`;
     const { data: olderArchives } = await db.storage.from(PERSON_SELECT_DOWNLOAD_BUCKET).list(prefix, { limit: 1_000 });
     const stalePaths = (olderArchives ?? [])
       .filter((item) => item.name.endsWith(".zip") && item.name !== `${fingerprint}.zip`)

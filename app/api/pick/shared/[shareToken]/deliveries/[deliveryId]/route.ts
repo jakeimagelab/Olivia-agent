@@ -18,8 +18,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ s
     if (action !== "approve" && action !== "request_revision") return Response.json({ ok: false, error: "올바른 확인 작업이 아닙니다." }, { status: 400 });
     if (action === "request_revision" && !memo) return Response.json({ ok: false, error: "수정 요청 내용을 적어 주세요." }, { status: 400 });
     if (memo.length > 2_000) return Response.json({ ok: false, error: "수정 요청은 2000자까지 적을 수 있습니다." }, { status: 400 });
-    const { data: owned } = await db.from("person_select_deliveries").select("id")
-      .eq("id", deliveryId).eq("event_id", event.id).is("person_id", null).maybeSingle();
+    const deliveries = db.from("person_select_deliveries").select("id")
+      .eq("id", deliveryId).eq("event_id", event.id).is("person_id", null);
+    if (event.delivery_mode) deliveries.is("delivery_kind", null);
+    const { data: owned } = await deliveries.maybeSingle();
     if (!owned) return Response.json({ ok: false, error: "이 프로젝트에 전달된 사진이 아닙니다." }, { status: 404 });
     const now = new Date().toISOString();
     const { data, error } = await db.from("person_select_deliveries").update({

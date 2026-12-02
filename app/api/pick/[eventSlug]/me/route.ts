@@ -11,12 +11,14 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
   const ctx = await getPublicSessionContext(request, eventSlug);
   if (!ctx) return Response.json({ ok: false, error: "다시 로그인해 주세요." }, { status: 401 });
   const db = getSupabaseAdmin();
+  const deliveries = db.from("person_select_deliveries").select("id", { count: "exact", head: true })
+    .eq("event_id", ctx.event.id).eq("person_id", ctx.person.id);
+  if (ctx.event.delivery_mode) deliveries.is("delivery_kind", null);
   const [{ data: choices }, { count: deliveryCount }] = await Promise.all([
     db.from("person_select_choices")
       .select("id,category_key,image_id,retouch_keys,memo,updated_at,person_select_images(original_file_name,thumb_path)")
       .eq("person_id", ctx.person.id).eq("event_id", ctx.event.id),
-    db.from("person_select_deliveries").select("id", { count: "exact", head: true })
-      .eq("event_id", ctx.event.id).eq("person_id", ctx.person.id),
+    deliveries,
   ]);
   const deliveryAvailable = (deliveryCount ?? 0) > 0;
   const thumbPaths = (choices ?? []).flatMap((choice) => {

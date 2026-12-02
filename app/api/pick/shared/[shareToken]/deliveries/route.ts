@@ -12,7 +12,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ sha
     const db = getSupabaseAdmin();
     const { event, reviewer } = await resolveSharedPersonSelectAccess(db, shareToken, { touch: true });
     await enforcePublicSelectionRateLimit({ db, request, token: `delivery:${reviewer.id}`, action: "person-shared-delivery-read", limit: 120, identityOnly: true });
-    const items = await loadDeliveryItems(db, { eventId: event.id });
+    const items = await loadDeliveryItems(db, { eventId: event.id, reviewOnly: Boolean(event.delivery_mode) });
     const access = deliveryAccessSummary({ owner: event, retentionDays: event.delivery_retention_days ?? 30 });
     return Response.json({
       ok: true,

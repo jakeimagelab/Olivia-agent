@@ -21,7 +21,13 @@ export async function loadAdminPeople(db: SupabaseClient, eventId: string) {
     .select(PERSON_DELIVERY_FIELDS)
     .eq("event_id", eventId)
     .order("display_name");
-  if (!enriched.error || !isDeliveryCompatibilityError(enriched.error)) return enriched;
+  if (!enriched.error) {
+    if (enriched.data.length < 1_000) return enriched;
+    const data = await readAllPersonSelectRows((from, to) => db.from("person_select_people")
+      .select(PERSON_DELIVERY_FIELDS).eq("event_id", eventId).order("display_name").order("id").range(from, to));
+    return { ...enriched, data };
+  }
+  if (!isDeliveryCompatibilityError(enriched.error)) return enriched;
   return db.from("person_select_people")
     .select(PERSON_FIELDS)
     .eq("event_id", eventId)

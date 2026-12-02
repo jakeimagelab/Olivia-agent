@@ -32,6 +32,7 @@ export function sharedReviewerTokenHash(token: string) {
 function validateSharedEvent(data: Record<string, any> | null) {
   if (!data) throw new PublicSelectionRequestError("유효하지 않은 공유 링크입니다.", 404);
   const event = data as PersonSelectEvent;
+  if (event.delivery_mode === "gallery") throw new PublicSelectionRequestError("행사 갤러리 주소에서 접속해 주세요.", 404);
   if (event.access_mode !== "project_shared" || event.shared_link_active === false) throw new PublicSelectionRequestError("사용할 수 없는 공유 링크입니다.", 403);
   if (event.shared_token_expires_at && new Date(event.shared_token_expires_at).getTime() <= Date.now()) throw new PublicSelectionRequestError("공유 링크가 만료되었습니다.", 410);
   if (event.status === "draft") throw new PublicSelectionRequestError("아직 사진선택이 열리지 않았습니다.", 423);

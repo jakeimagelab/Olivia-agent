@@ -10,6 +10,7 @@ import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { assessAccessModeChange, normalizeAccessModeChangeFacts } from "@/lib/person-select/projectSettings";
 import { normalizeNasDownloadUrl } from "@/lib/person-select/reviewers";
 import { databaseApiFailure } from "@/lib/supabase/apiError";
+import { personSelectAdminEvent } from "@/lib/person-select/adminData";
 import { loadPersonSelectAdminProject } from "@/lib/person-select/server/adminProjectService";
 
 export const dynamic = "force-dynamic";
@@ -113,13 +114,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
       const transition = transitionData as { ok?: boolean; code?: string; error?: string; event?: Record<string, unknown> } | null;
       if (!transition?.ok) return Response.json({ ok: false, code: transition?.code ?? "ACCESS_MODE_CHANGE_FAILED", error: transition?.error ?? "접근 방식을 변경하지 못했습니다." }, { status: 409 });
       delete update.access_mode;
-      if (Object.keys(update).length === 0) return Response.json({ ok: true, event: transition.event });
+      if (Object.keys(update).length === 0) return Response.json({ ok: true, event: transition.event && personSelectAdminEvent(transition.event) });
     }
   }
   update.updated_at = new Date().toISOString();
   const { data, error } = await getSupabaseAdmin().from("person_select_events").update(update).eq("id", eventId).select("*").single();
   if (error) return Response.json({ ok: false, error: error.message }, { status: 400 });
-  return Response.json({ ok: true, event: data });
+  return Response.json({ ok: true, event: personSelectAdminEvent(data) });
 }
 
 const PROJECT_STORAGE_DELETE_BATCH_SIZE = 500;

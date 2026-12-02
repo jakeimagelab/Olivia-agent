@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import type { PersonSelectSession } from "./types";
 
@@ -18,28 +18,45 @@ function signature(payload: string) {
   return createHmac("sha256", key()).update(payload).digest("base64url");
 }
 
-export function createPersonSelectSession(personId: string, eventId: string, nowMs = Date.now()) {
-  const value: PersonSelectSession = {
-    personId,
-    eventId,
-    expiresAt: nowMs + PERSON_SELECT_SESSION_SECONDS * 1000,
-  };
+function encodeSession(value: PersonSelectSession) {
   const payload = Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
   return `${payload}.${signature(payload)}`;
 }
 
+export function createPersonSelectSession(personId: string, eventId: string, nowMs = Date.now()) {
+  return encodeSession({ role: "attendee", personId, eventId, expiresAt: nowMs + PERSON_SELECT_SESSION_SECONDS * 1000 });
+}
+
+function staffCredentialId(pinHash: string) {
+  return createHash("sha256").update(pinHash).digest("base64url");
+}
+
+export function createPersonSelectStaffSession(eventId: string, pinHash: string, nowMs = Date.now()) {
+  return encodeSession({ role: "staff", pinCredentialId: staffCredentialId(pinHash), eventId, expiresAt: nowMs + PERSON_SELECT_SESSION_SECONDS * 1000 });
+}
+
+export function matchesPersonSelectStaffPin(session: Extract<PersonSelectSession, { role: "staff" }>, pinHash: string | null | undefined) {
+  return Boolean(pinHash && session.pinCredentialId === staffCredentialId(pinHash));
+}
+
 export function verifyPersonSelectSession(token: string | undefined | null): PersonSelectSession | null {
   if (!token) return null;
-  const [payload, provided] = token.split(".");
-  if (!payload || !provided) return null;
+  const [payload, provided, remainder] = token.split(".");
+  if (!payload || !provided || remainder !== undefined) return null;
   const expected = signature(payload);
   const left = Buffer.from(provided);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !timingSafeEqual(left, right)) return null;
   try {
-    const value = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Partial<PersonSelectSession>;
-    if (!value.personId || !value.eventId || typeof value.expiresAt !== "number" || value.expiresAt <= Date.now()) return null;
-    return value as PersonSelectSession;
+    const { eventId, expiresAt, role, personId, pinCredentialId } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (typeof eventId !== "string" || !eventId || typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+    if (role === "staff" && typeof pinCredentialId === "string" && pinCredentialId) {
+      return { eventId, expiresAt, role, pinCredentialId };
+    }
+    if ((role === undefined || role === "attendee") && typeof personId === "string" && personId) {
+      return { eventId, expiresAt, role: "attendee", personId };
+    }
+    return null;
   } catch {
     return null;
   }

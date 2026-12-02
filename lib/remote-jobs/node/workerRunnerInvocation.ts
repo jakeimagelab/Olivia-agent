@@ -186,13 +186,24 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       }
       return runner(repoRoot, "person-select-import.ts", args);
     case "PERSON_SELECT_DELIVERY_IMPORT":
+    case "PERSON_SELECT_GALLERY_IMPORT":
       addString(args, "--event-id", workerStringValue(payload, "event_id", true));
       addString(args, "--source-relative-path", workerStringValue(payload, "source_relative_path", true));
+      if (job.action === "PERSON_SELECT_GALLERY_IMPORT") {
+        addString(args, "--delivery-kind", workerStringValue(payload, "delivery_kind", true));
+        addString(args, "--source-file", workerStringValue(payload, "source_file"));
+        addString(args, "--person-id", workerStringValue(payload, "person_id"));
+      }
       return runner(repoRoot, "person-select-delivery-import.ts", args);
     case "PERSON_SELECT_DELIVERY_DOWNLOAD":
+    case "PERSON_SELECT_GALLERY_DOWNLOAD":
       addString(args, "--event-id", workerStringValue(payload, "event_id", true));
       addString(args, "--person-id", workerStringValue(payload, "person_id"));
       addString(args, "--fingerprint", workerStringValue(payload, "fingerprint", true));
+      if (job.action === "PERSON_SELECT_GALLERY_DOWNLOAD") {
+        addString(args, "--gallery-scope", workerStringValue(payload, "gallery_scope", true));
+        addString(args, "--delivery-id", workerStringValue(payload, "delivery_id"));
+      }
       return runner(repoRoot, "person-select-delivery-download.ts", args);
     case "PERSON_SELECT_COLOR_MATCH":
       addString(args, "--event-id", workerStringValue(payload, "event_id", true));

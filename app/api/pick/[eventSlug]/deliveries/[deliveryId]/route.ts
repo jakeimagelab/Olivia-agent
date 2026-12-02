@@ -19,8 +19,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
   const db = getSupabaseAdmin();
   try { await enforcePublicSelectionRateLimit({ db, request, token: `delivery:${ctx.person.id}`, action: "person-delivery-write", limit: 90, identityOnly: true }); }
   catch (error) { return publicSelectionErrorResponse(error); }
-  const { data: owned } = await db.from("person_select_deliveries").select("id")
-    .eq("id", deliveryId).eq("event_id", ctx.event.id).eq("person_id", ctx.person.id).maybeSingle();
+  const deliveries = db.from("person_select_deliveries").select("id")
+    .eq("id", deliveryId).eq("event_id", ctx.event.id).eq("person_id", ctx.person.id);
+  if (ctx.event.delivery_mode) deliveries.is("delivery_kind", null);
+  const { data: owned } = await deliveries.maybeSingle();
   if (!owned) return Response.json({ ok: false, error: "이 고객에게 전달된 사진이 아닙니다." }, { status: 404 });
   const now = new Date().toISOString();
   const { data, error } = await db.from("person_select_deliveries").update({

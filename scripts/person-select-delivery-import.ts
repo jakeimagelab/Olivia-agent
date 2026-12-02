@@ -18,6 +18,8 @@ import {
   resolvePersonSelectDeliveryDownloadMode,
 } from "@/lib/person-select/deliveries";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
+import { galleryPhotoStoragePath, isGalleryPersonalKind, resolveGalleryDeliveryOwner } from "@/lib/person-select/gallery";
+import { normalizeGalleryImportPayload } from "@/lib/remote-jobs/personSelectRequestPayload";
 
 type Candidate = { absolutePath: string; relativePath: string; fileName: string; parentFolderName: string | null };
 type Capture = { timestampMs: number | null; iso: string | null };
@@ -90,7 +92,13 @@ async function readSupabase<T>(operation: () => PromiseLike<{ data: T; error: un
 function args() {
   const values = process.argv.slice(2);
   const take = (flag: string) => { const index = values.indexOf(flag); return index >= 0 ? values[index + 1] : undefined; };
-  return { eventId: take("--event-id"), sourceRelativePath: take("--source-relative-path") };
+  return {
+    eventId: take("--event-id"),
+    sourceRelativePath: take("--source-relative-path"),
+    deliveryKind: take("--delivery-kind"),
+    sourceFile: take("--source-file"),
+    personId: take("--person-id"),
+  };
 }
 
 function progress(current: number, total: number, message: string) {
@@ -136,13 +144,12 @@ async function captureTime(filePath: string): Promise<Capture> {
   } catch { return { timestampMs: null, iso: null }; }
 }
 
-async function main() {
-  const input = args();
+export async function importPersonSelectDeliveries(input: ReturnType<typeof args>) {
   if (!input.eventId || !input.sourceRelativePath) throw new Error("event_id와 보정본 폴더가 필요합니다.");
   activeStage = "source_resolve";
   const source = await resolvePersonSelectSourcePath(input.sourceRelativePath);
   activeStage = "source_scan";
-  const files = await scan(source.canonicalPath);
+  const candidates = await scan(source.canonicalPath);
   const db = getSupabaseAdmin();
   activeStage = "schema_check";
   try {
@@ -157,13 +164,35 @@ async function main() {
   }
   activeStage = "project_load";
   const event = await readSupabase(() => db.from("person_select_events")
-    .select("id,title,access_mode,source_relative_path")
+    .select("*")
     .eq("id", input.eventId).single());
   if (!event) throw new Error("프로젝트를 찾을 수 없습니다.");
-  const people = await readSupabase(() => db.from("person_select_people").select("id,display_name").eq("event_id", event.id));
+  const gallery = event.delivery_mode === "gallery";
+  const galleryImport = input.deliveryKind ? normalizeGalleryImportPayload({
+    event_id: input.eventId,
+    source_relative_path: input.sourceRelativePath,
+    delivery_kind: input.deliveryKind,
+    source_file: input.sourceFile,
+    person_id: input.personId,
+  }) : null;
+  if (gallery !== Boolean(galleryImport)) throw new Error("전달 방식이 변경되었습니다. 사진 가져오기를 다시 시작해 주세요.");
+  const galleryKind = galleryImport?.delivery_kind;
+  const personal = isGalleryPersonalKind(galleryKind);
+  const previewOnly = galleryKind === "speaker" || galleryKind === "sketch";
+  const manualPersonId = galleryImport?.person_id;
+  const sourceFile = galleryImport?.source_file;
+  const files = sourceFile ? candidates.filter((file) => file.relativePath === sourceFile) : candidates;
+  if (sourceFile && files.length !== 1) throw new Error("선택한 JPG 파일을 폴더에서 찾지 못했습니다.");
+  const people = gallery
+    ? await retryDeliveryImportOperation(() => readAllPersonSelectRows((from, to) => db.from("person_select_people")
+      .select("id,display_name").eq("event_id", event.id).order("id").range(from, to)))
+    : await readSupabase(() => db.from("person_select_people").select("id,display_name").eq("event_id", event.id));
+  if (manualPersonId && !people?.some((person) => person.id === manualPersonId)) {
+    throw new Error("이 행사에 등록된 참석자를 선택해 주세요.");
+  }
 
   activeStage = "selection_load";
-  const selectedRows = await retryDeliveryImportOperation(() => event.access_mode === "project_shared"
+  const selectedRows = gallery ? [] : await retryDeliveryImportOperation(() => event.access_mode === "project_shared"
     ? readAllPersonSelectRows((from, to) => db.from("person_select_shared_selection_items")
       .select("image_id,person_select_images(id,source_rel_path)").eq("event_id", event.id).order("id").range(from, to))
     : readAllPersonSelectRows((from, to) => db.from("person_select_choices")
@@ -180,7 +209,7 @@ async function main() {
     captureTimeMs: null as number | null,
     fileName: path.basename(selected.sourceRelPath),
   }));
-  if (event.source_relative_path) {
+  if (!gallery && event.source_relative_path) {
     const originalRoot = await resolvePersonSelectSourcePath(event.source_relative_path).catch(() => null);
     if (originalRoot) {
       let done = 0;
@@ -197,8 +226,15 @@ async function main() {
   activeStage = "storage_prepare";
   await retryDeliveryImportOperation(() => ensurePersonSelectBucket());
   activeStage = "existing_delivery_load";
-  const existingData = await readSupabase(() => db.from("person_select_deliveries").select("*").eq("event_id", event.id));
-  const existing = existingData ?? [];
+  const reviewDeliveries = () => {
+    const query = db.from("person_select_deliveries").select("*").eq("event_id", event.id);
+    return event.delivery_mode ? query.is("delivery_kind", null) : query;
+  };
+  const existingData = gallery
+    ? await retryDeliveryImportOperation(() => readAllPersonSelectRows((from, to) => db.from("person_select_deliveries")
+      .select("*").eq("event_id", event.id).not("delivery_kind", "is", null).order("id").range(from, to)))
+    : await readSupabase(reviewDeliveries);
+  const existing = (existingData ?? []).filter((delivery) => !gallery || !delivery.source_path);
   const currentVersionByDeliveryId = new Map<string, CurrentDeliveryVersion>();
   for (let offset = 0; offset < existing.length; offset += 200) {
     const deliveryChunk = existing.slice(offset, offset + 200);
@@ -217,6 +253,8 @@ async function main() {
     }
   }
   const linkPeople = (people ?? []).map((person) => ({ id: person.id, displayName: person.display_name }));
+  const bundleAccessMode = gallery ? (personal ? "individual" : "project_shared") : event.access_mode;
+  const unassigned = [] as Array<{ deliveryId: string; fileName: string; parentFolderName: string | null }>;
   activeStage = "delivery_prepare";
   const prepared = [] as Array<{
     file: Candidate;
@@ -224,23 +262,39 @@ async function main() {
     owner: { personId: string | null; linkedImageId: string | null; method: PersonSelectDeliveryLinkMethod | null };
     normalized: string;
     groupLabel: string | null;
+    sourceVirtualPath: string;
     previous: (typeof existing)[number] | undefined;
     bundleKey: string;
   }>;
   for (let index = 0; index < files.length; index += 1) {
     const file = files[index];
+    const sourceRelativePath = [source.relativePath, file.relativePath].filter(Boolean).join("/");
+    const sourceVirtualPath = toPersonSelectVirtualPath(source.root, sourceRelativePath);
+    const priorGalleryDelivery = gallery ? existing.find((row) => row.delivery_kind === galleryKind
+      && currentVersionByDeliveryId.get(row.id)?.source_virtual_path?.normalize("NFC") === sourceVirtualPath.normalize("NFC")) : undefined;
+    const match = { fileName: file.fileName, parentFolderName: file.parentFolderName };
+    const galleryOwner = manualPersonId || priorGalleryDelivery?.person_id;
+    const galleryLink = galleryOwner
+      ? { personId: galleryOwner, linkedImageId: null, method: (manualPersonId ? "manual" : priorGalleryDelivery?.link_method) as PersonSelectDeliveryLinkMethod | null }
+      : personal ? resolveGalleryDeliveryOwner(match, linkPeople) : { personId: null, linkedImageId: null, method: null };
+    if (personal && !galleryLink.personId) {
+      unassigned.push({ deliveryId: file.relativePath, fileName: file.fileName, parentFolderName: file.parentFolderName });
+      continue;
+    }
     const capture = await captureTime(file.absolutePath);
-    const owner = resolveDeliveryOwner(
-      { fileName: file.fileName, parentFolderName: file.parentFolderName, captureTimeMs: capture.timestampMs },
+    const owner = gallery ? galleryLink : resolveDeliveryOwner(
+      { ...match, captureTimeMs: capture.timestampMs },
       event.access_mode === "project_shared" ? [] : linkPeople,
       selectedImages,
     );
-    const normalized = normalizeDeliveryFileName(file.fileName);
-    const groupLabel = event.access_mode === "project_shared" ? file.parentFolderName : owner.personId ? null : file.parentFolderName;
-    const previous = existing.find((delivery) => delivery.normalized_file_name === normalized
+    const normalized = normalizeDeliveryFileName(gallery ? file.relativePath : file.fileName);
+    const groupLabel = gallery ? (personal ? null : file.parentFolderName)
+      : event.access_mode === "project_shared" ? file.parentFolderName : owner.personId ? null : file.parentFolderName;
+    const previous = priorGalleryDelivery ?? existing.find((delivery) => (!gallery || delivery.delivery_kind === galleryKind)
+      && delivery.normalized_file_name === normalized
       && ((delivery.person_id === owner.personId
         && String(delivery.group_label ?? "") === String(groupLabel ?? ""))
-        || (owner.personId && !delivery.person_id && !delivery.linked_image_id)));
+        || (!gallery && owner.personId && !delivery.person_id && !delivery.linked_image_id)));
     prepared.push({
       file,
       capture,
@@ -248,13 +302,15 @@ async function main() {
       normalized,
       groupLabel,
       previous,
-      bundleKey: personSelectDeliveryBundleKey(event.access_mode, owner.personId),
+      sourceVirtualPath,
+      bundleKey: personSelectDeliveryBundleKey(bundleAccessMode, owner.personId),
     });
     if ((index + 1) % 25 === 0) progress(selectedUnique.size + index + 1, selectedUnique.size + files.length * 2, "보정본 전달 방식을 확인하고 있어요.");
   }
   const bundleEntries = new Map<string, Set<string>>();
   for (const delivery of existing) {
-    const key = personSelectDeliveryBundleKey(event.access_mode, delivery.person_id);
+    if (gallery && (personal ? !isGalleryPersonalKind(delivery.delivery_kind) : delivery.delivery_kind !== galleryKind)) continue;
+    const key = personSelectDeliveryBundleKey(bundleAccessMode, delivery.person_id);
     const entries = bundleEntries.get(key) ?? new Set<string>();
     entries.add(`existing:${delivery.id}`);
     bundleEntries.set(key, entries);
@@ -273,10 +329,11 @@ async function main() {
     exifCount: 0,
     filenameCount: 0,
     folderCount: 0,
-    unassignedCount: 0,
+    unassignedCount: unassigned.length,
     storageOriginalCount: 0,
     nasOriginalCount: 0,
-    unassigned: [] as Array<{ deliveryId: string; fileName: string; parentFolderName: string | null }>,
+    ...(galleryImport ? { galleryKind, sourcePath: galleryImport.source_relative_path, previewOnlyCount: 0 } : {}),
+    unassigned,
     failed: [] as Array<{ file: string; stage: string; error: string }>,
   };
   const touchedPeople = new Set<string>();
@@ -298,7 +355,7 @@ async function main() {
   activeStage = "delivery_import";
   for (let index = 0; index < prepared.length; index += 1) {
     const item = prepared[index];
-    const { file, capture, owner, normalized, groupLabel, previous } = item;
+    const { file, capture, owner, normalized, groupLabel, previous, sourceVirtualPath } = item;
     const createdStoragePaths: string[] = [];
     let createdDelivery = false;
     let createdVersion = false;
@@ -308,14 +365,12 @@ async function main() {
     try {
       deliveryId = previous?.id ?? randomUUID();
       version = previous ? Number(previous.current_version) + 1 : 1;
-      const originalPath = `${event.id}/deliveries/${deliveryId}/v${version}/original.jpg`;
-      const previewPath = `${event.id}/deliveries/${deliveryId}/v${version}/preview.jpg`;
+      const originalPath = galleryPhotoStoragePath(event.id, deliveryId, version, "original");
+      const previewPath = galleryPhotoStoragePath(event.id, deliveryId, version, "preview");
       const bundleCount = bundleEntries.get(item.bundleKey)?.size ?? 0;
-      const downloadMode = owner.personId || event.access_mode === "project_shared"
+      const downloadMode = previewOnly ? "preview" : owner.personId || bundleAccessMode === "project_shared"
         ? resolvePersonSelectDeliveryDownloadMode(bundleCount)
         : "storage";
-      const sourceRelativePath = [source.relativePath, file.relativePath].filter(Boolean).join("/");
-      const sourceVirtualPath = toPersonSelectVirtualPath(source.root, sourceRelativePath);
       const info = await stat(file.absolutePath);
       const previousVersion = previous ? currentVersionByDeliveryId.get(previous.id) : undefined;
       if (previous && isUnchangedDeliverySource({
@@ -339,12 +394,13 @@ async function main() {
           }).eq("id", deliveryId).select("id"));
         }
         result.alreadyImportedCount += 1;
-        if (previousVersion?.storage_path_original) result.storageOriginalCount += 1;
+        if (previewOnly) result.previewOnlyCount = (result.previewOnlyCount ?? 0) + 1;
+        else if (previousVersion?.storage_path_original) result.storageOriginalCount += 1;
         else result.nasOriginalCount += 1;
         if (owner.method === "exif") result.exifCount += 1;
         else if (owner.method === "filename") result.filenameCount += 1;
         else if (owner.method === "folder") result.folderCount += 1;
-        else {
+        else if (!gallery) {
           result.unassignedCount += 1;
           result.unassigned.push({ deliveryId, fileName: file.fileName, parentFolderName: file.parentFolderName });
         }
@@ -377,6 +433,7 @@ async function main() {
           status: "pending",
           linked_image_id: owner.linkedImageId,
           link_method: owner.method,
+          ...(gallery ? { delivery_kind: galleryKind } : {}),
         }).select("id"));
         createdDelivery = true;
       }
@@ -425,15 +482,17 @@ async function main() {
           customer_memo: "",
           linked_image_id: owner.linkedImageId,
           link_method: owner.method,
+          ...(gallery ? { delivery_kind: galleryKind } : {}),
         });
       }
       result.uploadedCount += 1;
-      if (downloadMode === "storage") result.storageOriginalCount += 1;
+      if (downloadMode === "preview") result.previewOnlyCount = (result.previewOnlyCount ?? 0) + 1;
+      else if (downloadMode === "storage") result.storageOriginalCount += 1;
       else result.nasOriginalCount += 1;
       if (owner.method === "exif") result.exifCount += 1;
       else if (owner.method === "filename") result.filenameCount += 1;
       else if (owner.method === "folder") result.folderCount += 1;
-      else {
+      else if (!gallery) {
         result.unassignedCount += 1;
         result.unassigned.push({ deliveryId, fileName: file.fileName, parentFolderName: file.parentFolderName });
       }
@@ -454,14 +513,18 @@ async function main() {
   }
 
   const now = new Date().toISOString();
-  if (event.access_mode === "project_shared" && result.uploadedCount > 0) {
+  if (!gallery && event.access_mode === "project_shared" && result.uploadedCount > 0) {
     await db.from("person_select_events").update({ delivery_state: "reviewing", updated_at: now }).eq("id", event.id).neq("delivery_state", "approved");
-  } else if (touchedPeople.size) {
+  } else if (!gallery && touchedPeople.size) {
     await db.from("person_select_people").update({ delivery_state: "reviewing", updated_at: now }).in("id", [...touchedPeople]).neq("delivery_state", "approved");
   }
-  const output = { ok: result.failed.length === 0, eventId: event.id, totalCount: files.length, ...result };
+  return { ok: result.failed.length === 0, eventId: event.id, totalCount: files.length, ...result };
+}
+
+async function main() {
+  const output = await importPersonSelectDeliveries(args());
   process.stdout.write(`${JSON.stringify(output)}\n`);
-  if (result.failed.length) process.exitCode = 1;
+  if (!output.ok) process.exitCode = 1;
 }
 
 export function deliveryImportFailureOutput(error: unknown, stage: DeliveryImportStage = "delivery_import") {
