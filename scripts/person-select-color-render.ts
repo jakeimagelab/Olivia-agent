@@ -12,10 +12,11 @@ import {
   type PhotoMeasurement,
 } from "@/lib/photo-edit";
 import type { ColorMatchManifest } from "@/lib/photo-edit/manifest";
-import { safeColorMatchPathParts, writeColorMatchManifest } from "@/lib/photo-edit/node/colorMatchFiles";
+import { resolveColorMatchFolder, safeColorMatchPathParts, writeColorMatchManifest } from "@/lib/photo-edit/node/colorMatchFiles";
+import { mapBridgeNasPhotos } from "@/lib/photo-bridge/node/nasFolderLink";
+import { requireMappedBridgeNasPhotos } from "@/lib/photo-bridge/nasFolderLink";
 import { createJpegPreview, decodeJpegForPhotoEdit, writeEditedJpeg } from "@/lib/photo-edit/node/jpegAdapter";
 import { ensurePersonSelectBucket, PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
-import { resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 type RecipeChange = { relativePath: string; recipe: PhotoEditRecipe };
@@ -45,7 +46,7 @@ async function main() {
   const input = readArgs();
   if (!input.outputRelativePath) throw new Error("색 맞춤 결과 폴더가 필요합니다.");
   if (input.scope === "person-select" && !input.eventId) throw new Error("event_id와 색 맞춤 결과 폴더가 필요합니다.");
-  const output = await resolvePersonSelectSourcePath(input.outputRelativePath);
+  const output = await resolveColorMatchFolder(input.outputRelativePath, input.scope === "photo");
   const manifestPath = path.join(output.canonicalPath, ".olivia-color-match", "recipes.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as ColorMatchManifest;
   if (manifest.manifestVersion !== 1) throw new Error("색 맞춤 레시피 형식이 올바르지 않습니다.");
@@ -56,7 +57,7 @@ async function main() {
   } else if (manifest.eventId || !manifest.manifestStoragePath.startsWith("photo-retouch/")) {
     throw new Error("사진보정 앱의 색 맞춤 레시피가 아닙니다.");
   }
-  const source = await resolvePersonSelectSourcePath(manifest.sourceVirtualPath);
+  const source = await resolveColorMatchFolder(manifest.sourceVirtualPath, manifest.bridgeExactSelection === true);
   const changes = new Map(input.changes.map((change) => [change.relativePath.normalize("NFC"), change.recipe]));
   if (input.commonRecipe) manifest.commonRecipe = input.commonRecipe;
   if (input.targetMeasurement) manifest.targetMeasurement = input.targetMeasurement;
@@ -64,6 +65,9 @@ async function main() {
     ? manifest.files
     : manifest.files.filter((file) => changes.has(file.relativePath.normalize("NFC")));
   if (!targets.length) throw new Error("저장할 사진 변경값이 없습니다.");
+  const inputPhotoPaths = manifest.bridgeExactSelection ? requireMappedBridgeNasPhotos(await mapBridgeNasPhotos({
+    mode: "map", basePath: manifest.sourceVirtualPath, childNames: [], photoPaths: targets.map((file) => file.relativePath),
+  })).photoPaths : undefined;
   await ensurePersonSelectBucket();
   const bucket = getSupabaseAdmin().storage.from(PERSON_SELECT_BUCKET);
 
@@ -74,7 +78,7 @@ async function main() {
     const relativeParts = safeColorMatchPathParts(file.relativePath);
     const previewPrefix = input.scope === "photo" ? "photo-retouch/" : `${input.eventId}/color-match/`;
     if (!file.resultPreviewPath.startsWith(previewPrefix)) throw new Error(`${file.fileName}의 미리보기 경로가 작업과 일치하지 않습니다.`);
-    const sourcePath = path.join(source.canonicalPath, ...relativeParts);
+    const sourcePath = path.join(source.canonicalPath, inputPhotoPaths?.[index] ?? relativeParts.join("/"));
     const destinationPath = path.join(output.canonicalPath, ...relativeParts);
     const decoded = await decodeJpegForPhotoEdit(sourcePath);
     const effectiveRecipe = mergePhotoEditRecipes(manifest.commonRecipe, file.recipe);

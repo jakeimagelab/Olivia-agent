@@ -17,6 +17,7 @@ export type RunnerInvocation = {
   args: string[];
   cwd: string;
   killProcessGroup?: boolean;
+  stdin?: string;
 };
 
 function isRecord(value: unknown): value is WorkerJsonRecord {
@@ -72,6 +73,11 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       addBoolean(args, "--ai-naming-enabled", workerBooleanValue(payload, "ai_naming_enabled"));
       addBoolean(args, "--quality-analysis-enabled", workerBooleanValue(payload, "quality_analysis_enabled"));
       addBoolean(args, "--profile-classification-enabled", workerBooleanValue(payload, "profile_classification_enabled"));
+      const bridgePhotos = workerStringArrayValue(payload, "bridge_photo_paths");
+      if (bridgePhotos) {
+        args.push("--bridge-photo-paths-stdin");
+        return { ...runner(repoRoot, "remote-photo-sort-runner.ts", args), stdin: JSON.stringify(bridgePhotos) };
+      }
       return runner(repoRoot, "remote-photo-sort-runner.ts", args);
     }
     case "PHOTO_THUMBS":
@@ -152,6 +158,11 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       addString(args, "--target-mode", workerStringValue(reference, "mode") || "median");
       addString(args, "--reference-file", workerStringValue(reference, "file"));
       const files = workerStringArrayValue(payload, "selected_file_names");
+      if (payload.exact_selection === true) {
+        if (!files?.length) throw new Error("색 맞춤에 사용할 NAS JPG가 필요합니다.");
+        args.push("--exact-selection-stdin");
+        return { ...runner(repoRoot, "person-select-color-match.ts", args), stdin: JSON.stringify(files) };
+      }
       if (files) addString(args, "--selected-file-names-json", JSON.stringify(files));
       return runner(repoRoot, "person-select-color-match.ts", args);
     }

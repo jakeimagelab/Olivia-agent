@@ -15,6 +15,9 @@ import type { BridgeRawMatchTargetMode } from "@/lib/photo-bridge/rawMatchDelive
 export function useOliviaBridgeToolLaunch({
   currentLocalFolder,
   remoteFolder,
+  linkedNasFolder,
+  allJpgs,
+  onOpenLinkedTool,
   scanStatus,
   workerOnline,
   selectedIds,
@@ -28,6 +31,9 @@ export function useOliviaBridgeToolLaunch({
 }: {
   currentLocalFolder: FileSystemDirectoryHandle | null;
   remoteFolder: RemoteNasSelection | null;
+  linkedNasFolder?: RemoteNasSelection;
+  allJpgs: readonly BridgeJpgFile[];
+  onOpenLinkedTool: (key: "raw-match" | "classification", photos: BridgeJpgFile[]) => Promise<void>;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
   workerOnline: boolean | null;
   selectedIds: ReadonlySet<string>;
@@ -44,7 +50,7 @@ export function useOliviaBridgeToolLaunch({
     : workerOnline === null ? "Mac Studio 연결 상태를 확인하고 있어요." : undefined;
   const openTool = useCallback((key: BridgeToolKey) => {
     if (key === "raw-match" && rawMatchWorkerReason) return;
-    if (!currentLocalFolder && !(remoteFolder && (key === "classification" || key === "raw-match"))) return;
+    if (!currentLocalFolder && !((remoteFolder || linkedNasFolder) && (key === "classification" || key === "raw-match"))) return;
     const toolSelection = resolveBridgeToolSelection(
       selectedIdsRef.current,
       visibleJpgs.map((photo) => photo.id),
@@ -52,6 +58,9 @@ export function useOliviaBridgeToolLaunch({
     if (!toolSelection.size) return;
     if (key === "raw-match") {
       setRawMatchTargetMode(selectedIdsRef.current.size ? "active-selection" : "criteria");
+    }
+    if (linkedNasFolder && (key === "classification" || key === "raw-match")) {
+      return onOpenLinkedTool(key, allJpgs.filter((photo) => toolSelection.has(photo.id)));
     }
     if (!selectedIdsRef.current.size) {
       setSelectedIds(toolSelection);
@@ -64,17 +73,17 @@ export function useOliviaBridgeToolLaunch({
       return;
     }
     setToolKey(key);
-  }, [currentLocalFolder, rawMatchWorkerReason, remoteFolder, selectedIdsRef, setRawMatchTargetMode, setSceneReviewOpen, setSelectedIds, setSelectedJpgFiles, setToolKey, visibleJpgs]);
+  }, [allJpgs, currentLocalFolder, linkedNasFolder, onOpenLinkedTool, rawMatchWorkerReason, remoteFolder, selectedIdsRef, setRawMatchTargetMode, setSceneReviewOpen, setSelectedIds, setSelectedJpgFiles, setToolKey, visibleJpgs]);
 
   const toolDisabledReason = useCallback((key: BridgeToolKey) => {
     if (scanStatus !== "ready") return "사진 폴더를 먼저 선택해 주세요.";
     if (!selectedIds.size && !visibleJpgs.length) return "현재 화면에 작업할 JPG가 없습니다.";
-    if (key === "raw-match" && rawMatchWorkerReason) return rawMatchWorkerReason;
+    if ((key === "raw-match" || (linkedNasFolder && key === "classification")) && rawMatchWorkerReason) return rawMatchWorkerReason;
     if (currentLocalFolder) return undefined;
-    if (remoteFolder && (key === "classification" || key === "raw-match")) return undefined;
+    if ((remoteFolder || linkedNasFolder) && (key === "classification" || key === "raw-match")) return undefined;
     if (remoteFolder) return "이 도구는 현재 로컬 폴더에서만 실행할 수 있습니다.";
     return "사진 폴더를 먼저 선택해 주세요.";
-  }, [currentLocalFolder, rawMatchWorkerReason, remoteFolder, scanStatus, selectedIds.size, visibleJpgs.length]);
+  }, [currentLocalFolder, linkedNasFolder, rawMatchWorkerReason, remoteFolder, scanStatus, selectedIds.size, visibleJpgs.length]);
 
   return { openTool, toolDisabledReason };
 }

@@ -1,4 +1,6 @@
 import { parsePhotoEditRecipe, parsePhotoMeasurement } from "@/lib/photo-edit/recipeValidation";
+import { BRIDGE_NAS_RETOUCH_LIMIT, normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
+import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 
 import type { RemoteJobAction } from "./requestValidation";
 import { safePersonSelectSourcePath } from "./requestValidation";
@@ -29,7 +31,10 @@ function safeRelativeSelection(value: unknown): string[] | undefined {
 }
 
 function normalizeMatch(requested: RemoteJobPayload): RemoteJobPayload {
-  const sourcePath = safePersonSelectSourcePath(requested.source_path ?? requested.source_relative_path);
+  const exactSelection = requested.exact_selection === true;
+  const source = requested.source_path ?? requested.source_relative_path;
+  const sourcePath = exactSelection && typeof source === "string" ? normalizeRemoteNasRelativePath(source) : safePersonSelectSourcePath(source);
+  if (!sourcePath) throw new Error("NAS 보정본 폴더를 선택해 주세요.");
   const outputPath = optionalSafePath(requested.output_path ?? requested.output_relative_path);
   const options = requested.options && typeof requested.options === "object" && !Array.isArray(requested.options)
     ? requested.options as RemoteJobPayload
@@ -57,7 +62,10 @@ function normalizeMatch(requested: RemoteJobPayload): RemoteJobPayload {
     ...(outputPath ? { output_path: outputPath } : {}),
     options: { brightness, skin_tone: skinTone },
     reference: { mode: targetMode, ...(referenceFile ? { file: String(referenceFile).trim() } : {}) },
-    ...(requested.selected_file_names !== undefined
+    ...(exactSelection ? {
+      exact_selection: true,
+      selected_file_names: normalizeBridgeNasPhotoPaths(requested.selected_file_names, BRIDGE_NAS_RETOUCH_LIMIT),
+    } : requested.selected_file_names !== undefined
       ? { selected_file_names: safeRelativeSelection(requested.selected_file_names) }
       : {}),
   };

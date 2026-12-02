@@ -16,6 +16,9 @@ import {
 import path from "node:path";
 import { JPG_PHOTO_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo-classifier/constants";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
+import { mapBridgeNasPhotos } from "@/lib/photo-bridge/node/nasFolderLink";
+import { normalizeBridgeNasPhotoPaths, requireMappedBridgeNasPhotos } from "@/lib/photo-bridge/nasFolderLink";
+import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import type { RunnerProgress, RunnerRoots } from "./types";
 import { getStorageRoots } from "./storageConfig";
 
@@ -28,6 +31,7 @@ const MIN_SAFETY_MARGIN_BYTES = 1024 ** 3;
 export type PhotoStageJpgInput = {
   sourceRelativePath: string;
   destinationRelativePath?: string;
+  bridgePhotoPaths?: string[];
   roots?: RunnerRoots;
   minFreeBytes?: number;
   onProgress?: (progress: RunnerProgress) => void;
@@ -143,6 +147,37 @@ async function collectSourceJpgs(directory: string): Promise<FileSnapshot[]> {
   };
   await visit(directory, "");
   return files.sort((left, right) => left.relativePath.localeCompare(right.relativePath, "en", { numeric: true, sensitivity: "base" }));
+}
+
+async function existingJpgSourceFiles(sourceRoot: string, relativePath: string) {
+  const sourceProject = path.resolve(sourceRoot, ...relativePath.split("/"));
+  if (!isInside(sourceRoot, sourceProject)) throw new StageValidationError("REVIEW_REQUIRED", "프로젝트 경로가 Storage Root 밖입니다.");
+  const canonicalProject = await requireDirectory(sourceProject, "SSD1 프로젝트");
+  if (!isInside(sourceRoot, canonicalProject)) throw new StageValidationError("REVIEW_REQUIRED", "SSD1 프로젝트가 SOURCE_ROOT 밖을 가리킵니다.");
+  const jpgDirectory = await requireDirectory(path.join(canonicalProject, JPG_DIRECTORY), "SSD1 JPG전체");
+  if (!isInside(canonicalProject, jpgDirectory)) throw new StageValidationError("REVIEW_REQUIRED", "SSD1 JPG전체가 프로젝트 밖을 가리킵니다.");
+  return () => collectSourceJpgs(jpgDirectory);
+}
+
+async function collectLinkedBridgeJpgs(source: string, directory: string, selectedPaths: string[]): Promise<FileSnapshot[]> {
+  const matched = requireMappedBridgeNasPhotos(await mapBridgeNasPhotos({ mode: "map", basePath: source, childNames: [], photoPaths: selectedPaths }));
+  const files: FileSnapshot[] = [];
+  let unreadable = 0;
+  await mapWithConcurrency(matched.photoPaths, 6, async (relativePath) => {
+    const parts = relativePath.split("/");
+    const name = parts.pop()!;
+    try {
+      if (parts.some(isDeliveredRoundFolder)) throw new Error("납품 폴더는 분류 대상이 아닙니다.");
+      const sourcePath = path.join(directory, relativePath);
+      const metadata = await lstat(sourcePath);
+      if (!metadata.isFile() || !isInside(directory, await realpath(sourcePath))) throw new Error("안전한 JPG를 읽을 수 없습니다.");
+      files.push({ relativePath, name, sourcePath, size: metadata.size, mtimeMs: metadata.mtimeMs });
+    } catch {
+      unreadable += 1;
+    }
+  });
+  if (unreadable) throw new StageValidationError("REVIEW_REQUIRED", `NAS에서 선택한 사진 ${unreadable.toLocaleString("ko-KR")}장을 안전하게 읽을 수 없습니다.`);
+  return files.sort((left, right) => left.relativePath < right.relativePath ? -1 : left.relativePath === right.relativePath ? 0 : 1);
 }
 
 function summary(files: FileSnapshot[]): Summary {
@@ -322,21 +357,22 @@ export async function stageProjectJpgToWorkStorage(input: PhotoStageJpgInput): P
   let skippedCount = 0;
   try {
     input.onProgress?.({ stage: "PREPARING", message: "SSD1 JPG전체와 Agentstation 작업 공간을 사전 확인하는 중입니다." });
-    const sourceRoot = await requireDirectory(roots.sourceRoot, "SOURCE_ROOT");
+    const linkedPhotos = input.bridgePhotoPaths === undefined ? undefined : normalizeBridgeNasPhotoPaths(input.bridgePhotoPaths);
+    const linkedFolder = linkedPhotos ? await resolvePhotoWorkPath(sourceRelativePath) : undefined;
+    const sourceRoot = linkedFolder?.rootPath ?? await requireDirectory(roots.sourceRoot, "SOURCE_ROOT");
     const workRoot = await requireDirectory(roots.workRoot, "WORK_ROOT");
     if (sourceRoot === workRoot || isInside(sourceRoot, workRoot) || isInside(workRoot, sourceRoot)) throw new StageValidationError("REVIEW_REQUIRED", "SOURCE_ROOT과 WORK_ROOT은 서로 겹치지 않는 Storage여야 합니다.");
-    const sourceProject = path.resolve(sourceRoot, ...sourceRelativePath.split("/"));
     const destinationProject = path.resolve(workRoot, ...destinationRelativePath.split("/"));
-    if (!isInside(sourceRoot, sourceProject) || !isInside(workRoot, destinationProject)) throw new StageValidationError("REVIEW_REQUIRED", "프로젝트 경로가 Storage Root 밖입니다.");
-    const sourceProjectCanonical = await requireDirectory(sourceProject, "SSD1 프로젝트");
-    if (!isInside(sourceRoot, sourceProjectCanonical)) throw new StageValidationError("REVIEW_REQUIRED", "SSD1 프로젝트가 SOURCE_ROOT 밖을 가리킵니다.");
-    const sourceJpgDirectory = await requireDirectory(path.join(sourceProjectCanonical, JPG_DIRECTORY), "SSD1 JPG전체");
-    if (!isInside(sourceProjectCanonical, sourceJpgDirectory)) throw new StageValidationError("REVIEW_REQUIRED", "SSD1 JPG전체가 프로젝트 밖을 가리킵니다.");
-    sourceFiles = await collectSourceJpgs(sourceJpgDirectory);
+    if (!isInside(workRoot, destinationProject)) throw new StageValidationError("REVIEW_REQUIRED", "프로젝트 경로가 Storage Root 밖입니다.");
+    const readSourceFiles = linkedFolder && linkedPhotos
+      ? () => collectLinkedBridgeJpgs(sourceRelativePath, linkedFolder.canonicalPath, linkedPhotos)
+      : await existingJpgSourceFiles(sourceRoot, sourceRelativePath);
+    sourceFiles = await readSourceFiles();
     const sourceSummary = summary(sourceFiles);
     if (sourceSummary.count === 0) throw new StageValidationError("REVIEW_REQUIRED", "SSD1 JPG전체에 복사할 JPG 파일이 없습니다.");
     const sourceMap = new Map(sourceFiles.map((file) => [file.relativePath, file]));
     const destinationDirectory = path.join(destinationProject, JPG_DIRECTORY);
+    if (linkedPhotos) await ensureDirectoryTree(workRoot, destinationProject);
     const inspection = await inspectDestination(destinationDirectory, sourceMap);
     if (inspection.conflicts.length) return makeFailure({ status: "REVIEW_REQUIRED", sourceRelativePath, destinationRelativePath, sourceFiles, destinationCount: inspection.files.size, destinationBytes: totalBytes(inspection.files.values()), copiedCount, copiedBytes, skippedCount, warnings, startedAt, error: inspection.conflicts.join("; ") });
     for (const [relativePath, destinationFile] of inspection.files) {
@@ -354,7 +390,7 @@ export async function stageProjectJpgToWorkStorage(input: PhotoStageJpgInput): P
     }
     for (const temporaryRelativePath of inspection.tempFiles) await unlink(path.join(destinationDirectory, ...temporaryRelativePath.split("/")));
     await ensureDirectoryTree(workRoot, destinationDirectory);
-    const currentSourceFiles = await collectSourceJpgs(sourceJpgDirectory);
+    const currentSourceFiles = await readSourceFiles();
     if (!sameFileSnapshots(sourceFiles, currentSourceFiles)) throw new StageValidationError("REVIEW_REQUIRED", "복사 시작 전 SSD1 JPG전체 원본이 변경되었습니다.");
     let copiedBytesForProgress = totalBytes(sourceFiles.filter((file) => inspection.files.has(file.relativePath)));
     if (pending.length > 0) input.onProgress?.({ stage: "COPYING", current: skippedCount, total: sourceSummary.count, copiedBytes: copiedBytesForProgress, totalBytes: sourceSummary.bytes, message: "Agentstation으로 JPG 복사 중입니다." });
@@ -381,7 +417,7 @@ export async function stageProjectJpgToWorkStorage(input: PhotoStageJpgInput): P
       input.onProgress?.({ stage: "COPYING", current: skippedCount + copiedCount, total: sourceSummary.count, copiedBytes: copiedBytesForProgress, totalBytes: sourceSummary.bytes, message: `JPG 복사: ${file.relativePath}` });
     });
     input.onProgress?.({ stage: "COPY_VERIFYING", current: 0, total: sourceSummary.count, copiedBytes: sourceSummary.bytes, totalBytes: sourceSummary.bytes, message: "NAS 원본과 Agentstation JPG 복사본을 검증 중입니다." });
-    const latestSourceFiles = await collectSourceJpgs(sourceJpgDirectory);
+    const latestSourceFiles = await readSourceFiles();
     if (!sameFileSnapshots(sourceFiles, latestSourceFiles)) throw new StageValidationError("REVIEW_REQUIRED", "COPY 후 SSD1 JPG전체 원본이 변경되었습니다.");
     const finalInspection = await inspectDestination(destinationDirectory, sourceMap);
     if (finalInspection.conflicts.length) throw new StageValidationError("COPY_FAILED", finalInspection.conflicts.join("; "));

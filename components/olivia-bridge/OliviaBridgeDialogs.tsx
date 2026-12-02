@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 
 import type { PersonSelectImportMatch } from "@/lib/photo-bridge/personSelectImport";
+import type { BridgeNasCandidate } from "@/lib/photo-bridge/nasFolderLink";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import type { CustomerSelectionMatchResult } from "@/lib/select-gallery/customerBridge";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
@@ -100,6 +102,32 @@ export function BridgeRawRootPromptDialog({
         <div>
           <button type="button" onClick={onPickRoot}><FolderOpen size={19} /><span><strong>촬영 폴더 전체에서 찾기</strong><small>JPG와 RAW 폴더가 함께 들어 있는 촬영 폴더를 한 번 골라 주세요.</small></span></button>
           <button type="button" onClick={onUseCurrent}><ScanSearch size={19} /><span><strong>지금 폴더에서만 찾기</strong><small>RAW와 JPG가 같은 폴더에 있을 때 선택하세요.</small></span></button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function BridgeNasLinkDialog({ candidates, onClose, onFind, onSelect }: {
+  candidates: BridgeNasCandidate[];
+  onClose: () => void;
+  onFind: () => void;
+  onSelect: (selection: RemoteNasSelection) => void;
+}) {
+  return (
+    <div className={styles.folderSourceOverlay} onClick={onClose}>
+      <section className={`${styles.folderSourceChooser} ${styles.customerSelectionChooser}`} role="dialog" aria-modal="true" aria-labelledby="bridge-nas-link-title" onClick={(event) => event.stopPropagation()}>
+        <header>
+          <div><strong id="bridge-nas-link-title">연결할 NAS 폴더 선택</strong><span>현재 폴더와 같은 NAS 경로를 골라 주세요.</span></div>
+          <button type="button" onClick={onClose} aria-label="NAS 연결 후보 닫기"><X size={18} /></button>
+        </header>
+        <div className={styles.customerSelectionBody}>
+          {candidates.map(({ selection, match }) => (
+            <button key={selection.path} type="button" onClick={() => onSelect(selection)}>
+              <FolderOpen size={19} /><span><strong>{selection.displayPath}</strong><small>{match === "exact" ? "사진과 하위 폴더 일치" : match === "different" ? "사진 또는 하위 폴더가 다릅니다" : "사진과 하위 폴더 확인 필요"}</small></span>
+            </button>
+          ))}
+          <button type="button" onClick={onFind}><ScanSearch size={19} /><span><strong>NAS에서 같은 폴더 찾기</strong></span></button>
         </div>
       </section>
     </div>

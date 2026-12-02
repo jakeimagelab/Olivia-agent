@@ -11,6 +11,7 @@ type Candidate = {
   id: string;
   name: string;
   basename: string;
+  relativePath: string;
   handle: FileSystemFileHandle;
   thumbnail: string;
   thumbnailBlob: Blob;
@@ -26,7 +27,7 @@ export type AiPhotoSelectCallbacks = {
   lockFolder?: boolean;
   onSelectFolder?: (folder: FileSystemDirectoryHandle) => void;
   onConfirmSelection?: (candidateNames: string[]) => void;
-  onStartRawMatch?: (candidateNames: string[]) => void;
+  onStartRawMatch?: (candidateNames: string[], relativePaths: string[]) => void;
 };
 
 function photoId(parent: FileSystemDirectoryHandle, photo: SelectMatchPhoto): string {
@@ -166,6 +167,7 @@ export default function AiPhotoSelectPanel(callbacks: AiPhotoSelectCallbacks) {
           id: photoId(item.parent, item.photo),
           name: item.photo.name,
           basename: item.photo.basename,
+          relativePath: item.photo.relativePath,
           handle: item.photo.handle,
           thumbnail: thumbnail.url,
           thumbnailBlob: thumbnail.blob,
@@ -292,7 +294,7 @@ export default function AiPhotoSelectPanel(callbacks: AiPhotoSelectCallbacks) {
       </div>
       <footer className={styles.aiActions}>
         <button type="button" className={styles.mutedButton} disabled={!selected.size || loading} onClick={() => setSelected(new Set())}>선택 초기화</button>
-        <div><button type="button" className={styles.secondaryButton} disabled={!selected.size || loading} onClick={() => callbacks.onConfirmSelection?.(selectedNames)}>선택만 저장 ({selected.size}장)</button><button type="button" className={styles.primaryButton} disabled={!selected.size || loading} onClick={() => callbacks.onStartRawMatch?.(selectedNames)}>저장하고 RAW 매칭으로</button></div>
+        <div><button type="button" className={styles.secondaryButton} disabled={!selected.size || loading} onClick={() => callbacks.onConfirmSelection?.(selectedNames)}>선택만 저장 ({selected.size}장)</button><button type="button" className={styles.primaryButton} disabled={!selected.size || loading} onClick={() => callbacks.onStartRawMatch?.(selectedNames, selectedCandidates.map((photo) => photo.relativePath))}>저장하고 RAW 매칭으로</button></div>
       </footer>
     </section>
   );

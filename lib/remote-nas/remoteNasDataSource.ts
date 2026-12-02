@@ -1,4 +1,11 @@
 import {
+  type BridgeNasFindRequest,
+  type BridgeNasFindResult,
+  type BridgeNasLinkRequest,
+  type BridgeNasMapRequest,
+  type BridgeNasMapResult,
+} from "@/lib/photo-bridge/nasFolderLink";
+import {
   joinRemoteNasPath,
   normalizeRemoteNasRelativePath,
   parentRemoteNasPath,
@@ -261,7 +268,7 @@ export function mapRemoteWorkerFolderResult(
 
 export function createRemoteWorkerNasDataSource(
   options: RemoteWorkerNasDataSourceOptions = {},
-): RemoteNasDataSource {
+) {
   const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
   const pollIntervalMs = options.pollIntervalMs ?? REMOTE_WORKER_NAS_POLL_INTERVAL_MS;
   const timeoutMs = options.timeoutMs ?? REMOTE_WORKER_NAS_TIMEOUT_MS;
@@ -271,23 +278,12 @@ export function createRemoteWorkerNasDataSource(
   const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? REMOTE_WORKER_NAS_CACHE_TTL_MS);
   const completedCache = new Map<string, { expiresAt: number; result: RemoteNasFolderResult }>();
 
-  const fetchFolder = async (
-    relativePath: string,
-    requestOptions?: ListRemoteNasFolderOptions,
-    allowRoot = false,
-  ): Promise<RemoteNasFolderResult> => {
-      const externalSignal = requestOptions?.signal;
-      const foldersOnly = requestOptions?.foldersOnly === true;
-    const includeFolderDates = action === "PERSON_SELECT_LIST_FOLDER" && requestOptions?.includeFolderDates === true;
-      const path = normalizeRemoteNasRelativePath(relativePath);
-      if (!path && !allowRoot) {
-        throw new Error("NAS 루트 조회는 빈 경로가 아니라 listRoot()를 사용해야 합니다.");
-      }
+  const fetchResult = async <T>(
+    payload: JsonRecord,
+    externalSignal: AbortSignal | undefined,
+    mapResult: (result: unknown) => T,
+  ): Promise<T> => {
       throwIfAborted(externalSignal);
-      const cacheKey = [action, targetWorker ?? "", rootName, path, foldersOnly ? "folders" : "all", includeFolderDates ? "dated" : ""].join("\u0000");
-      const cached = completedCache.get(cacheKey);
-      if (cached && cached.expiresAt > Date.now()) return cached.result;
-      if (cached) completedCache.delete(cacheKey);
       const deadline = createDeadlineSignal(timeoutMs, externalSignal);
       const signal = deadline.signal;
       let stage: RemoteNasFailureStage = "folder_lookup_job_creation";
@@ -298,11 +294,7 @@ export function createRemoteWorkerNasDataSource(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
-            payload: {
-              ...(path ? { remote_path: path } : { root: true }),
-              ...(foldersOnly ? { folders_only: true } : {}),
-              ...(includeFolderDates ? { include_folder_dates: true } : {}),
-            },
+            payload,
             ...(targetWorker ? { target_worker: targetWorker } : {}),
           }),
           signal,
@@ -378,9 +370,7 @@ export function createRemoteWorkerNasDataSource(
           if (job.status === "COMPLETED") {
             stage = "folder_lookup_result";
             try {
-              const result = mapRemoteWorkerFolderResult(job.result, path, foldersOnly, rootName);
-              if (cacheTtlMs > 0) completedCache.set(cacheKey, { expiresAt: Date.now() + cacheTtlMs, result });
-              return result;
+              return mapResult(job.result);
             } catch (error) {
               throw new RemoteNasDataSourceError(
                 error instanceof Error ? error.message : "NAS 폴더 결과를 읽지 못했습니다.",
@@ -421,13 +411,70 @@ export function createRemoteWorkerNasDataSource(
       }
   };
 
+  const fetchFolder = async (
+    relativePath: string,
+    requestOptions?: ListRemoteNasFolderOptions,
+    allowRoot = false,
+  ): Promise<RemoteNasFolderResult> => {
+    const signal = requestOptions?.signal;
+    const path = normalizeRemoteNasRelativePath(relativePath);
+    if (!path && !allowRoot) throw new Error("NAS 루트 조회는 빈 경로가 아니라 listRoot()를 사용해야 합니다.");
+    throwIfAborted(signal);
+    const foldersOnly = requestOptions?.foldersOnly === true;
+    const includeFolderDates = action === "PERSON_SELECT_LIST_FOLDER" && requestOptions?.includeFolderDates === true;
+    const cacheKey = [action, targetWorker ?? "", rootName, path, foldersOnly ? "folders" : "all", includeFolderDates ? "dated" : ""].join("\u0000");
+    const cached = completedCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+    if (cached) completedCache.delete(cacheKey);
+    const result = await fetchResult({
+      ...(path ? { remote_path: path } : { root: true }),
+      ...(foldersOnly ? { folders_only: true } : {}),
+      ...(includeFolderDates ? { include_folder_dates: true } : {}),
+    }, signal, (value) => mapRemoteWorkerFolderResult(value, path, foldersOnly, rootName));
+    if (cacheTtlMs > 0) completedCache.set(cacheKey, { expiresAt: Date.now() + cacheTtlMs, result });
+    return result;
+  };
+
+  function lookupBridgeFolder(request: BridgeNasFindRequest, signal?: AbortSignal): Promise<BridgeNasFindResult>;
+  function lookupBridgeFolder(request: BridgeNasMapRequest, signal?: AbortSignal): Promise<BridgeNasMapResult>;
+  function lookupBridgeFolder(request: BridgeNasLinkRequest, signal?: AbortSignal): Promise<BridgeNasFindResult | BridgeNasMapResult> {
+    return fetchResult({ bridge_nas_link: request }, signal, (value) => {
+      const result = parseWorkerResult(value);
+      if (request.mode === "find" && result.mode === "find" && Array.isArray(result.candidates)) {
+        if (!result.candidates.every((candidate) => isRecord(candidate) && isRecord(candidate.selection)
+          && typeof candidate.selection.path === "string" && Boolean(candidate.selection.path)
+          && typeof candidate.selection.displayPath === "string" && typeof candidate.selection.rootName === "string"
+          && (candidate.match === "exact" || candidate.match === "different" || candidate.match === "unverified"))) {
+          throw new Error("NAS 연결 후보를 읽지 못했습니다.");
+        }
+        return {
+          mode: "find", candidates: result.candidates, complete: result.complete === true,
+          nearbyPath: typeof result.nearbyPath === "string" ? normalizeRemoteNasRelativePath(result.nearbyPath) : undefined,
+        };
+      }
+      if (request.mode === "map" && result.mode === "map" && isRecord(result.selection)
+        && typeof result.selection.path === "string" && typeof result.selection.displayPath === "string"
+        && typeof result.selection.rootName === "string" && Array.isArray(result.photoPaths)
+        && result.photoPaths.length === request.photoPaths.length
+        && result.photoPaths.every((file) => file === null || typeof file === "string")) {
+        return {
+          mode: "map",
+          selection: { path: result.selection.path, displayPath: result.selection.displayPath, rootName: result.selection.rootName },
+          photoPaths: result.photoPaths,
+        };
+      }
+      throw new Error("Mac Studio에서 NAS 연결 결과를 받지 못했습니다. 워커 버전을 확인해 주세요.");
+    });
+  }
+
   return {
-    listRoot(requestOptions) {
+    listRoot(requestOptions?: ListRemoteNasFolderOptions) {
       return fetchFolder("", requestOptions, true);
     },
-    listFolder(relativePath, requestOptions) {
+    listFolder(relativePath: string, requestOptions?: ListRemoteNasFolderOptions) {
       return fetchFolder(relativePath, requestOptions, false);
     },
+    lookupBridgeFolder,
   };
 }
 

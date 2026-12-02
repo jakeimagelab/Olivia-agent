@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { runPhotoClassifyWork, type PhotoClassifyWorkResult } from "./photoClassifyWork";
 import { stageProjectJpgToWorkStorage, type PhotoStageJpgResult } from "./photoJpgStager";
 import { getStorageRoots } from "./storageConfig";
@@ -12,6 +14,7 @@ import type { RemotePhotoSortRunnerOptions, RunnerProgress, RunnerRoots } from "
  */
 export type RemoteJpgClassificationPipelineInput = RemotePhotoSortRunnerOptions & {
   sourceFolder: string;
+  bridgePhotoPaths?: string[];
   roots?: RunnerRoots;
   minFreeBytes?: number;
 };
@@ -50,15 +53,20 @@ export async function runRemoteJpgClassificationPipeline(
   const startedAt = Date.now();
   const roots = input.roots ?? getStorageRoots();
   const onProgress = dependencies.onProgress;
+  const bridgePhotos = input.bridgePhotoPaths;
+  const workFolder = bridgePhotos
+    ? `브릿지_분류/${path.posix.basename(input.sourceFolder).slice(0, 48)}_${randomUUID()}`
+    : input.sourceFolder;
 
   onProgress?.({
     stage: "PREPARING",
-    message: "NAS의 JPG전체만 Agentstation 작업본으로 준비합니다. RAW는 읽지 않습니다.",
+    message: bridgePhotos ? "브릿지에서 선택한 JPG를 Agentstation 작업본으로 준비합니다." : "NAS의 JPG전체만 Agentstation 작업본으로 준비합니다. RAW는 읽지 않습니다.",
   });
 
   const copy = await stageProjectJpgToWorkStorage({
     sourceRelativePath: input.sourceFolder,
-    destinationRelativePath: input.sourceFolder,
+    destinationRelativePath: workFolder,
+    bridgePhotoPaths: bridgePhotos,
     roots,
     minFreeBytes: input.minFreeBytes,
     onProgress,
@@ -80,7 +88,7 @@ export async function runRemoteJpgClassificationPipeline(
     message: "Agentstation JPG 복사본으로 사진 분류를 시작합니다.",
   });
   const classification = await runPhotoClassifyWork({
-    workRelativePath: input.sourceFolder,
+    workRelativePath: workFolder,
     expectedJpgCount: copy.destinationJpgCount,
     expectedJpgBytes: copy.destinationJpgBytes,
     roots,
@@ -111,7 +119,7 @@ export async function runRemoteJpgClassificationPipeline(
     ok: true,
     status: "CLASSIFY_COMPLETED",
     sourceFolder: input.sourceFolder,
-    workFolder: input.sourceFolder,
+    workFolder,
     jpgCount: classification.jpgCount,
     sceneCount: classification.sceneCount,
     copiedCount: copy.copiedCount,

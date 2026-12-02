@@ -1,4 +1,5 @@
 import { finiteNumber, safeLogText, safeWorkerRelativePath } from "./requestValidation";
+import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -46,12 +47,15 @@ export function normalizeBridgeRawMatchRequestPayload(requested: JsonRecord): Js
     throw new Error("moveJpgs는 boolean이어야 합니다.");
   }
   const moveJpgs = requested.moveJpgs !== false;
+  const linkedJpgSourcePath = !moveJpgs && typeof requested.linkedJpgSourcePath === "string"
+    ? normalizeRemoteNasRelativePath(requested.linkedJpgSourcePath) : undefined;
   const deliveredFolderName = moveJpgs
     ? safeLogText(requested.deliveredFolderName, "deliveredFolderName", 255).trim().normalize("NFC")
     : undefined;
   if (moveJpgs && !/^\d+차보정본$/u.test(deliveredFolderName ?? "")) throw new Error("보정본 폴더 이름이 올바르지 않습니다.");
   return {
     projectRoot: normalizeRoot(requested.projectRoot),
+    ...(linkedJpgSourcePath ? { linkedJpgSourcePath } : {}),
     ...(moveJpgs ? {
       currentJpgDirectory: safeWorkerRelativePath(requested.currentJpgDirectory, "currentJpgDirectory"),
       deliveredFolderName,

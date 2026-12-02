@@ -23,6 +23,7 @@ export function PhotoSourceControl({
   executionMode,
   localFolderName,
   remoteSelection,
+  linkedPhotoCount,
   workFolderState,
   onRetryWorkFolder,
   workerOffline,
@@ -42,6 +43,7 @@ export function PhotoSourceControl({
   executionMode: ExecutionMode;
   localFolderName: string | null;
   remoteSelection: RemoteNasSelection | null;
+  linkedPhotoCount?: number;
   workFolderState: RemoteWorkFolderCheckState;
   onRetryWorkFolder: (sourceFolder: string) => void;
   workerOffline: boolean;
@@ -64,7 +66,7 @@ export function PhotoSourceControl({
     <>
       <button
         type="button"
-        disabled={sortActive || (executionMode === "REMOTE_WORKER" && workerOffline)}
+        disabled={linkedPhotoCount !== undefined || sortActive || (executionMode === "REMOTE_WORKER" && workerOffline)}
         onPointerDown={onFolderPointerDown}
         onClick={onFolderClick}
         style={{
@@ -87,7 +89,7 @@ export function PhotoSourceControl({
 
       {executionMode === "REMOTE_WORKER" && remoteSelection ? (
         <div style={{marginTop:8,padding:"9px 12px",background:"rgba(232,93,44,.10)",borderRadius:8,fontSize:11,color:"#FFC3AD",border:"1px solid rgba(232,93,44,.34)",lineHeight:1.55}}>
-          이 경로의 파일은 브라우저로 전송하지 않고 Mac Studio에서 처리합니다.
+          {linkedPhotoCount === undefined ? "이 경로의 파일은 브라우저로 전송하지 않고 Mac Studio에서 처리합니다." : `Mac Studio가 선택한 JPG ${linkedPhotoCount.toLocaleString("ko-KR")}장을 Agentstation에 복사해 분류합니다.`}
         </div>
       ) : null}
 

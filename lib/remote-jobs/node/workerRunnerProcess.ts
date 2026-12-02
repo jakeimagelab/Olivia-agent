@@ -85,9 +85,14 @@ export async function executeRunner(
     const child = spawn(invocation.command, invocation.args, {
       cwd: invocation.cwd,
       env: process.env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [invocation.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       ...(invocation.killProcessGroup ? { detached: true } : {}),
     });
+    if (invocation.stdin !== undefined && child.stdin) {
+      // A child that exits before reading stdin still reports its own error on stderr.
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(invocation.stdin);
+    }
     let stdout = "";
     let stderr = "";
     let stderrBuffer = "";
@@ -142,7 +147,7 @@ export async function executeRunner(
       void checkCancellation();
     }
 
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout?.on("data", (chunk: Buffer) => {
       try {
         stdout = captureWithLimit(stdout, chunk);
       } catch (error) {
@@ -150,7 +155,7 @@ export async function executeRunner(
         reject(error);
       }
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       try {
         stderr = captureWithLimit(stderr, chunk);
         stderrBuffer += chunk.toString("utf8");

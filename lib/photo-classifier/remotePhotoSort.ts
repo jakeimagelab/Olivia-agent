@@ -8,6 +8,7 @@ export type RemotePhotoSortJobStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAI
 
 export type RemotePhotoSortPayload = {
   source_folder: string;
+  bridge_photo_paths?: string[];
   shooting_mode: "field" | "studio";
   department: string;
   gap_minutes: number;

@@ -42,7 +42,7 @@ function remotePathParts(selection: RemoteNasSelection): string[] {
 export function buildRemoteBridgeRawMatchPayload(
   selection: RemoteNasSelection,
   selectedJpgs: readonly MatchJpg[],
-  options: { rawOnly?: boolean } = {},
+  options: { rawOnly?: boolean; linkedJpgSourcePath?: string } = {},
 ) {
   const parts = remotePathParts(selection);
   const rawOnly = options.rawOnly === true;
@@ -60,6 +60,7 @@ export function buildRemoteBridgeRawMatchPayload(
       relativePath: rawOnly ? selection.path : projectFolderName,
       kind: "raw" as const,
     },
+    ...(rawOnly && options.linkedJpgSourcePath ? { linkedJpgSourcePath: options.linkedJpgSourcePath } : {}),
     ...(rawOnly ? {} : { currentJpgDirectory }),
     selectedJpgs: selectedJpgs.map((jpg) => ({
       name: jpg.name,
@@ -79,12 +80,14 @@ export default function RemoteBridgeRawMatchWorkspace({
   selectedJpgs,
   rawOnly,
   dark = false,
+  linkedJpgSourcePath,
   onChangeFolder,
 }: {
   remoteSelection: RemoteNasSelection;
   selectedJpgs: readonly MatchJpg[];
   rawOnly: true;
   dark?: boolean;
+  linkedJpgSourcePath?: string;
   onChangeFolder: () => void;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
@@ -126,7 +129,7 @@ export default function RemoteBridgeRawMatchWorkspace({
     setError("");
     setJob(null);
     try {
-      const payload = buildRemoteBridgeRawMatchPayload(remoteSelection, selectedJpgs, { rawOnly });
+      const payload = buildRemoteBridgeRawMatchPayload(remoteSelection, selectedJpgs, { rawOnly, linkedJpgSourcePath });
       const createdResponse = await fetch("/api/remote-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -152,14 +155,14 @@ export default function RemoteBridgeRawMatchWorkspace({
     } finally {
       setBusy(false);
     }
-  }, [busy, disabledReason, payloadShapeValid, rawOnly, remoteSelection, selectedJpgs]);
+  }, [busy, disabledReason, linkedJpgSourcePath, payloadShapeValid, rawOnly, remoteSelection, selectedJpgs]);
 
   return (
     <section style={{ display: "grid", gap: 14, color: textColor, maxWidth: rawOnly ? 760 : undefined, margin: rawOnly ? "28px auto" : undefined, padding: rawOnly ? "0 24px" : undefined }}>
       <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 18 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Link2 size={18} color={accentColor} aria-hidden="true" />
-          <div><strong style={{ fontSize: 15 }}>RAW 매칭 실행</strong><p style={{ margin: "4px 0 0", color: mutedColor, fontSize: 12 }}>Mac Studio가 선택한 RAW 폴더에서 파일명과 촬영시각을 확인합니다.</p></div>
+          <div><strong style={{ fontSize: 15 }}>RAW 매칭 실행</strong><p style={{ margin: "4px 0 0", color: mutedColor, fontSize: 12 }}>{linkedJpgSourcePath ? "Mac Studio가 선택한 JPG에 맞는 RAW를 찾아 Selected_RAW 폴더에 복사합니다." : "Mac Studio가 선택한 RAW 폴더에서 파일명과 촬영시각을 확인합니다."}</p></div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginTop: 16 }}>
           <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>확정 셀렉</span><b style={{ display: "block", marginTop: 4, color: dark ? accentColor : C.orange, fontSize: 22 }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</b></div>

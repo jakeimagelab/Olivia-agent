@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 
-import { toPersonSelectVirtualPath, type PersonSelectRoot } from "@/lib/person-select/sourceRoots";
+import { resolvePersonSelectSourcePath, resolvePhotoWorkPath, toPersonSelectVirtualPath, type PersonSelectRoot } from "@/lib/person-select/sourceRoots";
 import type { ColorMatchManifest } from "@/lib/photo-edit/manifest";
 
 export type JpegCandidate = { absolutePath: string; relativePath: string; fileName: string };
@@ -49,6 +49,23 @@ export async function reserveColorMatchOutputFolder(sourcePath: string): Promise
 
 export function colorMatchVirtualPath(root: PersonSelectRoot & { canonicalPath: string }, absolutePath: string): string {
   return toPersonSelectVirtualPath(root, path.relative(root.canonicalPath, absolutePath).split(path.sep).join("/"));
+}
+
+export async function resolveColorMatchFolder(relativePath: string, sourceRoot = false) {
+  if (sourceRoot && !/^root-\d+(?:\/|$)/u.test(relativePath)) {
+    const resolved = await resolvePhotoWorkPath(relativePath);
+    return {
+      canonicalPath: resolved.canonicalPath,
+      rootPath: resolved.rootPath,
+      virtualPath: (absolutePath: string) => path.relative(resolved.rootPath, absolutePath).split(path.sep).join("/"),
+    };
+  }
+  const resolved = await resolvePersonSelectSourcePath(relativePath);
+  return {
+    canonicalPath: resolved.canonicalPath,
+    rootPath: resolved.root.canonicalPath,
+    virtualPath: (absolutePath: string) => colorMatchVirtualPath(resolved.root, absolutePath),
+  };
 }
 
 export async function writeColorMatchManifest(manifest: ColorMatchManifest): Promise<string> {

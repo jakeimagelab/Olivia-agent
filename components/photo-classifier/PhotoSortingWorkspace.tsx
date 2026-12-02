@@ -17,6 +17,7 @@ import ClassificationPrompt from "./ai-auto/ClassificationPrompt";
 import SceneProposalList from "./ai-auto/SceneProposalList";
 import ClassificationProfilePanel from "./ai-auto/ClassificationProfilePanel";
 import PhotoSourcePicker from "./PhotoSourcePicker";
+import type { BridgeNasToolSource } from "@/lib/photo-bridge/nasFolderLink";
 import { usePhotoSourceSurface } from "./usePhotoSourceSurface";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
@@ -110,19 +111,21 @@ export default function PhotoSortingWorkspace({
   clientId: modalClientId,
   workflowRunId: modalWorkflowRunId,
   initialRemoteSelection,
+  linkedNasSource,
   onOpenPhotoSelect,
 }: {
   mode?: "page" | "modal" | "embedded";
   clientId?: string;
   workflowRunId?: string;
   initialRemoteSelection?: RemoteNasSelection;
+  linkedNasSource?: BridgeNasToolSource;
   resourceId?: string;
   onClose?: () => void;
   onOpenPhotoSelect?: () => void;
 } = {}) {
   return (
     <Suspense fallback={null}>
-      <PhotoSortingInner mode={mode} modalClientId={modalClientId} modalWorkflowRunId={modalWorkflowRunId} initialRemoteSelection={initialRemoteSelection} onOpenPhotoSelect={onOpenPhotoSelect} />
+      <PhotoSortingInner mode={mode} modalClientId={modalClientId} modalWorkflowRunId={modalWorkflowRunId} initialRemoteSelection={initialRemoteSelection} linkedNasSource={linkedNasSource} onOpenPhotoSelect={onOpenPhotoSelect} />
     </Suspense>
   );
 }
@@ -132,12 +135,14 @@ function PhotoSortingInner({
   modalClientId,
   modalWorkflowRunId,
   initialRemoteSelection,
+  linkedNasSource,
   onOpenPhotoSelect,
 }: {
   mode?: "page" | "modal" | "embedded";
   modalClientId?: string;
   modalWorkflowRunId?: string;
   initialRemoteSelection?: RemoteNasSelection;
+  linkedNasSource?: BridgeNasToolSource;
   onOpenPhotoSelect?: () => void;
 }) {
   const { supported: hasFS, pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
@@ -148,7 +153,7 @@ function PhotoSortingInner({
   const workflowRunId = modalWorkflowRunId ?? sp.get("workflowRunId") ?? "";
   const photoSourceSurface = usePhotoSourceSurface();
   const {
-    executionMode,
+    executionMode: studioExecutionMode,
     remoteJob: remotePhotoSortJob,
     remoteJobActive,
     remotePollingState,
@@ -164,6 +169,7 @@ function PhotoSortingInner({
     photoDepartmentResolution,
     setPhotoDepartmentResolution,
   } = usePhotoStudioExecution();
+  const executionMode = linkedNasSource ? "REMOTE_WORKER" : studioExecutionMode;
 
   /* ── shared state ── */
   const [photoMode,  setPhotoMode]  = useState<PhotoMode>("field");
@@ -196,21 +202,23 @@ function PhotoSortingInner({
     openPicker: openRemotePhotoSourcePicker,
     pickerOpen: photoSourcePickerOpen,
     select: selectRemotePhotoSource,
-    selection: remoteSelection,
+    selection: selectedRemoteFolder,
   } = useRemotePhotoSourceSelection({
-    enabled: executionMode === "REMOTE_WORKER",
+    enabled: !linkedNasSource && executionMode === "REMOTE_WORKER",
     initialSelection: initialRemoteSelection,
     prefillPath: sp.get("remoteFolder"),
   });
+  const remoteSelection = linkedNasSource?.selection ?? selectedRemoteFolder;
   const remoteWorkerOffline = workerPresence.online === false;
   const {
     state: remoteWorkFolderCheck,
-    ready: remoteWorkFolderReady,
+    ready: existingRemoteWorkFolderReady,
     check: requestRemoteWorkFolderCheck,
   } = useRemoteWorkFolderCheck({
-    enabled: executionMode === "REMOTE_WORKER",
+    enabled: !linkedNasSource && executionMode === "REMOTE_WORKER",
     sourceFolder: remoteSelection?.path,
   });
+  const remoteWorkFolderReady = Boolean(linkedNasSource) || existingRemoteWorkFolderReady;
 
   /* ── field state ── */
   const [department,                 setDepartment]                 = useState<MedicalDepartment>("dermatology");
@@ -261,7 +269,7 @@ function PhotoSortingInner({
     setError: setDepartmentContextError,
     setPickerOpen: setDepartmentPickerOpen,
   } = usePhotoDepartmentContext({
-    enabled: photoMode === "field" && !pendingBridgeClassificationPlan,
+    enabled: photoMode === "field" && (Boolean(linkedNasSource) || !pendingBridgeClassificationPlan),
     clientId,
     workflowRunId,
     folderName: departmentFolderName,
@@ -324,6 +332,7 @@ function PhotoSortingInner({
     submitting: remotePhotoSortSubmitting,
   } = useRemotePhotoSortSubmission({
     sourceFolder: remoteSelection?.path,
+    linkedPhotoPaths: linkedNasSource?.photoPaths,
     shootingMode: photoMode,
     department,
     studioGapMinutes,
@@ -522,7 +531,7 @@ function PhotoSortingInner({
   usePhotoSortingBridgePlan({
     // Bridge 계획 자체에 브라우저 폴더 핸들이 들어 있으므로, 이전에 저장된
     // 실행 모드가 REMOTE_WORKER여도 계획을 소비해 Scene 검토로 진입해야 한다.
-    enabled: isEmbedded,
+    enabled: isEmbedded && !linkedNasSource,
     pendingPlan: pendingBridgeClassificationPlan,
     takePlan: takeBridgeClassificationPlan,
     currentLocalFolder,
@@ -639,6 +648,7 @@ function PhotoSortingInner({
       executionMode={executionMode}
       localFolderName={rootDir?.name ?? null}
       remoteSelection={remoteSelection}
+      linkedPhotoCount={linkedNasSource?.photoPaths.length}
       workFolderState={remoteWorkFolderCheck}
       onRetryWorkFolder={(sourceFolder) => void requestRemoteWorkFolderCheck(sourceFolder)}
       workerOffline={remoteWorkerOffline}
@@ -921,7 +931,7 @@ function PhotoSortingInner({
         )}
       </PhotoSortingWorkspaceShell>
 
-      {photoSourcePickerOpen ? (
+      {photoSourcePickerOpen && !linkedNasSource ? (
         <PhotoSourcePicker
           onCancel={closePhotoSourcePicker}
           onSelectRemote={selectRemoteFolder}

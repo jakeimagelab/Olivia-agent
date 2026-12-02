@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import type { BridgeRecentFoldersControl } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
@@ -95,6 +95,7 @@ export function OliviaBridgeTopBars({
   onOpenCompactFilters,
   onOpenSelection,
   topNotice,
+  nasLinkStatus,
 }: {
   hasActiveFolder: boolean;
   sceneStatus: SceneStatus;
@@ -135,6 +136,7 @@ export function OliviaBridgeTopBars({
   onOpenCompactFilters: () => void;
   onOpenSelection: () => void;
   topNotice: string;
+  nasLinkStatus?: ReactNode;
 }) {
   return (
     <>
@@ -245,6 +247,7 @@ export function OliviaBridgeTopBars({
         </button>
         <button type="button" className={styles.compactInspectorEntry} onClick={onOpenSelection}><Check size={14} /> 선택한 파일</button>
         {topNotice ? <span className={styles.topNotice} role="status">{topNotice}</span> : null}
+        {nasLinkStatus ? <div className={styles.nasLinkStatus} role="status">{nasLinkStatus}</div> : null}
         {dropMessage ? <div className={styles.dropNotice} role="status"><span>{dropMessage}</span><button type="button" onClick={() => recentFolders.refind()}>폴더 열기</button></div> : null}
         {!dropMessage && toolFailure ? <div className={styles.dropNotice} role="status"><span>{toolFailure.reason}</span><button type="button" onClick={toolFailure.retry}>다시 시도</button></div> : null}
       </div>

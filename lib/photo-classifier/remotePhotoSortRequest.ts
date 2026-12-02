@@ -18,6 +18,7 @@ export type RemotePhotoSortStartDecision =
 
 export type RemotePhotoSortStartContext = {
   sourceFolder: string | null | undefined;
+  linkedPhotosVerified?: boolean;
   shootingMode: RemotePhotoSortPayload["shooting_mode"];
   departmentResolved: boolean;
   workerOffline: boolean;
@@ -57,7 +58,7 @@ export function resolveRemotePhotoSortStart(
     };
   }
 
-  if (context.workFolderStatus === "checking" || context.workFolderStatus === "idle") {
+  if (!context.linkedPhotosVerified && (context.workFolderStatus === "checking" || context.workFolderStatus === "idle")) {
     return {
       allowed: false,
       reason: "work_folder_checking",
@@ -98,6 +99,7 @@ export function resolveRemotePhotoSortStart(
 
 export function buildRemotePhotoSortPayload(input: {
   sourceFolder: string;
+  linkedPhotoPaths?: string[];
   shootingMode: RemotePhotoSortPayload["shooting_mode"];
   department: string;
   studioGapMinutes: number;
@@ -111,6 +113,7 @@ export function buildRemotePhotoSortPayload(input: {
 }): RemotePhotoSortPayload {
   return {
     source_folder: input.sourceFolder,
+    ...(input.linkedPhotoPaths?.length ? { bridge_photo_paths: input.linkedPhotoPaths } : {}),
     shooting_mode: input.shootingMode,
     department: input.department,
     gap_minutes: input.shootingMode === "studio"

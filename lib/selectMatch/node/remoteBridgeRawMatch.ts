@@ -3,6 +3,9 @@ import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
+import { requireMappedBridgeNasPhotos } from "@/lib/photo-bridge/nasFolderLink";
+import { mapBridgeNasPhotos } from "@/lib/photo-bridge/node/nasFolderLink";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import { writeMatchLog } from "@/lib/selectMatch/node/matchLog";
 import { SELECT_MATCH_RAW_EXTENSIONS } from "@/lib/selectMatch/nameParsing";
@@ -117,7 +120,13 @@ export async function executeRemoteBridgeRawMatch(
   } = {},
 ): Promise<RemoteBridgeRawMatchResult> {
   const moveJpgs = payload.moveJpgs !== false;
-  const hasExplicitRoot = !moveJpgs && /^root-\d+(?:[\\/]|$)/u.test(payload.projectRoot.relativePath ?? "");
+  const linkedRawPath = !moveJpgs && payload.linkedJpgSourcePath ? payload.projectRoot.relativePath : undefined;
+  if (!moveJpgs && payload.linkedJpgSourcePath) {
+    requireMappedBridgeNasPhotos(await mapBridgeNasPhotos({
+      mode: "map", basePath: payload.linkedJpgSourcePath, childNames: [], photoPaths: payload.selectedJpgs.map((jpg) => jpg.relativePath),
+    }));
+  }
+  const hasExplicitRoot = Boolean(linkedRawPath) || (!moveJpgs && /^root-\d+(?:[\\/]|$)/u.test(payload.projectRoot.relativePath ?? ""));
   const allowedRoots = hasExplicitRoot ? [] : await existingAllowedRoots(process.env);
   if (!hasExplicitRoot && !allowedRoots.length) throw new Error("Mac Studio에서 사진 저장소를 찾지 못했습니다.");
   const samples: RootIdentitySample[] = moveJpgs ? payload.selectedJpgs.slice(0, 2).map((jpg) => ({
@@ -134,7 +143,8 @@ export async function executeRemoteBridgeRawMatch(
       samples,
       { cacheFilePath: options.rootCacheFilePath },
     )
-    : await resolveWorkerRootFromRemoteSelection(payload.projectRoot, allowedRoots, "RAW 폴더");
+    : linkedRawPath ? (await resolvePhotoWorkPath(linkedRawPath)).canonicalPath
+      : await resolveWorkerRootFromRemoteSelection(payload.projectRoot, allowedRoots, "RAW 폴더");
   if (moveJpgs) {
     if (!payload.currentJpgDirectory) throw new Error("JPG 기준 폴더 경로가 없습니다.");
     const jpgDirectory = await realpath(path.resolve(projectRoot, payload.currentJpgDirectory));

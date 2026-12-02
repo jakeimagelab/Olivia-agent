@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SelectMatchWorkspace } from "./SelectMatchWorkspace";
 import RemoteBridgeRawMatchWorkspace from "./RemoteBridgeRawMatchWorkspace";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import { linkedNasRawSearchFolder, type BridgeNasToolSource } from "@/lib/photo-bridge/nasFolderLink";
 import { resolveBridgeSelectedIdsByName } from "@/lib/photo-bridge/selectionProjection";
 import {
   DEFAULT_RAW_MATCH_CRITERIA,
@@ -30,38 +31,44 @@ type Props = {
   bridgeLinked?: boolean;
   bridgeTargetMode?: BridgeRawMatchTargetMode;
   sourceFolder?: RemoteNasSelection | null;
+  linkedNasSource?: BridgeNasToolSource;
 };
 
 function BridgeRawMatch({
   selectedJpgNames,
   bridgeJpgs = [],
   bridgeTargetMode = "criteria",
+  linkedNasSource,
   folderIdentity,
 }: Props & { folderIdentity: string }) {
   const { jpgRatingsByName, jpgColorLabelsByName, workerPresence } = usePhotoStudioExecution();
-  const [selection, setSelection] = useState<RemoteNasSelection | null>(null);
+  const [selection, setSelection] = useState<RemoteNasSelection | null>(() => linkedNasSource ? linkedNasRawSearchFolder(linkedNasSource.selection) : null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [criteria, setCriteria] = useState(DEFAULT_RAW_MATCH_CRITERIA);
 
   useEffect(() => {
-    const saved = readNasRawMatchPreference(localStorage, folderIdentity);
-    setSelection(saved);
-    setPickerOpen(!saved);
+    if (!linkedNasSource) {
+      const saved = readNasRawMatchPreference(localStorage, folderIdentity);
+      setSelection(saved);
+      setPickerOpen(!saved);
+    }
     try {
       setCriteria(normalizeRawMatchCriteria(JSON.parse(localStorage.getItem(`olivia-raw-match-criteria:${folderIdentity || "current-folder"}`) ?? "null")));
     } catch {
       setCriteria(DEFAULT_RAW_MATCH_CRITERIA);
     }
-  }, [folderIdentity]);
+  }, [folderIdentity, linkedNasSource]);
 
   const selectedJpgs = useMemo(() => {
+    const names = linkedNasSource ? bridgeJpgs.map((photo) => photo.relativePath) : selectedJpgNames;
     const targetKeys = resolveBridgeRawMatchTargets({
       mode: bridgeTargetMode,
-      names: selectedJpgNames,
+      names,
       ratingsByName: jpgRatingsByName,
       colorsByName: jpgColorLabelsByName,
       criteria,
     });
+    if (linkedNasSource) return bridgeJpgs.filter((photo) => targetKeys.has(normalizePhotoToolSelectionKey(photo.relativePath)));
     const targetNames = selectedJpgNames.filter((name) => targetKeys.has(normalizePhotoToolSelectionKey(name)));
     const ids = resolveBridgeSelectedIdsByName(bridgeJpgs, targetNames);
     const known = bridgeJpgs.filter((jpg) => ids.has(jpg.id));
@@ -76,7 +83,7 @@ function BridgeRawMatch({
       return [{ name: hasJpgExtension ? leaf : `${leaf}.JPG`, relativePath, size: 0 }];
     });
     return [...known, ...fromNames];
-  }, [bridgeJpgs, bridgeTargetMode, criteria, jpgColorLabelsByName, jpgRatingsByName, selectedJpgNames]);
+  }, [bridgeJpgs, bridgeTargetMode, criteria, jpgColorLabelsByName, jpgRatingsByName, linkedNasSource, selectedJpgNames]);
 
   const pickerDisabledReason = workerPresence.online === false
     ? "Mac Studio가 꺼져 있어요"
@@ -87,7 +94,7 @@ function BridgeRawMatch({
   return (
     <>
       <div style={noticeStyle}>
-        {bridgeTargetMode === "active-selection" ? "Bridge에서 직접 고른 작업 대상" : "사진 셀렉에서 확정한 JPG"}{" "}
+        {linkedNasSource || bridgeTargetMode === "active-selection" ? "Bridge에서 고른 작업 대상" : "사진 셀렉에서 확정한 JPG"}{" "}
         <strong style={{ color: "#a8f1dc" }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.
       </div>
       {selection ? (
@@ -97,6 +104,7 @@ function BridgeRawMatch({
           selectedJpgs={selectedJpgs}
           rawOnly
           dark
+          linkedJpgSourcePath={linkedNasSource?.selection.path}
           onChangeFolder={() => setPickerOpen(true)}
         />
       ) : (

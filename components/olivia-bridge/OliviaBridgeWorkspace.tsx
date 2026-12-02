@@ -37,6 +37,7 @@ import { useOliviaBridgeVisibleFiles } from "@/components/olivia-bridge/useOlivi
 import { useOliviaBridgeSelectionState } from "@/components/olivia-bridge/useOliviaBridgeSelectionState";
 import { useOliviaBridgeFolderLoading } from "@/components/olivia-bridge/useOliviaBridgeFolderLoading";
 import { useOliviaBridgeLocalOpen } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
+import { rememberBridgeRecentNasFolder, useOliviaBridgeNasLink } from "@/components/olivia-bridge/useOliviaBridgeNasLink";
 import { useOliviaBridgeFolderActions } from "@/components/olivia-bridge/useOliviaBridgeFolderActions";
 import { useOliviaBridgeToolLaunch } from "@/components/olivia-bridge/useOliviaBridgeToolLaunch";
 import { useOliviaBridgeWorkspaceSync } from "@/components/olivia-bridge/useOliviaBridgeWorkspaceSync";
@@ -54,11 +55,12 @@ import {
 } from "@/components/olivia-bridge/useOliviaBridgeMarkSync";
 import { OliviaBridgeOverlayLayer } from "@/components/olivia-bridge/OliviaBridgeOverlayLayer";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
-import { type BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeJpgFile, BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
 import { bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
+import { BRIDGE_NAS_LOCAL_NOTICE, BRIDGE_NAS_RETOUCH_LIMIT, type BridgeNasToolSource } from "@/lib/photo-bridge/nasFolderLink";
 import {
   normalizePhotoToolFileKey,
 } from "@/lib/photo-bridge/toolLinkage";
@@ -162,6 +164,13 @@ export default function OliviaBridgeWorkspace({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [toolKey, setToolKey] = useState<ToolKey>();
   const [rawMatchTargetMode, setRawMatchTargetMode] = useState<BridgeRawMatchTargetMode>("criteria");
+  const [linkedTool, setLinkedTool] = useState<{
+    key: "raw-match" | "classification";
+    folderId: string;
+    source: BridgeNasToolSource;
+    jpgs: BridgeJpgFile[];
+  } | null>(null);
+  const nasToolRequestRef = useRef(0);
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
   const [thumbnailSize, setThumbnailSize] = useState(THUMBNAIL_SIZE_DEFAULT);
   const [localView, setLocalView] = useState<BridgeLocalFolderView | null>(null);
@@ -593,6 +602,24 @@ export default function OliviaBridgeWorkspace({
   const { dragEvents, dragging, recentFolders, dropMessage } = useOliviaBridgeLocalOpen({
     loadDirectory, loadDroppedFiles, pickLocalFolder, folderId: localView?.id, getFolderLoadGeneration,
   });
+  const {
+    link: nasLink,
+    selection: linkedNasFolder,
+    verify: verifyLinkedNasPhotos,
+    select: selectLinkedNasFolder,
+    candidates: nasLinkCandidates,
+    dismissCandidates: dismissNasLinkCandidates,
+    reopenCandidates: reopenNasLinkCandidates,
+    pickerOpen: nasLinkPickerOpen,
+    pickerPath: nasLinkPickerPath,
+    openPicker: openNasLinkPicker,
+    closePicker: closeNasLinkPicker,
+  } = useOliviaBridgeNasLink({ trail: breadcrumbs, folderId: !remoteFolder ? localView?.id : undefined, workerOnline: workerPresence.online });
+  useEffect(() => {
+    if (remoteFolder) rememberBridgeRecentNasFolder(remoteFolder);
+  }, [remoteFolder]);
+  const visibleNasLinkCandidates = awaitingFolderScan || folderSourceOpen || nasPickerOpen || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen || activeTool || sceneReviewOpen
+    ? null : nasLinkCandidates;
 
   const remoteFolderQuery = useMemo(() => {
     if (!routeHref) return sp.get("remoteFolder");
@@ -698,16 +725,65 @@ export default function OliviaBridgeWorkspace({
 
   const closeDialogs = useCallback(() => {
     closeFolderDialogs();
+    closeNasLinkPicker();
+    if (visibleNasLinkCandidates) dismissNasLinkCandidates();
     closePersonSelectImport();
     closeGallerySelectImport();
     rootRef.current?.focus();
-  }, [closeFolderDialogs, closeGallerySelectImport, closePersonSelectImport]);
+  }, [closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
   const closeSceneReview = useCallback(() => setSceneReviewOpen(false), []);
-  const closeTool = useCallback(() => setToolKey(undefined), []);
+  const closeTool = useCallback(() => {
+    nasToolRequestRef.current += 1;
+    setToolKey(undefined);
+    setLinkedTool(null);
+  }, []);
+
+  const nasPathsRelativeToParent = Boolean(scan.classificationScope && scan.classificationScope.outputDirectory === breadcrumbs.at(-2)?.handle);
+  const openLinkedNasTool = useCallback(async (key: "raw-match" | "classification", photos: BridgeJpgFile[]) => {
+    if (!localView || !photos.length) return;
+    const generation = getFolderLoadGeneration();
+    const request = ++nasToolRequestRef.current;
+    showTopNotice(`선택한 사진 ${photos.length.toLocaleString("ko-KR")}장의 NAS 경로를 확인 중입니다.`, 15_000);
+    const source = await verifyLinkedNasPhotos(photos.map((photo) => photo.relativePath), nasPathsRelativeToParent);
+    if (generation !== getFolderLoadGeneration() || request !== nasToolRequestRef.current) return;
+    showTopNotice("");
+    setSceneReviewOpen(false);
+    setLinkedTool({
+      key, folderId: localView.id, source,
+      jpgs: photos.map((photo, index) => ({
+        ...photo,
+        relativePath: source.photoPaths[index],
+        name: source.photoPaths[index].split("/").at(-1) ?? photo.name,
+      })),
+    });
+    setToolKey(key);
+  }, [getFolderLoadGeneration, localView, nasPathsRelativeToParent, showTopNotice, verifyLinkedNasPhotos]);
+
+  const openLinkedRawFromSelect = useCallback((relativePaths: string[]) => {
+    if (awaitingFolderScan || !linkedNasFolder) return;
+    const prefix = nasPathsRelativeToParent ? `${breadcrumbs.at(-1)?.name.normalize("NFC") ?? ""}/` : "";
+    const photoByPath = new Map(scan.jpgs.map((photo) => [photo.relativePath.normalize("NFC"), photo]));
+    const photos = relativePaths.flatMap((file) => {
+      const photo = photoByPath.get(`${prefix}${file.normalize("NFC")}`);
+      return photo ? [photo] : [];
+    });
+    if (photos.length !== relativePaths.length) {
+      showTopNotice(`현재 브릿지 폴더에서 선택한 사진 ${(relativePaths.length - photos.length).toLocaleString("ko-KR")}장의 상대경로를 찾지 못했습니다.`, 5_000);
+      return;
+    }
+    const generation = getFolderLoadGeneration();
+    setRawMatchTargetMode("active-selection");
+    void openLinkedNasTool("raw-match", photos).catch((error: unknown) => {
+      if (generation === getFolderLoadGeneration()) showTopNotice(error instanceof Error ? error.message : "RAW 매칭에 필요한 NAS 경로를 확인하지 못했습니다.", 5_000);
+    });
+  }, [awaitingFolderScan, breadcrumbs, getFolderLoadGeneration, linkedNasFolder, nasPathsRelativeToParent, openLinkedNasTool, scan.jpgs, showTopNotice]);
 
   const { openTool: launchTool, toolDisabledReason } = useOliviaBridgeToolLaunch({
     currentLocalFolder,
     remoteFolder,
+    linkedNasFolder,
+    allJpgs: scan.jpgs,
+    onOpenLinkedTool: openLinkedNasTool,
     scanStatus,
     workerOnline: workerPresence.online,
     selectedIds,
@@ -719,25 +795,28 @@ export default function OliviaBridgeWorkspace({
     setRawMatchTargetMode,
     setToolKey,
   });
-  const launchLocalTool = useCallback((key: ToolKey, folderId: string) => {
+  const launchLocalTool = useCallback(async (key: ToolKey, folderId: string) => {
     const reason = toolDisabledReason(key);
     if (reason) {
       setToolFailure({ key, folderId, reason });
       return;
     }
+    const generation = getFolderLoadGeneration();
     try {
-      launchTool(key);
+      await launchTool(key);
     } catch (error) {
-      setToolFailure({ key, folderId, reason: error instanceof Error ? error.message : "선택한 도구를 열지 못했습니다." });
+      if (generation === getFolderLoadGeneration()) setToolFailure({ key, folderId, reason: error instanceof Error ? error.message : "선택한 도구를 열지 못했습니다." });
     }
-  }, [launchTool, toolDisabledReason]);
+  }, [getFolderLoadGeneration, launchTool, toolDisabledReason]);
 
   const openTool = useCallback((key: ToolKey) => {
     if (awaitingFolderScan) return;
+    nasToolRequestRef.current += 1;
+    if (linkedTool && linkedTool.folderId !== localView?.id) setLinkedTool(null);
     setWaitingTool(null);
     setToolFailure(null);
     if (!localView) {
-      launchTool(key);
+      void launchTool(key);
       return;
     }
     if ((key === "raw-match" || key === "select") && selectionSource !== "olivia" && !localMarksReady) {
@@ -753,8 +832,8 @@ export default function OliviaBridgeWorkspace({
         : "별점을 모두 확인한 뒤 선택한 도구를 엽니다.");
       return;
     }
-    launchLocalTool(key, localView.id);
-  }, [adobeMarkStatus.failed, adobeSelectionLoading, awaitingFolderScan, launchLocalTool, launchTool, localMarksReady, localView, prioritizeLocalMarks, selectionSource, showTopNotice, toolDisabledReason]);
+    void launchLocalTool(key, localView.id);
+  }, [adobeMarkStatus.failed, adobeSelectionLoading, awaitingFolderScan, launchLocalTool, launchTool, linkedTool, localMarksReady, localView, prioritizeLocalMarks, selectionSource, showTopNotice, toolDisabledReason]);
 
   useEffect(() => {
     if (!waitingTool) return;
@@ -764,38 +843,57 @@ export default function OliviaBridgeWorkspace({
     }
     if (localMarksReady) {
       setWaitingTool(null);
-      launchLocalTool(waitingTool.key, waitingTool.folderId);
+      void launchLocalTool(waitingTool.key, waitingTool.folderId);
     }
   }, [launchLocalTool, localMarksReady, localView?.id, selectionSource, waitingTool]);
   const openClassificationReview = useCallback(() => {
     openTool("classification");
   }, [openTool]);
 
-  const retouchDisabledReason = scanStatus !== "ready"
+  const retouchDisabledReason = awaitingFolderScan || scanStatus !== "ready"
     ? "사진 폴더를 먼저 선택해 주세요."
-    : !remoteFolder
-      ? "브릿지에서 연 로컬 폴더는 Mac Studio 경로를 알 수 없어요. NAS에서 같은 폴더를 선택하세요."
+    : !remoteFolder && !linkedNasFolder
+      ? nasLink?.status === "searching" ? "NAS에서 같은 폴더를 찾고 있습니다." : BRIDGE_NAS_LOCAL_NOTICE
       : !scan.jpgs.length
         ? "현재 폴더에 보정할 JPG가 없습니다."
+        : linkedNasFolder && workerPresence.online === false ? "Mac Studio가 꺼져 있어요."
         : undefined;
-  const openPhotoRetouching = useCallback(() => {
-    if (retouchDisabledReason || !remoteFolder || typeof window === "undefined") {
+  const openPhotoRetouching = useCallback(async () => {
+    if (retouchDisabledReason || typeof window === "undefined") {
       if (retouchDisabledReason) showTopNotice(retouchDisabledReason, 5_000);
       return;
     }
-    const handoffId = storePhotoRetouchHandoff(window.sessionStorage, {
-      sourcePath: remoteFolder.path,
-      selectedFileNames: selectedPhotos.map((photo) => photo.relativePath),
-    });
-    const href = `/photo-retouching?tab=match&handoff=${encodeURIComponent(handoffId)}`;
-    if (desktopWindowMode) launchApp(href, "사진 보정");
-    else window.location.assign(href);
-  }, [desktopWindowMode, launchApp, remoteFolder, retouchDisabledReason, selectedPhotos, showTopNotice]);
+    const generation = getFolderLoadGeneration();
+    const request = ++nasToolRequestRef.current;
+    try {
+      const paths = selectedPhotos.map((photo) => photo.relativePath);
+      const targetPaths = paths.length ? paths : scan.jpgs.map((photo) => photo.relativePath);
+      if (!remoteFolder && targetPaths.length > BRIDGE_NAS_RETOUCH_LIMIT) {
+        throw new Error(`사진 보정은 한 번에 ${BRIDGE_NAS_RETOUCH_LIMIT.toLocaleString("ko-KR")}장까지 선택할 수 있습니다.`);
+      }
+      if (!remoteFolder) showTopNotice(`사진 ${targetPaths.length.toLocaleString("ko-KR")}장의 NAS 경로를 확인 중입니다.`, 15_000);
+      const matched = remoteFolder ? null : await verifyLinkedNasPhotos(targetPaths, nasPathsRelativeToParent);
+      if (generation !== getFolderLoadGeneration() || request !== nasToolRequestRef.current) return;
+      const sourcePath = matched?.selection.path ?? remoteFolder?.path;
+      if (!sourcePath) return;
+      showTopNotice("");
+      const handoffId = storePhotoRetouchHandoff(window.sessionStorage, {
+        sourcePath,
+        selectedFileNames: matched?.photoPaths ?? paths,
+        ...(matched ? { exactSelection: true } : {}),
+      });
+      const href = `/photo-retouching?tab=match&handoff=${encodeURIComponent(handoffId)}`;
+      if (desktopWindowMode) launchApp(href, "사진 보정");
+      else window.location.assign(href);
+    } catch (error) {
+      if (generation === getFolderLoadGeneration() && request === nasToolRequestRef.current) showTopNotice(error instanceof Error ? error.message : "사진 보정에 사용할 NAS 경로를 확인하지 못했습니다.", 5_000);
+    }
+  }, [desktopWindowMode, getFolderLoadGeneration, launchApp, nasPathsRelativeToParent, remoteFolder, retouchDisabledReason, scan.jpgs, selectedPhotos, showTopNotice, verifyLinkedNasPhotos]);
 
   const handleKeyboard = useOliviaBridgeKeyboard({
     compactFiltersOpen,
     closeCompactFilters,
-    dialogOpen: folderSourceOpen || nasPickerOpen || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen,
+    dialogOpen: folderSourceOpen || nasPickerOpen || nasLinkPickerOpen || Boolean(visibleNasLinkCandidates) || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen,
     closeDialogs,
     handleSearchFilterShortcut,
     resizeThumbnails,
@@ -866,6 +964,14 @@ export default function OliviaBridgeWorkspace({
     syncAdobeBridgeSelection,
   });
   const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
+  const linkedToolSource = linkedTool?.key === toolKey && linkedTool?.folderId === localView?.id ? linkedTool : null;
+  const nasLinkStatus = nasLink?.status === "linked" ? <span title={nasLink.selection.displayPath}>NAS 연결됨 · {nasLink.selection.displayPath}{nasLink.note ? ` · ${nasLink.note}` : ""}</span>
+    : nasLink?.status === "searching" ? <span>NAS에서 같은 폴더 찾는 중…</span>
+      : nasLink?.status === "choose" ? <button type="button" onClick={reopenNasLinkCandidates}>NAS 연결 후보 {nasLink.candidates.length}개</button>
+        : nasLink?.status === "missing" ? <>
+          <span title={BRIDGE_NAS_LOCAL_NOTICE}>{nasLink.detail ?? "같은 NAS 폴더를 찾지 못했습니다."}</span>
+          <button type="button" onClick={openNasLinkPicker}>NAS에서 같은 폴더 찾기</button>
+        </> : null;
   return (
     <div ref={rootRef} className={styles.bridge} data-desktop-ui={desktopWindowMode ? "true" : "false"} tabIndex={0} onKeyDown={handleKeyboard} {...dragEvents} aria-label="Olivia Bridge 사진 작업공간">
       <OliviaBridgeTopBars
@@ -906,6 +1012,7 @@ export default function OliviaBridgeWorkspace({
         onOpenCompactFilters={openCompactFilters}
         onOpenSelection={openSelectionPreview}
         topNotice={topNotice}
+        nasLinkStatus={nasLinkStatus}
       />
 
       <main ref={workspaceRef} className={styles.workspace} data-compact-preview={compactPreviewOpen ? "true" : "false"}>
@@ -1124,18 +1231,20 @@ export default function OliviaBridgeWorkspace({
             onApplyScenePlan: applyScenePlan,
           },
         } : null}
-        toolWindow={activeTool ? {
+        toolWindow={activeTool && (linkedTool?.key !== toolKey || linkedToolSource) ? {
           tool: activeTool,
           activeFolderName,
-          selectedCount: selectedNames.length,
+          selectedCount: linkedToolSource?.jpgs.length ?? selectedNames.length,
           rect: floatingWindowRectsRef.current[`tool-${activeTool.key}`],
           onRectChange: (rect) => updateFloatingWindowRect(`tool-${activeTool.key}`, rect),
-          onClose: () => setToolKey(undefined),
+          onClose: closeTool,
           embeddedTool: {
             clientId,
             workflowRunId,
-            initialRemoteSelection: remoteProjectSelection,
-            initialRemoteJpgs: selectedPhotos,
+            initialRemoteSelection: linkedToolSource?.source.selection ?? remoteProjectSelection,
+            initialRemoteJpgs: linkedToolSource?.jpgs ?? selectedPhotos,
+            linkedNasSource: linkedToolSource?.source,
+            onStartLinkedRawMatch: linkedNasFolder ? openLinkedRawFromSelect : undefined,
             rawMatchTargetMode,
           },
         } : null}
@@ -1202,7 +1311,18 @@ export default function OliviaBridgeWorkspace({
           onPickRoot: () => void pickRawSearchRoot(),
           onUseCurrent: openRawMatchWithCurrentScope,
         } : null}
-        nasPicker={nasPickerOpen ? {
+        nasLinkDialog={visibleNasLinkCandidates ? {
+          candidates: visibleNasLinkCandidates,
+          onClose: dismissNasLinkCandidates,
+          onFind: openNasLinkPicker,
+          onSelect: selectLinkedNasFolder,
+        } : null}
+        nasPicker={nasLinkPickerOpen ? {
+          initialPath: nasLinkPickerPath,
+          purpose: "nas-link",
+          onCancel: closeNasLinkPicker,
+          onSelectRemote: selectLinkedNasFolder,
+        } : nasPickerOpen ? {
           initialPath: remoteFolder?.path && /^root-\d+(?:\/|$)/u.test(remoteFolder.path) ? remoteFolder.path : undefined,
           onCancel: cancelNasPicker,
           onSelectRemote: selectNasFolder,

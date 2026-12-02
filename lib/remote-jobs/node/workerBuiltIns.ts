@@ -18,6 +18,7 @@ import {
 } from "@/lib/remote-nas/path";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import { getStorageRoots } from "@/lib/photo-classifier/node/storageConfig";
+import { lookupBridgeNasFolder } from "@/lib/photo-bridge/node/nasFolderLink";
 import {
   getPersonSelectRoots,
   resolvePersonSelectSourcePath,
@@ -219,7 +220,10 @@ export async function executeWorkerBuiltIn(
     return { ok: true, status: "PONG", workerId: options.workerId, at: new Date().toISOString() };
   }
   if (job.action === "COPY_TEST") return copyTest();
-  if (job.action === "LIST_FOLDER") return listFolder(job.payload);
+  if (job.action === "LIST_FOLDER") {
+    if (job.payload.bridge_nas_link !== undefined) return lookupBridgeNasFolder(job.payload.bridge_nas_link);
+    return listFolder(job.payload);
+  }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
   if (job.action === "PHOTO_RAW_MATCH_COPY") {

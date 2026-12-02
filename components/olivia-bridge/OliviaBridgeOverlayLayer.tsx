@@ -14,6 +14,7 @@ import { OliviaBridgeSceneReviewContent } from "@/components/olivia-bridge/Olivi
 import {
   BridgeFolderSourceDialog,
   BridgeGallerySelectionDialog,
+  BridgeNasLinkDialog,
   BridgePersonSelectionDialog,
   BridgeRawRootPromptDialog,
 } from "@/components/olivia-bridge/OliviaBridgeDialogs";
@@ -63,6 +64,7 @@ export function OliviaBridgeOverlayLayer({
   gallerySelectionDialog,
   personSelectionDialog,
   rawRootPromptDialog,
+  nasLinkDialog,
   nasPicker,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -74,8 +76,10 @@ export function OliviaBridgeOverlayLayer({
   gallerySelectionDialog: ComponentProps<typeof BridgeGallerySelectionDialog> | null;
   personSelectionDialog: ComponentProps<typeof BridgePersonSelectionDialog> | null;
   rawRootPromptDialog: ComponentProps<typeof BridgeRawRootPromptDialog> | null;
+  nasLinkDialog: ComponentProps<typeof BridgeNasLinkDialog> | null;
   nasPicker: {
     initialPath?: string;
+    purpose?: "nas-link";
     onCancel: () => void;
     onSelectRemote: (selection: RemoteNasSelection) => void;
   } | null;
@@ -123,6 +127,7 @@ export function OliviaBridgeOverlayLayer({
     {gallerySelectionDialog ? <BridgeGallerySelectionDialog {...gallerySelectionDialog} /> : null}
     {personSelectionDialog ? <BridgePersonSelectionDialog {...personSelectionDialog} /> : null}
     {rawRootPromptDialog ? <BridgeRawRootPromptDialog {...rawRootPromptDialog} /> : null}
+    {nasLinkDialog ? <BridgeNasLinkDialog {...nasLinkDialog} /> : null}
     {nasPicker ? <PhotoSourcePicker sourceScope="person-select" {...nasPicker} /> : null}
   </>;
 }

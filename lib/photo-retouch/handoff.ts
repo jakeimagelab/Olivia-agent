@@ -1,3 +1,6 @@
+import { BRIDGE_NAS_RETOUCH_LIMIT, normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
+import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
+
 const HANDOFF_PREFIX = "olivia-photo-retouch-handoff:";
 const RETURN_PREFIX = "olivia-photo-retouch-return:";
 const HANDOFF_TTL_MS = 30 * 60 * 1_000;
@@ -5,6 +8,7 @@ const HANDOFF_TTL_MS = 30 * 60 * 1_000;
 export type PhotoRetouchHandoff = {
   sourcePath: string;
   selectedFileNames: string[];
+  exactSelection?: boolean;
   returnPath?: string;
 };
 
@@ -61,6 +65,15 @@ export function consumePhotoRetouchHandoff(
   now = Date.now(),
 ): PhotoRetouchHandoff | null {
   const value = read<PhotoRetouchHandoff>(storage, HANDOFF_PREFIX, id, now);
+  if (value?.exactSelection) {
+    try {
+      const sourcePath = normalizeRemoteNasRelativePath(value.sourcePath);
+      if (!sourcePath) return null;
+      return { sourcePath, selectedFileNames: normalizeBridgeNasPhotoPaths(value.selectedFileNames, BRIDGE_NAS_RETOUCH_LIMIT), exactSelection: true };
+    } catch {
+      return null;
+    }
+  }
   const sourcePath = safePath(value?.sourcePath);
   if (!sourcePath || !Array.isArray(value?.selectedFileNames)) return null;
   const selectedFileNames = value.selectedFileNames

@@ -31,7 +31,7 @@ const SELECT_TABS = [
 export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch, remote = false, bridgeEmbedded = false, workFolder }: {
   value: PhotoSelectMode;
   onChange: (mode: PhotoSelectMode) => void;
-  onStartRawMatch: () => void;
+  onStartRawMatch: (relativePaths: string[]) => void;
   remote?: boolean;
   bridgeEmbedded?: boolean;
   workFolder?: RemoteNasSelection;
@@ -53,7 +53,7 @@ export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch,
         }))}
       />
       <div role="tabpanel" id={`photo-select-panel-${value}`} aria-labelledby={`photo-select-tab-${value}`}>
-        {value === "ai" ? <AiPhotoSelectPanel initialFolder={currentLocalFolder} selectedJpgNames={selectedJpgNames} lockFolder={bridgeEmbedded} onSelectFolder={setCurrentLocalFolder} onConfirmSelection={setSelectedJpgNames} onStartRawMatch={(names) => { setSelectedJpgNames(names); onStartRawMatch(); }} /> : null}
+        {value === "ai" ? <AiPhotoSelectPanel initialFolder={currentLocalFolder} selectedJpgNames={selectedJpgNames} lockFolder={bridgeEmbedded} onSelectFolder={setCurrentLocalFolder} onConfirmSelection={setSelectedJpgNames} onStartRawMatch={(names, relativePaths) => { setSelectedJpgNames(names); onStartRawMatch(relativePaths); }} /> : null}
         {value === "manual" ? <SelectMatchWorkspace embedded initialView="manual" selectionOnly ratingWorkFolder={workFolder} selectedJpgNames={selectedJpgNames} onSelectionComplete={setSelectedJpgNames} /> : null}
         {value === "tcut" ? (remote ? (
           <div className={styles.workspaceLoading}>T컷 정리는 이 기기에서 작업할 때 사용할 수 있습니다.</div>

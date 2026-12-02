@@ -48,6 +48,7 @@ export function PhotoColorMatchPanel({
   const { workerPresence } = usePhotoStudioExecution();
   const [sourcePath, setSourcePath] = useState(initialPath);
   const [selectedFileNames, setSelectedFileNames] = useState<string[]>([]);
+  const [exactSelection, setExactSelection] = useState(false);
   const [returnPath, setReturnPath] = useState(initialReturnPath);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [brightness, setBrightness] = useState(true);
@@ -75,9 +76,15 @@ export function PhotoColorMatchPanel({
     const response = await fetch(`/api/photo-retouch/color-match${query}`, { cache: "no-store" });
     const body = await readApiResponse<MatchApiResponse>(response, "색 맞춤 결과");
     setResult(body.colorMatch ?? null);
-    if (body.colorMatch?.sourceVirtualPath) setSourcePath(body.colorMatch.sourceVirtualPath);
+    if (body.colorMatch?.sourceVirtualPath) {
+      setSourcePath(body.colorMatch.sourceVirtualPath);
+      if (outputPath && body.colorMatch.sourceVirtualPath !== sourcePath) {
+        setSelectedFileNames([]);
+        setExactSelection(false);
+      }
+    }
     return body.colorMatch ?? null;
-  }, []);
+  }, [sourcePath]);
 
   useEffect(() => {
     void loadRecent();
@@ -100,6 +107,7 @@ export function PhotoColorMatchPanel({
     }
     setSourcePath(handoff.sourcePath);
     setSelectedFileNames(handoff.selectedFileNames);
+    setExactSelection(handoff.exactSelection === true);
     if (handoff.returnPath) setReturnPath(handoff.returnPath);
   }, [initialHandoffId]);
 
@@ -145,6 +153,7 @@ export function PhotoColorMatchPanel({
           options: { brightness, skin_tone: skinTone },
           reference: { mode: targetMode, ...(targetMode === "reference" ? { file: referenceFile.trim() } : {}) },
           selectedFileNames,
+          ...(exactSelection ? { exactSelection: true } : {}),
         }),
       });
       const body = await readApiResponse<MatchApiResponse>(response, "색 맞춤");
@@ -155,7 +164,7 @@ export function PhotoColorMatchPanel({
       setStatus("");
       setError(caught instanceof Error ? caught.message : "색 맞춤을 시작하지 못했습니다.");
     }
-  }, [brightness, disabledReason, jobId, referenceFile, selectedFileNames, skinTone, sourcePath, targetMode]);
+  }, [brightness, disabledReason, exactSelection, jobId, referenceFile, selectedFileNames, skinTone, sourcePath, targetMode]);
 
   const returnHref = useMemo(() => {
     if (!returnPath || !result?.outputVirtualPath || typeof window === "undefined") return "";
@@ -234,6 +243,7 @@ export function PhotoColorMatchPanel({
     {pickerOpen ? <PhotoSourcePicker sourceScope="person-select" rootLabel="보정본 폴더" onCancel={() => setPickerOpen(false)} onSelectRemote={(selection) => {
       setSourcePath(selection.path);
       setSelectedFileNames([]);
+      setExactSelection(false);
       setResult(null);
       setError("");
       setPickerOpen(false);

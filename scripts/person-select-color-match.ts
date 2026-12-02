@@ -2,6 +2,7 @@
 
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import {
   applyPhotoEditRecipe,
@@ -15,10 +16,11 @@ import {
   type PhotoMeasurement,
 } from "@/lib/photo-edit";
 import type { ColorMatchFileManifest, ColorMatchManifest, ColorMatchTargetMode } from "@/lib/photo-edit/manifest";
-import { colorMatchVirtualPath, reserveColorMatchOutputFolder, scanColorMatchJpegs, writeColorMatchManifest } from "@/lib/photo-edit/node/colorMatchFiles";
+import { reserveColorMatchOutputFolder, resolveColorMatchFolder, scanColorMatchJpegs, writeColorMatchManifest } from "@/lib/photo-edit/node/colorMatchFiles";
+import { BRIDGE_NAS_RETOUCH_LIMIT, normalizeBridgeNasPhotoPaths, requireMappedBridgeNasPhotos } from "@/lib/photo-bridge/nasFolderLink";
+import { mapBridgeNasPhotos } from "@/lib/photo-bridge/node/nasFolderLink";
 import { createJpegPreview, decodeJpegForPhotoEdit, writeEditedJpeg } from "@/lib/photo-edit/node/jpegAdapter";
 import { ensurePersonSelectBucket, PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
-import { resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 function readArgs() {
@@ -32,12 +34,16 @@ function readArgs() {
     const value = take(flag);
     return value === undefined ? fallback : value === "true";
   };
+  const exactSelection = values.includes("--exact-selection-stdin");
   return {
     scope: take("--scope") === "photo" ? "photo" as const : "person-select" as const,
     eventId: take("--event-id"),
     sourceRelativePath: take("--source-relative-path"),
     outputRelativePath: take("--output-relative-path"),
-    selectedFileNames: parse<string[]>("--selected-file-names-json") ?? [],
+    exactSelection,
+    selectedFileNames: exactSelection
+      ? normalizeBridgeNasPhotoPaths(JSON.parse(readFileSync(0, "utf8")), BRIDGE_NAS_RETOUCH_LIMIT)
+      : parse<string[]>("--selected-file-names-json") ?? [],
     brightness: boolean("--brightness", true),
     skinTone: boolean("--skin-tone", true),
     targetMode: (take("--target-mode") || "median") as ColorMatchTargetMode,
@@ -65,20 +71,26 @@ async function main() {
   if (!input.sourceRelativePath) throw new Error("보정본 폴더가 필요합니다.");
   if (input.scope === "person-select" && !input.eventId) throw new Error("event_id와 보정본 폴더가 필요합니다.");
   if (input.targetMode !== "median" && input.targetMode !== "reference") throw new Error("색 맞춤 기준이 올바르지 않습니다.");
-  const source = await resolvePersonSelectSourcePath(input.sourceRelativePath);
-  const allCandidates = await scanColorMatchJpegs(source.canonicalPath);
+  const source = await resolveColorMatchFolder(input.sourceRelativePath, input.exactSelection);
+  const exactPaths = input.exactSelection ? requireMappedBridgeNasPhotos(await mapBridgeNasPhotos({
+    mode: "map", basePath: input.sourceRelativePath, childNames: [], photoPaths: input.selectedFileNames,
+  })).photoPaths : undefined;
   const selected = new Set(input.selectedFileNames.map((value) => value.replace(/\\/gu, "/").normalize("NFC")));
-  const candidates = selected.size
-    ? allCandidates.filter((candidate) => selected.has(candidate.relativePath.normalize("NFC")) || selected.has(candidate.fileName.normalize("NFC")))
-    : allCandidates;
+  const candidates = exactPaths ? exactPaths.map((relativePath) => ({
+    absolutePath: path.join(source.canonicalPath, relativePath),
+    relativePath: relativePath.normalize("NFC"),
+    fileName: path.basename(relativePath).normalize("NFC"),
+  })) : (await scanColorMatchJpegs(source.canonicalPath)).filter((candidate) => !selected.size
+    || selected.has(candidate.relativePath.normalize("NFC")) || selected.has(candidate.fileName.normalize("NFC")));
   if (!candidates.length) throw new Error("선택한 폴더에 JPG/JPEG 보정본이 없습니다.");
   const explicitOutput = input.outputRelativePath
-    ? await resolvePersonSelectSourcePath(input.outputRelativePath)
+    ? await resolveColorMatchFolder(input.outputRelativePath, input.exactSelection)
     : null;
+  if (input.exactSelection && !explicitOutput && source.canonicalPath === source.rootPath) throw new Error("색 맞춤 결과를 보관할 수 있도록 NAS의 하위 촬영 폴더를 선택해 주세요.");
   const outputPath = explicitOutput?.canonicalPath ?? await reserveColorMatchOutputFolder(source.canonicalPath);
   const outputVirtualPath = explicitOutput
-    ? colorMatchVirtualPath(explicitOutput.root, outputPath)
-    : colorMatchVirtualPath(source.root, outputPath);
+    ? explicitOutput.virtualPath(outputPath)
+    : source.virtualPath(outputPath);
   const runId = randomUUID();
   const storagePrefix = input.scope === "photo"
     ? `photo-retouch/${runId}`
@@ -162,6 +174,7 @@ async function main() {
     updatedAt: createdAt,
     sourcePath: source.canonicalPath,
     sourceVirtualPath: input.sourceRelativePath,
+    ...(input.exactSelection ? { bridgeExactSelection: true } : {}),
     outputPath,
     outputVirtualPath,
     targetMode: input.targetMode,

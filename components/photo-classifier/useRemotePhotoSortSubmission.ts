@@ -14,6 +14,7 @@ import type { RemoteWorkFolderCheckState } from "./useRemoteWorkFolderCheck";
 
 export function useRemotePhotoSortSubmission({
   sourceFolder,
+  linkedPhotoPaths,
   shootingMode,
   department,
   studioGapMinutes,
@@ -33,6 +34,7 @@ export function useRemotePhotoSortSubmission({
   onJobCreated,
 }: {
   sourceFolder: string | null | undefined;
+  linkedPhotoPaths?: string[];
   shootingMode: RemotePhotoSortPayload["shooting_mode"];
   department: string;
   studioGapMinutes: number;
@@ -70,6 +72,7 @@ export function useRemotePhotoSortSubmission({
     const normalizedSourceFolder = sourceFolder ?? "";
     const startDecision = resolveRemotePhotoSortStart({
       sourceFolder: normalizedSourceFolder,
+      linkedPhotosVerified: Boolean(linkedPhotoPaths?.length),
       shootingMode,
       departmentResolved,
       workerOffline,
@@ -95,6 +98,7 @@ export function useRemotePhotoSortSubmission({
     try {
       const job = await createRemotePhotoSortJob(buildRemotePhotoSortPayload({
         sourceFolder: normalizedSourceFolder,
+        linkedPhotoPaths,
         shootingMode,
         department,
         studioGapMinutes,
@@ -119,6 +123,7 @@ export function useRemotePhotoSortSubmission({
       }
     }
   }, [
+    linkedPhotoPaths,
     aiNamingEnabled,
     classificationUiMode,
     department,

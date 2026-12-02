@@ -25,6 +25,7 @@ import { DesktopWindowProvider } from "@/lib/desktopWindowContext";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import type { BridgeRawMatchTargetMode } from "@/lib/photo-bridge/rawMatchDelivery";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeNasToolSource } from "@/lib/photo-bridge/nasFolderLink";
 
 const PhotoRawMatchWorkspace = dynamic(() => import("./PhotoRawMatchWorkspace"), {
   ssr: false,
@@ -61,6 +62,8 @@ export type PhotoWorkspaceEmbeddedToolProps = {
   initialRemoteSelection?: RemoteNasSelection;
   initialRemoteJpgs?: readonly BridgeJpgFile[];
   rawMatchTargetMode?: BridgeRawMatchTargetMode;
+  linkedNasSource?: BridgeNasToolSource;
+  onStartLinkedRawMatch?: (relativePaths: string[]) => void;
 };
 
 /**
@@ -77,6 +80,8 @@ export function PhotoWorkspaceEmbeddedTool({
   initialRemoteSelection,
   initialRemoteJpgs = [],
   rawMatchTargetMode = "criteria",
+  linkedNasSource,
+  onStartLinkedRawMatch,
 }: PhotoWorkspaceEmbeddedToolProps) {
   const [mode, setMode] = useState(initialMode);
   const [selectMode, setSelectMode] = useState(initialSelectMode);
@@ -93,7 +98,11 @@ export function PhotoWorkspaceEmbeddedTool({
           workFolder={initialRemoteSelection}
           value={selectMode}
           onChange={setSelectMode}
-          onStartRawMatch={() => {
+          onStartRawMatch={(relativePaths) => {
+            if (onStartLinkedRawMatch) {
+              onStartLinkedRawMatch(relativePaths);
+              return;
+            }
             setMatchFromConfirmedSelection(true);
             setMode("raw-match");
           }}
@@ -116,10 +125,11 @@ export function PhotoWorkspaceEmbeddedTool({
             selectedJpgNames={selectedJpgNames}
             bridgeJpgs={initialRemoteJpgs}
             sourceFolder={initialRemoteSelection}
+            linkedNasSource={linkedNasSource}
           />
         </div>
       ) : null}
-      {mode === "classification" ? <PhotoSortingWorkspace mode="embedded" clientId={clientId} workflowRunId={workflowRunId} initialRemoteSelection={initialRemoteSelection} onOpenPhotoSelect={() => { setSelectMode("manual"); setMode("select"); }} /> : null}
+      {mode === "classification" ? <PhotoSortingWorkspace mode="embedded" clientId={clientId} workflowRunId={workflowRunId} initialRemoteSelection={initialRemoteSelection} linkedNasSource={linkedNasSource} onOpenPhotoSelect={() => { setSelectMode("manual"); setMode("select"); }} /> : null}
       {mode === "retouch" ? <DesktopWindowProvider value={true}><PhotoRetouchingWorkspace /></DesktopWindowProvider> : null}
       {mode === "file-ops" ? <PhotoFileOpsWorkspace value={fileOpsMode} onChange={setFileOpsMode} /> : null}
     </WorkPanel>

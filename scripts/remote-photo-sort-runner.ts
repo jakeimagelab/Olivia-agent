@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
 import { loadEnvConfig } from "@next/env";
+import { readFileSync } from "node:fs";
 import {
   runRemoteJpgClassificationPipeline,
 } from "@/lib/photo-classifier/node/remoteJpgClassificationPipeline";
 import type { RemotePhotoSortRunnerOptions } from "@/lib/photo-classifier/node/types";
 import type { MedicalDepartment } from "@/lib/photo-classifier/types";
+import { normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
 
 loadEnvConfig(process.cwd());
 
@@ -87,7 +89,9 @@ function inputFromArguments(values: CliValues): RemotePhotoSortRunnerOptions & {
 
 async function main(): Promise<void> {
   const values = parseArguments(process.argv.slice(2));
-  const result = await runRemoteJpgClassificationPipeline(inputFromArguments(values), {
+  const bridgePhotoPaths = values["bridge-photo-paths-stdin"]
+    ? normalizeBridgeNasPhotoPaths(JSON.parse(readFileSync(0, "utf8"))) : undefined;
+  const result = await runRemoteJpgClassificationPipeline({ ...inputFromArguments(values), bridgePhotoPaths }, {
     onProgress: (progress) => {
       process.stderr.write(`${REMOTE_PHOTO_PROGRESS_PREFIX}${JSON.stringify(progress)}\n`);
     },

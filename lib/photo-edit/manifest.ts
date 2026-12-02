@@ -35,6 +35,7 @@ export type ColorMatchManifest = {
   updatedAt: string;
   sourcePath: string;
   sourceVirtualPath: string;
+  bridgeExactSelection?: boolean;
   outputPath: string;
   outputVirtualPath: string;
   targetMode: ColorMatchTargetMode;

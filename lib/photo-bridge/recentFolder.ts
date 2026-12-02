@@ -1,5 +1,6 @@
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeMarkTypes";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 
 export type BridgeFolderTrailItem = {
   name: string;
@@ -20,6 +21,7 @@ const LAST_FOLDER_KEY = "last-folder-trail";
 const RECENT_FOLDERS_KEY = "recent-folders";
 const SNAPSHOT_STORE = "folder-snapshots";
 const SCROLL_KEY = "folder-scroll-positions";
+const NAS_LINKS_KEY = "nas-folder-links";
 const SNAPSHOT_LIMIT = 30;
 
 export type BridgeRecentFolder = {
@@ -207,6 +209,42 @@ async function isSameFolder(left: FileSystemDirectoryHandle, right: FileSystemDi
   } catch {
     return false;
   }
+}
+
+export type BridgeNasFolderLink = {
+  directory: FileSystemDirectoryHandle;
+  selection: RemoteNasSelection;
+};
+
+export async function readBridgeNasFolderLinks(): Promise<BridgeNasFolderLink[]> {
+  const value = await transact<unknown>("readonly", (store) => store.get(NAS_LINKS_KEY));
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is BridgeNasFolderLink => entry?.directory?.kind === "directory"
+    && typeof entry.selection?.path === "string" && Boolean(entry.selection.path)
+    && typeof entry.selection.displayPath === "string" && typeof entry.selection.rootName === "string");
+}
+
+let nasFolderLinkWrites = Promise.resolve();
+
+export function rememberBridgeNasFolderLink(link: BridgeNasFolderLink): Promise<void> {
+  const queued = nasFolderLinkWrites.catch(() => undefined).then(async () => {
+    const previous = await readBridgeNasFolderLinks();
+    const matches = await Promise.all(previous.map((entry) => isSameFolder(entry.directory, link.directory)));
+    const links = [link, ...previous.filter((_, index) => !matches[index])].slice(0, SNAPSHOT_LIMIT);
+    await transact("readwrite", (store) => store.put(links, NAS_LINKS_KEY));
+  });
+  nasFolderLinkWrites = queued;
+  return queued;
+}
+
+export async function findBridgeNasFolderLink(directory: FileSystemDirectoryHandle, links: readonly BridgeNasFolderLink[]) {
+  let best: { selection: RemoteNasSelection; childNames: string[] } | undefined;
+  for (const link of links) {
+    if (await isSameFolder(link.directory, directory)) return { selection: link.selection, childNames: [] };
+    const childNames = await link.directory.resolve?.(directory).catch(() => null);
+    if (childNames?.length && (!best || childNames.length < best.childNames.length)) best = { selection: link.selection, childNames };
+  }
+  return best;
 }
 
 export async function readBridgeRecentFolders(): Promise<BridgeRecentFolder[]> {

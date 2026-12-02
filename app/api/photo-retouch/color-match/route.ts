@@ -101,6 +101,7 @@ export async function POST(request: NextRequest) {
       options: body.options ?? { brightness: body.brightness, skin_tone: body.skinTone ?? body.skin_tone },
       reference: body.reference ?? { mode: body.targetMode ?? body.target_mode, file: body.referenceFile ?? body.reference_file },
       selected_file_names: body.selectedFileNames ?? body.selected_file_names,
+      exact_selection: body.exactSelection ?? body.exact_selection,
     });
     const db = getSupabaseAdmin();
     const { data: active } = await db.from("remote_jobs").select(JOB_SELECT)
@@ -110,7 +111,12 @@ export async function POST(request: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (active) return Response.json({ ok: true, job: active, reused: true });
+    if (active) {
+      if (payload.exact_selection || active.payload?.exact_selection) {
+        return Response.json({ ok: false, error: "이 NAS 폴더에서 실행 중인 색 맞춤이 끝난 뒤 다시 시도해 주세요." }, { status: 409 });
+      }
+      return Response.json({ ok: true, job: active, reused: true });
+    }
     const { data, error } = await db.from("remote_jobs").insert({
       action: "PHOTO_COLOR_MATCH",
       payload,

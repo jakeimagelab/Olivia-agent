@@ -1,4 +1,5 @@
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
+import { normalizeBridgeNasLinkRequest, normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
 import { finiteNumber, type RemoteJobAction } from "./requestValidation";
 
 type RemoteJobPayload = Record<string, unknown>;
@@ -40,7 +41,11 @@ function normalizePhotoSourceFolder(
   const safeSourceFolder = normalizeRemoteNasRelativePath(sourceFolder);
   if (!safeSourceFolder) throw new Error("NAS Root가 아닌 촬영 폴더를 선택해주세요.");
   return action === "PHOTO_SORT"
-    ? { ...requested, source_folder: safeSourceFolder }
+    ? {
+      ...requested,
+      source_folder: safeSourceFolder,
+      ...(requested.bridge_photo_paths !== undefined ? { bridge_photo_paths: normalizeBridgeNasPhotoPaths(requested.bridge_photo_paths) } : {}),
+    }
     : { source_folder: safeSourceFolder };
 }
 
@@ -71,6 +76,9 @@ export function normalizePhotoBrowseRequestPayload(
 ): RemoteJobPayload | null {
   switch (action) {
     case "LIST_FOLDER":
+      if (requested.bridge_nas_link !== undefined) {
+        return { bridge_nas_link: normalizeBridgeNasLinkRequest(requested.bridge_nas_link) };
+      }
       return normalizeListFolder(requested);
     case "PHOTO_SORT":
     case "PHOTO_CHECK_WORK_FOLDER":

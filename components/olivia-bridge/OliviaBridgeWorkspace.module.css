@@ -914,7 +914,9 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .recentFolderControl, .pathIssues { position: relative; flex: 0 0 auto; }
 .bridge .recentFolderButton { width: auto; padding-inline: 9px; font-size: var(--ui2-f1, 10px); }
 .pathPopover { position: absolute; top: calc(100% + 6px); left: 0; z-index: 36; width: min(310px, 55vw); max-height: 58vh; overflow: auto; display: grid; gap: 4px; padding: 8px; border: 1px solid var(--ui2-line-strong, var(--bridge-line)); border-radius: 8px; color: var(--ui2-text, #fff); background: var(--ui2-card, var(--bridge-panel)); font-size: var(--ui2-f1, 11px); }
-.pathPopover button, .dropNotice button { color: inherit; border: 1px solid var(--ui2-line-strong, var(--bridge-line)); border-radius: 6px; padding: 5px 7px; background: transparent; cursor: pointer; }
+.pathPopover button, .dropNotice button, .nasLinkStatus button { color: inherit; border: 1px solid var(--ui2-line-strong, var(--bridge-line)); border-radius: 6px; padding: 5px 7px; background: transparent; cursor: pointer; }
+.nasLinkStatus { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--ui2-dim, inherit); font-size: var(--ui2-f1, 10px); white-space: nowrap; }
+.nasLinkStatus > span { overflow: hidden; text-overflow: ellipsis; }
 .recentFolderRow, .pathIssue { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .recentFolderRow > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border-color: transparent; text-align: left; }
 .recentFolderRow > button:first-child:hover:not(:disabled) { background: var(--ui2-green-soft, var(--bridge-panel-soft)); }

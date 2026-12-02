@@ -32,7 +32,7 @@ export default function PhotoSourcePicker({
   sourceScope?: "photo" | "person-select";
   /** 같은 다중 루트 선택기를 작업 문맥에 맞는 이름으로 표시한다. */
   rootLabel?: string;
-  purpose?: "raw-match" | "xmp-rating";
+  purpose?: "raw-match" | "xmp-rating" | "nas-link";
   initialPath?: string;
 }) {
   const isMacBook = targetWorker === "jake-macbookpro-01";
@@ -58,7 +58,7 @@ export default function PhotoSourcePicker({
   }, [storageKey]);
 
   const workerLabel = isMacBook ? "MacBook Pro" : "Mac Studio";
-  const title = purpose === "raw-match" ? "RAW 폴더 선택" : "작업 폴더 선택";
+  const title = purpose === "raw-match" ? "RAW 폴더 선택" : purpose === "nas-link" ? "같은 NAS 폴더 찾기" : "작업 폴더 선택";
   const picker = (
     <div
       className={`${styles.overlay} ${scopedPicker ? styles.scopedOverlay : ""}`}
