@@ -17,6 +17,11 @@ import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
 import { createRunnerInvocation } from "@/lib/remote-jobs/node/workerRunnerInvocation";
 import { consumePhotoRetouchHandoff, storePhotoRetouchHandoff } from "@/lib/photo-retouch/handoff";
 
+vi.mock("node:fs/promises", async (loadOriginal) => {
+  const filesystem = await loadOriginal<typeof import("node:fs/promises")>();
+  return { ...filesystem, readdir: vi.fn(filesystem.readdir) };
+});
+
 type Entry = string | { name: string; children: Entry[] };
 
 async function signature(entries: Entry[]) {
@@ -182,6 +187,7 @@ describe("Bridge NAS worker", () => {
     await mkdir(path.join(nas, "JPG전체"));
     vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([nas, backup]));
     vi.stubEnv("OLIVIA_BRIDGE_NAS_RECENT_PATHS", `root-1/${relativeJpgPath}`);
+    vi.mocked(readdir).mockClear();
 
     const found = await lookupBridgeNasFolder({
       mode: "find", trail: ["JPG전체"], signature: await signature([photoName]), recentPaths: [],
@@ -192,6 +198,7 @@ describe("Bridge NAS worker", () => {
     expect(resolveBridgeNasFindResult(found)).toBe("choose");
     expect(selection.path.normalize("NFC")).toBe(`root-1/${relativeJpgPath}`);
     expect(found.candidates[0].match).toBe("exact");
+    expect(vi.mocked(readdir).mock.calls.filter(([directory]) => String(directory).normalize("NFC") === jpgFolder)).toHaveLength(1);
     const rawFolder = linkedNasRawSearchFolder(selection);
     expect((await resolvePhotoWorkPath(rawFolder.path)).canonicalPath.normalize("NFC")).toBe(path.join(backup, relativeProjectPath));
     const colorFolder = await resolveColorMatchFolder(selection.path, true);
