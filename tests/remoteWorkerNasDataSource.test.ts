@@ -219,6 +219,48 @@ describe("Remote Worker NAS data source", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("cancels a queued Bridge lookup when a folder switch happens during job creation", async () => {
+    const controller = new AbortController();
+    const id = "018e2f30-92af-78b1-8f21-67f4404f5027";
+    let finishCreation!: (response: Response) => void;
+    const creation = new Promise<Response>((resolve) => { finishCreation = resolve; });
+    const fetcher = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(creation)
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    const source = createRemoteWorkerNasDataSource({ fetcher });
+    const found = source.lookupBridgeFolder({ mode: "map", basePath: "root-0/촬영", childNames: [], photoPaths: [] }, controller.signal);
+
+    controller.abort();
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+    finishCreation(jsonResponse({ job: { id, action: "LIST_FOLDER", status: "QUEUED" } }));
+
+    await expect(found).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenLastCalledWith(`/api/remote-jobs?id=${id}`, { method: "DELETE", keepalive: true });
+  });
+
+  it("waits for a live Bridge worker through a queue delay longer than the ordinary folder timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const queued = { id: "job-1", action: "LIST_FOLDER", status: "QUEUED" };
+      const result = { mode: "find", candidates: [], complete: true };
+      const fetcher = vi.fn<typeof fetch>(async () => jsonResponse({
+        job: Date.now() - start < 26_000 ? queued : { ...queued, status: "COMPLETED", result },
+      }));
+      const source = createRemoteWorkerNasDataSource({ fetcher, pollIntervalMs: 1_000 });
+      const found = source.lookupBridgeFolder({
+        mode: "find", trail: ["JPG전체"], recentPaths: [],
+        signature: { folders: [], jpgCount: 1, rawCount: 0, sample: ["IMG.JPG"], complete: true },
+      });
+
+      await vi.advanceTimersByTimeAsync(26_000);
+      await expect(found).resolves.toMatchObject(result);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the explicit root contract for the Workstation top level", async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({

@@ -26,6 +26,7 @@ import {
 
 export const REMOTE_WORKER_NAS_POLL_INTERVAL_MS = 800;
 export const REMOTE_WORKER_NAS_TIMEOUT_MS = 15_000;
+const BRIDGE_NAS_LOOKUP_TIMEOUT_MS = 45_000;
 export const PERSON_SELECT_FOLDER_TIMEOUT_MS = 45_000;
 export const REMOTE_WORKER_NAS_CACHE_TTL_MS = 30_000;
 
@@ -282,11 +283,17 @@ export function createRemoteWorkerNasDataSource(
     payload: JsonRecord,
     externalSignal: AbortSignal | undefined,
     mapResult: (result: unknown) => T,
+    bridgeLookup = false,
   ): Promise<T> => {
       throwIfAborted(externalSignal);
-      const deadline = createDeadlineSignal(timeoutMs, externalSignal);
+      const waitMs = bridgeLookup ? options.timeoutMs ?? BRIDGE_NAS_LOOKUP_TIMEOUT_MS : timeoutMs;
+      const deadline = createDeadlineSignal(waitMs, externalSignal);
       const signal = deadline.signal;
+      // Keep the POST alive long enough to receive the job ID so a folder switch
+      // can cancel the queued lookup even if it happens during creation.
+      const createSignal = bridgeLookup ? AbortSignal.timeout(Math.min(waitMs, 10_000)) : signal;
       let stage: RemoteNasFailureStage = "folder_lookup_job_creation";
+      let activeJob: RemoteJob | undefined;
 
       try {
         const createResponse = await fetcher("/api/remote-jobs", {
@@ -297,7 +304,7 @@ export function createRemoteWorkerNasDataSource(
             payload,
             ...(targetWorker ? { target_worker: targetWorker } : {}),
           }),
-          signal,
+          signal: createSignal,
         });
         const createBody = await readJsonResponse(createResponse);
         if (!createResponse.ok) {
@@ -311,6 +318,7 @@ export function createRemoteWorkerNasDataSource(
         let createdJob: RemoteJob;
         try {
           createdJob = parseJob(createBody);
+          activeJob = createdJob;
         } catch (error) {
           throw new RemoteNasDataSourceError(
             error instanceof Error ? error.message : "폴더 조회 작업 정보를 읽지 못했습니다.",
@@ -351,6 +359,7 @@ export function createRemoteWorkerNasDataSource(
           let job: RemoteJob;
           try {
             job = parseJob(pollBody);
+            activeJob = job;
           } catch (error) {
             throw new RemoteNasDataSourceError(
               error instanceof Error ? error.message : "Mac Studio 작업 상태를 읽지 못했습니다.",
@@ -391,8 +400,15 @@ export function createRemoteWorkerNasDataSource(
           await waitForPolling(Math.max(0, pollIntervalMs), signal);
         }
       } catch (error) {
+        if (bridgeLookup && signal.aborted && activeJob?.status === "QUEUED") {
+          void fetcher(`/api/remote-jobs?id=${encodeURIComponent(activeJob.id)}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+        }
         if (externalSignal?.aborted) throw createAbortError();
         if (deadline.timedOut()) {
+          if (bridgeLookup) {
+            throw new RemoteNasDataSourceError("Mac Studio의 NAS 조회가 지연됐습니다. 다시 시도해 주세요.",
+              { macStudio: "unknown", nas: "unknown", source: "worker" }, stage);
+          }
           const label = stage === "folder_lookup_job_creation" ? "폴더 조회 잡 생성" : "워커 응답 대기";
           throw new RemoteNasDataSourceError(
             `${label} 시간이 초과되었습니다. Mac Studio 연결 상태를 확인해주세요.`,
@@ -464,7 +480,7 @@ export function createRemoteWorkerNasDataSource(
         };
       }
       throw new Error("Mac Studio에서 NAS 연결 결과를 받지 못했습니다. 워커 버전을 확인해 주세요.");
-    });
+    }, true);
   }
 
   return {

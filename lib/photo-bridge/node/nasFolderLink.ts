@@ -1,5 +1,5 @@
 import type { Dirent } from "node:fs";
-import { opendir, readdir, realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { getPersonSelectRoots, resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { REMOTE_NAS_ROOT_NAME, type RemoteNasSelection } from "@/lib/remote-nas/types";
@@ -15,16 +15,11 @@ const MULTI_ROOT_NAME = "PERSON_SELECT_ROOTS";
 const RECENT_SEARCH_FOLDERS = 40;
 const RECENT_SEARCH_DEPTH = 2;
 const CANDIDATE_LIMIT = 20;
+const DIRECTORY_CONCURRENCY = 8;
+const SIGNATURE_CONCURRENCY = 4;
 
 type SearchRoot = { canonical: string; prefix: string; label: string };
 type SearchFolder = { root: SearchRoot; absolutePath: string; names: string[]; depth: number };
-
-async function* listSignatureEntries(directory: string) {
-  const entries = await opendir(directory);
-  for await (const entry of entries) {
-    yield { name: entry.name, directory: entry.isDirectory() ? path.join(directory, entry.name) : undefined, file: entry.isFile() };
-  }
-}
 
 async function getSearchRoots(): Promise<SearchRoot[]> {
   const sourceRoot = process.env.SOURCE_ROOT?.trim() || process.env.OLIVIA_PHOTO_SOURCE_ROOT?.trim();
@@ -68,66 +63,136 @@ async function recentSearchFolders(roots: SearchRoot[], recentPaths: string[]): 
 }
 
 async function findFolders(request: BridgeNasFindRequest): Promise<BridgeNasFindResult> {
-  const candidates: BridgeNasCandidate[] = [];
+  const candidates = new Map<string, BridgeNasCandidate>();
+  const verified = new Set<string>();
+  const nearbyFolders = new Set<string>();
+  const discoveryReads = new Map<string, Promise<string[]>>();
   const deadline = Date.now() + BRIDGE_NAS_SEARCH_MS;
-  let complete = true;
   let stopped = false;
-  let nearbyPath: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const canContinue = () => !stopped && Date.now() < deadline;
-  const searched = new Set<string>();
-  const listed = new Map<string, string[]>();
+  const directFolders = (entries: Dirent[]) => entries.filter((entry) => entry.isDirectory() && isBridgeNasVisibleName(entry.name));
 
-  const search = async (queue: SearchFolder[], maxDepth: number, maxFolders: number, general: boolean) => {
+  function canMatchBelow(remoteTrail: string[], remainingDepth: number): boolean {
+    if (remainingDepth >= request.trail.length) return true;
+    for (let distance = 1; distance <= remainingDepth; distance += 1) {
+      if (bridgeNasTrailMatches(request.trail.slice(0, -distance), remoteTrail)) return true;
+    }
+    return false;
+  }
+
+  const search = async (seeds: SearchFolder[], maxDepth: number, maxFolders: number): Promise<boolean> => {
+    const queue = [...seeds];
     const expanded = new Map<string, number>();
-    for (const folder of queue) {
-      if (!canContinue() || candidates.length >= CANDIDATE_LIMIT) { complete = false; return; }
+    let complete = true;
+
+    const visit = async (folder: SearchFolder): Promise<SearchFolder[]> => {
       const remoteTrail = [folder.root.label, ...folder.names];
-      if (!nearbyPath && folder.root.prefix && bridgeNasTrailMatches(request.trail.slice(0, -1), remoteTrail)) nearbyPath = selectionFor(folder).path;
-      if (selectionFor(folder).path && !searched.has(folder.absolutePath) && bridgeNasTrailMatches(request.trail, remoteTrail)) {
-        searched.add(folder.absolutePath);
-        const candidate: BridgeNasCandidate = { selection: selectionFor(folder), match: "unverified" };
-        candidates.push(candidate);
-        if (request.signature.complete) {
-          const signature = await readBridgeNasFolderSignature(folder.absolutePath, listSignatureEntries, canContinue);
-          if (!canContinue()) { complete = false; return; }
-          candidate.match = compareBridgeNasSignatures(request.signature, signature);
-        }
+      if (folder.root.prefix && bridgeNasTrailMatches(request.trail.slice(0, -1), remoteTrail)) {
+        nearbyFolders.add(selectionFor(folder).path);
       }
-      if (folder.depth >= maxDepth || (expanded.get(folder.absolutePath) ?? Infinity) <= folder.depth) continue;
-      expanded.set(folder.absolutePath, folder.depth);
+      if (!candidates.has(folder.absolutePath) && bridgeNasTrailMatches(request.trail, remoteTrail)) {
+        const selection = selectionFor(folder);
+        if (selection.path) candidates.set(folder.absolutePath, { selection, match: "unverified" });
+      }
+
+      const remainingDepth = maxDepth - folder.depth;
+      if (remainingDepth <= (expanded.get(folder.absolutePath) ?? 0) || !canMatchBelow(remoteTrail, remainingDepth)) return [];
+      expanded.set(folder.absolutePath, remainingDepth);
+      let listing = discoveryReads.get(folder.absolutePath);
+      if (!listing) {
+        if (discoveryReads.size >= maxFolders) {
+          complete = false;
+          return [];
+        }
+        listing = readdir(folder.absolutePath, { withFileTypes: true }).then((entries) => directFolders(entries).map((entry) => entry.name));
+        discoveryReads.set(folder.absolutePath, listing);
+      }
       try {
-        let children = listed.get(folder.absolutePath);
-        if (!children) {
-          if (listed.size >= maxFolders) { if (general) complete = false; return; }
-          const entries = await readdir(folder.absolutePath, { withFileTypes: true });
-          if (!canContinue()) { complete = false; return; }
-          children = entries.filter((entry) => entry.isDirectory() && isBridgeNasVisibleName(entry.name)).map((entry) => entry.name);
-          listed.set(folder.absolutePath, children);
-        }
-        for (const name of children) {
-          if (folder.depth + 1 === maxDepth && name.normalize("NFC") !== request.trail.at(-1)?.normalize("NFC")) continue;
-          queue.push({ root: folder.root, absolutePath: path.join(folder.absolutePath, name), names: [...folder.names, name], depth: folder.depth + 1 });
-        }
+        const names = await listing;
+        if (!canContinue()) return [];
+        return names.map((name) => ({
+          root: folder.root, absolutePath: path.join(folder.absolutePath, name), names: [...folder.names, name], depth: folder.depth + 1,
+        }));
       } catch {
         complete = false;
+        return [];
       }
+    };
+
+    let offset = 0;
+    while (offset < queue.length && canContinue()) {
+      const batch = queue.slice(offset, offset + DIRECTORY_CONCURRENCY);
+      offset += batch.length;
+      const children = await Promise.all(batch.map(visit));
+      queue.push(...children.flat());
     }
+    return complete && canContinue();
+  };
+
+  const verifyCandidates = async () => {
+    if (!request.signature.complete) return;
+    const expectedFolders = request.signature.folders.filter((name) => !name.includes("/")).map((name) => name.normalize("NFC")).sort();
+    const pending = [...candidates.entries()].filter(([directory]) => !verified.has(directory));
+    const verify = async ([directory, candidate]: [string, BridgeNasCandidate]) => {
+      verified.add(directory);
+      try {
+        // Common leaf names such as JPG전체 occur in many projects. Check the folder
+        // names first so a different project never consumes a full photo scan.
+        const entries = await readdir(directory, { withFileTypes: true });
+        const folders = directFolders(entries).map(({ name }) => name.normalize("NFC")).sort();
+        if (folders.length !== expectedFolders.length || folders.some((name, index) => name !== expectedFolders[index])) {
+          candidate.match = "different";
+          return;
+        }
+        const signature = await readBridgeNasFolderSignature(directory, async function* (folder) {
+          const children = folder === directory ? entries : await readdir(folder, { withFileTypes: true });
+          for (const entry of children) {
+            yield { name: entry.name, directory: entry.isDirectory() ? path.join(folder, entry.name) : undefined, file: entry.isFile() };
+          }
+        }, canContinue);
+        candidate.match = compareBridgeNasSignatures(request.signature, signature);
+      } catch {
+        // Unreadable candidates stay unverified and cannot be linked automatically.
+      }
+    };
+    for (let offset = 0; offset < pending.length && canContinue(); offset += SIGNATURE_CONCURRENCY) {
+      await Promise.all(pending.slice(offset, offset + SIGNATURE_CONCURRENCY).map(verify));
+    }
+  };
+
+  const result = (complete: boolean): BridgeNasFindResult => {
+    const priority = { exact: 0, unverified: 1, different: 2 };
+    const ordered = [...candidates.values()].sort((left, right) => priority[left.match] - priority[right.match]);
+    return {
+      mode: "find", candidates: ordered.slice(0, CANDIDATE_LIMIT),
+      complete: complete && ordered.length <= CANDIDATE_LIMIT,
+      nearbyPath: nearbyFolders.size === 1 ? nearbyFolders.values().next().value : undefined,
+    };
   };
 
   const work = async (): Promise<BridgeNasFindResult> => {
     const roots = await getSearchRoots();
     const recent = await recentSearchFolders(roots, request.recentPaths);
-    await search(recent, RECENT_SEARCH_DEPTH, RECENT_SEARCH_FOLDERS, false);
-    await search(roots.filter((root) => root.prefix).map((root) => ({ root, absolutePath: root.canonical, names: [], depth: 0 })), BRIDGE_NAS_SEARCH_DEPTH, BRIDGE_NAS_SEARCH_FOLDERS, true);
-    return { mode: "find", candidates, complete: complete && canContinue(), nearbyPath };
+    const recentComplete = await search(recent, RECENT_SEARCH_DEPTH, RECENT_SEARCH_FOLDERS);
+    const rootFolders = roots.filter((root) => root.prefix).map((root) => ({ root, absolutePath: root.canonical, names: [], depth: 0 }));
+    // Check the roots and the immediate project containers first using the known
+    // path suffix. Expand farther only when that search hasn't found a verified match.
+    const initialDepth = Math.min(BRIDGE_NAS_SEARCH_DEPTH, request.trail.length + 1);
+    let rootSearchComplete = await search(rootFolders, initialDepth, BRIDGE_NAS_SEARCH_FOLDERS);
+    await verifyCandidates();
+    if (rootSearchComplete && canContinue() && ![...candidates.values()].some((candidate) => candidate.match === "exact")) {
+      rootSearchComplete = await search(rootFolders, BRIDGE_NAS_SEARCH_DEPTH, BRIDGE_NAS_SEARCH_FOLDERS);
+      await verifyCandidates();
+    }
+    return result(recentComplete && rootSearchComplete && canContinue());
   };
 
   try {
     const timeout = new Promise<BridgeNasFindResult>((resolve) => {
       timer = setTimeout(() => {
         stopped = true;
-        resolve({ mode: "find", candidates: [...candidates], complete: false, nearbyPath });
+        resolve(result(false));
       }, BRIDGE_NAS_SEARCH_MS);
     });
     return await Promise.race([work(), timeout]);

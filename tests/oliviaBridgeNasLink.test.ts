@@ -117,6 +117,39 @@ describe("Bridge NAS worker", () => {
     expect(resolveBridgeNasFindResult(found)).toBe("choose");
   });
 
+  it("finds the matching JPG전체 before scanning unrelated projects or archives", async () => {
+    const { nas, project } = await createFixture();
+    const jpgRoot = path.join(project, "JPG전체");
+    const scene = path.join(jpgRoot, sceneName.normalize("NFD"));
+    await mkdir(scene, { recursive: true });
+    await writeFile(path.join(scene, photoName), "test jpg");
+    await mkdir(path.join(nas, "1001_다른 촬영", "JPG전체", "다른 장면"), { recursive: true });
+    await Promise.all(Array.from({ length: 170 }, (_, index) => mkdir(path.join(nas, "archive", String(index), "unrelated", "empty"), { recursive: true })));
+
+    const found = await lookupBridgeNasFolder({
+      mode: "find", trail: ["JPG전체"], signature: await signature([{ name: sceneName, children: [photoName] }]), recentPaths: [],
+    });
+    expect(found).toMatchObject({ mode: "find", complete: true, candidates: [{ match: "exact" }, { match: "different" }] });
+    if (found.mode !== "find") throw new Error("Expected NAS search result");
+    expect(found.candidates[0].selection.path.normalize("NFC")).toBe(`root-0/${projectName}/JPG전체`);
+    expect(resolveBridgeNasFindResult(found)).toBe("choose");
+  });
+
+  it("follows the known scene path suffix without expanding unrelated branches", async () => {
+    const { nas, project } = await createFixture();
+    const scene = path.join(project, "JPG전체", sceneName.normalize("NFD"));
+    await mkdir(scene, { recursive: true });
+    await writeFile(path.join(scene, photoName), "test jpg");
+    await Promise.all(Array.from({ length: 170 }, (_, index) => mkdir(path.join(nas, "archive", String(index), "unrelated", sceneName), { recursive: true })));
+
+    const found = await lookupBridgeNasFolder({
+      mode: "find", trail: ["JPG전체", sceneName], signature: await signature([photoName]), recentPaths: [],
+    });
+    expect(found).toMatchObject({ mode: "find", complete: true, candidates: [{ match: "exact" }] });
+    if (found.mode !== "find") throw new Error("Expected NAS search result");
+    expect(resolveBridgeNasFindResult(found)).toBe("linked");
+  });
+
   it("maps actual NAS spelling and never substitutes another relative path with the same basename", async () => {
     const { project } = await createFixture();
     const request = { mode: "map", basePath: `root-0/${path.basename(project)}`, childNames: [sceneName], photoPaths: [photoName, `다른장면/${photoName}`] };
