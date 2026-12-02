@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import type { BridgeFolderCatalog } from "@/components/olivia-bridge/useOliviaBridgeFolderCatalog";
 import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
@@ -9,6 +9,7 @@ import styles from "./OliviaBridgeWorkspace.module.css";
 
 export type FolderTreeProps = {
   activePath: string;
+  selectedPath?: string;
   catalog: BridgeFolderCatalog;
   expanded: Readonly<Record<string, boolean>>;
   folderImageCounts: Record<string, Record<string, number>>;
@@ -55,11 +56,13 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
   imageCount?: number;
 }) {
   const current = tree.activePath === folder.path;
+  const selected = tree.selectedPath === folder.path;
   const open = tree.expanded[folder.path] ?? (current || tree.activePath.startsWith(`${folder.path}/`));
   const rowRef = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
 
   useLayoutEffect(() => {
-    if (!current) return;
+    if (!current && !selected) return;
     const row = rowRef.current;
     const scroll = row?.closest<HTMLElement>(`.${styles.folderPanelScroll}`);
     if (!row || !scroll || !scroll.clientHeight) return;
@@ -67,7 +70,7 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
     const bounds = scroll.getBoundingClientRect();
     if (rowBounds.top < bounds.top) scroll.scrollTop -= bounds.top - rowBounds.top;
     else if (rowBounds.bottom > bounds.bottom) scroll.scrollTop += rowBounds.bottom - bounds.bottom;
-  }, [current]);
+  }, [current, selected]);
 
   return <li>
     <div ref={rowRef} className={styles.folderTreeRow} style={{ paddingInlineStart: Math.min(depth, 6) * 12 }}>
@@ -84,6 +87,8 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
         type="button"
         className={styles.folderTreeFolder}
         aria-current={current ? "location" : undefined}
+        data-selected={selected || undefined}
+        aria-describedby={selected ? descriptionId : undefined}
         title={bridgeFolderDisplayPath(folder)}
         onClick={() => { tree.onFolderExpanded(folder.path, true); tree.onOpenFolder(folder); }}
       >
@@ -91,6 +96,7 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
         <span>{folder.name}</span>
         {imageCount !== undefined ? <b>{imageCount.toLocaleString("ko-KR")}</b> : null}
       </button>
+      {selected ? <span id={descriptionId} hidden>이전에 연 폴더</span> : null}
     </div>
     {open ? <FolderChildren {...tree} parent={folder} depth={depth + 1} /> : null}
   </li>;

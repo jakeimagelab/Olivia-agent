@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 
-import { bridgeFolderBreadcrumbs, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { bridgeFolderBreadcrumbs, bridgeFolderKey, bridgeRemoteParentFolder, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeFolderCatalog } from "@/components/olivia-bridge/useOliviaBridgeFolderCatalog";
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
@@ -12,7 +12,8 @@ type LoadDirectory = (
   trail: BridgeFolderTrailItem[],
 ) => Promise<void>;
 
-type FolderHistory = { rootKey: string; entries: BridgeFolderTreeEntry[]; index: number };
+type FolderHistory = { rootKey: string; entries: BridgeFolderTreeEntry[]; index: number; previousRootPath?: string };
+type RemoteRootMove = { rootKey: string; selection: RemoteNasSelection; entries: BridgeFolderTreeEntry[]; generation: number };
 const EMPTY_EXPANSION: Readonly<Record<string, boolean>> = {};
 const EMPTY_FOLDERS: readonly BridgeFolderTreeEntry[] = [];
 
@@ -25,6 +26,8 @@ export function useOliviaBridgeFolderNavigation({
   onLocalRootUp,
   loadDirectory,
   loadRemoteDirectory,
+  openRemoteRoot,
+  getFolderLoadGeneration,
   restoreLastFolder,
 }: {
   root: BridgeFolderTreeEntry | null;
@@ -35,23 +38,34 @@ export function useOliviaBridgeFolderNavigation({
   onLocalRootUp: () => void;
   loadDirectory: LoadDirectory;
   loadRemoteDirectory: (selection: RemoteNasSelection) => Promise<void>;
+  openRemoteRoot: (selection: RemoteNasSelection, onActivate: () => void) => Promise<void>;
+  getFolderLoadGeneration: () => number;
   restoreLastFolder: () => Promise<void>;
 }) {
   const [history, setHistory] = useState<FolderHistory>();
   const [expansion, setExpansion] = useState<{ rootKey: string; paths: Record<string, boolean> }>();
+  const [rootMove, setRootMove] = useState<RemoteRootMove>();
   const rootKey = root ? bridgeFolderKey(root) : "";
+  // Repeated Up follows the pending destination while the current tree and photos stay visible.
+  const pendingRootMove = awaitingFolderScan && rootMove?.rootKey === rootKey
+    && rootMove.generation === getFolderLoadGeneration() ? rootMove : undefined;
   const expanded = expansion?.rootKey === rootKey ? expansion.paths : EMPTY_EXPANSION;
   const activeHistory = history?.rootKey === rootKey ? history : undefined;
   const historyFolder = activeHistory?.entries[activeHistory.index];
-  const activeEntry = (awaitingFolderScan ? historyFolder : undefined) ?? activeFolder;
+  const activeEntry = (awaitingFolderScan && !pendingRootMove ? historyFolder : undefined) ?? activeFolder;
   const activeIndex = historyFolder?.path === activeEntry?.path
     ? activeHistory?.index ?? -1
     : activeHistory?.entries.findLastIndex((entry) => entry.path === activeEntry?.path) ?? -1;
+  const visited = useMemo(() => activeIndex >= 0 && activeHistory
+    ? activeHistory.entries.slice(0, activeIndex + 1)
+    : activeEntry ? [activeEntry] : [], [activeEntry, activeHistory, activeIndex]);
   const crumbs = useMemo(() => bridgeFolderBreadcrumbs(root, activeEntry), [root, activeEntry]);
   const { listings, loadChildren } = catalog;
   const currentListing = activeFolder ? listings[bridgeFolderKey(activeFolder)] : undefined;
   const children = currentListing?.folders ?? EMPTY_FOLDERS;
-  const parent = crumbs.at(-2);
+  const parent = pendingRootMove ? undefined : crumbs.at(-2);
+  const remoteRoot = root?.kind === "remote" ? pendingRootMove?.selection ?? root.selection : null;
+  const remoteParent = useMemo(() => remoteRoot ? bridgeRemoteParentFolder(remoteRoot) : null, [remoteRoot]);
 
   useEffect(() => {
     if (activeFolder) loadChildren(activeFolder);
@@ -88,13 +102,10 @@ export function useOliviaBridgeFolderNavigation({
       expandTrail(entry);
       return;
     }
-    const entries = activeIndex >= 0 && activeHistory
-      ? activeHistory.entries.slice(0, activeIndex + 1)
-      : activeEntry ? [activeEntry] : [];
-    if (entries.at(-1)?.path !== entry.path) entries.push(entry);
-    setHistory({ rootKey, entries, index: entries.length - 1 });
+    const entries = visited.at(-1)?.path === entry.path ? visited : [...visited, entry];
+    setHistory({ rootKey, entries, index: entries.length - 1, previousRootPath: activeHistory?.previousRootPath });
     load(entry);
-  }, [activeEntry, activeHistory, activeIndex, expandTrail, folderError, load, rootKey]);
+  }, [activeEntry, activeHistory, expandTrail, folderError, load, rootKey, visited]);
 
   const openBreadcrumb = useCallback((index: number) => {
     const crumb = crumbs[index];
@@ -102,9 +113,26 @@ export function useOliviaBridgeFolderNavigation({
   }, [crumbs, openTreeFolder]);
 
   const openParent = useCallback(() => {
-    if (parent) openTreeFolder(parent);
-    else if (root?.kind === "local") onLocalRootUp();
-  }, [onLocalRootUp, openTreeFolder, parent, root?.kind]);
+    if (parent) {
+      openTreeFolder(parent);
+    } else if (root?.kind === "local") {
+      onLocalRootUp();
+    } else if (remoteRoot && remoteParent) {
+      const entries = [...(pendingRootMove?.entries ?? visited), remoteParent];
+      const nextRootKey = bridgeFolderKey(remoteParent);
+      const previousRoots = bridgeFolderBreadcrumbs(remoteParent, root);
+      loadChildren(remoteParent);
+      void openRemoteRoot(remoteParent.selection, () => {
+        setHistory({ rootKey: nextRootKey, entries, index: entries.length - 1, previousRootPath: remoteRoot.path });
+        setExpansion((previous) => {
+          const paths = { ...(previous?.rootKey === rootKey ? previous.paths : {}) };
+          for (const crumb of previousRoots) paths[crumb.path] = true;
+          return { rootKey: nextRootKey, paths };
+        });
+      });
+      setRootMove({ rootKey, selection: remoteParent.selection, entries, generation: getFolderLoadGeneration() });
+    }
+  }, [getFolderLoadGeneration, loadChildren, onLocalRootUp, openRemoteRoot, openTreeFolder, parent, pendingRootMove, remoteParent, remoteRoot, root, rootKey, visited]);
 
   const moveHistory = useCallback((step: -1 | 1) => {
     if (!activeHistory || activeIndex < 0) return;
@@ -140,6 +168,7 @@ export function useOliviaBridgeFolderNavigation({
 
   return {
     activePath: activeEntry?.path ?? "",
+    selectedPath: activeEntry?.path === root?.path ? activeHistory?.previousRootPath : undefined,
     crumbs,
     children,
     childrenPending: Boolean(activeFolder && !currentListing),
@@ -147,7 +176,7 @@ export function useOliviaBridgeFolderNavigation({
     setFolderExpanded,
     canGoBack: activeIndex > 0,
     canGoForward: activeIndex >= 0 && activeIndex + 1 < (activeHistory?.entries.length ?? 0),
-    canGoUp: Boolean(parent),
+    canGoUp: Boolean(parent || remoteParent),
     isLocalRoot: root?.kind === "local" && !parent,
     openParent,
     moveHistory,

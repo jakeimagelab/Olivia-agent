@@ -158,9 +158,10 @@ export function useOliviaBridgeFolderActions({
   }, [rootRef]);
   const selectNasFolder = useCallback((selection: RemoteNasSelection) => {
     setNasPickerOpen(false);
+    rootRef.current?.focus({ preventScroll: true });
     setExecutionMode("REMOTE_WORKER");
     void loadRemoteDirectory(selection);
-  }, [loadRemoteDirectory, setExecutionMode]);
+  }, [loadRemoteDirectory, rootRef, setExecutionMode]);
 
   const closeFolderDialogs = useCallback(() => {
     setFolderSourceOpen(false);

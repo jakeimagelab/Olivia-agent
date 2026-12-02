@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { bridgeFolderBreadcrumbs, bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { bridgeFolderBreadcrumbs, bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, bridgeRemoteParentFolder, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import { bridgeGridNavigationTarget, type BridgeGridItem } from "@/lib/photo-bridge/gridNavigation";
 import {
   bridgeRawMatchDefaultFolder,
@@ -99,6 +99,33 @@ describe("Olivia Bridge remembered folders", () => {
 });
 
 describe("Olivia Bridge folder tree", () => {
+  it("ascends remote roots one level at a time and stops at the selected storage root", () => {
+    const eventPath = `root-2/${"행사".normalize("NFD")}`;
+    const scene = bridgeRemoteFolderEntry({
+      path: `${eventPath}/${"JPG전체/1. 리허설".normalize("NFD")}`,
+      rootName: "PERSON_SELECT_ROOTS",
+      displayPath: "Seagate/행사/JPG전체/1. 리허설",
+    });
+    const jpg = bridgeRemoteParentFolder(scene.selection)!;
+    const event = bridgeRemoteParentFolder(jpg.selection)!;
+    const storage = bridgeRemoteParentFolder(event.selection)!;
+
+    expect(jpg.selection).toEqual({ rootName: "PERSON_SELECT_ROOTS", path: `${eventPath}/${"JPG전체".normalize("NFD")}`, displayPath: "Seagate/행사/JPG전체" });
+    expect(event.selection).toMatchObject({ path: eventPath, displayPath: "Seagate/행사" });
+    expect(storage.selection).toMatchObject({ path: "root-2", displayPath: "Seagate" });
+    expect(bridgeRemoteParentFolder(storage.selection)).toBeNull();
+    expect(bridgeFolderBreadcrumbs(storage, scene).map(({ name }) => name)).toEqual(["Seagate", "행사", "JPG전체", "1. 리허설"]);
+  });
+
+  it("keeps the normal NAS root name and stops before an empty worker path", () => {
+    const selection = { rootName: "Workstation(M.2SSD)", path: "촬영/2026", displayPath: "촬영/2026" };
+    const parent = bridgeRemoteParentFolder(selection)!;
+
+    expect(parent.selection).toEqual({ ...selection, path: "촬영", displayPath: "촬영" });
+    expect(bridgeRemoteParentFolder(parent.selection)).toBeNull();
+    expect(bridgeRemoteParentFolder({ ...selection, path: "", displayPath: "" })).toBeNull();
+  });
+
   it("builds parent navigation only within the selected NAS root without altering raw path segments", () => {
     const root = bridgeRemoteFolderEntry({ path: "root-1/행사".normalize("NFD"), rootName: "Workstation(M.2SSD)", displayPath: "root-1/행사" });
     const relative = "JPG전체/2. 본공연".normalize("NFD");

@@ -549,8 +549,11 @@ export default function OliviaBridgeWorkspace({
     setJpgColorLabelsByName,
     rememberPublishedRatings,
   }, setLocalView);
-  const openRemoteRoot = useCallback((selection: RemoteNasSelection) => {
-    return loadRemoteDirectory(selection, () => setRemoteRoot(selection));
+  const openRemoteRoot = useCallback((selection: RemoteNasSelection, onActivate?: () => void) => {
+    return loadRemoteDirectory(selection, () => {
+      setRemoteRoot(selection);
+      onActivate?.();
+    });
   }, [loadRemoteDirectory]);
 
   const {
@@ -625,6 +628,8 @@ export default function OliviaBridgeWorkspace({
     onLocalRootUp: showParentHelp,
     loadDirectory,
     loadRemoteDirectory,
+    openRemoteRoot,
+    getFolderLoadGeneration,
     restoreLastFolder,
   });
   const { openTreeFolder, restoreBrowserFolder, handleFolderShortcut } = folderNavigation;
@@ -912,6 +917,7 @@ export default function OliviaBridgeWorkspace({
           root={folderTreeRoot}
           tree={{
             activePath: folderNavigation.activePath,
+            selectedPath: folderNavigation.selectedPath,
             catalog: folderCatalog,
             expanded: folderNavigation.expanded,
             folderImageCounts,

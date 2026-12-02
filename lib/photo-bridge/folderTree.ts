@@ -1,6 +1,6 @@
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
 import { isHiddenSystemFile } from "@/lib/photo/extensions";
-import { toRemoteNasDisplayPath } from "@/lib/remote-nas/path";
+import { parentRemoteNasPath, toRemoteNasDisplayPath } from "@/lib/remote-nas/path";
 import { createPersonSelectRemoteDataSource, remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 import type { RemoteNasDataSource, RemoteNasSelection } from "@/lib/remote-nas/types";
 
@@ -22,13 +22,23 @@ export function bridgeLocalFolderPath(trail: readonly BridgeFolderTrailItem[]) {
   return trail.map(({ name }) => name).join("/");
 }
 
-export function bridgeRemoteFolderEntry(selection: RemoteNasSelection): BridgeFolderTreeEntry {
+export function bridgeRemoteFolderEntry(selection: RemoteNasSelection): Extract<BridgeFolderTreeEntry, { kind: "remote" }> {
   return {
     kind: "remote",
     path: selection.path,
     name: (selection.displayPath || toRemoteNasDisplayPath(selection.path)).split("/").at(-1) || selection.rootName,
     selection: usesPersonSelectRoots(selection) ? { ...selection, rootName: "PERSON_SELECT_ROOTS" } : selection,
   };
+}
+
+export function bridgeRemoteParentFolder(selection: RemoteNasSelection) {
+  const path = parentRemoteNasPath(selection.path);
+  if (!path) return null;
+  return bridgeRemoteFolderEntry({
+    ...selection,
+    path,
+    displayPath: selection.displayPath.split("/").slice(0, -1).join("/") || toRemoteNasDisplayPath(path),
+  });
 }
 
 export function bridgeFolderKey(entry: BridgeFolderTreeEntry): string {
