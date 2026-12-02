@@ -18,7 +18,7 @@ import { usePersonSelectProjectActions } from "@/components/person-select/admin/
 import { usePersonSelectRawMatchController } from "@/components/person-select/admin/hooks/usePersonSelectRawMatchController";
 import { usePersonSelectReviewerActions } from "@/components/person-select/admin/hooks/usePersonSelectReviewerActions";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
-import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
+import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { buildPersonSelectAdminPresentation } from "@/lib/person-select/adminPresentation";
 import { consumePhotoRetouchReturn } from "@/lib/photo-retouch/handoff";
@@ -37,6 +37,7 @@ const PersonSelectGalleryFolderUpload = dynamic(() => import("@/components/perso
 export default function PersonSelectDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const desktopWindowMode = useDesktopWindowMode();
   const windowRoute = useDesktopWindowRoute();
   const routePath = windowRoute.routeHref ? new URL(windowRoute.routeHref, "https://olivia.local").pathname : "";
   const routeId = routePath.match(/^\/person-select\/([^/]+)\/?$/)?.[1];
@@ -135,7 +136,7 @@ export default function PersonSelectDetailPage() {
     {data.groups.length ? <section className={styles.uploadCard} style={{ marginTop: 16 }}><h2>담임 반 연결</h2><p className={styles.summary}>반 사진을 담당 고객에게 연결합니다.</p><div className={styles.groupRows}>{data.groups.map((group) => <div className={styles.groupRow} key={group.label}><strong>{group.label}</strong><select className={styles.select} value={assignments[group.label] || ""} onChange={(event) => setAssignments({ ...assignments, [group.label]: event.target.value })}><option value="">미연결</option>{data.people.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select><span>{group.image_count}장</span></div>)}</div><div className={styles.formActions}><button className={styles.secondary} onClick={() => void saveGroups()}>담임 반 연결 저장</button></div></section> : null}
   </>;
 
-  return <main className={`${styles.shell} ${styles.bridgeShell}`}>
+  return <main className={`${styles.shell} ${styles.bridgeShell}`} data-embedded={desktopWindowMode ? "true" : undefined}>
     {(error || data.sync?.recent_failure_count) ? <div className={styles.bridgeNoticeStack}>
       {error ? <div className={styles.warning}>{error}</div> : null}
       {data.sync?.recent_failure_count ? <div className={styles.warning} role="alert">최근 고객 저장 실패 {data.sync.recent_failure_count}건이 있습니다. 동기화 확인에서 검토해 주세요.</div> : null}

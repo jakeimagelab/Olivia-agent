@@ -23,6 +23,10 @@
   min-height: 560px;
   overflow: hidden;
 }
+.bridgeShell[data-embedded="true"] {
+  height: 100%;
+  min-height: 0;
+}
 .bridgeNoticeStack { position: absolute; z-index: 45; top: 58px; left: 50%; width: min(720px, calc(100% - 32px)); display: grid; gap: 6px; transform: translateX(-50%); pointer-events: none; }
 .bridgeNoticeStack .warning { margin: 0; box-shadow: 0 8px 24px rgba(41,62,52,.14); pointer-events: auto; }
 .body { width: 100%; max-width: 1320px; margin: 0 auto; padding: 22px clamp(18px, 2.4vw, 34px) 120px; box-sizing: border-box; }
