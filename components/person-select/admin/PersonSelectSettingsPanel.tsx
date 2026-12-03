@@ -4,7 +4,7 @@ import { Clipboard, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { OfferSettings } from "@/components/person-select/admin/OfferSettings";
-import { PersonSelectGallerySettings } from "@/components/person-select/admin/PersonSelectGallerySettings";
+import { PersonSelectGallerySettings, type GallerySettingsDrawer } from "@/components/person-select/admin/PersonSelectGallerySettings";
 import type { usePersonSelectReviewerActions } from "@/components/person-select/admin/hooks/usePersonSelectReviewerActions";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
@@ -24,6 +24,7 @@ export function PersonSelectSettingsPanel({
   onDataChange,
   gallerySetup,
   galleryUploadPanel,
+  galleryDrawer,
   onOpenPinList,
   reviewerActions,
   publicPath,
@@ -37,6 +38,7 @@ export function PersonSelectSettingsPanel({
   onDataChange: Dispatch<SetStateAction<PersonSelectAdminData | null>>;
   gallerySetup: PersonSelectGallerySetup | null;
   galleryUploadPanel: ReactNode;
+  galleryDrawer?: GallerySettingsDrawer;
   onOpenPinList: () => void;
   reviewerActions: ReturnType<typeof usePersonSelectReviewerActions>;
   publicPath: string;
@@ -69,12 +71,18 @@ export function PersonSelectSettingsPanel({
       ? { ...current, event: { ...current.event, ...patch } }
       : current);
   };
+  const projectNameField = <label className={styles.field}>프로젝트명
+    <input className={styles.input} value={data.event.title} onChange={(event) => updateEvent({ title: event.target.value })} />
+  </label>;
+  const gallerySettings = <PersonSelectGallerySettings key={data.event.id} event={data.event} setup={gallerySetup} uploadPanel={galleryUploadPanel}
+    drawer={galleryDrawer} projectTitleField={projectNameField} onSaveProjectTitle={(title) => void onSave({ title })}
+    onDeleteProject={onDelete} onOpenPinList={onOpenPinList} onSaved={updateEvent} onReload={onReload} />;
+  if (isGallery && galleryDrawer) return gallerySettings;
 
-  return <section className={styles.panel} style={{ padding: 22 }}>
+  return <section className={isGallery ? styles.galleryWizard : styles.panel} style={isGallery ? undefined : { padding: 22 }}>
     <div className={styles.formGrid}>
-      <div className={`${styles.field} ${styles.fieldFull}`}><label>프로젝트명</label><input className={styles.input} value={data.event.title} onChange={(event) => updateEvent({ title: event.target.value })} /></div>
-      <PersonSelectGallerySettings key={data.event.id} event={data.event} setup={gallerySetup} uploadPanel={galleryUploadPanel}
-        onOpenPinList={onOpenPinList} onSaved={updateEvent} onReload={onReload} />
+      {!isGallery ? <div className={`${styles.field} ${styles.fieldFull}`}><label>프로젝트명</label><input className={styles.input} value={data.event.title} onChange={(event) => updateEvent({ title: event.target.value })} /></div> : null}
+      {gallerySettings}
       {!isGallery ? <>
       <div className={styles.field}><label>마감일 (KST)</label><input className={styles.input} type="datetime-local" value={formatSeoulDateTimeInput(data.event.deadline_at)} onChange={(event) => updateEvent({ deadline_at: event.target.value })} /></div>
       <div className={styles.field}><label>상태</label><select className={styles.select} value={data.event.status} onChange={(event) => updateEvent({ status: event.target.value })}><option value="draft">준비 중 (고객 접속 안 됨)</option><option value="open">열림 (고객 선택 가능)</option><option value="closed">마감</option></select></div>

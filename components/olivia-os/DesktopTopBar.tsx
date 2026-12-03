@@ -12,6 +12,7 @@ import styles from "./OliviaDesktop.module.css";
 export function DesktopTopBar() {
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
   const activeWindow = useOliviaDesktopStore((state) => activeWindowId ? state.windows[activeWindowId] : undefined);
+  const isGallery = activeWindow?.appId === "person-select" && activeWindow.context?.resourceType === "person-select-gallery";
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const setGlobalSearchOpen = useOliviaDesktopUtilityStore((state) => state.setGlobalSearchOpen);
   const appChatOpen = useOliviaDesktopUtilityStore((state) => state.appChatOpen);
@@ -52,7 +53,7 @@ export function DesktopTopBar() {
       </div>
       <div className={styles.topBarRight}>
         <div className={styles.topBarLocation}>
-          <strong>{activeWindow?.title ?? "홈"}</strong>
+          <strong>{isGallery ? "사진공유" : activeWindow?.title ?? "홈"}</strong>
           {activeWindow?.context?.documentTitle || activeWindow?.context?.projectName || activeWindow?.context?.clientName ? (
             <span>{activeWindow.context.documentTitle ?? activeWindow.context.projectName ?? activeWindow.context.clientName}</span>
           ) : null}

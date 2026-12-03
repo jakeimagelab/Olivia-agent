@@ -224,6 +224,8 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
   };
 
   const appLabel = getOliviaApp(appId)?.title ?? APP_LABELS[appId] ?? appId;
+  const isGallery = appId === "person-select" && context?.resourceType === "person-select-gallery";
+  const showSidePanel = panelOpen && !focusMode && !isGallery;
   const contextTitle = appLabel;
   const contextSubtitle = selection?.title
     ?? (verifiedTargetVisible ? context?.documentTitle ?? clientName ?? run?.project_name ?? context?.projectName : undefined)
@@ -233,9 +235,9 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
     : children;
 
   return (
-    <div className={styles.caseChrome} data-panel-open={panelOpen && !focusMode} data-focus={focusMode} data-has-tabs={tabs.length > 1}>
+    <div className={styles.caseChrome} data-panel-open={showSidePanel} data-focus={focusMode} data-has-tabs={tabs.length > 1} data-gallery={isGallery || undefined}>
       <section className={styles.caseChromeStage}>
-        {tabs.length > 1 ? (
+        {!isGallery && tabs.length > 1 ? (
           <nav className={styles.caseTabs} role="tablist" aria-label={`${appLabel} 보기`}>
             {tabs.map((tab) => {
               const Icon = tab.icon;
@@ -249,7 +251,7 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
             })}
           </nav>
         ) : null}
-        <div className={styles.caseContextBar}>
+        {!isGallery ? <div className={styles.caseContextBar}>
           <div><strong>{contextTitle}</strong><span aria-hidden="true">›</span><small>{contextSubtitle}</small></div>
           <div className={styles.caseContextActions}>
             <button type="button" data-active={panelOpen && !focusMode} onClick={() => {
@@ -266,14 +268,14 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
               <Maximize size={15} /> 집중 보기
             </button>
           </div>
-        </div>
+        </div> : null}
         <div className={styles.caseChromeContent}>{currentChildren}</div>
-        <footer className={styles.caseStatusBar}>
+        {!isGallery ? <footer className={styles.caseStatusBar}>
           <span>{selection ? `선택한 작업 · ${selection.title}` : `${appLabel} · ${contextSubtitle}`}</span>
           <span>고객·일정·작업 상태는 Olivia와 연결됩니다</span>
-        </footer>
+        </footer> : null}
       </section>
-      {panelOpen && !focusMode ? (
+      {showSidePanel ? (
         <aside className={styles.caseSidePanel}>
           <header className={styles.casePanelHeader}><strong>{PANEL_LABELS[appId] ?? "작업 정보"}</strong><button type="button" onClick={() => setPanelOpen(false)} aria-label="패널 닫기"><X size={16} /></button></header>
           <div className={styles.casePanelTabs} role="tablist" aria-label="오른쪽 패널">

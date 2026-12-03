@@ -2771,6 +2771,7 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
   background: var(--ui-workspace, #E8EBE5);
 }
 .desktop .caseChrome[data-has-tabs="false"] { grid-template-rows: 0 60px minmax(0, 1fr) 38px; }
+.desktop .caseChrome[data-gallery="true"] { grid-template-rows: minmax(0, 1fr); }
 .desktop .caseChrome[data-panel-open="true"] { grid-template-columns: minmax(0, 1fr) clamp(248px, 20%, 340px); }
 .desktop .caseChromeStage { display: contents; }
 .desktop .caseTabs { grid-column: 1 / -1; grid-row: 1; flex: none; height: 62px; gap: 0; padding: 0 34px; background: var(--ui-header, #F8F8F4); }
@@ -2791,6 +2792,7 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .desktop .caseContextBar button[data-active="true"],
 .desktop .caseContextBar button:hover { background: var(--ui-green-soft, #E2EBE3); }
 .desktop .caseChromeContent { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; overflow: hidden; background: var(--ui-workspace, #E8EBE5); }
+.desktop .caseChrome[data-gallery="true"] .caseChromeContent { grid-row: 1; }
 .desktop .caseStatusBar { grid-column: 1 / -1; grid-row: 4; flex: none; height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px; border-top: 1px solid var(--ui-border, #D5DBD3); background: var(--ui-header, #F8F8F4); color: var(--ui-text-secondary, #626D65); font-size: 9px; }
 .desktop .caseSidePanel { grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; }
 .desktop .caseSidePanel { padding: 20px clamp(16px, calc((100vw - 36px) * .013), 22px) 19px; }

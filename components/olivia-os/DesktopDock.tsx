@@ -51,6 +51,7 @@ export function DesktopDock() {
   const [layout, setLayout] = useState<{ iconSize: DockIconSize; scrollable: boolean }>({ iconSize: 48, scrollable: false });
   const [revealed, setRevealed] = useState(false);
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
+  const isGallery = useOliviaDesktopStore((state) => state.activeWindowId === "person-select" && state.windows["person-select"]?.context?.resourceType === "person-select-gallery");
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const toggleShowDesktop = useOliviaDesktopStore((state) => state.toggleShowDesktop);
   const appChatOpen = useOliviaDesktopUtilityStore((state) => state.appChatOpen);
@@ -138,18 +139,21 @@ export function DesktopDock() {
           </span>
           <span className={styles.dockLabel}>홈</span>
         </button>
-        {apps.map((app, index) => (
+        {apps.map((app, index) => {
+          const label = isGallery && app.id === "person-select" ? "사진공유" : DOCK_LABELS[app.id] ?? app.title;
+          return (
           <div className={styles.dockItemGroup} key={app.id}>
             {index === 2 || index === 5 ? <span className={styles.dockDivider} aria-hidden="true" /> : null}
-            <button type="button" className={`${styles.dockButton} ${activeWindowId === app.id ? styles.active : ""}`} onPointerUp={(event) => event.currentTarget.blur()} onClick={() => open(app.id, app.title, app.defaultSize.width, app.defaultSize.height, app.route)} aria-label={DOCK_LABELS[app.id] ?? app.title}>
+            <button type="button" className={`${styles.dockButton} ${activeWindowId === app.id ? styles.active : ""}`} onPointerUp={(event) => event.currentTarget.blur()} onClick={() => open(app.id, app.title, app.defaultSize.width, app.defaultSize.height, app.route)} aria-label={label}>
               <span className={styles.dockGlyph} aria-hidden="true">{(() => {
                 const Icon = DOCK_ICONS[app.id] ?? FileText;
                 return <Icon size={Math.min(24, Math.round(layout.iconSize * .55))} strokeWidth={1.75} />;
               })()}</span>
-              <span className={styles.dockLabel}>{DOCK_LABELS[app.id] ?? app.title}</span>
+              <span className={styles.dockLabel}>{label}</span>
             </button>
           </div>
-        ))}
+          );
+        })}
         <span className={styles.dockDivider} aria-hidden="true" />
         <button type="button" className={`${styles.dockButton} ${activeWindowId === "all-apps" ? styles.active : ""}`} onPointerUp={(event) => event.currentTarget.blur()} onClick={() => open("all-apps", "모든 앱", 1240, 780)} aria-label="모든 앱">
           <span className={styles.dockGlyph}><Grid2X2 size={22} strokeWidth={1.75} /></span>

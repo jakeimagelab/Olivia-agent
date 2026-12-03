@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- Branding uploads are previewed from a signed URL. */
 "use client";
 
-import { Check, Clipboard, Download, ExternalLink, Upload } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { Check, Clipboard, Download, ExternalLink, ImagePlus, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import type { PersonSelectAdminEvent } from "@/lib/person-select/adminData";
@@ -20,17 +20,34 @@ type StepId = PersonSelectGallerySetup["steps"][number]["id"];
 type Section = StepId | "mode";
 
 const brandAssets = [
-  { asset: "key-visual", key: "keyVisualUrl", label: "키비주얼 이미지" },
-  { asset: "logo", key: "logoUrl", label: "로고 이미지" },
+  { asset: "key-visual", key: "keyVisualUrl", label: "키비주얼" },
+  { asset: "logo", key: "logoUrl", label: "로고" },
 ] as const;
 
-export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenPinList, onSaved, onReload }: {
+const tabLabels: Record<StepId, string> = {
+  branding: "화면",
+  attendees: "명단·PIN",
+  staff: "직원 PIN",
+  photos: "사진",
+  publish: "공개",
+};
+
+export type GallerySettingsDrawer = {
+  onClose: () => void;
+  initialStep?: "photos";
+};
+
+export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenPinList, onSaved, onReload, drawer, projectTitleField, onSaveProjectTitle, onDeleteProject }: {
   event: PersonSelectAdminEvent;
   setup: PersonSelectGallerySetup | null;
   uploadPanel: ReactNode;
   onOpenPinList: () => void;
   onSaved: (settings: SavedSettings) => void;
   onReload: () => Promise<void>;
+  drawer?: GallerySettingsDrawer;
+  projectTitleField?: ReactNode;
+  onSaveProjectTitle?: (title: string) => void;
+  onDeleteProject?: () => void;
 }) {
   const id = useId();
   const mode = event.delivery_mode ?? "review";
@@ -44,15 +61,30 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
   const [feedback, setFeedback] = useState<{ section: Section; message: string; error?: boolean } | null>(null);
   const [roster, setRoster] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
+  const [selectedStep, setSelectedStep] = useState<StepId | null>(() =>
+    drawer ? drawer.initialStep ?? setup?.steps.find((step) => !step.complete)?.id ?? "branding" : null);
+  const [projectTitle, setProjectTitle] = useState(event.title);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const activeTabRef = useRef<HTMLButtonElement>(null);
+  const isDrawer = Boolean(drawer);
+  const firstIncomplete = setup?.steps.find((step) => !step.complete)?.id;
+  const activeStep = selectedStep ?? firstIncomplete ?? "branding";
   const api = `/api/person-select/${event.id}/gallery`;
   const publicPath = `/e/${encodeURIComponent(event.slug)}`;
   const supportsStaff = event.staff_label_value !== undefined;
   const validDays = Number.isInteger(Number(days)) && Number(days) >= 1 && Number(days) <= 3650;
   const validLabel = Boolean(staffLabel.trim());
   const busy = pending !== null;
+  const canSaveLabel = supportsStaff && validLabel && staffLabel.trim() !== event.staff_label_value;
+  const canSaveDays = validDays && Number(days) !== (event.delivery_retention_days ?? 30);
+
+  useEffect(() => {
+    if (isDrawer) activeTabRef.current?.focus({ preventScroll: true });
+  }, [isDrawer]);
 
   function run(section: Section, task: () => Promise<string>) {
     if (busy) return;
+    if (section !== "mode") setSelectedStep((current) => current ?? section);
     setPending(section);
     setFeedback(null);
     void task().then((message) => setFeedback({ section, message })).catch((cause) => {
@@ -118,10 +150,52 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
     });
   }
 
-  function jumpToStep(step: StepId) {
-    const heading = document.getElementById(`${id}-${step}`);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  function saveBranding() {
+    run("branding", async () => {
+      const { settings } = await save({ brand_settings: { ...brand, pinMode: savedBrand.pinMode, staffCanDownloadPersonal: undefined } });
+      setBrand(personSelectGallerySettings(settings.brand_settings, event.slug));
+      return "화면 브랜딩을 저장했습니다.";
+    });
+  }
+
+  function saveStaffLabel() {
+    run("staff", async () => {
+      const { settings } = await save({ staff_label_value: staffLabel });
+      setStaffLabel(settings.staff_label_value ?? staffLabel);
+      return "직원 사진 라벨을 저장했습니다.";
+    });
+  }
+
+  function saveRetention() {
+    run("publish", async () => {
+      await save({ delivery_retention_days: Number(days) });
+      return "보관 기간을 저장했습니다.";
+    });
+  }
+
+  function selectStep(step: StepId) {
+    setSelectedStep(step);
+    if (drawer) {
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      return;
+    }
+    requestAnimationFrame(() => {
+      const heading = document.getElementById(`${id}-${step}`);
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+  }
+
+  function handleTabKeys(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const steps = setup?.steps;
+    if (!steps?.length) return;
+    const offsets: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: steps.length - 1 };
+    const offset = offsets[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    const next = steps[(offset + steps.length) % steps.length].id;
+    selectStep(next);
+    document.getElementById(`${id}-tab-${next}`)?.focus();
   }
 
   const modeField = <div className={styles.galleryMode}>
@@ -139,18 +213,25 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
 
   const sections: Record<StepId, ReactNode> = {
     branding: <>
-      <p className={styles.summary}>키비주얼을 올리면 로고·날짜·문구는 키비주얼만 표시됩니다</p>
-      <div className={styles.formGrid}>
+      <div className={styles.galleryBrandAssets}>
         {brandAssets.map((asset) => <div key={asset.key} className={styles.field}>
-          <label htmlFor={`${id}-${asset.key}`}>{asset.label}</label>
-          {brand[asset.key] ? <div className={styles.galleryAssetPreview}>
-            <img src={brand[asset.key]} alt={asset.label} />
+          <span>{asset.label}</span>
+          <div className={styles.galleryAssetPreview}>
+            {brand[asset.key] ? <img src={brand[asset.key]} alt={asset.label} /> : <ImagePlus size={24} aria-hidden="true" />}
+          </div>
+          <div className={styles.galleryAssetActions}>
             <button type="button" className={styles.weak} disabled={busy}
-              onClick={() => setBrand({ ...brand, [asset.key]: undefined })}>이미지 지우기</button>
-          </div> : null}
-          <input id={`${id}-${asset.key}`} type="file" className={styles.input} accept="image/jpeg,image/png,image/webp" disabled={busy}
+              aria-label={`${asset.label} ${brand[asset.key] ? "바꾸기" : "올리기"}`}
+              onClick={() => document.getElementById(`${id}-${asset.key}`)?.click()}>{brand[asset.key] ? "바꾸기" : "올리기"}</button>
+            {brand[asset.key] ? <button type="button" className={styles.weak} disabled={busy} aria-label={`${asset.label} 지우기`}
+              onClick={() => setBrand({ ...brand, [asset.key]: undefined })}>지우기</button> : null}
+          </div>
+          <input id={`${id}-${asset.key}`} type="file" hidden accept="image/jpeg,image/png,image/webp" disabled={busy}
             onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) uploadAsset(asset, file); }} />
         </div>)}
+      </div>
+      <p className={styles.summary}>키비주얼을 올리면 로고·날짜·문구는 키비주얼만 표시됩니다</p>
+      <div className={styles.galleryBrandFields}>
         <label className={styles.field}>행사 날짜
           <input className={styles.input} value={brand.eventDateText ?? ""} disabled={busy} maxLength={80}
             onChange={(e) => setBrand({ ...brand, eventDateText: e.target.value })} />
@@ -160,12 +241,16 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
             onChange={(e) => setBrand({ ...brand, placeText: e.target.value })} />
         </label>
         <label className={`${styles.field} ${styles.fieldFull}`}>표지 문구
-          <textarea className={styles.input} rows={2} maxLength={200} value={brand.tagline ?? ""} disabled={busy}
+          <input className={styles.input} maxLength={200} value={brand.tagline ?? ""} disabled={busy}
             onChange={(e) => setBrand({ ...brand, tagline: e.target.value })} />
         </label>
-        <label className={styles.field}>강조색
-          <input type="color" className={styles.galleryColor} value={brand.accentColor ?? "#d9b8ff"} disabled={busy}
-            onChange={(e) => setBrand({ ...brand, accentColor: e.target.value })} />
+        <label className={`${styles.field} ${styles.fieldFull}`}>
+          <span>강조색</span>
+          <span className={styles.galleryColorValue}>
+            <input type="color" aria-label="강조색" className={styles.galleryColor} value={brand.accentColor ?? "#d9b8ff"} disabled={busy}
+              onChange={(e) => setBrand({ ...brand, accentColor: e.target.value })} />
+            <code>{(brand.accentColor ?? "#d9b8ff").toUpperCase()}</code>
+          </span>
         </label>
       </div>
       <details className={styles.galleryBrandOptions}>
@@ -178,13 +263,20 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
           <input type="checkbox" checked={brand.previewWatermark === true} disabled={busy}
             onChange={(e) => setBrand({ ...brand, previewWatermark: e.target.checked })} /> 미리보기 워터마크 설정
         </label>
+        {drawer ? <div className={styles.galleryProjectOptions}>
+          <label className={styles.field}>프로젝트명
+            <input className={styles.input} value={projectTitle} disabled={busy} onChange={(e) => setProjectTitle(e.target.value)} />
+          </label>
+          <div className={styles.gallerySettingActions}>
+            <button type="button" className={styles.secondary} disabled={busy || !projectTitle.trim() || projectTitle === event.title}
+              onClick={() => onSaveProjectTitle?.(projectTitle)}>프로젝트명 저장</button>
+          </div>
+          {modeField}
+          <div className={styles.gallerySettingActions}><button type="button" className={styles.danger} onClick={onDeleteProject}><Trash2 size={15} />프로젝트 삭제</button></div>
+        </div> : null}
       </details>
       <div className={styles.gallerySettingActions}>
-        <button type="button" className={styles.secondary} disabled={busy} onClick={() => run("branding", async () => {
-          const { settings } = await save({ brand_settings: { ...brand, pinMode: savedBrand.pinMode, staffCanDownloadPersonal: undefined } });
-          setBrand(personSelectGallerySettings(settings.brand_settings, event.slug));
-          return "화면 브랜딩을 저장했습니다.";
-        })}>저장</button>
+        {!drawer ? <button type="button" className={styles.secondary} disabled={busy} onClick={saveBranding}>저장</button> : null}
         {setup.steps.some((step) => step.id === "branding" && !step.complete)
           ? <p className={styles.summary}>키비주얼, 행사 날짜, 장소를 저장하면 이 단계가 완료됩니다.</p> : null}
       </div>
@@ -205,8 +297,8 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
       </div>
       <p className={styles.summary}>엑셀 또는 CSV의 첫 줄에 이름, 병원명, 전화번호를 적어 주세요.</p>
       <div className={styles.gallerySettingActions}>
-        <button type="button" className={styles.secondary} disabled={busy || !roster}
-          onClick={() => { if (roster) importAttendees(roster); }}><Upload size={14} />명단 등록</button>
+        {!drawer ? <button type="button" className={styles.secondary} disabled={busy || !roster}
+          onClick={() => { if (roster) importAttendees(roster); }}><Upload size={14} />명단 등록</button> : null}
         <button type="button" className={styles.secondary} disabled={busy || setup.attendeeCount === 0}
           onClick={onOpenPinList}>PIN 목록 보기</button>
         {setup.attendeeCount > 0 ? <a className={styles.secondary} href={`${api}/attendees`} download="attendee-pins.csv">
@@ -232,12 +324,8 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
         직원이 원장님 개인 사진 원본도 받을 수 있음
       </label>
       <div className={styles.gallerySettingActions}>
-        <button type="button" className={styles.secondary} disabled={busy || !validLabel || staffLabel.trim() === event.staff_label_value}
-          onClick={() => run("staff", async () => {
-            const { settings } = await save({ staff_label_value: staffLabel });
-            setStaffLabel(settings.staff_label_value ?? staffLabel);
-            return "직원 사진 라벨을 저장했습니다.";
-          })}>라벨 저장</button>
+        {!drawer ? <button type="button" className={styles.secondary} disabled={busy || !canSaveLabel}
+          onClick={saveStaffLabel}>라벨 저장</button> : null}
         <button type="button" className={styles.secondary} disabled={busy || !validLabel}
           onClick={() => run("staff", async () => {
             const { settings, staffPin } = await save({ generate_staff_pin: true, staff_label_value: staffLabel });
@@ -291,11 +379,8 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
       </p> : null}
       {!validDays ? <p className={styles.summary}>보관 기간을 1~3650일로 입력해 주세요.</p> : null}
       <div className={styles.gallerySettingActions}>
-        <button type="button" className={styles.secondary} disabled={busy || !validDays || Number(days) === (event.delivery_retention_days ?? 30)}
-          onClick={() => run("publish", async () => {
-            await save({ delivery_retention_days: Number(days) });
-            return "보관 기간을 저장했습니다.";
-          })}>보관 기간 저장</button>
+        {!drawer ? <button type="button" className={styles.secondary} disabled={busy || !canSaveDays}
+          onClick={saveRetention}>보관 기간 저장</button> : null}
         {!event.delivery_published_at ? <button type="button" className={styles.secondary}
           aria-describedby={setup.missing.length > 0 ? `${id}-missing` : undefined} disabled={busy || !validDays || setup.missing.length > 0}
           onClick={() => run("publish", async () => {
@@ -306,22 +391,81 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
     </>,
   };
 
+  if (drawer) {
+    const saveAction = {
+      branding: saveBranding,
+      attendees: roster ? () => importAttendees(roster) : undefined,
+      staff: canSaveLabel ? saveStaffLabel : undefined,
+      photos: undefined,
+      publish: canSaveDays ? saveRetention : undefined,
+    }[activeStep];
+
+    return <div className={styles.gallerySettingsDrawer}>
+      <header className={styles.galleryDrawerHeader}>
+        <h2>행사 설정</h2>
+        <button type="button" className={styles.weak} aria-label="행사 설정 닫기" onClick={drawer.onClose}><X size={18} /></button>
+      </header>
+      <div className={styles.galleryDrawerTabs} role="tablist" aria-label="행사 설정 단계">
+        {setup.steps.map((step, index) => <button key={step.id} type="button" role="tab" id={`${id}-tab-${step.id}`}
+          ref={activeStep === step.id ? activeTabRef : null}
+          aria-controls={`${id}-${step.id}`} aria-selected={activeStep === step.id} tabIndex={activeStep === step.id ? 0 : -1}
+          onClick={() => selectStep(step.id)} onKeyDown={(event) => handleTabKeys(event, index)}>
+          {step.complete ? <Check size={13} aria-label="완료" /> : null}{tabLabels[step.id]}
+        </button>)}
+      </div>
+      <div className={styles.galleryDrawerScroll} ref={scrollRef}>
+        {setup.steps.map((step) => <section key={step.id} className={styles.galleryStepContent} role="tabpanel"
+          id={`${id}-${step.id}`} aria-labelledby={`${id}-tab-${step.id}`} hidden={activeStep !== step.id}>
+          {sections[step.id]}
+          {sectionFeedback(step.id)}
+        </section>)}
+      </div>
+      <footer className={styles.galleryDrawerFooter}>
+        <span>{setup.completedCount}단계 완료</span>
+        <button type="button" className={styles.secondary} onClick={drawer.onClose}>취소</button>
+        <button type="button" className={styles.gallerySaveButton} disabled={busy || !saveAction} onClick={saveAction}>저장</button>
+      </footer>
+    </div>;
+  }
+
+  const stepSummaries: Record<StepId, string> = {
+    branding: savedBrand.keyVisualUrl ? [savedBrand.eventDateText, savedBrand.placeText].filter(Boolean).join(" · ") : "키비주얼, 로고, 날짜와 장소를 설정합니다.",
+    attendees: `${setup.attendeeCount.toLocaleString()}명 등록 · ${savedBrand.pinMode === "phone" ? "전화번호 뒷자리 4개" : "무작위 PIN 4자리"}`,
+    staff: event.staff_pin_configured ? "공용 PIN 발급됨" : "앨러간 직원용 공용 PIN을 발급합니다.",
+    photos: setup.photoCount ? `${setup.photoCount.toLocaleString()}장 등록` : "포토존·스케치가 들어 있는 상위 폴더를 선택합니다.",
+    publish: event.delivery_published_at ? "공개 중" : `갤러리 공개 전 · 보관 기간 ${event.delivery_retention_days ?? 30}일`,
+  };
+
   return <div className={`${styles.fieldFull} ${styles.gallerySettings}`}>
-    {modeField}
+    <div className={styles.galleryWizardProject}>{projectTitleField}{modeField}</div>
     <nav aria-label="갤러리 설정 진행">
       <ol className={styles.galleryChecklist}>
         {setup.steps.map((step, index) => <li key={step.id}>
-          <button type="button" data-complete={step.complete} onClick={() => jumpToStep(step.id)}>
+          <button type="button" data-complete={step.complete} aria-current={activeStep === step.id ? "step" : undefined}
+            onClick={() => selectStep(step.id)}>
             <span className={styles.galleryStepNumber} aria-hidden="true">{step.complete ? <Check size={13} /> : index + 1}</span>
-            <span>{step.label}<small>{step.complete ? "완료" : "준비 중"}</small></span>
+            <span>{step.label}<small>{step.complete ? "완료" : firstIncomplete === step.id ? "지금 할 차례" : "대기"}</small></span>
           </button>
         </li>)}
       </ol>
     </nav>
-    {setup.steps.map((step, index) => <section key={step.id} className={styles.galleryStep} aria-labelledby={`${id}-${step.id}`}>
-      <h3 id={`${id}-${step.id}`} tabIndex={-1}><span className={styles.galleryStepNumber} aria-hidden="true">{index + 1}</span>{step.label}</h3>
-      {sections[step.id]}
-      {sectionFeedback(step.id)}
+    {setup.steps.map((step, index) => <section key={step.id} className={styles.galleryStep} data-active={activeStep === step.id} aria-labelledby={`${id}-${step.id}`}>
+      <div className={styles.galleryStepHeader}>
+        <span className={styles.galleryStepNumber} aria-hidden="true">{step.complete ? <Check size={13} /> : index + 1}</span>
+        <div>
+          <h3 id={`${id}-${step.id}`} tabIndex={-1}>{step.label}</h3>
+          {stepSummaries[step.id] ? <p className={styles.summary}>{stepSummaries[step.id]}</p> : null}
+        </div>
+        {activeStep !== step.id ? <div className={styles.gallerySettingActions}>
+          {step.id === "attendees" && setup.attendeeCount > 0 ? <button type="button" className={styles.secondary} onClick={onOpenPinList}>PIN 목록 보기</button> : null}
+          <button type="button" className={styles.secondary} aria-label={`${step.label} ${step.complete ? "수정" : "열기"}`}
+            onClick={() => selectStep(step.id)}>{step.complete ? "수정" : "열기"}</button>
+        </div> : null}
+      </div>
+      <div className={styles.galleryStepContent} hidden={activeStep !== step.id}>
+        {sections[step.id]}
+        {sectionFeedback(step.id)}
+      </div>
     </section>)}
   </div>;
 }

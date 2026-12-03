@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
 import { PersonSelectAdminBridgeWorkspace } from "@/components/person-select/admin/PersonSelectAdminBridgeWorkspace";
 import { PersonSelectGalleryPhotoAssignments } from "@/components/person-select/admin/PersonSelectGalleryPhotoAssignments";
+import type { GallerySettingsDrawer } from "@/components/person-select/admin/PersonSelectGallerySettings";
 import { PersonSelectSettingsPanel } from "@/components/person-select/admin/PersonSelectSettingsPanel";
 import { PersonSelectUploadPanel } from "@/components/person-select/admin/PersonSelectUploadPanel";
 import { PinListDialog } from "@/components/person-select/admin/PinListDialog";
@@ -21,6 +22,7 @@ import { usePersonSelectReviewerActions } from "@/components/person-select/admin
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
+import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { buildPersonSelectAdminPresentation } from "@/lib/person-select/adminPresentation";
 import { buildPersonSelectGallerySetup } from "@/lib/person-select/gallerySetup";
 import { consumePhotoRetouchReturn } from "@/lib/photo-retouch/handoff";
@@ -90,10 +92,30 @@ export default function PersonSelectDetailPage() {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const presentation = useMemo(() => data ? buildPersonSelectAdminPresentation({ data, layout, selectedReviewerId, selectedPersonId: selectedId, origin }) : null, [data, layout, origin, selectedId, selectedReviewerId]);
   const gallerySetup = useMemo(() => data?.event.delivery_mode === "gallery" ? buildPersonSelectGallerySetup(data) : null, [data]);
+  const deliveryMode = data?.event.id === id ? data.event.delivery_mode ?? "review" : undefined;
   useEffect(() => {
     emitShellSelection({ clear: true, sourceAppId: "person-select", sourceWindowId: "person-select" });
     return () => emitShellSelection({ clear: true, sourceAppId: "person-select", sourceWindowId: "person-select" });
   }, []);
+  useEffect(() => {
+    if (!desktopWindowMode || !deliveryMode) return;
+    const { windows, updateWindowContext } = useOliviaDesktopStore.getState();
+    const previousContext = windows["person-select"]?.context;
+    const previousResourceType = previousContext?.resourceType === "person-select-gallery" ? undefined : previousContext?.resourceType;
+    if (deliveryMode !== "gallery") {
+      if (previousContext?.resourceType === "person-select-gallery") {
+        updateWindowContext("person-select", { ...previousContext, resourceType: previousResourceType });
+      }
+      return;
+    }
+    updateWindowContext("person-select", { ...previousContext, resourceType: "person-select-gallery" });
+    return () => {
+      const current = useOliviaDesktopStore.getState().windows["person-select"]?.context;
+      if (current?.resourceType === "person-select-gallery") {
+        updateWindowContext("person-select", { ...current, resourceType: previousResourceType });
+      }
+    };
+  }, [deliveryMode, desktopWindowMode, id]);
 
   const isShared = presentation?.isShared ?? false;
   const currentLayout: Layout = presentation?.currentLayout ?? layout ?? "person-folders";
@@ -139,9 +161,9 @@ export default function PersonSelectDetailPage() {
     </>
     : uploadPanel;
   const openPinList = () => setPinListOpen(true);
-  const settingsPanel = <>
+  const renderSettingsPanel = (galleryDrawer?: GallerySettingsDrawer) => <>
     <PersonSelectSettingsPanel data={data} onDataChange={setData} gallerySetup={gallerySetup} galleryUploadPanel={galleryUploadPanel}
-      onOpenPinList={openPinList} reviewerActions={reviewerActions} publicPath={publicPath} loginGuide={loginGuide}
+      galleryDrawer={galleryDrawer} onOpenPinList={openPinList} reviewerActions={reviewerActions} publicPath={publicPath} loginGuide={loginGuide}
       notice={notice} onSave={saveSettings} onReload={load} onDelete={openDeleteDialog} />
     {!gallerySetup && data.groups.length ? <section className={styles.uploadCard} style={{ marginTop: 16 }}><h2>담임 반 연결</h2><p className={styles.summary}>반 사진을 담당 고객에게 연결합니다.</p><div className={styles.groupRows}>{data.groups.map((group) => <div className={styles.groupRow} key={group.label}><strong>{group.label}</strong><select className={styles.select} value={assignments[group.label] || ""} onChange={(event) => setAssignments({ ...assignments, [group.label]: event.target.value })}><option value="">미연결</option>{data.people.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select><span>{group.image_count}장</span></div>)}</div><div className={styles.formActions}><button className={styles.secondary} onClick={() => void saveGroups()}>담임 반 연결 저장</button></div></section> : null}
   </>;
@@ -154,7 +176,7 @@ export default function PersonSelectDetailPage() {
     <PersonSelectAdminBridgeWorkspace
         eventId={id} data={data} selectedPersonId={selectedId} selectedReviewerId={selectedReviewerId}
         rawBusy={rawBusy} rawDisabled={rawDisabled} rawDisabledReason={rawDisabledReason} rawStatus={rawStatus}
-        uploadPanel={uploadPanel} settingsPanel={settingsPanel} galleryCompletedSteps={gallerySetup?.completedCount ?? 0}
+        uploadPanel={uploadPanel} renderSettingsPanel={renderSettingsPanel} gallerySetup={gallerySetup}
         loadImages={loadImages} loadImageUrls={loadImageUrls} onPersonSelect={setSelectedId} onReviewerSelect={setSelectedReviewerId}
         onRawOpen={(mode) => { setRawMode(mode); openRawMatchDialog(); }} onReload={load} onMessage={setError}
         onOpenPinList={openPinList} onOpenSync={() => setSyncDialogOpen(true)} onCopyNotice={() => void navigator.clipboard.writeText(notice)}
