@@ -276,7 +276,7 @@ beforeEach(() => {
     person_select_deliveries: [
       galleryRow(ids.together, "portrait", roster.slice(0, 2)),
       galleryRow(ids.private, "closeup", roster.slice(2)),
-      galleryRow(ids.speaker, "speaker", roster.slice(1, 2), true),
+      galleryRow(ids.speaker, "speaker", roster.slice(1, 2)),
       galleryRow(ids.staffSketch, "sketch", [], true),
       galleryRow(ids.sketch, "sketch", []),
       galleryRow(ids.group, "group", roster.slice(0, 1)),
@@ -312,13 +312,13 @@ describe("행사 갤러리 서버 권한", () => {
     const photos = [
       { id: uuid(49), folder: `${sketch}/8. ETC`, name: "AA_Infinity_skc_2.jpg" },
       { id: uuid(46), folder: `${sketch}/1. Pre_Event`, name: "AA_Infinity_skc_10.jpg" },
-      { id: uuid(48), folder: staffPortrait.normalize("NFD"), name: "AA_Infinity_ptz_3.jpg", staff: true },
+      { id: uuid(48), folder: staffPortrait.normalize("NFD"), name: "AA_Infinity_ptz_3.jpg" },
       { id: uuid(47), folder: `${sketch}/1. Pre_Event`, name: "김하나_AA_Infinity_skc_2.jpg" },
     ];
-    state.tables.person_select_deliveries = photos.map(({ id, folder, name, staff }) => ({
-      ...galleryRow(id, "sketch", [], staff), source_path: `${folder}/${name}`, display_name: name, sort_order: 0,
+    state.tables.person_select_deliveries = photos.map(({ id, folder, name }) => ({
+      ...galleryRow(id, "sketch", []), source_path: `${folder}/${name}`, display_name: name, sort_order: 0,
     }));
-    const response = await viewGallery(publicRequest("/gallery", createPersonSelectSession(ids.b, ids.event)), galleryContext);
+    const response = await viewGallery(publicRequest("/gallery", createPersonSelectStaffSession(ids.event, testHash)), galleryContext);
     expect(response.status).toBe(200);
     const { shared } = await response.json();
     expect(shared.map(({ id, kind, displayKind }: { id: string; kind: string; displayKind: string }) => [id, kind, displayKind])).toEqual([
@@ -336,7 +336,7 @@ describe("행사 갤러리 서버 권한", () => {
     expect(response.status).toBe(200);
     const result = await response.json();
     expect(result.mine).toMatchObject([{ id: ids.together, coOwnerNames: ["김하나"], downloadable: true }]);
-    expect(result.shared).toMatchObject([{ id: ids.speaker }, { id: ids.staffSketch }, { id: ids.sketch }, { id: ids.group }]);
+    expect(result.shared).toMatchObject([{ id: ids.speaker }, { id: ids.sketch }, { id: ids.group }]);
     expect(result).not.toHaveProperty("staffPhotos");
     for (const id of [ids.private, ids.unassigned]) {
       expect(state.signPreviews.mock.calls.flat(2).join()).not.toContain(id);
@@ -345,6 +345,54 @@ describe("행사 갤러리 서버 권한", () => {
     expect(JSON.stringify(result)).not.toMatch(/staff_pin_hash|source_path|original\.jpg/);
     expect((await download(publicRequest(`/gallery/download-urls?deliveryId=${ids.private}`, token), galleryContext)).status).toBe(403);
     expect(state.sign).not.toHaveBeenCalled();
+  });
+
+  it("직원 포토존과 라벨 사진을 참석자 목록·미리보기·원본에서 차단한다", async () => {
+    const staffZone = uuid(31);
+    const staffGroup = uuid(32);
+    for (const row of state.tables.person_select_deliveries) {
+      if (row.id === ids.together || row.id === ids.speaker) row.is_staff_label = true;
+    }
+    state.tables.person_select_deliveries.push({
+      ...galleryRow(staffZone, "sketch", []), source_path: `${staffPortrait.normalize("NFD")}/AA_Infinity_ptz_003.jpg`,
+    }, galleryRow(staffGroup, "group", [], true));
+    const staffOnly = [staffZone, staffGroup, ids.staffSketch, ids.together, ids.speaker];
+    for (const id of [staffZone, staffGroup]) {
+      state.tables.person_select_delivery_versions.push({
+        delivery_id: id, version: 1,
+        storage_path_original: galleryPhotoStoragePath(ids.event, id, 1, "original"),
+        storage_path_preview: galleryPhotoStoragePath(ids.event, id, 1, "preview"),
+      });
+    }
+
+    const attendee = createPersonSelectSession(ids.b, ids.event);
+    const response = await viewGallery(publicRequest("/gallery", attendee), galleryContext);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.mine).toEqual([]);
+    expect(result.shared.map((photo: { id: string }) => photo.id)).toEqual([ids.sketch, ids.group]);
+    for (const id of staffOnly) {
+      expect(state.signPreviews.mock.calls.flat(2).join()).not.toContain(id);
+      expect((await download(publicRequest(`/gallery/download-urls?deliveryId=${id}`, attendee), galleryContext)).status).toBe(403);
+      expect((await prepareArchive(publicRequest(`/gallery/download?deliveryId=${id}`, attendee, "POST"), galleryContext)).status).toBe(403);
+    }
+    expect(state.sign).not.toHaveBeenCalled();
+
+    const groupLinks = await (await download(publicRequest("/gallery/download-urls?scope=group", attendee), galleryContext)).json();
+    expect(groupLinks.files.map((file: { id: string }) => file.id)).toEqual([ids.group]);
+    const groupArchive = await prepareArchive(publicRequest("/gallery/download?scope=group", attendee, "POST"), galleryContext);
+    expect(groupArchive.status).toBe(200);
+    expect(state.tables.remote_jobs[0].payload).toMatchObject({ gallery_scope: "group", photo_count: 1 });
+
+    const staff = createPersonSelectStaffSession(ids.event, testHash);
+    const staffGallery = await (await viewGallery(publicRequest("/gallery", staff), galleryContext)).json();
+    expect(staffGallery.shared).toContainEqual(expect.objectContaining({
+      id: staffZone, displayKind: "staff-photozone", isStaffLabel: true, preview_url: expect.stringContaining(staffZone),
+    }));
+    for (const id of [staffZone, staffGroup, ids.staffSketch, ids.speaker]) {
+      const original = await download(publicRequest(`/gallery/download-urls?deliveryId=${id}`, staff), galleryContext);
+      expect(original.status).toBe(200);
+    }
   });
 
   it("강연 원본은 배정된 참석자에게만 주고 단체는 모두에게 제공한다", async () => {

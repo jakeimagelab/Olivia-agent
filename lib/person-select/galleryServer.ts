@@ -7,7 +7,7 @@ import { deliveryAccessSummary } from "./deliveryServer";
 import {
   canViewGalleryPhoto, compareGalleryFolderSortKeys, galleryPhotoDisplayKind, galleryPhotoDownloadScope, galleryPhotoFolderSortKey,
   galleryPhotoOwnerIds, galleryPhotoStoragePath, galleryRetentionExtension, GALLERY_STAFF_NAME, isGalleryPublished,
-  isGalleryUnassignedPhoto, personSelectGallerySettings, publicGalleryBrand, type GalleryDownloadScope, type GalleryPersonalGroup,
+  isGalleryStaffOnlyPhoto, isGalleryUnassignedPhoto, personSelectGallerySettings, publicGalleryBrand, type GalleryDownloadScope, type GalleryPersonalGroup,
   type GalleryViewer,
 } from "./gallery";
 import { loadCurrentDeliveryPaths, loadGalleryBundleRows, loadGalleryDeliveryRow, loadGalleryDeliveryRows, type GalleryDeliveryRow } from "./galleryDeliveryRepository";
@@ -114,7 +114,7 @@ async function galleryPhotoSerializer(db: SupabaseClient, eventId: string, event
     displayKind: galleryPhotoDisplayKind(row.delivery_kind, row.source_path, row.display_name, eventSlug),
     preview_url: urls.get(previewPaths.get(row.id) ?? "") ?? null,
     downloadable: galleryPhotoDownloadScope(row, viewer) !== null,
-    isStaffLabel: row.is_staff_label === true,
+    isStaffLabel: isGalleryStaffOnlyPhoto(row),
     coOwnerNames,
   });
 }

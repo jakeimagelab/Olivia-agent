@@ -147,7 +147,12 @@ export function isGalleryUnassignedPhoto(photo: GalleryOwnedPhoto) {
   return photo.delivery_kind === "portrait" && galleryPhotoOwnerIds(photo).length === 0;
 }
 
+export function isGalleryStaffOnlyPhoto(photo: Pick<GalleryOwnedPhoto, "is_staff_label" | "source_path">) {
+  return photo.is_staff_label === true || isGalleryStaffPhotoZone(gallerySourceFolders(photo.source_path));
+}
+
 export function canViewGalleryPhoto(photo: GalleryOwnedPhoto, viewer: GalleryViewer) {
+  if (viewer.role === "attendee" && isGalleryStaffOnlyPhoto(photo)) return false;
   if (isGalleryPersonalKind(photo.delivery_kind)) {
     return viewer.role === "staff" || galleryPhotoOwnerIds(photo).includes(viewer.personId);
   }

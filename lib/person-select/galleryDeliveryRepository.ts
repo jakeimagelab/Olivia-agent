@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { galleryPhotoDownloadScope, PERSON_SELECT_GALLERY_KINDS, PERSON_SELECT_GALLERY_PERSONAL_KINDS, PERSON_SELECT_GALLERY_SHARED_KINDS, type GalleryDownloadScope, type GalleryOwnerRow, type GalleryViewer, type PersonSelectDeliveryKind } from "./gallery";
+import { galleryPhotoDownloadScope, isGalleryStaffOnlyPhoto, PERSON_SELECT_GALLERY_KINDS, PERSON_SELECT_GALLERY_PERSONAL_KINDS, PERSON_SELECT_GALLERY_SHARED_KINDS, type GalleryDownloadScope, type GalleryOwnerRow, type GalleryViewer, type PersonSelectDeliveryKind } from "./gallery";
 import { readAllPersonSelectRows } from "./paging";
 
 export type GalleryDeliveryRow = {
@@ -81,7 +81,11 @@ export async function loadGalleryBundleRows(
     ? [await loadGalleryDeliveryRow(db, eventId, selection.deliveryId, selection.multiOwner)]
     : await loadGalleryDeliveryRows(db, eventId, selection.scope === "mine"
       ? { scope: "mine", personId: selection.personId! } : { scope: "group" }, selection.multiOwner);
-  return rows.filter((row): row is GalleryDeliveryRow => Boolean(row && galleryPhotoDownloadScope(row, viewer) === selection.scope));
+  // The group archive is shared by attendees and staff. Staff-only photos belong in the staff archive.
+  const sharedGroupArchive = selection.scope === "group" && !selection.deliveryId;
+  return rows.filter((row): row is GalleryDeliveryRow => Boolean(row
+    && (!sharedGroupArchive || !isGalleryStaffOnlyPhoto(row))
+    && galleryPhotoDownloadScope(row, viewer) === selection.scope));
 }
 
 export type DeliveryFileReference = Pick<GalleryDeliveryRow, "id" | "current_version" | "display_name">;
