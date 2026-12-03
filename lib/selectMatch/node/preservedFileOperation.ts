@@ -14,6 +14,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import {
+  ADDED_DOWNLOAD_SOURCE_ATTRIBUTE,
+  ADDED_QUARANTINE_ATTRIBUTE,
   ATTRIBUTE_TIME_TOLERANCE_SECONDS,
   CREATION_TIME_MISMATCH,
   readFileAttributeSnapshot,
@@ -23,6 +25,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const DESTINATION_CONFLICT = "대상 폴더에 같은 이름의 다른 파일이 있습니다";
+const QUARANTINE_CONTENT_VERIFIED = "복사본 격리 속성 유지 · 파일 내용 SHA-256 일치";
 
 export type PreservedOperationResult = {
   source: string;
@@ -95,16 +98,19 @@ async function verifyCopiedFile(
   source: string,
   sourceSnapshot: FileAttributeSnapshot,
   destination: string,
-  allowCreationTimeWarning: boolean,
+  contentVerifiedWarnings: ReadonlyMap<string, string>,
   bytesAlreadyVerified = false,
 ) {
   const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination));
   if (checked.ok) return { warnings: checked.warnings, bytesAlreadyVerified };
-  if (allowCreationTimeWarning && checked.reasons.length === 1 && checked.reasons[0] === CREATION_TIME_MISMATCH) {
-    if (!bytesAlreadyVerified && !await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
-    return { warnings: [...checked.warnings, "생성일 차이 · 파일 내용 SHA-256 일치"], bytesAlreadyVerified: true };
+  const warnings = [...checked.warnings];
+  for (const reason of checked.reasons) {
+    const warning = contentVerifiedWarnings.get(reason);
+    if (!warning) throw new Error(`속성 확인 실패: ${checked.reasons.join(", ")}`);
+    warnings.push(warning);
   }
-  throw new Error(`속성 확인 실패: ${checked.reasons.join(", ")}`);
+  if (!bytesAlreadyVerified && !await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
+  return { warnings, bytesAlreadyVerified: true };
 }
 
 /** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
@@ -112,7 +118,9 @@ export async function copyOrMovePreservingMetadata(input: {
   source: string;
   destinationDirectory: string;
   move: boolean;
+  keepAddedQuarantine?: boolean;
 }): Promise<PreservedOperationResult> {
+  const keepAddedQuarantine = !input.move && input.keepAddedQuarantine === true;
   const sourceMetadata = await lstat(input.source);
   if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
   const source = await realpath(input.source);
@@ -132,11 +140,12 @@ export async function copyOrMovePreservingMetadata(input: {
     await assertUnchanged(source, sourceMetadata);
     await assertUnchanged(destination, existingDestination);
     const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot);
-    const forbiddenReasons = checked.reasons.filter((reason) => reason.includes("격리 속성") || reason.includes("다운로드 출처 속성"));
+    const forbiddenReasons = checked.reasons.filter((reason) => reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
+      || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
     if (forbiddenReasons.length) throw new Error(`속성 확인 실패: ${forbiddenReasons.join(", ")}`);
     const warnings = [
       ...checked.warnings,
-      ...checked.reasons.filter((reason) => !forbiddenReasons.includes(reason)),
+      ...checked.reasons.map((reason) => reason === ADDED_QUARANTINE_ATTRIBUTE ? QUARANTINE_CONTENT_VERIFIED : reason),
     ];
     if (input.move) await unlink(source);
     return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings };
@@ -164,6 +173,9 @@ export async function copyOrMovePreservingMetadata(input: {
     }
   }
 
+  const contentVerifiedWarnings = new Map<string, string>();
+  if (!input.move) contentVerifiedWarnings.set(CREATION_TIME_MISMATCH, "생성일 차이 · 파일 내용 SHA-256 일치");
+  if (keepAddedQuarantine) contentVerifiedWarnings.set(ADDED_QUARANTINE_ATTRIBUTE, QUARANTINE_CONTENT_VERIFIED);
   const temporary = path.join(destinationDirectory, `.olivia-copy-${randomUUID()}-${path.basename(source)}`);
   let published: Stats | undefined;
   try {
@@ -171,11 +183,11 @@ export async function copyOrMovePreservingMetadata(input: {
     // 일부 SMB/NAS 서버는 ditto가 보존한 mtime을 파일 생성 시각으로 다시 쓴다.
     // 원본은 건드리지 않고 복사본의 수정일만 원본과 재동기화한다.
     await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
-    const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, !input.move);
+    const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings);
     await assertUnchanged(source, sourceMetadata);
     await renameIntoFreePath(temporary, destination);
     published = await lstat(destination);
-    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, !input.move, checked.bytesAlreadyVerified);
+    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, checked.bytesAlreadyVerified);
     if (input.move) {
       if (!await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
       await assertUnchanged(source, sourceMetadata);

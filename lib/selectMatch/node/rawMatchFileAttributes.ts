@@ -6,6 +6,8 @@ const execFileAsync = promisify(execFile);
 
 export const ATTRIBUTE_TIME_TOLERANCE_SECONDS = 2;
 export const CREATION_TIME_MISMATCH = "생성일 불일치";
+export const ADDED_QUARANTINE_ATTRIBUTE = "복사본에 격리 속성이 추가됨";
+export const ADDED_DOWNLOAD_SOURCE_ATTRIBUTE = "복사본에 다운로드 출처 속성이 추가됨";
 
 const FORBIDDEN_ADDED_XATTRS = [
   "com.apple.quarantine",
@@ -61,8 +63,8 @@ export function verifyFileAttributeSnapshot(
   for (const name of FORBIDDEN_ADDED_XATTRS) {
     if (!(name in source.xattrs) && name in destination.xattrs) {
       reasons.push(name === "com.apple.quarantine"
-        ? "복사본에 격리 속성이 추가됨"
-        : "복사본에 다운로드 출처 속성이 추가됨");
+        ? ADDED_QUARANTINE_ATTRIBUTE
+        : ADDED_DOWNLOAD_SOURCE_ATTRIBUTE);
     }
   }
   const xattrNames = new Set([...Object.keys(source.xattrs), ...Object.keys(destination.xattrs)]);

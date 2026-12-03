@@ -1,12 +1,16 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseCaptureTime } from "@/lib/selectMatch/captureTime";
+import * as fileAttributes from "@/lib/selectMatch/node/rawMatchFileAttributes";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 
+const execFileAsync = promisify(execFile);
 const temporaryRoots: string[] = [];
 
 function makeTiff(date = "2026:11:16 12:19:06", subsec = "250"): ArrayBuffer {
@@ -94,6 +98,63 @@ describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워
       else process.env.OLIVIA_PERSON_SELECT_ROOTS = previousRoots;
       if (previousSourceRoot === undefined) delete process.env.SOURCE_ROOT;
       else process.env.SOURCE_ROOT = previousSourceRoot;
+    }
+  });
+
+  it.each([false, true])("복사본의 격리 속성은 SHA-256 일치 시에만 허용한다 (내용 손상 %s)", async (corrupt) => {
+    const root = await realpath(await temporaryRoot());
+    const project = "RAID 촬영";
+    const projectRoot = path.join(root, project);
+    const output = path.join(projectRoot, "Selected_RAW");
+    const source = path.join(projectRoot, "A.CR3");
+    const destination = path.join(output, "A.CR3");
+    const raw = Buffer.from(makeTiff());
+    await mkdir(projectRoot);
+    await writeFile(source, raw);
+
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([root]));
+    const readSnapshot = fileAttributes.readFileAttributeSnapshot;
+    const snapshots = vi.spyOn(fileAttributes, "readFileAttributeSnapshot").mockImplementation(async (filePath) => {
+      if (path.dirname(filePath) !== output) return readSnapshot(filePath);
+      const temporary = path.basename(filePath).startsWith(".olivia-copy-");
+      if (temporary) {
+        await execFileAsync("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;00000000;Olivia Test;", filePath]);
+      }
+      const attributes = await readSnapshot(filePath);
+      if (temporary && corrupt) {
+        const differentBytes = Buffer.from(raw);
+        differentBytes[0] ^= 0xff;
+        await writeFile(filePath, differentBytes);
+      }
+      return { ...attributes, birthtimeSeconds: attributes.birthtimeSeconds + 3_600 };
+    });
+
+    try {
+      const execute = () => executeRemoteBridgeRawMatch({
+        moveJpgs: false,
+        projectRoot: { projectKey: project, folderName: project, relativePath: `root-0/${project}`, kind: "raw" },
+        selectedJpgs: [{
+          name: "A.JPG", relativePath: "JPG전체/A.JPG", size: 100,
+          captureTimeMs: parseCaptureTime(makeTiff())?.timestampMs ?? null,
+        }],
+      });
+
+      const result = await execute();
+      expect(await readFile(source)).toEqual(raw);
+      expect((await readSnapshot(source)).xattrs["com.apple.quarantine"]).toBeUndefined();
+      if (corrupt) {
+        expect(result).toMatchObject({ copied: 0, failed: 1, failures: [{ stage: "raw_copy", error: "복사본 SHA-256 불일치" }] });
+        await expect(readFile(destination)).rejects.toMatchObject({ code: "ENOENT" });
+      } else {
+        expect(result).toMatchObject({ copied: 1, failed: 0 });
+        expect(await readFile(destination)).toEqual(raw);
+        expect((await readSnapshot(destination)).xattrs["com.apple.quarantine"]).toBeDefined();
+        expect(await readFile(path.join(output, "_match_log.csv"), "utf8")).toContain("복사본 격리 속성 유지 · 파일 내용 SHA-256 일치");
+        expect(await execute()).toMatchObject({ copied: 0, alreadyCopied: 1, failed: 0 });
+      }
+    } finally {
+      snapshots.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });
