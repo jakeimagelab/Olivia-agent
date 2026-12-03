@@ -186,6 +186,10 @@ type BridgeFileEntry = {
   handle: FileSystemFileHandle;
 };
 
+export function bridgeLocalPhotoId(folderPath: string, relativePath: string, size: number, lastModified: number) {
+  return `${folderPath.normalize("NFC")}:${relativePath}:${size}:${lastModified}`;
+}
+
 function localBridgeFile(
   entry: BridgeFileEntry,
   file: File,
@@ -197,7 +201,7 @@ function localBridgeFile(
   const name = entry.name.normalize("NFC");
   const relativePath = relativeDirectory ? `${relativeDirectory}/${name}` : name;
   return {
-    id: `${folderKey.normalize("NFC")}:${relativePath}:${file.size}:${file.lastModified}`,
+    id: bridgeLocalPhotoId(folderKey, relativePath, file.size, file.lastModified),
     name,
     relativeDirectory,
     relativePath,

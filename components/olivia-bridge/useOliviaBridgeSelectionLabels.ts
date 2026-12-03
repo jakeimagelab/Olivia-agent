@@ -70,7 +70,7 @@ export function useOliviaBridgeSelectionLabels({
       return next;
     });
     setJpgRatingsByName(
-      Object.fromEntries(jpgs.flatMap((photo) => targets.has(photo.id) ? [[photo.name, rating] as const] : [])),
+      Object.fromEntries(jpgs.flatMap((photo) => targets.has(photo.id) ? [[photo.relativePath || photo.name, rating] as const] : [])),
       { overwrite: true },
     );
   }, [jpgs, labelTargets, setJpgRatingsByName]);

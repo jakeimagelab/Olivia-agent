@@ -4,12 +4,14 @@ import { AlertTriangle, CheckCircle2, Link2, LoaderCircle } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import { mapWithConcurrency } from "@/lib/photo-classifier/browserProcessing";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
+import { readJpgCaptureTime } from "@/lib/selectMatch/captureTimeReader";
 import type { RemoteBridgeRawMatchResult } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
 import { C } from "@/lib/theme";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 
-type MatchJpg = Pick<BridgeJpgFile, "name" | "relativePath" | "size" | "captureTimestamp" | "timestampSource">;
+type MatchJpg = Pick<BridgeJpgFile, "name" | "relativePath" | "size" | "captureTimestamp" | "timestampSource" | "file">;
 
 type Job = {
   id: string;
@@ -75,6 +77,19 @@ export function buildRemoteBridgeRawMatchPayload(
   };
 }
 
+export async function prepareRemoteBridgeRawMatchPayload(
+  selection: RemoteNasSelection,
+  selectedJpgs: readonly MatchJpg[],
+  options: { rawOnly?: boolean; linkedJpgSourcePath?: string } = {},
+) {
+  const withCaptureTimes = await mapWithConcurrency([...selectedJpgs], 6, async (jpg) => {
+    if (!jpg.file || (jpg.captureTimestamp !== undefined && jpg.timestampSource !== "mtime")) return jpg;
+    const capture = await readJpgCaptureTime(jpg.file).catch(() => null);
+    return capture ? { ...jpg, captureTimestamp: capture.timestampMs, timestampSource: "datetime_original" as const } : jpg;
+  });
+  return buildRemoteBridgeRawMatchPayload(selection, withCaptureTimes, options);
+}
+
 export default function RemoteBridgeRawMatchWorkspace({
   remoteSelection,
   selectedJpgs,
@@ -129,7 +144,7 @@ export default function RemoteBridgeRawMatchWorkspace({
     setError("");
     setJob(null);
     try {
-      const payload = buildRemoteBridgeRawMatchPayload(remoteSelection, selectedJpgs, { rawOnly, linkedJpgSourcePath });
+      const payload = await prepareRemoteBridgeRawMatchPayload(remoteSelection, selectedJpgs, { rawOnly, linkedJpgSourcePath });
       const createdResponse = await fetch("/api/remote-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

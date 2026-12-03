@@ -1,8 +1,10 @@
-import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import { bridgeLocalPhotoId, type BridgeFolderScan, type BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 import {
   normalizeBridgeColorLabels,
   normalizeBridgeRatingEdits,
+  type BridgeColorLabel,
   type BridgeColorLabels,
+  type BridgeRatingEdit,
   type BridgeRatingEdits,
 } from "@/lib/photo-bridge/labels";
 import type { RemoteBridgeThumbnail } from "@/lib/photo-bridge/remoteThumbnails";
@@ -13,6 +15,7 @@ import {
 } from "@/lib/photo-bridge/toolLinkage";
 
 type StorageReader = Pick<Storage, "getItem">;
+type MarksStorage = Pick<Storage, "getItem" | "setItem">;
 
 export type BridgeFolderMarks = {
   ratings: Record<string, number>;
@@ -37,20 +40,24 @@ function normalizeBridgeRatings(value: unknown) {
 export function readBridgeFolderSelectionSource(
   storage: StorageReader,
   folderKey: string,
+  fallback = DEFAULT_BRIDGE_SELECTION_SOURCE,
 ): BridgeSelectionSource {
   try {
-    return normalizeBridgeSelectionSource(storage.getItem(`olivia-bridge-selection-source:${folderKey}`));
+    const saved = storage.getItem(`olivia-bridge-selection-source:${folderKey}`);
+    return saved === null ? fallback : normalizeBridgeSelectionSource(saved);
   } catch {
-    return DEFAULT_BRIDGE_SELECTION_SOURCE;
+    return fallback;
   }
 }
 
 export function readBridgeFolderMarks(
   storage: StorageReader,
   folderPath: string,
-): BridgeFolderMarks {
+): BridgeFolderMarks & { savedPhotoIds: Set<string> } {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(`olivia-bridge:marks:${folderPath}`) ?? "{}");
+    const key = `olivia-bridge:marks:${folderPath}`;
+    const value = storage.getItem(key.normalize("NFC")) ?? storage.getItem(key) ?? storage.getItem(key.normalize("NFD"));
+    const parsed: unknown = JSON.parse(value ?? "{}");
     if (!isRecord(parsed)) throw new Error("invalid_bridge_marks");
     return {
       ratings: normalizeBridgeRatings(parsed.ratings),
@@ -59,6 +66,9 @@ export function readBridgeFolderMarks(
       excludedIds: new Set(Array.isArray(parsed.excluded)
         ? parsed.excluded.filter((id): id is string => typeof id === "string")
         : []),
+      savedPhotoIds: new Set(Array.isArray(parsed.savedPhotoIds)
+        ? parsed.savedPhotoIds.filter((id): id is string => typeof id === "string")
+        : []),
     };
   } catch {
     return {
@@ -66,21 +76,122 @@ export function readBridgeFolderMarks(
       ratingEdits: {},
       colorLabels: {},
       excludedIds: new Set(),
+      savedPhotoIds: new Set(),
     };
   }
 }
 
+type LocalBridgeMarkScan = Pick<BridgeFolderScan, "jpgs" | "classificationScope">;
+type BridgeFolderMarkValues = {
+  ratings: Readonly<Record<string, number>>;
+  ratingEdits: Readonly<BridgeRatingEdits>;
+  colorLabels: Readonly<BridgeColorLabels>;
+  excludedIds: ReadonlySet<string>;
+};
+
+type LocalBridgePhotoMarks = {
+  rating?: number;
+  ratingEdit?: BridgeRatingEdit;
+  color?: BridgeColorLabel;
+  excluded: boolean;
+};
+
+function photoMarks(marks: BridgeFolderMarkValues, id: string): LocalBridgePhotoMarks {
+  return { rating: marks.ratings[id], ratingEdit: marks.ratingEdits[id], color: marks.colorLabels[id], excluded: marks.excludedIds.has(id) };
+}
+
+function hasPhotoMarks(marks: LocalBridgePhotoMarks) {
+  return marks.rating !== undefined || marks.ratingEdit !== undefined || marks.color !== undefined || marks.excluded;
+}
+
+function setPhotoMarks(marks: BridgeFolderMarks, id: string, value: LocalBridgePhotoMarks) {
+  if (value.rating === undefined) delete marks.ratings[id];
+  else marks.ratings[id] = value.rating;
+  if (value.ratingEdit === undefined) delete marks.ratingEdits[id];
+  else marks.ratingEdits[id] = value.ratingEdit;
+  if (value.color === undefined) delete marks.colorLabels[id];
+  else marks.colorLabels[id] = value.color;
+  if (value.excluded) marks.excludedIds.add(id);
+  else marks.excludedIds.delete(id);
+}
+
+function localBridgeMarkLookup(storage: StorageReader, folderPath: string, scan: LocalBridgeMarkScan) {
+  const parts = folderPath.normalize("NFC").split(" / ");
+  // A camera-folder scan can list sibling cameras using paths relative to JPG전체.
+  const base = scan.classificationScope && parts.at(-1) !== scan.classificationScope.outputDirectory.name.normalize("NFC")
+    ? parts.slice(0, -1) : parts;
+  const cache = new Map<string, ReturnType<typeof readBridgeFolderMarks>>();
+  function read(path: string) {
+    const key = path.normalize("NFC");
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const marks = readBridgeFolderMarks(storage, path);
+    cache.set(key, marks);
+    return marks;
+  }
+
+  return (photo: BridgeJpgFile) => {
+    const directories = [...base, ...photo.relativeDirectory.split("/").filter(Boolean)];
+    const path = directories.join(" / ");
+    const name = photo.sourceName ?? photo.name;
+    const id = bridgeLocalPhotoId(path, name, photo.size, photo.lastModified);
+    const owner = read(path);
+    let value = photoMarks(owner, id);
+    if (!owner.savedPhotoIds.has(id) && !hasPhotoMarks(value)) {
+      // Older versions stored marks with the ID of whichever folder view was open.
+      value = photoMarks(read(folderPath), photo.id);
+      for (let depth = directories.length - 1; depth > 0 && !hasPhotoMarks(value); depth -= 1) {
+        const parent = directories.slice(0, depth).join(" / ");
+        const relativePath = [...directories.slice(depth), name].join("/");
+        value = photoMarks(read(parent), bridgeLocalPhotoId(parent, relativePath, photo.size, photo.lastModified));
+      }
+    }
+    return { path, id, owner, value };
+  };
+}
+
+export function readBridgeLocalFolderMarks(storage: StorageReader, folderPath: string, scan: LocalBridgeMarkScan): BridgeFolderMarks {
+  const lookup = localBridgeMarkLookup(storage, folderPath, scan);
+  const result: BridgeFolderMarks = { ratings: {}, ratingEdits: {}, colorLabels: {}, excludedIds: new Set() };
+  for (const photo of scan.jpgs) setPhotoMarks(result, photo.id, lookup(photo).value);
+  return result;
+}
+
+export function saveBridgeLocalFolderMarks(storage: MarksStorage, folderPath: string, scan: LocalBridgeMarkScan, current: BridgeFolderMarkValues) {
+  const lookup = localBridgeMarkLookup(storage, folderPath, scan);
+  const changed = new Map<string, ReturnType<typeof readBridgeFolderMarks>>();
+  for (const photo of scan.jpgs) {
+    const { path, id, owner, value } = lookup(photo);
+    const next = photoMarks(current, photo.id);
+    if (value.rating === next.rating && value.ratingEdit === next.ratingEdit
+      && value.color === next.color && value.excluded === next.excluded) continue;
+    setPhotoMarks(owner, id, next);
+    // A cleared mark must take precedence over a legacy mark saved in an ancestor view.
+    owner.savedPhotoIds.add(id);
+    changed.set(path, owner);
+  }
+  for (const [path, marks] of changed) {
+    storage.setItem(`olivia-bridge:marks:${path}`, JSON.stringify({
+      ratings: marks.ratings,
+      ratingEdits: marks.ratingEdits,
+      colorLabels: marks.colorLabels,
+      excluded: [...marks.excludedIds],
+      savedPhotoIds: [...marks.savedPhotoIds],
+    }));
+  }
+}
+
 export function bridgeFolderMarksByName(
-  jpgs: readonly Pick<BridgeJpgFile, "id" | "name">[],
+  jpgs: readonly (Pick<BridgeJpgFile, "id" | "name"> & Partial<Pick<BridgeJpgFile, "relativePath">>)[],
   ratings: Readonly<Record<string, number>>,
   colorLabels: Readonly<BridgeColorLabels>,
 ) {
   return {
     ratings: Object.fromEntries(jpgs.flatMap((photo) => {
       const rating = ratings[photo.id];
-      return rating ? [[photo.name, rating] as const] : [];
+      return rating ? [[photo.relativePath || photo.name, rating] as const] : [];
     })),
-    colorLabels: Object.fromEntries(jpgs.map((photo) => [photo.name, colorLabels[photo.id] ?? 0])),
+    colorLabels: Object.fromEntries(jpgs.map((photo) => [photo.relativePath || photo.name, colorLabels[photo.id] ?? 0])),
   };
 }
 

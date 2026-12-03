@@ -22,6 +22,8 @@ describe("Bridge folder session", () => {
     }), "촬영/JPG")).toBe("both");
     expect(readBridgeFolderSelectionSource(storageWith({}), "촬영/JPG")).toBe("olivia");
     expect(readBridgeFolderSelectionSource({ getItem: () => { throw new Error("blocked"); } }, "촬영/JPG")).toBe("olivia");
+    expect(readBridgeFolderSelectionSource(storageWith({}), "촬영/JPG", "adobe")).toBe("adobe");
+    expect(readBridgeFolderSelectionSource(storageWith({ "olivia-bridge-selection-source:촬영/JPG": "olivia" }), "촬영/JPG", "adobe")).toBe("olivia");
   });
 
   it("폴더 표시값을 정규화하고 손상된 저장값은 빈 상태로 복구한다", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prepareRemoteBridgeRawMatchPayload } from "@/components/photo-workspace/RemoteBridgeRawMatchWorkspace";
 import {
   buildCaptureMatchPreflight,
   buildMatchLogCsv,
@@ -48,6 +49,21 @@ function makeTiff(date = "2026:11:10 10:00:00", subsec = "250"): ArrayBuffer {
 }
 
 describe("RAW 촬영시각 안전 매칭", () => {
+  it("정렬에서 EXIF를 읽지 않았어도 RAW 요청 전에 선택한 로컬 JPG 촬영시각을 담는다", async () => {
+    const selected = new File([makeTiff()], "A.JPG");
+    const withoutExif = new File(["jpeg without exif"], "B.JPG");
+    const payload = await prepareRemoteBridgeRawMatchPayload({ path: "root-0/R5", displayPath: "RAID/R5", rootName: "RAID" }, [
+      { name: selected.name, relativePath: "2. 본공연/A.JPG", size: selected.size, file: selected },
+      { name: withoutExif.name, relativePath: "2. 본공연/B.JPG", size: withoutExif.size, file: withoutExif, captureTimestamp: 10, timestampSource: "mtime" },
+    ], { rawOnly: true });
+
+    expect(payload.selectedJpgs).toMatchObject([
+      { relativePath: "2. 본공연/A.JPG", captureTimeMs: parseCaptureTime(makeTiff())?.timestampMs },
+      { relativePath: "2. 본공연/B.JPG", captureTimeMs: null },
+    ]);
+    expect(payload.selectedJpgs[0]).not.toHaveProperty("file");
+  });
+
   it("같은 이름 RAW 2개 중 촬영시각이 맞는 1개만 확정한다", () => {
     const result = resolveCaptureTimeCandidate({
       jpgCaptureTime: capture(10_000),

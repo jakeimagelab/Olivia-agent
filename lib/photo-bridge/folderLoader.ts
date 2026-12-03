@@ -5,7 +5,7 @@ import {
 } from "@/lib/photo-bridge/bridgeFiles";
 import {
   bridgeFolderMarksByName,
-  readBridgeFolderMarks,
+  readBridgeLocalFolderMarks,
   readBridgeFolderSelectionSource,
   remoteBridgeThumbnailsToJpgs,
 } from "@/lib/photo-bridge/folderSession";
@@ -68,7 +68,7 @@ export async function loadLocalBridgeFolderSnapshot({
     maxDepth: 5,
     ...localOptions,
   });
-  const marks = readBridgeFolderMarks(storage, folderPath);
+  const marks = readBridgeLocalFolderMarks(storage, folderPath, scan);
 
   return {
     folderPath,

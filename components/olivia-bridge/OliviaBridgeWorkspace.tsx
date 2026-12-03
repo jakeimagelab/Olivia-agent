@@ -512,6 +512,8 @@ export default function OliviaBridgeWorkspace({
     visiblePlainFiles,
     focusedPlainFile,
     folderPath,
+    localScan: activeFolder ? scan : null,
+    scanReady: scanStatus === "ready",
     selectedJpgCount: selectedNames.length,
     clientId,
     workflowRunId,
@@ -527,6 +529,8 @@ export default function OliviaBridgeWorkspace({
 
   const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryFolderLoad, getFolderLoadGeneration, awaitingFolderScan } = useOliviaBridgeFolderLoading({
     includeNestedJpgs,
+    localRoot: localRoot?.handle ?? null,
+    selectionSourceRef,
     setIncludeNestedJpgs,
     rootRef,
     setRemoteLoadProgress,

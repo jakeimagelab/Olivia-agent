@@ -25,6 +25,8 @@ export type BridgeRemoteLoadProgress = { received: number; total: number } | nul
 
 export type OliviaBridgeFolderLoadingBindings = {
   includeNestedJpgs: boolean;
+  localRoot: FileSystemDirectoryHandle | null;
+  selectionSourceRef: RefObject<BridgeSelectionSource>;
   setIncludeNestedJpgs?: Dispatch<SetStateAction<boolean>>;
   rootRef: RefObject<HTMLDivElement | null>;
   setRemoteLoadProgress: Dispatch<SetStateAction<BridgeRemoteLoadProgress>>;

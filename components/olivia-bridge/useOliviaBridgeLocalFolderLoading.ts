@@ -5,7 +5,7 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import type { OliviaBridgeFolderLoadingBindings } from "@/components/olivia-bridge/oliviaBridgeFolderLoadingTypes";
 import { scanDroppedBridgeFiles, type BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import { loadLocalBridgeFolderSnapshot } from "@/lib/photo-bridge/folderLoader";
-import { readBridgeFolderMarks, readBridgeFolderSelectionSource } from "@/lib/photo-bridge/folderSession";
+import { readBridgeFolderSelectionSource, readBridgeLocalFolderMarks } from "@/lib/photo-bridge/folderSession";
 import { createBridgeLocalDiagnostics, type BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
 import {
   bridgeRawMatchDefaultFolder,
@@ -25,7 +25,7 @@ export function useOliviaBridgeLocalFolderLoading(
   setLocalView: Dispatch<SetStateAction<BridgeLocalFolderView | null>>,
 ) {
   const {
-    includeNestedJpgs, setIncludeNestedJpgs, rootRef, setRemoteLoadProgress, setAwaitingFolderScan, setExecutionMode, setScanStatus,
+    includeNestedJpgs, setIncludeNestedJpgs, localRoot, selectionSourceRef, rootRef, setRemoteLoadProgress, setAwaitingFolderScan, setExecutionMode, setScanStatus,
     setScanError, setToolKey, setSceneReviewOpen, resetSelectionState, setRatings, setRatingEdits, setColorLabels,
     setExcludedIds, setScan, setRemoteFolder, setBreadcrumbs, setRestoreTrail, setRestoreMessage, resetAdobeMarks,
     setAnchorId, setFocusedId, setPreviewSize, setFileFilter, setCurrentLocalFolder, setRawMatchFolderPath,
@@ -33,7 +33,7 @@ export function useOliviaBridgeLocalFolderLoading(
     rememberPublishedRatings,
   } = bindings;
   const activate = useCallback((
-    trail: BridgeFolderTrailItem[], directory: FileSystemDirectoryHandle | null, view: BridgeLocalFolderView,
+    trail: BridgeFolderTrailItem[], directory: FileSystemDirectoryHandle | null, view: BridgeLocalFolderView, preserveFileFilter = false,
   ) => {
     setLocalView(view);
     setExecutionMode("LOCAL_DIRECT");
@@ -45,7 +45,7 @@ export function useOliviaBridgeLocalFolderLoading(
     setAnchorId(null);
     setFocusedId(null);
     setPreviewSize(undefined);
-    setFileFilter("all");
+    if (!preserveFileFilter) setFileFilter("all");
     setCurrentLocalFolder(directory);
     setRawMatchFolderPath(trail.map((item) => item.name).join(" / "));
     setRawMatchDefaultFolder(bridgeRawMatchDefaultFolder(trail));
@@ -95,8 +95,11 @@ export function useOliviaBridgeLocalFolderLoading(
 
     try {
       const folderPath = trail.map((item) => item.name).join(" / ");
-      const storedMarks = readBridgeFolderMarks(localStorage, folderPath);
-      const selectionSource = readBridgeFolderSelectionSource(localStorage, trail.map((item) => item.name).join("/"));
+      const selectionSource = readBridgeFolderSelectionSource(
+        localStorage,
+        trail.map((item) => item.name).join("/"),
+        localRoot === trail[0]?.handle ? selectionSourceRef.current : undefined,
+      );
 
       const cached = await readBridgeLocalFolderSnapshot(directory).catch(() => null);
       if (!current()) return;
@@ -110,17 +113,27 @@ export function useOliviaBridgeLocalFolderLoading(
         verifying: canShowCache, scrollTop,
       };
       let activated = false;
+      const shownPhotoIds = new Set<string>();
       const showScan = (scan: BridgeFolderScan) => {
         if (!current()) return;
+        const newJpgs = scan.jpgs.filter((photo) => !shownPhotoIds.has(photo.id));
+        for (const photo of newJpgs) shownPhotoIds.add(photo.id);
         if (!activated) {
           activated = true;
-          activate(trail, directory, localView);
+          const storedMarks = readBridgeLocalFolderMarks(localStorage, folderPath, scan);
+          activate(trail, directory, localView, nestedJpgs !== undefined);
           setIncludeNestedJpgs?.(nested);
           resetSelectionState(selectionSource);
           setRatings(storedMarks.ratings);
           setRatingEdits(storedMarks.ratingEdits);
           setColorLabels(storedMarks.colorLabels);
           setExcludedIds(storedMarks.excludedIds);
+        } else if (newJpgs.length) {
+          const storedMarks = readBridgeLocalFolderMarks(localStorage, folderPath, { ...scan, jpgs: newJpgs });
+          setRatings((current) => ({ ...current, ...storedMarks.ratings }));
+          setRatingEdits((current) => ({ ...current, ...storedMarks.ratingEdits }));
+          setColorLabels((current) => ({ ...current, ...storedMarks.colorLabels }));
+          setExcludedIds((current) => new Set([...current, ...storedMarks.excludedIds]));
         }
         setScan(scan);
       };
@@ -160,7 +173,7 @@ export function useOliviaBridgeLocalFolderLoading(
       if (current()) failure(error);
     }
   }, [
-    activate, begin, failure, includeNestedJpgs, rememberPublishedRatings, resetSelectionState, retryRef, setColorLabels, setExcludedIds,
+    activate, begin, failure, includeNestedJpgs, localRoot, rememberPublishedRatings, resetSelectionState, retryRef, selectionSourceRef, setColorLabels, setExcludedIds,
     setIncludeNestedJpgs, setJpgColorLabelsByName, setJpgRatingsByName, setLocalView,
     setRatingEdits, setRatings, setScan, setScanStatus,
   ]);

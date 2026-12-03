@@ -3,7 +3,9 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import { formatBytes } from "@/components/olivia-bridge/OliviaBridgeMedia";
-import type { BridgeColorLabels } from "@/lib/photo-bridge/labels";
+import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
+import { saveBridgeLocalFolderMarks } from "@/lib/photo-bridge/folderSession";
+import type { BridgeColorLabels, BridgeRatingEdits } from "@/lib/photo-bridge/labels";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 
@@ -21,6 +23,8 @@ export function useOliviaBridgeWorkspaceSync({
   visiblePlainFiles,
   focusedPlainFile,
   folderPath,
+  localScan,
+  scanReady,
   selectedJpgCount,
   clientId,
   workflowRunId,
@@ -39,11 +43,13 @@ export function useOliviaBridgeWorkspaceSync({
   visiblePlainFiles: readonly BridgeFocusedFile[];
   focusedPlainFile: BridgeFocusedFile | null;
   folderPath: string;
+  localScan: BridgeFolderScan | null;
+  scanReady: boolean;
   selectedJpgCount: number;
   clientId?: string;
   workflowRunId?: string;
   ratings: Readonly<Record<string, number>>;
-  ratingEdits: Readonly<Record<string, number>>;
+  ratingEdits: Readonly<BridgeRatingEdits>;
   colorLabels: Readonly<BridgeColorLabels>;
   excludedIds: ReadonlySet<string>;
   setFocusedId: Dispatch<SetStateAction<string | null>>;
@@ -100,14 +106,12 @@ export function useOliviaBridgeWorkspaceSync({
   }, [clientId, focusedPhoto, focusedPlainFile, folderPath, selectedJpgCount, workflowRunId]);
 
   useEffect(() => {
-    if (!folderPath) return;
+    if (!folderPath || !scanReady) return;
     try {
-      localStorage.setItem(
-        `olivia-bridge:marks:${folderPath}`,
-        JSON.stringify({ ratings, ratingEdits, colorLabels, excluded: [...excludedIds] }),
-      );
+      if (localScan) saveBridgeLocalFolderMarks(localStorage, folderPath, localScan, { ratings, ratingEdits, colorLabels, excludedIds });
+      else localStorage.setItem(`olivia-bridge:marks:${folderPath}`, JSON.stringify({ ratings, ratingEdits, colorLabels, excluded: [...excludedIds] }));
     } catch (error) {
       void error;
     }
-  }, [colorLabels, excludedIds, folderPath, ratingEdits, ratings]);
+  }, [colorLabels, excludedIds, folderPath, localScan, ratingEdits, ratings, scanReady]);
 }
