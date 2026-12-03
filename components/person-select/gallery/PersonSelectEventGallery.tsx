@@ -4,12 +4,15 @@
 import { ArrowDownToLine, ChevronLeft, ChevronRight, ImageIcon, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { resolvePersonSelectDeliveryDownloadMode } from "@/lib/person-select/deliveries";
-import { GALLERY_STAFF_NAME, PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_SHARED_KINDS, type GalleryPersonalGroup, type GalleryViewer } from "@/lib/person-select/gallery";
+import {
+  GALLERY_STAFF_NAME, GALLERY_STAFF_PHOTO_ZONE, PERSON_SELECT_GALLERY_DISPLAY_KINDS, PERSON_SELECT_GALLERY_DISPLAY_LABELS,
+  PERSON_SELECT_GALLERY_SHARED_DISPLAY_KINDS, type GalleryPersonalGroup, type GalleryPhotoDisplayKind, type GalleryViewer,
+} from "@/lib/person-select/gallery";
 import { downloadGalleryFiles, GalleryRequestError, galleryRequest, type GalleryEvent, type GalleryPhoto, type GalleryResponse } from "./eventGalleryClient";
 import styles from "./PersonSelectEventGallery.module.css";
 
 export type EventGalleryEntry = "landing" | "login" | "shared" | "mine";
-type SharedFilter = "all" | "staff" | "personal" | "unassigned" | typeof PERSON_SELECT_GALLERY_SHARED_KINDS[number];
+type SharedFilter = "all" | "staff" | "personal" | "unassigned" | typeof PERSON_SELECT_GALLERY_SHARED_DISPLAY_KINDS[number];
 const kakaoNoticeKey = "person-select-kakao-notice-dismissed";
 const staffPersonHistoryKey = "personSelectGalleryStaffPersonId";
 
@@ -65,6 +68,12 @@ function GalleryFooter({ text }: { text?: string }) {
   </footer>;
 }
 
+function groupPhotosByDisplayKind<K extends GalleryPhotoDisplayKind>(photos: readonly GalleryPhoto[], kinds: readonly K[]) {
+  return kinds.map((kind) => ({
+    kind, photos: photos.filter((photo) => (photo.displayKind ?? photo.kind) === kind),
+  })).filter((group) => group.photos.length > 0);
+}
+
 function GalleryLightbox({ photos, activeId, onChange, onClose, onDownload, canDownload }: {
   photos: GalleryPhoto[];
   activeId: string;
@@ -101,7 +110,7 @@ function GalleryLightbox({ photos, activeId, onChange, onClose, onDownload, canD
   >
     <section className={styles.lightboxContent}>
       <div className={styles.lightboxBar}>
-        <span>{PERSON_SELECT_GALLERY_KIND_LABELS[photo.kind]} · {index + 1} / {photos.length}</span>
+        <span>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[photo.displayKind ?? photo.kind]} · {index + 1} / {photos.length}</span>
         <button type="button" className={styles.iconButton} onClick={onClose} aria-label="크게 보기 닫기"><X size={22} /></button>
       </div>
       <div className={styles.lightboxMedia}>
@@ -125,14 +134,14 @@ function PhotoGrid({ photos, kind, canDownload, onOpen, onDownload, downloading 
   onDownload: (photo: GalleryPhoto) => void;
   downloading: boolean;
 }) {
-  return <div className={styles.photoGrid} data-kind={kind}>
-    {photos.map((photo) => <article key={photo.id} className={styles.photoCard}>
+  const renderGrid = (items: readonly GalleryPhoto[]) => <div className={styles.photoGrid} data-kind={kind}>
+    {items.map((photo) => <article key={photo.id} className={styles.photoCard}>
       <button type="button" className={styles.photoPreview} disabled={!photo.preview_url} onClick={() => onOpen(photo.id)} aria-label={`${photo.fileName} 크게 보기`}>
         {photo.preview_url
           ? <img src={photo.preview_url} alt={photo.fileName} loading="lazy" decoding="async" />
           : <span className={styles.missingPreview}><ImageIcon size={20} />미리보기 준비 중</span>}
       </button>
-      {kind === "mine" ? <span className={styles.photoKind}>{PERSON_SELECT_GALLERY_KIND_LABELS[photo.kind]}</span> : null}
+      {kind === "mine" ? <span className={styles.photoKind}>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[photo.displayKind ?? photo.kind]}</span> : null}
       {kind === "mine" && photo.coOwnerNames?.length ? <span className={styles.coOwner}>
         {photo.coOwnerNames.map((name) => name.endsWith("원장님") ? name : `${name} 원장님`).join(" · ")}과 함께
       </span> : null}
@@ -145,6 +154,11 @@ function PhotoGrid({ photos, kind, canDownload, onOpen, onDownload, downloading 
       </button> : null}
     </article>)}
   </div>;
+  const sections = kind === "mine" ? groupPhotosByDisplayKind(photos, PERSON_SELECT_GALLERY_DISPLAY_KINDS) : [];
+  return sections.length > 1 ? sections.map((section) => <section key={section.kind} className={styles.personalPhotoSection}>
+    <h3>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[section.kind]} <small className={styles.sectionCount}>{section.photos.length.toLocaleString()}</small></h3>
+    {renderGrid(section.photos)}
+  </section>) : renderGrid(photos);
 }
 
 type StaffPhotoControls = Pick<Parameters<typeof PhotoGrid>[0], "canDownload" | "onDownload" | "downloading"> & {
@@ -186,7 +200,8 @@ function StaffPeopleGrid({ apiBase, query, personId, onSessionExpired, onOpenPer
   if (!result.groups.length) return <p className={styles.empty} role="status">검색 결과가 없습니다</p>;
 
   const photosById = new Map(result.photos.map((photo) => [photo.id, photo]));
-  const previews = result.photos.filter((photo) => photo.preview_url);
+  const previews = groupPhotosByDisplayKind(result.photos, PERSON_SELECT_GALLERY_DISPLAY_KINDS)
+    .flatMap(({ photos }) => photos).filter((photo) => photo.preview_url);
   return <>
     {result.groups.map((group) => {
       const photos = group.photoIds.flatMap((id) => {
@@ -443,12 +458,18 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const personalById = useMemo(() => new Map(staffPhotos?.personal.map((photo) => [photo.id, photo])), [staffPhotos]);
   const showingPersonal = isStaff && filter === "personal";
   const showingUnassigned = isStaff && filter === "unassigned";
+  const showingShared = !mine && !showingPersonal && !showingUnassigned;
+  const hasStaffPhotoZone = data?.shared.some((photo) => photo.displayKind === GALLERY_STAFF_PHOTO_ZONE);
   const visible = mine ? data?.mine ?? [] : showingPersonal ? staffPhotos?.personal ?? []
     : showingUnassigned ? staffPhotos?.unassigned ?? [] : (data?.shared ?? []).filter((photo) =>
-    filter === "all" || photo.kind === filter || (filter === "staff" && isStaff && photo.isStaffLabel));
+    filter === "all" || (photo.displayKind ?? photo.kind) === filter || (filter === "staff" && isStaff && photo.isStaffLabel));
+  const sharedSections = showingShared ? groupPhotosByDisplayKind(visible, PERSON_SELECT_GALLERY_SHARED_DISPLAY_KINDS) : [];
   const together = mine ? visible.filter((photo) => photo.coOwnerNames?.length) : [];
   const solo = mine ? visible.filter((photo) => !photo.coOwnerNames?.length) : [];
-  const visiblePreviews = (mine ? [...solo, ...together] : visible).filter((photo) => photo.preview_url);
+  const displayedPhotos = showingShared ? sharedSections.flatMap(({ photos }) => photos)
+    : (mine ? [solo, together] : [visible]).flatMap((photos) =>
+      groupPhotosByDisplayKind(photos, PERSON_SELECT_GALLERY_DISPLAY_KINDS).flatMap((section) => section.photos));
+  const visiblePreviews = displayedPhotos.filter((photo) => photo.preview_url);
   const meta = [brand.eventDateText, brand.placeText].filter(Boolean).join(" | ");
   const expiresAt = data?.access.expiresAt;
   const expiryDate = expiresAt ? new Intl.DateTimeFormat("ko-KR", {
@@ -520,9 +541,10 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
         </div> : null}
         {!data ? !loadError ? <p className={styles.empty} role="status">행사 사진을 불러오는 중이에요.</p> : null : withStaffSearch(<>
           {!mine ? <div className={styles.pills} role="group" aria-label="현장 사진 종류">
-            {(["all", ...PERSON_SELECT_GALLERY_SHARED_KINDS] as const).map((kind) =>
+            {(["all", ...PERSON_SELECT_GALLERY_SHARED_DISPLAY_KINDS] as const)
+              .filter((kind) => kind !== GALLERY_STAFF_PHOTO_ZONE || hasStaffPhotoZone).map((kind) =>
               <button type="button" key={kind} aria-pressed={filter === kind} onClick={() => setFilter(kind)}>
-                {kind === "all" ? "전체" : kind === "group" ? "단체" : PERSON_SELECT_GALLERY_KIND_LABELS[kind]}
+                {kind === "all" ? "전체" : kind === "group" ? "단체" : PERSON_SELECT_GALLERY_DISPLAY_LABELS[kind]}
               </button>)}
               {isStaff ? <button type="button" aria-pressed={filter === "staff"} onClick={() => setFilter("staff")}>앨러간 {staffCount.toLocaleString()}</button> : null}
               {staffPhotos ? <button type="button" aria-pressed={showingPersonal} onClick={() => setFilter("personal")}>
@@ -558,17 +580,13 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
               </section>;
             }) : showingUnassigned ? <PhotoGrid photos={visible} kind="mine" canDownload={canDownload} onOpen={setActivePhoto}
               onDownload={(photo) => void download(photo)} downloading={Boolean(downloadStatus)} />
-            : PERSON_SELECT_GALLERY_SHARED_KINDS.map((kind) => {
-              const photos = visible.filter((photo) => photo.kind === kind);
-              if (!photos.length) return null;
-              return <section className={styles.photoSection} key={kind}>
-                <h2><span>{PERSON_SELECT_GALLERY_KIND_LABELS[kind]} <small className={styles.sectionCount}>{photos.length.toLocaleString()}</small></span>
+            : sharedSections.map(({ kind, photos }) => <section className={styles.photoSection} key={kind}>
+                <h2><span>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[kind]} <small className={styles.sectionCount}>{photos.length.toLocaleString()}</small></span>
                   <span className={styles.sectionStatus}>{photos.some(canDownload)
                   ? "원본 다운로드 가능" : photos.some((photo) => photo.downloadable) ? "원본 보관 기간 종료" : "보기만 가능"}</span></h2>
                 <PhotoGrid photos={photos} kind={kind === "group" ? "group" : "viewOnly"} canDownload={canDownload}
                   onOpen={setActivePhoto} onDownload={(photo) => void download(photo)} downloading={Boolean(downloadStatus)} />
-              </section>;
-            })}
+              </section>)}
         </>)}
       </div>
       <GalleryFooter />

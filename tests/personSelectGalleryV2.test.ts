@@ -11,7 +11,7 @@ import { GET as pollArchive, POST as prepareArchive } from "@/app/api/pick/[even
 import { GET as loadReview } from "@/app/api/pick/[eventSlug]/deliveries/route";
 import { POST as login } from "@/app/api/pick/[eventSlug]/login/route";
 import { galleryDeliveryArchivePrefix } from "@/lib/person-select/deliveryNasDownload";
-import { galleryPhotoStoragePath } from "@/lib/person-select/gallery";
+import { galleryPhotoDisplayKind, galleryPhotoStoragePath } from "@/lib/person-select/gallery";
 import { classifyGalleryPhoto, galleryImportItemSignature, galleryOwnerNames, galleryRosterNameIndex, planGalleryImportItem, summarizeGalleryImport } from "@/lib/person-select/galleryClassify";
 import { createPersonSelectSession, createPersonSelectStaffSession, PERSON_SELECT_COOKIE, verifyPersonSelectSession } from "@/lib/person-select/session";
 import { verifyGalleryStaffPin } from "@/lib/person-select/galleryStaffPin";
@@ -174,6 +174,27 @@ describe("인피니티 사진 분류", () => {
     expect(summary.held).toHaveLength(2);
   });
 
+  it("스케치로 저장된 직원 포토존을 표시 장수에서 분리하고 추가 포토존 파일만 보완한다", () => {
+    const paths = [`${staffPortrait}/AA_Infinity_ptz_2.jpg`.normalize("NFD"), `${sketch}/8. ETC/AA_Infinity_skc_2.jpg`];
+    const items = paths.map((path) => planGalleryImportItem(path, classifyGalleryPhoto(path, new Uint8Array()), galleryRosterNameIndex(roster)));
+    const summary = summarizeGalleryImport(items);
+    expect(summary.byKind.sketch).toBe(2);
+    expect(summary.byDisplayKind).toMatchObject({ "staff-photozone": 1, sketch: 1 });
+    expect(galleryPhotoDisplayKind("closeup", "추가/김하나_AA_Infinity_ptz_3.jpg", "김하나_AA_Infinity_ptz_3.jpg")).toBe("portrait");
+    expect(galleryPhotoDisplayKind("closeup", `${sketch}/8. ETC/김하나_AA_Infinity_ptz_3.jpg`, "김하나_AA_Infinity_ptz_3.jpg")).toBe("closeup");
+  });
+
+  it.each([
+    ["4. Lecture1_AI", 258, "aa-infinity-photo", "sketch"],
+    ["5. Lecture2_AI_Practice_이승주원장", 306, "aa-infinity-photo", "speaker"],
+    ["5. Lecture2_AI_Practice_이승주원장", 313, "aa-infinity-photo", "sketch"],
+    ["5. Lecture2_AI_Practice_이승주원장", 320, "aa-infinity-photo", "speaker"],
+    ["4. Lecture1_AI", 258, "another-event", "speaker"],
+  ])("인피니티 강연의 확인된 객석 컷에만 표시 분류를 적용한다 · %s %s %s", (folder, number, slug, displayKind) => {
+    const name = `이름_AA_Infinity_skc_${number}.jpg`;
+    expect(galleryPhotoDisplayKind("speaker", `${sketch}/${folder}/${name}`.normalize("NFD"), name, slug)).toBe(displayKind);
+  });
+
   it.each([
     [`${portrait}/전일근2_${defaultName}`, "portrait"],
     [`${portrait}/전일근2.jpg`, "portrait"],
@@ -274,6 +295,41 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("행사 갤러리 서버 권한", () => {
+  it("스케치로 보이는 객석 사진에도 저장된 강연 분류의 다운로드 권한을 적용한다", async () => {
+    const eventSlug = "aa-infinity-photo";
+    state.tables.person_select_events[0].slug = eventSlug;
+    const crowd = state.tables.person_select_deliveries.find(({ id }) => id === ids.speaker)!;
+    crowd.source_path = `${sketch}/4. Lecture1_AI/이두나_AA_Infinity_skc_246.jpg`;
+    const response = await viewGallery(publicRequest("/gallery", createPersonSelectSession(ids.b, ids.event)), {
+      params: Promise.resolve({ eventSlug }),
+    });
+    expect(response.status).toBe(200);
+    const { shared } = await response.json();
+    expect(shared).toContainEqual(expect.objectContaining({ id: ids.speaker, kind: "speaker", displayKind: "sketch", downloadable: true }));
+  });
+
+  it("직원 포토존 표시를 구분하고 하위 폴더와 AA 파일 번호 순으로 조회한다", async () => {
+    const photos = [
+      { id: uuid(49), folder: `${sketch}/8. ETC`, name: "AA_Infinity_skc_2.jpg" },
+      { id: uuid(46), folder: `${sketch}/1. Pre_Event`, name: "AA_Infinity_skc_10.jpg" },
+      { id: uuid(48), folder: staffPortrait.normalize("NFD"), name: "AA_Infinity_ptz_3.jpg", staff: true },
+      { id: uuid(47), folder: `${sketch}/1. Pre_Event`, name: "김하나_AA_Infinity_skc_2.jpg" },
+    ];
+    state.tables.person_select_deliveries = photos.map(({ id, folder, name, staff }) => ({
+      ...galleryRow(id, "sketch", [], staff), source_path: `${folder}/${name}`, display_name: name, sort_order: 0,
+    }));
+    const response = await viewGallery(publicRequest("/gallery", createPersonSelectSession(ids.b, ids.event)), galleryContext);
+    expect(response.status).toBe(200);
+    const { shared } = await response.json();
+    expect(shared.map(({ id, kind, displayKind }: { id: string; kind: string; displayKind: string }) => [id, kind, displayKind])).toEqual([
+      [uuid(48), "sketch", "staff-photozone"],
+      [uuid(47), "sketch", "sketch"],
+      [uuid(46), "sketch", "sketch"],
+      [uuid(49), "sketch", "sketch"],
+    ]);
+    expect(JSON.stringify(shared)).not.toContain("source_path");
+  });
+
   it("공동 소유자에게만 사진을 노출하고 공동 배지 정보를 반환한다", async () => {
     const token = createPersonSelectSession(ids.b, ids.event);
     const response = await viewGallery(publicRequest("/gallery", token), galleryContext);

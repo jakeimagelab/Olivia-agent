@@ -197,6 +197,8 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
 .together { margin-top: 20px; }
 .photoSection h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 7px; font-size: 17px; font-weight: 800; }
 .sectionCount { margin-inline-start: 3px; color: var(--gallery-muted); font-size: .82em; font-weight: 500; }
+.personalPhotoSection + .personalPhotoSection { margin-top: 14px; }
+.personalPhotoSection h3 { margin: 0 0 7px; font-size: 14px; font-weight: 600; }
 .sectionStatus { color: var(--gallery-muted); font-size: 12px; font-weight: 400; text-align: right; }
 .photoGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .photoGrid[data-kind="viewOnly"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }

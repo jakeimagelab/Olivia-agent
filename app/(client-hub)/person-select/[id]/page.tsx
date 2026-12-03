@@ -156,7 +156,7 @@ export default function PersonSelectDetailPage() {
   const uploadPanel = <PersonSelectUploadPanel eventId={id} controller={importController} currentLayout={currentLayout} onLayoutChange={setLayout} isShared={isShared} deliveryMode={data.event.delivery_mode} workerOnline={workerOnline} people={data.people} sourceRelativePath={data.event.source_relative_path} />;
   const galleryUploadPanel = gallerySetup && data.event.staff_label_value !== undefined
     ? <>
-      <PersonSelectGalleryFolderUpload eventId={id} onUploaded={load} />
+      <PersonSelectGalleryFolderUpload eventId={id} eventSlug={data.event.slug} onUploaded={load} />
       <PersonSelectGalleryPhotoAssignments eventId={id} people={data.people} unassigned={data.galleryUnassignedPhotos} onReload={load} />
     </>
     : uploadPanel;

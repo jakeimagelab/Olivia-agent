@@ -4,7 +4,7 @@ import { FolderOpen, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import { readApiResponse } from "@/lib/http/apiResponse";
-import { PERSON_SELECT_GALLERY_KINDS, PERSON_SELECT_GALLERY_KIND_LABELS } from "@/lib/person-select/gallery";
+import { GALLERY_STAFF_PHOTO_ZONE, PERSON_SELECT_GALLERY_DISPLAY_KINDS, PERSON_SELECT_GALLERY_DISPLAY_LABELS } from "@/lib/person-select/gallery";
 import {
   classifyGalleryPhotoLabel, galleryImportItemSignature, galleryRosterNameIndex, inspectGalleryJpeg,
   planGalleryImportItem, summarizeGalleryImport, type GalleryImportItem, type GalleryRosterPerson,
@@ -70,8 +70,9 @@ async function uploadBatch(api: string, files: Candidate[]): Promise<UploadResul
   return staged.map((entry, index) => entry.result ?? saved.get(files[index].id) ?? { id: files[index].id, error: commitError });
 }
 
-export function PersonSelectGalleryFolderUpload({ eventId, onUploaded }: {
+export function PersonSelectGalleryFolderUpload({ eventId, eventSlug, onUploaded }: {
   eventId: string;
+  eventSlug: string;
   onUploaded: () => Promise<void>;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -83,7 +84,7 @@ export function PersonSelectGalleryFolderUpload({ eventId, onUploaded }: {
   const [progress, setProgress] = useState("");
   const [busy, setBusy] = useState(false);
   const api = `/api/person-select/${eventId}/gallery/upload`;
-  const summary = useMemo(() => summarizeGalleryImport(files), [files]);
+  const summary = useMemo(() => summarizeGalleryImport(files, eventSlug), [eventSlug, files]);
   const existingCount = files.filter(({ id }) => results.get(id)?.status === "existing").length;
   const failed = files.flatMap((file) => {
     const result = results.get(file.id);
@@ -96,7 +97,7 @@ export function PersonSelectGalleryFolderUpload({ eventId, onUploaded }: {
   const uploadedSummary = useMemo(() => summarizeGalleryImport(files.flatMap((file) => {
     const result = results.get(file.id);
     return result?.status === "saved" ? [result.photo ?? file] : [];
-  })), [files, results]);
+  }), eventSlug), [eventSlug, files, results]);
 
   async function selectFolder(selection: FileList | null) {
     if (!selection?.length || busy) return;
@@ -205,7 +206,9 @@ export function PersonSelectGalleryFolderUpload({ eventId, onUploaded }: {
       <p className={styles.summary}>미배정 {counts.unassignedCount.toLocaleString()}장</p>
       <table className={styles.galleryUploadTable}>
         <thead><tr><th scope="col">사진 종류</th><th scope="col">장수</th></tr></thead>
-        <tbody>{PERSON_SELECT_GALLERY_KINDS.map((kind) => <tr key={kind}><td>{PERSON_SELECT_GALLERY_KIND_LABELS[kind]}</td><td>{counts.byKind[kind].toLocaleString()}</td></tr>)}</tbody>
+        <tbody>{PERSON_SELECT_GALLERY_DISPLAY_KINDS
+          .filter((kind) => kind !== GALLERY_STAFF_PHOTO_ZONE || counts.byDisplayKind[kind] > 0)
+          .map((kind) => <tr key={kind}><td>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[kind]}</td><td>{counts.byDisplayKind[kind].toLocaleString()}</td></tr>)}</tbody>
       </table>
       {counts.byPerson.length ? <details open={!showResults}>
         <summary>참석자별 배정 · {counts.byPerson.length.toLocaleString()}명</summary>

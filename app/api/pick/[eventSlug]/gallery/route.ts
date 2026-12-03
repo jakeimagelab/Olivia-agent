@@ -9,7 +9,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { eventSlug } = await params;
     const { db, event, person, viewer, displayName, multiOwner } = await getGalleryContext(request, eventSlug, "view");
-    const photos = await loadGalleryPhotos(db, event.id, viewer, multiOwner);
+    const photos = await loadGalleryPhotos(db, event.id, viewer, multiOwner, event.slug);
     return Response.json({
       ok: true,
       event: galleryPublicEvent(event),

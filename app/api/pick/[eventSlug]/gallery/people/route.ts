@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const target = personId === null && q !== null ? { q } : q === null && isRemoteJobUuid(personId) ? { personId } : null;
     if (!target) throw new PublicSelectionRequestError("검색어 또는 참석자를 선택해 주세요.", 400);
 
-    const result = await loadStaffGalleryPeoplePhotos(db, event.id, viewer, target, multiOwner);
+    const result = await loadStaffGalleryPeoplePhotos(db, event.id, viewer, target, multiOwner, event.slug);
     return Response.json({ ok: true, ...result }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return publicSelectionErrorResponse(error);

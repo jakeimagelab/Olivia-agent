@@ -8,8 +8,8 @@ import { readApiResponse } from "@/lib/http/apiResponse";
 import type { PersonSelectAdminEvent } from "@/lib/person-select/adminData";
 import { formatSeoulDeadline } from "@/lib/person-select/date";
 import {
-  DEFAULT_GALLERY_STAFF_LABEL, GALLERY_STAFF_LABEL_MAX_LENGTH, PERSON_SELECT_GALLERY_KIND_LABELS,
-  PERSON_SELECT_GALLERY_KINDS, personSelectGallerySettings, type PersonSelectDeliveryMode,
+  DEFAULT_GALLERY_STAFF_LABEL, GALLERY_STAFF_LABEL_MAX_LENGTH, GALLERY_STAFF_PHOTO_ZONE, PERSON_SELECT_GALLERY_DISPLAY_LABELS,
+  PERSON_SELECT_GALLERY_DISPLAY_KINDS, personSelectGallerySettings, type PersonSelectDeliveryMode,
   type PersonSelectGalleryPinMode,
 } from "@/lib/person-select/gallery";
 import type { PersonSelectGallerySetup } from "@/lib/person-select/gallerySetup";
@@ -344,8 +344,8 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
     photos: <>
       <p className={styles.summary}><strong>등록 사진 {setup.photoCount.toLocaleString()}장</strong></p>
       <dl className={styles.galleryPhotoCounts}>
-        {PERSON_SELECT_GALLERY_KINDS.map((kind) => <div key={kind}>
-          <dt>{PERSON_SELECT_GALLERY_KIND_LABELS[kind]}</dt><dd>{setup.photoCounts[kind].toLocaleString()}장</dd>
+        {PERSON_SELECT_GALLERY_DISPLAY_KINDS.filter((kind) => kind !== GALLERY_STAFF_PHOTO_ZONE || setup.displayPhotoCounts[kind] > 0).map((kind) => <div key={kind}>
+          <dt>{PERSON_SELECT_GALLERY_DISPLAY_LABELS[kind]}</dt><dd>{setup.displayPhotoCounts[kind].toLocaleString()}장</dd>
         </div>)}
       </dl>
       {uploadPanel}

@@ -1,6 +1,9 @@
 import { DOMParser } from "@xmldom/xmldom";
 import { deliveryNamePrefix } from "./deliveries";
-import { DEFAULT_GALLERY_STAFF_LABEL, PERSON_SELECT_GALLERY_KINDS, type PersonSelectDeliveryKind } from "./gallery";
+import {
+  DEFAULT_GALLERY_STAFF_LABEL, galleryPhotoDisplayKind, isGalleryStaffPhotoZone,
+  PERSON_SELECT_GALLERY_DISPLAY_KINDS, PERSON_SELECT_GALLERY_KINDS, type GalleryPhotoDisplayKind, type PersonSelectDeliveryKind,
+} from "./gallery";
 
 const xmpNamespace = "http://ns.adobe.com/xap/1.0/";
 const xmpHeader = new TextEncoder().encode(`${xmpNamespace}\0`);
@@ -26,10 +29,6 @@ export function galleryOwnerNames(fileName: string) {
   if (boundary < 1) return [];
   return [...new Map(tokens.slice(0, boundary).map((token) => token.trim()).filter(Boolean)
     .map((name) => [normalizeGalleryOwnerName(name), name])).values()];
-}
-
-function isStaffPhotoZone(folders: readonly string[]) {
-  return folders.some((folder) => folder.includes("포토존(앨러간)"));
 }
 
 function labelFromXmp(packet: Uint8Array) {
@@ -78,7 +77,7 @@ export function classifyGalleryPhotoLabel(relativePath: string, xmpLabel: string
   const segments = normalizeGallerySourcePath(relativePath).split("/");
   const ownerNames = galleryOwnerNames(segments.pop()!);
   const folders = segments.map((segment) => segment.trim());
-  const staffPhotoZone = isStaffPhotoZone(folders);
+  const staffPhotoZone = isGalleryStaffPhotoZone(folders);
   const label = xmpLabel?.trim().normalize("NFC") || null;
   let kind: PersonSelectDeliveryKind;
   if (folders.some((folder) => /^9\.\s*Group(?:$|[\s_-])/iu.test(folder))) kind = "group";
@@ -127,7 +126,7 @@ export function planGalleryImportItem(
   const folders = sourcePath.split("/");
   const fileName = folders.pop()!;
   const prefix = deliveryNamePrefix(fileName);
-  const numberedName = classification.ownerNames.length === 0 && classification.kind !== "group" && !isStaffPhotoZone(folders)
+  const numberedName = classification.ownerNames.length === 0 && classification.kind !== "group" && !isGalleryStaffPhotoZone(folders)
     && uploadNumberSuffix.test(normalizeGalleryOwnerName(prefix)) && galleryRosterOwner(prefix, people) !== undefined
     ? prefix : null;
   const ownerNames = numberedName ? [numberedName] : classification.ownerNames;
@@ -152,8 +151,9 @@ export function galleryImportItemSignature(item: GalleryImportItem) {
   return JSON.stringify([item.kind, item.owners.map((person) => person.id), item.unmatchedNames, item.isStaffLabel, item.xmpLabel]);
 }
 
-export function summarizeGalleryImport(items: readonly GalleryImportItem[]) {
+export function summarizeGalleryImport(items: readonly GalleryImportItem[], eventSlug?: string) {
   const byKind = Object.fromEntries(PERSON_SELECT_GALLERY_KINDS.map((kind) => [kind, 0])) as Record<PersonSelectDeliveryKind, number>;
+  const byDisplayKind = Object.fromEntries(PERSON_SELECT_GALLERY_DISPLAY_KINDS.map((kind) => [kind, 0])) as Record<GalleryPhotoDisplayKind, number>;
   const byPerson = new Map<string, GalleryRosterPerson & { count: number }>();
   const unmatchedNames = new Set<string>();
   const held: { sourcePath: string; reason: string }[] = [];
@@ -162,6 +162,7 @@ export function summarizeGalleryImport(items: readonly GalleryImportItem[]) {
     for (const name of item.unmatchedNames) unmatchedNames.add(name);
     if (item.heldReason) { held.push({ sourcePath: item.sourcePath, reason: item.heldReason }); continue; }
     byKind[item.kind] += 1;
+    byDisplayKind[galleryPhotoDisplayKind(item.kind, item.sourcePath, item.sourcePath.split("/").at(-1), eventSlug)] += 1;
     if (item.unassigned) unassignedCount += 1;
     for (const owner of item.owners) {
       byPerson.set(owner.id, { ...owner, count: (byPerson.get(owner.id)?.count ?? 0) + 1 });
@@ -172,6 +173,7 @@ export function summarizeGalleryImport(items: readonly GalleryImportItem[]) {
     readyCount: items.length - held.length,
     unassignedCount,
     byKind,
+    byDisplayKind,
     byPerson: [...byPerson.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, "ko")),
     unmatchedNames: [...unmatchedNames].sort((a, b) => a.localeCompare(b, "ko")),
     held,

@@ -1,11 +1,12 @@
 import { normalizeDeliveryFileName } from "@/lib/person-select/deliveries";
-import type { GalleryPersonalGroup, GalleryViewer, PersonSelectDeliveryKind, PersonSelectGalleryBrand } from "@/lib/person-select/gallery";
+import type { GalleryPersonalGroup, GalleryPhotoDisplayKind, GalleryViewer, PersonSelectDeliveryKind, PersonSelectGalleryBrand } from "@/lib/person-select/gallery";
 
 export type GalleryEvent = { title: string; brand_settings: PersonSelectGalleryBrand };
 export type GalleryPhoto = {
   id: string;
   fileName: string;
   kind: PersonSelectDeliveryKind;
+  displayKind?: GalleryPhotoDisplayKind;
   preview_url: string | null;
   downloadable: boolean;
   isStaffLabel?: boolean;

@@ -4,7 +4,12 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { enforcePublicSelectionRateLimit, PublicSelectionRequestError } from "@/lib/select-gallery/publicSelection";
 import { isRemoteJobUuid } from "@/lib/remote-jobs/requestValidation";
 import { deliveryAccessSummary } from "./deliveryServer";
-import { canViewGalleryPhoto, galleryPhotoDownloadScope, galleryPhotoOwnerIds, galleryPhotoStoragePath, galleryRetentionExtension, GALLERY_STAFF_NAME, isGalleryPublished, isGalleryUnassignedPhoto, personSelectGallerySettings, publicGalleryBrand, type GalleryDownloadScope, type GalleryPersonalGroup, type GalleryViewer } from "./gallery";
+import {
+  canViewGalleryPhoto, compareGalleryFolderSortKeys, galleryPhotoDisplayKind, galleryPhotoDownloadScope, galleryPhotoFolderSortKey,
+  galleryPhotoOwnerIds, galleryPhotoStoragePath, galleryRetentionExtension, GALLERY_STAFF_NAME, isGalleryPublished,
+  isGalleryUnassignedPhoto, personSelectGallerySettings, publicGalleryBrand, type GalleryDownloadScope, type GalleryPersonalGroup,
+  type GalleryViewer,
+} from "./gallery";
 import { loadCurrentDeliveryPaths, loadGalleryBundleRows, loadGalleryDeliveryRow, loadGalleryDeliveryRows, type GalleryDeliveryRow } from "./galleryDeliveryRepository";
 import { readAllPersonSelectRows } from "./paging";
 import { getPublicSessionContext, signedImageUrls } from "./server";
@@ -88,7 +93,13 @@ function groupGalleryPhotosByOwner(roster: readonly GalleryRosterPerson[], photo
     || (a.hospitalName ?? "").localeCompare(b.hospitalName ?? "", "ko"));
 }
 
-async function galleryPhotoSerializer(db: SupabaseClient, eventId: string, viewer: GalleryViewer, photos: readonly GalleryDeliveryRow[]) {
+function orderGalleryPhotos(rows: readonly GalleryDeliveryRow[]) {
+  return rows.map((photo) => ({ photo, path: galleryPhotoFolderSortKey(photo.display_name, photo.source_path) }))
+    .sort((left, right) => compareGalleryFolderSortKeys(left.path, right.path) || left.photo.id.localeCompare(right.photo.id))
+    .map(({ photo }) => photo);
+}
+
+async function galleryPhotoSerializer(db: SupabaseClient, eventId: string, eventSlug: string, viewer: GalleryViewer, photos: readonly GalleryDeliveryRow[]) {
   const paths = await loadCurrentDeliveryPaths(db, photos);
   const previewPaths = new Map<string, string>();
   for (const [id, row] of paths) {
@@ -100,6 +111,7 @@ async function galleryPhotoSerializer(db: SupabaseClient, eventId: string, viewe
     id: row.id,
     fileName: row.display_name,
     kind: row.delivery_kind,
+    displayKind: galleryPhotoDisplayKind(row.delivery_kind, row.source_path, row.display_name, eventSlug),
     preview_url: urls.get(previewPaths.get(row.id) ?? "") ?? null,
     downloadable: galleryPhotoDownloadScope(row, viewer) !== null,
     isStaffLabel: row.is_staff_label === true,
@@ -107,15 +119,15 @@ async function galleryPhotoSerializer(db: SupabaseClient, eventId: string, viewe
   });
 }
 
-export async function loadGalleryPhotos(db: SupabaseClient, eventId: string, viewer: GalleryViewer, multiOwner: boolean) {
+export async function loadGalleryPhotos(db: SupabaseClient, eventId: string, viewer: GalleryViewer, multiOwner: boolean, eventSlug: string) {
   const [personalRows, sharedRows, roster] = await Promise.all([
     loadGalleryDeliveryRows(db, eventId, viewer.role === "attendee" ? { scope: "mine", personId: viewer.personId } : { scope: "personal" }, multiOwner),
     loadGalleryDeliveryRows(db, eventId, { scope: "shared" }, multiOwner),
     viewer.role === "staff" ? loadGalleryRoster(db, eventId) : [],
   ]);
-  const personal = personalRows.filter((row) => canViewGalleryPhoto(row, viewer));
-  const shared = sharedRows.filter((row) => canViewGalleryPhoto(row, viewer));
-  const serialize = await galleryPhotoSerializer(db, eventId, viewer, [...personal, ...shared]);
+  const personal = orderGalleryPhotos(personalRows.filter((row) => canViewGalleryPhoto(row, viewer)));
+  const shared = orderGalleryPhotos(sharedRows.filter((row) => canViewGalleryPhoto(row, viewer)));
+  const serialize = await galleryPhotoSerializer(db, eventId, eventSlug, viewer, [...personal, ...shared]);
   const sharedPhotos = shared.map((row) => serialize(row));
   if (viewer.role === "attendee") {
     return {
@@ -146,7 +158,7 @@ function gallerySearchKey(value: string) {
 }
 
 export async function loadStaffGalleryPeoplePhotos(
-  db: SupabaseClient, eventId: string, viewer: GalleryViewer, target: GalleryPeopleTarget, multiOwner: boolean,
+  db: SupabaseClient, eventId: string, viewer: GalleryViewer, target: GalleryPeopleTarget, multiOwner: boolean, eventSlug: string,
 ) {
   if (viewer.role !== "staff") throw new PublicSelectionRequestError("앨러간 직원만 사용할 수 있습니다.", 403);
 
@@ -171,8 +183,8 @@ export async function loadStaffGalleryPeoplePhotos(
       if (canViewGalleryPhoto(row, viewer) && galleryPhotoOwnerIds(row).some((id) => matchedIds.has(id))) photosById.set(row.id, row);
     }
   }
-  const photos = [...photosById.values()];
-  const serialize = await galleryPhotoSerializer(db, eventId, viewer, photos);
+  const photos = orderGalleryPhotos([...photosById.values()]);
+  const serialize = await galleryPhotoSerializer(db, eventId, eventSlug, viewer, photos);
   return { groups: groupGalleryPhotosByOwner(people, photos), photos: photos.map((row) => serialize(row)) };
 }
 
