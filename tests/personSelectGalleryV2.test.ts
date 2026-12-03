@@ -173,6 +173,44 @@ describe("인피니티 사진 분류", () => {
     expect(summary.byPerson.map((person) => person.count)).toEqual([1, 1]);
     expect(summary.held).toHaveLength(2);
   });
+
+  it.each([
+    [`${portrait}/전일근2_${defaultName}`, "portrait"],
+    [`${portrait}/전일근2.jpg`, "portrait"],
+    [`${root}/수정판/전일근 2.jpg`.normalize("NFD"), "closeup"],
+  ])("이름에 번호가 붙은 추가 사진을 기존 참석자에게 배정한다 · %s", (path, kind) => {
+    const doctor = { id: ids.a, displayName: "전일근" };
+    const item = planGalleryImportItem(path, classifyGalleryPhoto(path, new Uint8Array()), galleryRosterNameIndex([doctor]));
+    expect(item).toMatchObject({
+      sourcePath: path.normalize("NFC"), kind, owners: [doctor], unassigned: false, unmatchedNames: [], heldReason: null,
+    });
+  });
+
+  it("명단의 정확한 이름을 우선하고 동명이인은 자동 배정하지 않는다", () => {
+    const path = `${portrait}/김하나2_${defaultName}`;
+    const classification = classifyGalleryPhoto(path, new Uint8Array());
+    const numberedPerson = { id: ids.b, displayName: "김하나2" };
+    expect(planGalleryImportItem(path, classification, galleryRosterNameIndex([roster[0], numberedPerson])).owners)
+      .toEqual([numberedPerson]);
+    const ambiguous = galleryRosterNameIndex([roster[0], numberedPerson, { id: ids.c, displayName: "김하나2" }]);
+    expect(planGalleryImportItem(path, classification, ambiguous)).toMatchObject({
+      owners: [], unmatchedNames: ["김하나2"], heldReason: "명단에서 배정할 사람을 찾지 못했습니다.",
+    });
+  });
+
+  it("사진 한 장에 같은 참석자 이름과 번호가 함께 있어도 한 번만 배정한다", () => {
+    const path = `${portrait}/김하나_김하나2_이두나_${defaultName}`;
+    expect(planGalleryImportItem(path, classifyGalleryPhoto(path, new Uint8Array()), galleryRosterNameIndex(roster)).owners)
+      .toEqual(roster.slice(0, 2));
+  });
+
+  it.each([
+    [`${staffPortrait}/김하나2.jpg`, "sketch", false],
+    [`${portrait}/R5K0002.jpg`, "portrait", true],
+  ])("직원 포토존과 촬영 파일명은 기존 분류를 유지한다 · %s", (path, kind, unassigned) => {
+    expect(planGalleryImportItem(path, classifyGalleryPhoto(path, new Uint8Array()), galleryRosterNameIndex(roster)))
+      .toMatchObject({ kind, unassigned, owners: [], heldReason: null });
+  });
 });
 
 const galleryContext = { params: Promise.resolve({ eventSlug: "infinity" }) };
@@ -480,6 +518,26 @@ describe("관리자 개인 사진 배정", () => {
 });
 
 describe("관리자 폴더 업로드", () => {
+  it("번호가 붙은 추가 파일을 기존 참석자의 별도 사진으로 저장한다", async () => {
+    const registeredPath = `${portrait}/김하나_${defaultName}`;
+    const fileName = `김하나2_${defaultName}`;
+    const sourcePath = `${portrait}/${fileName}`;
+    state.tables.person_select_deliveries.push({ id: uuid(22), event_id: ids.event, source_path: registeredPath });
+    const original = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#808080" } }).jpeg().toBuffer();
+    const classification = galleryImportItemSignature(planGalleryImportItem(
+      sourcePath, classifyGalleryPhoto(sourcePath, original), galleryRosterNameIndex(roster),
+    ));
+    state.storage.set(galleryPhotoStoragePath(ids.event, ids.upload, 1, "original"), original);
+
+    const response = await finishUpload(adminRequest("PATCH", { files: [{ id: ids.upload, sourcePath, size: original.length, classification }] }), adminContext);
+    expect((await response.json()).results).toMatchObject([
+      { id: ids.upload, status: "saved", photo: { kind: "portrait", owners: [roster[0]] } },
+    ]);
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith("save_person_select_gallery_photo", expect.objectContaining({
+      p_delivery_id: ids.upload, p_source_path: sourcePath, p_file_name: fileName, p_owner_ids: [ids.a],
+    }));
+  });
+
   it("이름 없는 포토존 파일을 미배정으로 저장하고 미일치 파일을 보류한다", async () => {
     const original = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#808080" } }).jpeg().toBuffer();
     const files = [defaultName, `미등록_${defaultName}`].map((fileName, index) => {

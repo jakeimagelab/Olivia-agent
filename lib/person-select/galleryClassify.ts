@@ -1,8 +1,10 @@
 import { DOMParser } from "@xmldom/xmldom";
+import { deliveryNamePrefix } from "./deliveries";
 import { DEFAULT_GALLERY_STAFF_LABEL, PERSON_SELECT_GALLERY_KINDS, type PersonSelectDeliveryKind } from "./gallery";
 
 const xmpNamespace = "http://ns.adobe.com/xap/1.0/";
 const xmpHeader = new TextEncoder().encode(`${xmpNamespace}\0`);
+const uploadNumberSuffix = /\d+$/u;
 
 export function normalizeGallerySourcePath(value: string) {
   const path = value.normalize("NFC");
@@ -24,6 +26,10 @@ export function galleryOwnerNames(fileName: string) {
   if (boundary < 1) return [];
   return [...new Map(tokens.slice(0, boundary).map((token) => token.trim()).filter(Boolean)
     .map((name) => [normalizeGalleryOwnerName(name), name])).values()];
+}
+
+function isStaffPhotoZone(folders: readonly string[]) {
+  return folders.some((folder) => folder.includes("포토존(앨러간)"));
 }
 
 function labelFromXmp(packet: Uint8Array) {
@@ -72,7 +78,7 @@ export function classifyGalleryPhotoLabel(relativePath: string, xmpLabel: string
   const segments = normalizeGallerySourcePath(relativePath).split("/");
   const ownerNames = galleryOwnerNames(segments.pop()!);
   const folders = segments.map((segment) => segment.trim());
-  const staffPhotoZone = folders.some((folder) => folder.includes("포토존(앨러간)"));
+  const staffPhotoZone = isStaffPhotoZone(folders);
   const label = xmpLabel?.trim().normalize("NFC") || null;
   let kind: PersonSelectDeliveryKind;
   if (folders.some((folder) => /^9\.\s*Group(?:$|[\s_-])/iu.test(folder))) kind = "group";
@@ -105,22 +111,41 @@ export function galleryRosterNameIndex(people: readonly GalleryRosterPerson[]) {
   return index;
 }
 
+function galleryRosterOwner(name: string, people: ReadonlyMap<string, GalleryRosterPerson | null>) {
+  const key = normalizeGalleryOwnerName(name);
+  const exact = people.get(key);
+  if (exact !== undefined) return exact;
+  return people.get(key.replace(uploadNumberSuffix, ""));
+}
+
 export function planGalleryImportItem(
   relativePath: string,
   classification: ReturnType<typeof classifyGalleryPhoto>,
   people: ReadonlyMap<string, GalleryRosterPerson | null>,
 ): GalleryImportItem {
-  const owners: GalleryRosterPerson[] = [];
+  const sourcePath = normalizeGallerySourcePath(relativePath);
+  const folders = sourcePath.split("/");
+  const fileName = folders.pop()!;
+  const prefix = deliveryNamePrefix(fileName);
+  const numberedName = classification.ownerNames.length === 0 && classification.kind !== "group" && !isStaffPhotoZone(folders)
+    && uploadNumberSuffix.test(normalizeGalleryOwnerName(prefix)) && galleryRosterOwner(prefix, people) !== undefined
+    ? prefix : null;
+  const ownerNames = numberedName ? [numberedName] : classification.ownerNames;
+  const kind = numberedName && classification.kind === "sketch" ? "closeup" : classification.kind;
+  const owners = new Map<string, GalleryRosterPerson>();
   const unmatchedNames: string[] = [];
-  for (const name of classification.ownerNames) {
-    const person = people.get(normalizeGalleryOwnerName(name));
-    if (person) owners.push(person);
+  for (const name of ownerNames) {
+    const person = galleryRosterOwner(name, people);
+    if (person) owners.set(person.id, person);
     else unmatchedNames.push(name);
   }
-  const heldReason = unmatchedNames.length && (classification.kind === "portrait" || (classification.kind === "closeup" && !owners.length))
+  const heldReason = unmatchedNames.length && (kind === "portrait" || (kind === "closeup" && !owners.size))
     ? "명단에서 배정할 사람을 찾지 못했습니다."
     : null;
-  return { ...classification, sourcePath: normalizeGallerySourcePath(relativePath), owners, unmatchedNames, heldReason };
+  return {
+    ...classification, sourcePath, kind, ownerNames, unassigned: kind === "portrait" && !ownerNames.length,
+    owners: [...owners.values()], unmatchedNames, heldReason,
+  };
 }
 
 export function galleryImportItemSignature(item: GalleryImportItem) {
