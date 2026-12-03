@@ -94,7 +94,7 @@ export function useOliviaBridgeSelectionReview({
     setSelectionReviewOpen(false);
     setReviewRemoved([]);
     setAnchorId(resolvedReviewActiveId);
-    requestAnimationFrame(() => workspaceRef.current?.focus());
+    workspaceRef.current?.focus({ preventScroll: true });
   }, [resolvedReviewActiveId, setAnchorId, workspaceRef]);
 
   const moveReview = useCallback((delta: -1 | 1) => {

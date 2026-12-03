@@ -14,10 +14,6 @@ function isTypingTarget(target: EventTarget | null) {
     || (target instanceof HTMLElement && target.isContentEditable);
 }
 
-function isSpaceShortcutTarget(target: EventTarget | null, root: HTMLDivElement) {
-  return target === root || (target instanceof HTMLElement && Boolean(target.closest("[data-bridge-photo-id]")));
-}
-
 type UseOliviaBridgeKeyboardOptions = {
   compactFiltersOpen: boolean;
   closeCompactFilters: () => void;
@@ -124,13 +120,23 @@ export function useOliviaBridgeKeyboard({
       }
     }
     if (isTypingTarget(event.target)) return;
+    const reviewingPhotos = fullscreenPreviewOpen || selectionReviewOpen;
+    const previewKeyPressed = (event.code === "Space" || event.key === " ") && !event.metaKey && !event.ctrlKey && !event.altKey;
+    if (previewKeyPressed && (reviewingPhotos || (!toolKey && !sceneReviewOpen))) {
+      if (!reviewingPhotos && event.target instanceof Element && event.target.closest("button:not([data-bridge-photo-id]), summary")) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (fullscreenPreviewOpen) closeFullscreenPreview();
+      else if (selectionReviewOpen || !awaitingFolderScan) openFullscreenPreview();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === "KeyB") {
       event.preventDefault();
       if (!toolKey && !sceneReviewOpen && !selectionReviewOpen) openSelectionReview();
       return;
     }
     if (fullscreenPreviewOpen) {
-      if (event.key === "Escape" || event.key === " ") {
+      if (event.key === "Escape") {
         event.preventDefault();
         closeFullscreenPreview();
       } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
@@ -157,7 +163,6 @@ export function useOliviaBridgeKeyboard({
       else if (event.key === "ArrowRight") { event.preventDefault(); moveReview(1); }
       else if (event.key === "ArrowDown") { event.preventDefault(); removeReviewPhoto(); }
       else if (event.key === "ArrowUp") { event.preventDefault(); restoreReviewPhoto(); }
-      else if (event.key === " ") { event.preventDefault(); openFullscreenPreview(); }
       else if (/^[0-5]$/.test(event.key)) { event.preventDefault(); applyRating(Number(event.key), true); }
       else if (/^[6-9]$/.test(event.key)) { event.preventDefault(); applyColorLabel(Number(event.key) as BridgeColorLabel, true); }
       else if (event.key.toLocaleLowerCase("en-US") === "x") { event.preventDefault(); toggleExcluded(true); }
@@ -182,7 +187,6 @@ export function useOliviaBridgeKeyboard({
     else if (event.key === "ArrowRight") { event.preventDefault(); moveGridFocus("right", event.shiftKey); }
     else if (event.key === "ArrowUp") { event.preventDefault(); moveGridFocus("up", event.shiftKey); }
     else if (event.key === "ArrowDown") { event.preventDefault(); moveGridFocus("down", event.shiftKey); }
-    else if (event.key === " " && isSpaceShortcutTarget(event.target, event.currentTarget)) { event.preventDefault(); openFullscreenPreview(); }
     else if (/^[0-5]$/.test(event.key)) applyRating(Number(event.key));
     else if (/^[6-9]$/.test(event.key)) applyColorLabel(Number(event.key) as BridgeColorLabel);
     else if (event.key.toLocaleLowerCase("en-US") === "x" || (event.altKey && event.key === "Delete")) { event.preventDefault(); toggleExcluded(); }

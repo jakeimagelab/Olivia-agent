@@ -42,7 +42,7 @@ export function useOliviaBridgeUiState({
 
   const closeFullscreenPreview = useCallback(() => {
     setFullscreenPreviewOpen(false);
-    requestAnimationFrame(() => rootRef.current?.focus());
+    rootRef.current?.focus({ preventScroll: true });
   }, [rootRef]);
   const closeCompactPreview = useCallback(() => setCompactPreviewOpen(false), []);
   const openCompactPreview = useCallback(() => setCompactPreviewOpen(true), []);
