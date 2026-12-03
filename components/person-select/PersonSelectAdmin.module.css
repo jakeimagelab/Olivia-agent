@@ -122,7 +122,25 @@
 .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
 .field { display: grid; gap: 7px; }
 .fieldFull { grid-column: 1/-1; }
-.gallerySettings, .gallerySettingSection { display: grid; gap: 13px; min-width: 0; }
+.galleryMode { display: grid; gap: 8px; min-width: 0; }
+.galleryMode > label { width: min(100%, 420px); }
+.gallerySettings { display: grid; gap: 22px; min-width: 0; }
+.galleryChecklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); gap: 7px; padding: 0; margin: 0; list-style: none; }
+.galleryChecklist button { width: 100%; height: 100%; min-height: 48px; display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid var(--ps-border); border-radius: 8px; background: var(--ps-surface); color: var(--ps-text); font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+.galleryChecklist button:hover, .galleryChecklist button[data-complete="true"] { border-color: var(--ps-soft-border); background: var(--ps-soft); color: var(--ps-green); }
+.galleryChecklist small { display: block; margin-top: 2px; color: var(--ps-sub); font-size: 11px; }
+.galleryStepNumber { flex: 0 0 22px; height: 22px; display: inline-grid; place-items: center; border: 1px solid var(--ps-soft-border); border-radius: 50%; background: var(--ps-soft); color: var(--ps-green); font-size: 11px; font-weight: 600; }
+.galleryStep { display: grid; gap: 14px; min-width: 0; padding: clamp(13px, 2.4vw, 22px); border: 1px solid var(--ps-border); border-radius: 10px; background: var(--ps-surface); }
+.galleryStep h3 { display: flex; align-items: center; gap: 8px; margin: 0; scroll-margin-top: 16px; font-size: 15px; font-weight: 600; }
+.galleryStep h3:focus-visible { outline: 2px solid var(--ps-green); outline-offset: 4px; }
+.galleryStep > p, .gallerySettingActions > p { margin: 0; }
+.galleryStep .galleryUpload { border: 0; padding: 0; }
+.galleryBrandOptions summary { width: fit-content; color: var(--ps-green); font-size: 12px; cursor: pointer; }
+.galleryBrandOptions label { margin-top: 10px; }
+.galleryPhotoCounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); gap: 5px 12px; margin: 0; }
+.galleryPhotoCounts div { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 6px 0; border-bottom: 1px solid var(--ps-border); color: var(--ps-sub); font-size: 12px; }
+.galleryPhotoCounts dd { margin: 0; color: var(--ps-text); font-variant-numeric: tabular-nums; }
+.gallerySettingSection { display: grid; gap: 13px; min-width: 0; }
 .galleryUpload { display: grid; gap: 12px; min-width: 0; }
 .galleryUpload > :is(h2, p) { margin: 0; }
 .galleryUpload :is(th, td) { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--ps-border); }
@@ -135,6 +153,9 @@
 .gallerySettingSection h3 { margin: 0; color: var(--ps-text); font-size: 14px; font-weight: 700; }
 .gallerySettingActions, .galleryLink { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .galleryLink code { overflow-wrap: anywhere; }
+.galleryAssignmentPreview { display: block; width: auto; max-width: 100%; max-height: 280px; border-radius: 8px; object-fit: contain; }
+.galleryOwnerList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.galleryOwnerList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .galleryAssetPreview { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .galleryAssetPreview img { width: 88px; height: 48px; object-fit: contain; border: 1px solid var(--ps-border); border-radius: 5px; background: #030106; }
 .galleryColor { width: 58px; height: 36px; border: 1px solid var(--ps-border); border-radius: 5px; background: var(--ps-surface); }
@@ -281,6 +302,7 @@
 .deliveryDeleteButton:disabled { color: var(--ps-sub); cursor: default; }
 .deliveryDeleteError { margin: 10px 0 0; padding: 9px 11px; border: 1px solid var(--ps-orange-border); border-radius: 7px; color: #922F16; background: var(--ps-orange-soft); font-size: 11px; }
 .modalBackdrop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(41,62,52,.28); }
+.bridgeShell[data-gallery="true"] > .modalBackdrop { z-index: 90; }
 .pinDialog { width: min(760px, 100%); max-height: min(760px, calc(100dvh - 40px)); display: flex; flex-direction: column; gap: 14px; overflow: hidden; padding: 20px; border: 1px solid var(--ps-border); border-radius: 12px; background: var(--ps-surface); box-shadow: 0 18px 48px rgba(41,62,52,.18); }
 .deleteDialog { width: min(520px, 100%); }
 .modalTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }

@@ -80,7 +80,7 @@ export function classifyGalleryPhotoLabel(relativePath: string, xmpLabel: string
   else if (staffPhotoZone) kind = "sketch";
   else if (folders.some((folder) => /Lecture/iu.test(folder))) kind = "speaker";
   else kind = ownerNames.length ? "closeup" : "sketch";
-  return { kind, ownerNames, isStaffLabel: (kind === "sketch" && staffPhotoZone)
+  return { kind, ownerNames, unassigned: kind === "portrait" && ownerNames.length === 0, isStaffLabel: (kind === "sketch" && staffPhotoZone)
     || (label !== null && label === staffLabel.trim().normalize("NFC")), xmpLabel: label };
 }
 
@@ -117,9 +117,8 @@ export function planGalleryImportItem(
     if (person) owners.push(person);
     else unmatchedNames.push(name);
   }
-  const personal = classification.kind === "portrait" || classification.kind === "closeup";
-  const heldReason = personal && !owners.length
-    ? (unmatchedNames.length ? "명단에서 배정할 사람을 찾지 못했습니다." : "파일명에 배정할 이름이 없습니다.")
+  const heldReason = unmatchedNames.length && (classification.kind === "portrait" || (classification.kind === "closeup" && !owners.length))
+    ? "명단에서 배정할 사람을 찾지 못했습니다."
     : null;
   return { ...classification, sourcePath: normalizeGallerySourcePath(relativePath), owners, unmatchedNames, heldReason };
 }
@@ -133,10 +132,12 @@ export function summarizeGalleryImport(items: readonly GalleryImportItem[]) {
   const byPerson = new Map<string, GalleryRosterPerson & { count: number }>();
   const unmatchedNames = new Set<string>();
   const held: { sourcePath: string; reason: string }[] = [];
+  let unassignedCount = 0;
   for (const item of items) {
     for (const name of item.unmatchedNames) unmatchedNames.add(name);
     if (item.heldReason) { held.push({ sourcePath: item.sourcePath, reason: item.heldReason }); continue; }
     byKind[item.kind] += 1;
+    if (item.unassigned) unassignedCount += 1;
     for (const owner of item.owners) {
       byPerson.set(owner.id, { ...owner, count: (byPerson.get(owner.id)?.count ?? 0) + 1 });
     }
@@ -144,6 +145,7 @@ export function summarizeGalleryImport(items: readonly GalleryImportItem[]) {
   return {
     fileCount: items.length,
     readyCount: items.length - held.length,
+    unassignedCount,
     byKind,
     byPerson: [...byPerson.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, "ko")),
     unmatchedNames: [...unmatchedNames].sort((a, b) => a.localeCompare(b, "ko")),

@@ -18,7 +18,10 @@ async function handleDownload(request: NextRequest, eventSlug: string, poll: boo
       eventId: event.id,
       personId: scope === "mine" ? person?.id : null,
       title: event.title,
-      gallery: { scope, deliveryId: "deliveryId" in target ? target.deliveryId : undefined, multiOwner },
+      gallery: {
+        scope, deliveryId: "deliveryId" in target ? target.deliveryId : undefined, multiOwner,
+        staffCanDownloadPersonal: viewer.role === "staff" && viewer.staffCanDownloadPersonal,
+      },
     };
     const jobId = request.nextUrl.searchParams.get("jobId");
     if (poll && !isRemoteJobUuid(jobId)) throw new PublicSelectionRequestError("다운로드 작업 ID를 확인해 주세요.", 400);

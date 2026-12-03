@@ -3,16 +3,55 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as XLSX from "xlsx";
-import { PersonSelectEventGallery } from "@/components/person-select/gallery/PersonSelectEventGallery";
+import { isKakaoTalkBrowser, PersonSelectEventGallery, resolveEventGalleryDefaultView } from "@/components/person-select/gallery/PersonSelectEventGallery";
+import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
+import type { PersonSelectAdminDeliveryItem } from "@/lib/person-select/adminPerson";
 import { resolveGalleryDeliveryOwner, publicGalleryBrand } from "@/lib/person-select/gallery";
 import { galleryAttendeeCsv, parseGalleryRoster, planGalleryAttendees } from "@/lib/person-select/galleryRoster";
+import { buildPersonSelectGallerySetup } from "@/lib/person-select/gallerySetup";
 import { createRunnerInvocation } from "@/lib/remote-jobs/node/workerRunnerInvocation";
 import { normalizePersonSelectRequestPayload } from "@/lib/remote-jobs/personSelectRequestPayload";
 
 const eventId = "f35b1351-084b-4078-a122-02ffcf161111";
 const personId = "f35b1351-084b-4078-a122-02ffcf162222";
+const draftGallery: PersonSelectAdminData = {
+  event: { id: eventId, slug: "infinity", title: "INFINITY", status: "draft", deadline_at: "", categories: [], retouch_options: [], delivery_mode: "gallery" },
+  people: [], groups: [],
+};
 
 describe("event gallery setup", () => {
+  it("tracks the five steps in order and requires the saved visual, date, and place", () => {
+    const incomplete = buildPersonSelectGallerySetup({ ...draftGallery, event: {
+      ...draftGallery.event, brand_settings: { keyVisualUrl: "https://example.test/cover.jpg", eventDateText: "2026.12.03", placeText: "  " },
+    } });
+    expect(incomplete.steps.map((step) => step.id)).toEqual(["branding", "attendees", "staff", "photos", "publish"]);
+    expect(incomplete.completedCount).toBe(0);
+    expect(incomplete.missing).toEqual(["화면 브랜딩", "참석자 명단·PIN", "앨러간 직원 PIN", "사진 올리기"]);
+  });
+
+  it("counts uploaded photos once per delivery and completes the final step on publication", () => {
+    const photo: PersonSelectAdminDeliveryItem = {
+      id: "portrait", display_name: "portrait.jpg", delivery_kind: "portrait", person_id: personId, group_label: null,
+      current_version: 1, status: "pending", customer_memo: "", preview_url: "", link_method: null,
+    };
+    const speaker: PersonSelectAdminDeliveryItem = { ...photo, id: "speaker", delivery_kind: "speaker" };
+    const person: PersonSelectAdminData["people"][number] = {
+      id: personId, display_name: "김사진", group_label: null, first_seen_at: null, submitted_at: null,
+      status_label: "", latest_activity_at: null, image_counts: {}, need_counts: {}, choices: [],
+      deliveries: [photo, speaker, { ...photo, id: "review", delivery_kind: null }],
+    };
+    const data: PersonSelectAdminData = {
+      ...draftGallery,
+      event: { ...draftGallery.event, staff_pin_configured: true, brand_settings: {
+        keyVisualUrl: "https://example.test/cover.jpg", eventDateText: "2026.12.03", placeText: "서울",
+      } },
+      people: [person, { ...person, id: "co-owner", deliveries: [photo] }], gallerySharedPhotos: [speaker],
+    };
+    expect(buildPersonSelectGallerySetup(data)).toMatchObject({ completedCount: 4, missing: [],
+      attendeeCount: 2, photoCount: 2, photoCounts: { portrait: 1, closeup: 0, speaker: 1, sketch: 0, group: 0 } });
+    expect(buildPersonSelectGallerySetup({ ...data, event: { ...data.event, delivery_published_at: "2026-12-03T00:00:00Z" } }).completedCount).toBe(5);
+  });
+
   it("reuses exact names from prefixes or folders and leaves ambiguous names for manual assignment", () => {
     const people = [
       { id: "a", displayName: "이연호" }, { id: "b", displayName: "한미래" },
@@ -92,6 +131,40 @@ describe("event gallery setup", () => {
     expect(login).toContain('maxLength="4"');
     expect(login).not.toMatch(/olivia|javascript:/i);
     expect(login).toContain("Powered by PhotoClinic");
+  });
+
+  it.each([
+    ["attendee", 1, "mine"], ["attendee", 0, "shared"], ["staff", 0, "shared"], ["staff", 3, "shared"],
+  ] as const)("opens the right gallery after login for %s with %i personal photos", (role, count, view) => {
+    expect(resolveEventGalleryDefaultView(role, count)).toBe(view);
+  });
+
+  it("identifies the KakaoTalk webview on Android and iOS", () => {
+    expect(isKakaoTalkBrowser("Mozilla/5.0 (Linux; Android 15) KAKAOTALK/25.1.0")).toBe(true);
+    expect(isKakaoTalkBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) KakaoTalk/25.1.0")).toBe(true);
+    expect(isKakaoTalkBrowser("Mozilla/5.0 (iPhone) Version/18.0 Mobile Safari/604.1")).toBe(false);
+  });
+
+  it("uses a single artwork on the landing and PIN screens when a key visual is provided", () => {
+    const event = { title: "INFINITY", brand_settings: {
+      keyVisualUrl: "https://example.test/key-visual.jpg", logoUrl: "https://example.test/gallery-logo.jpg",
+      tagline: "행사 표지 문구", eventDateText: "2026-12-03", placeText: "행사 장소", footerText: "행사 하단 문구",
+    } };
+    const props = { slug: "infinity", event, published: true };
+    const landing = renderToStaticMarkup(createElement(PersonSelectEventGallery, props));
+    const login = renderToStaticMarkup(createElement(PersonSelectEventGallery, { ...props, initialView: "login" }));
+    expect(landing).toContain('data-key-visual="true"');
+    expect(landing).toContain("사진 보러 가기");
+    expect(login).toContain("본인 확인");
+    for (const page of [landing, login]) {
+      expect(page).toContain("key-visual.jpg");
+      expect(page).not.toMatch(/gallery-logo\.jpg|행사 표지 문구|2026-12-03|행사 장소|행사 하단 문구/);
+      expect(page).toContain("Powered by PhotoClinic");
+    }
+    const fallbackEvent = { ...event, brand_settings: { ...event.brand_settings, keyVisualUrl: undefined } };
+    const fallback = renderToStaticMarkup(createElement(PersonSelectEventGallery, { ...props, event: fallbackEvent }));
+    expect(fallback).toContain('data-key-visual="false"');
+    for (const copy of ["gallery-logo.jpg", "행사 표지 문구", "2026-12-03", "행사 장소"]) expect(fallback).toContain(copy);
   });
 
   it("creates a manual migration with legacy defaults and photo-kind ownership constraints", () => {

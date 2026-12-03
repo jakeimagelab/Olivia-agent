@@ -3,7 +3,7 @@ import { countCustomerSelection, normalizeCustomerColorLabel, normalizeCustomerR
 import { extraPickCount, priceOrder, requiredPickCount, selectionStatus } from "../core";
 import { loadAdminDeliveryItems } from "../deliveryServer";
 import { personSelectAdminEvent } from "../adminData";
-import { galleryPhotoOwnerIds, isGalleryPersonalKind, isGallerySharedKind } from "../gallery";
+import { galleryPhotoOwnerIds, isGalleryPersonalKind, isGallerySharedKind, isGalleryUnassignedPhoto } from "../gallery";
 import { customerSelectionSnapshotFromRows } from "../domain/selectionSnapshot";
 import { firstPersonSelectImageByCategory, firstPersonSelectImageByOwner } from "../matching";
 import { canPersonSelectReviewerFinalize } from "../reviewerPermissions";
@@ -221,7 +221,10 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
   return {
     event: personSelectAdminEvent(event),
     people: peopleRows,
-    ...(event.delivery_mode === "gallery" ? { gallerySharedPhotos: deliveryRows.filter((photo) => isGallerySharedKind(photo.delivery_kind)) } : {}),
+    ...(event.delivery_mode === "gallery" ? {
+      gallerySharedPhotos: deliveryRows.filter((photo) => isGallerySharedKind(photo.delivery_kind)),
+      galleryUnassignedPhotos: deliveryRows.filter(isGalleryUnassignedPhoto),
+    } : {}),
     groups,
     shared,
     sync: {

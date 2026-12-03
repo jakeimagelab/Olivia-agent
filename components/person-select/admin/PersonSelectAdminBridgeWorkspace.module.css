@@ -5,6 +5,7 @@
   grid-template-rows: 50px minmax(0, 1fr) auto 32px !important;
   color-scheme: light;
 }
+.workspace[data-desktop-ui="true"][data-gallery="true"] { grid-template-rows: minmax(50px, auto) minmax(0, 1fr) 32px !important; }
 
 .workspace[data-desktop-ui="true"] .topBar {
   min-width: 0;
@@ -17,6 +18,9 @@
 .projectSummary strong { overflow: hidden; color: var(--ui2-text); font-size: var(--ui2-f3); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .projectSummary span { overflow: hidden; color: var(--ui2-dim); font-size: var(--ui2-f1); text-overflow: ellipsis; white-space: nowrap; }
 .topControls { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: 5px; }
+.gallerySettingsButton { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 9px; border: 1px solid var(--ui2-line-strong); border-radius: 7px; background: var(--ui2-card); color: var(--ui2-green); font: inherit; font-size: var(--ui2-f2); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.gallerySettingsButton:hover { border-color: var(--ui2-green); background: var(--ui2-green-soft); }
+.gallerySettingsButton span { padding: 2px 5px; border-radius: 999px; background: var(--ui2-green-soft); font-variant-numeric: tabular-nums; }
 .workspace[data-desktop-ui="true"] .searchWrap { width: clamp(150px, 15vw, 240px); border-color: var(--ui2-line-strong); color: var(--ui2-dim); background: var(--ui2-sunk); }
 .workspace[data-desktop-ui="true"] .searchWrap:focus-within { border-color: var(--ui2-green); }
 .workspace[data-desktop-ui="true"] .searchWrap input { color: var(--ui2-text); }
@@ -134,6 +138,7 @@
 
 .modalBackdrop, .previewBackdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(25,43,37,.38); }
 .modal { width: min(1100px, 100%); max-height: calc(100dvh - 36px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--ui2-line-strong); border-radius: 12px; color: var(--ui2-text); background: var(--ui2-card); box-shadow: 0 22px 70px rgba(27,42,39,.24); }
+.modal[data-gallery="true"] { width: min(960px, 100%); }
 .modal > header { min-height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-bottom: 1px solid var(--ui2-line); }
 .modal > header > div { min-width: 0; display: grid; gap: 2px; }
 .modal > header strong { font-size: var(--ui2-f4); font-weight: 600; }
@@ -157,6 +162,7 @@
   .workspace[data-desktop-ui="true"] .topBar { align-items: flex-start; flex-wrap: wrap; padding-block: 8px; }
   .projectSummary { flex: 1; }
   .topControls { width: 100%; margin-left: 40px; }
+  .workspace[data-gallery="true"] .topControls { width: auto; max-width: 100%; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; overflow: visible; }
   .workspace[data-desktop-ui="true"] .actionBar { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .workspace[data-desktop-ui="true"] .actionBar > :first-child { display: none; }
   .workspace[data-desktop-ui="true"] .actionBar .actionTools {

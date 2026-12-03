@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 
 import { ensurePersonSelectDownloadBucket, PERSON_SELECT_DOWNLOAD_BUCKET } from "@/lib/person-select/downloads";
 import { deliveryFilesFingerprint, galleryDeliveryArchivePrefix } from "@/lib/person-select/deliveryNasDownload";
-import { galleryPhotoStoragePath, isGalleryPublished } from "@/lib/person-select/gallery";
+import { galleryPhotoStoragePath, isGalleryPublished, personSelectGallerySettings } from "@/lib/person-select/gallery";
 import { loadGalleryBundleRows } from "@/lib/person-select/galleryDeliveryRepository";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
@@ -67,7 +67,10 @@ async function main() {
   const deliveries = await (async () => {
     if (galleryScope === "mine" || galleryScope === "group" || galleryScope === "staff") {
       if ((galleryScope === "mine") !== Boolean(personId)) throw new Error("다운로드할 참석자를 확인해 주세요.");
-      return loadGalleryBundleRows(db, eventId, { scope: galleryScope, personId, deliveryId, multiOwner: event.staff_label_value !== undefined });
+      return loadGalleryBundleRows(db, eventId, {
+        scope: galleryScope, personId, deliveryId, multiOwner: event.staff_label_value !== undefined,
+        staffCanDownloadPersonal: personSelectGallerySettings(event.brand_settings, event.slug).staffCanDownloadPersonal,
+      });
     }
     if (galleryScope) throw new Error("행사 사진의 다운로드 범위를 확인해 주세요.");
     const query = db.from("person_select_deliveries")

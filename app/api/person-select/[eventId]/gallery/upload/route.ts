@@ -120,8 +120,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         const metadata = inspectGalleryJpeg(bytes);
         if (!metadata.isJpeg || !metadata.complete) throw new Error("JPG 형식의 사진만 올릴 수 있습니다.");
         const item = planGalleryImportItem(file.sourcePath, classifyGalleryPhotoLabel(file.sourcePath, metadata.xmpLabel, staffLabel), people);
-        if (item.heldReason) throw new Error(item.heldReason);
         if (galleryImportItemSignature(item) !== file.classification) throw new Error("명단 또는 라벨이 달라졌습니다. 폴더를 다시 선택해 확인해 주세요.");
+        if (item.heldReason) throw new Error(item.heldReason);
         const image = sharp(bytes);
         const { autoOrient, width, height } = await image.metadata();
         const preview = await image.rotate().resize({

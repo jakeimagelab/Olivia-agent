@@ -1,6 +1,7 @@
 "use client";
 
 import { Clipboard, Plus, RefreshCw, Trash2 } from "lucide-react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { OfferSettings } from "@/components/person-select/admin/OfferSettings";
 import { PersonSelectGallerySettings } from "@/components/person-select/admin/PersonSelectGallerySettings";
@@ -9,6 +10,7 @@ import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
 import { formatSeoulDateTimeInput, formatSeoulDeadline } from "@/lib/person-select/date";
 import { formatRelativeTime } from "@/lib/person-select/format";
+import type { PersonSelectGallerySetup } from "@/lib/person-select/gallerySetup";
 import {
   PERSON_SELECT_ACCESS_MODE_LABELS,
   PERSON_SELECT_CUSTOMER_VIEW_LABELS,
@@ -20,6 +22,9 @@ import type { PersonSelectAccessMode, PersonSelectCustomerViewMode, PersonSelect
 export function PersonSelectSettingsPanel({
   data,
   onDataChange,
+  gallerySetup,
+  galleryUploadPanel,
+  onOpenPinList,
   reviewerActions,
   publicPath,
   loginGuide,
@@ -29,7 +34,10 @@ export function PersonSelectSettingsPanel({
   onDelete,
 }: {
   data: PersonSelectAdminData;
-  onDataChange: (data: PersonSelectAdminData) => void;
+  onDataChange: Dispatch<SetStateAction<PersonSelectAdminData | null>>;
+  gallerySetup: PersonSelectGallerySetup | null;
+  galleryUploadPanel: ReactNode;
+  onOpenPinList: () => void;
   reviewerActions: ReturnType<typeof usePersonSelectReviewerActions>;
   publicPath: string;
   loginGuide: string;
@@ -57,13 +65,16 @@ export function PersonSelectSettingsPanel({
     copyReviewerLink,
   } = reviewerActions;
   const updateEvent = (patch: Partial<PersonSelectAdminData["event"]>) => {
-    onDataChange({ ...data, event: { ...data.event, ...patch } });
+    onDataChange((current) => current?.event.id === data.event.id
+      ? { ...current, event: { ...current.event, ...patch } }
+      : current);
   };
 
   return <section className={styles.panel} style={{ padding: 22 }}>
     <div className={styles.formGrid}>
       <div className={`${styles.field} ${styles.fieldFull}`}><label>프로젝트명</label><input className={styles.input} value={data.event.title} onChange={(event) => updateEvent({ title: event.target.value })} /></div>
-      <PersonSelectGallerySettings key={data.event.id} event={data.event} onSaved={updateEvent} onReload={onReload} />
+      <PersonSelectGallerySettings key={data.event.id} event={data.event} setup={gallerySetup} uploadPanel={galleryUploadPanel}
+        onOpenPinList={onOpenPinList} onSaved={updateEvent} onReload={onReload} />
       {!isGallery ? <>
       <div className={styles.field}><label>마감일 (KST)</label><input className={styles.input} type="datetime-local" value={formatSeoulDateTimeInput(data.event.deadline_at)} onChange={(event) => updateEvent({ deadline_at: event.target.value })} /></div>
       <div className={styles.field}><label>상태</label><select className={styles.select} value={data.event.status} onChange={(event) => updateEvent({ status: event.target.value })}><option value="draft">준비 중 (고객 접속 안 됨)</option><option value="open">열림 (고객 선택 가능)</option><option value="closed">마감</option></select></div>

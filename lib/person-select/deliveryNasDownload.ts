@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PERSON_SELECT_DOWNLOAD_BUCKET } from "@/lib/person-select/downloads";
-import { loadGalleryBundleRows } from "@/lib/person-select/galleryDeliveryRepository";
-import type { GalleryDownloadScope } from "@/lib/person-select/gallery";
+import { loadGalleryBundleRows, type GalleryBundleSelection } from "@/lib/person-select/galleryDeliveryRepository";
 import { getConfiguredWorkerId } from "@/lib/remoteWorkerAuth";
 
 type DeliveryDownloadScope = {
@@ -11,7 +10,7 @@ type DeliveryDownloadScope = {
   personId?: string | null;
   title: string;
   reviewOnly?: boolean;
-  gallery?: { scope: GalleryDownloadScope; deliveryId?: string; multiOwner?: boolean };
+  gallery?: Omit<GalleryBundleSelection, "personId">;
 };
 
 type RemoteJobRow = {

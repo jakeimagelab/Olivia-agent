@@ -51,6 +51,7 @@ import type { PersonSelectAdminChoice, PersonSelectAdminDeliveryItem, PersonSele
 import { formatRelativeTime, formatWon } from "@/lib/person-select/format";
 import { formatSeoulDeadlineCompact } from "@/lib/person-select/date";
 import { PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_SHARED_KINDS } from "@/lib/person-select/gallery";
+import { GALLERY_SETUP_STEP_COUNT } from "@/lib/person-select/gallerySetup";
 import {
   BRIDGE_COLOR_LABELS,
   EMPTY_BRIDGE_LABEL_FILTERS,
@@ -103,6 +104,7 @@ export function PersonSelectAdminBridgeWorkspace({
   rawStatus,
   uploadPanel,
   settingsPanel,
+  galleryCompletedSteps,
   loadImages,
   loadImageUrls,
   onPersonSelect,
@@ -129,6 +131,7 @@ export function PersonSelectAdminBridgeWorkspace({
   rawStatus: ReactNode;
   uploadPanel: ReactNode;
   settingsPanel: ReactNode;
+  galleryCompletedSteps: number;
   loadImages: (scope: { kind: "all" | "person" | "group"; ownerId?: string; groupLabel?: string }) => Promise<PersonSelectAdminImage[]>;
   loadImageUrls: (imageIds: string[], options?: { variant: SelectionMediaVariant }) => Promise<Record<string, Pick<CustomerBridgeImage, "image_url" | "thumbnail_url">>>;
   onPersonSelect: (personId: string) => void;
@@ -403,8 +406,10 @@ export function PersonSelectAdminBridgeWorkspace({
   const submittedOwnerCount = isShared
     ? reviewers.filter((reviewer) => Boolean(reviewer.selection?.submitted_at)).length
     : data.people.filter((person) => Boolean(person.submitted_at)).length;
+  const showUploadModal = modal === "upload" && !isGallery;
+  const modalTitle = isGallery ? "갤러리 설정" : showUploadModal ? "보정본 올리기" : "프로젝트 설정";
 
-  return <section className={`${bridgeStyles.bridge} ${styles.workspace}`} data-desktop-ui="true" tabIndex={-1} onKeyDown={handleKeyboard}>
+  return <section className={`${bridgeStyles.bridge} ${styles.workspace}`} data-desktop-ui="true" data-gallery={isGallery} tabIndex={-1} onKeyDown={handleKeyboard}>
     <header className={`${bridgeStyles.bridgeBar} ${styles.topBar}`}>
       <button className={styles.backButton} aria-label="사진선택으로 돌아가기" onClick={onBack}><ArrowLeft size={17} /></button>
       <div className={styles.projectSummary}><strong>{data.event.title}</strong><span>{isGallery
@@ -412,12 +417,14 @@ export function PersonSelectAdminBridgeWorkspace({
         : `${data.event.categories.map((category) => category.label).join(" · ") || "고객 사진"} · ${totalOwners}명 · 마감 ${formatSeoulDeadlineCompact(data.event.deadline_at)}`}</span></div>
       <div className={styles.topControls}>
         <label className={`${bridgeStyles.filenameSearch} ${styles.searchWrap}`}><Search size={14} /><input ref={searchInputRef} type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="파일명 검색" aria-label="파일명 검색" />{searchQuery ? <button type="button" aria-label="검색 지우기" onClick={() => setSearchQuery("")}><X size={13} /></button> : <kbd>⌘F</kbd>}</label>
-        {!isGallery ? <>
+        {isGallery ? <button type="button" className={styles.gallerySettingsButton} onClick={() => setModal("settings")}>
+          <Settings size={14} />갤러리 설정 <span>{galleryCompletedSteps}/{GALLERY_SETUP_STEP_COUNT}</span>
+        </button> : <>
         <select aria-label="별점 필터" value={labelFilters.rating ?? ""} onChange={(event) => applyFilterCommand(event.target.value ? { kind: "rating", rating: Number(event.target.value) as 1 | 2 | 3 | 4 | 5 } : { kind: "all" })}><option value="">별점</option>{[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>★{rating} 이상</option>)}</select>
         <select aria-label="컬러 필터" value={labelFilters.color ?? ""} onChange={(event) => applyFilterCommand(event.target.value ? { kind: "color", label: Number(event.target.value) as 6 | 7 | 8 | 9 } : { kind: "all" })}><option value="">컬러</option>{([6, 7, 8, 9] as const).map((label) => <option key={label} value={label}>{label} · {BRIDGE_COLOR_LABELS[label].name}</option>)}</select>
         {labelFilters.rating ? <button className={styles.filterChip} onClick={() => applyFilterCommand({ kind: "rating", rating: labelFilters.rating! })}>{bridgeLabelFilterName({ kind: "rating", rating: labelFilters.rating })}<X size={12} /></button> : null}
         {labelFilters.color ? <button className={styles.filterChip} onClick={() => applyFilterCommand({ kind: "color", label: labelFilters.color! })}>{bridgeLabelFilterName({ kind: "color", label: labelFilters.color })}<X size={12} /></button> : null}
-        </> : null}
+        </>}
       </div>
     </header>
 
@@ -507,23 +514,25 @@ export function PersonSelectAdminBridgeWorkspace({
       </aside>
     </main>
 
-    <section className={`${bridgeStyles.actionBar} ${styles.actionBar}`}>
-      <div className={bridgeStyles.actionSummary}>{isGallery ? <>
-        <span>참석자 <b>{data.people.length}</b></span>
-        <span>공용 사진 <b>{data.gallerySharedPhotos?.length ?? 0}</b></span>
-      </> : <><span>고객 <b>{totalOwners}</b></span><span>제출 <b>{submittedOwnerCount}</b></span><span>보정 대기 <b>{statusCounts.retouch_pending}</b></span><span>수정 요청 <b>{statusCounts.revision_requested}</b></span><span>확정 <b>{statusCounts.approved}</b></span></>}</div>
+    {!isGallery ? <section className={`${bridgeStyles.actionBar} ${styles.actionBar}`}>
+      <div className={bridgeStyles.actionSummary}><span>고객 <b>{totalOwners}</b></span><span>제출 <b>{submittedOwnerCount}</b></span><span>보정 대기 <b>{statusCounts.retouch_pending}</b></span><span>수정 요청 <b>{statusCounts.revision_requested}</b></span><span>확정 <b>{statusCounts.approved}</b></span></div>
       <div className={`${bridgeStyles.actionTools} ${styles.actionTools}`}>
-        {!isGallery ? <><button disabled={rawDisabled} title={rawDisabledReason || "RAW 매칭"} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : "RAW 매칭"}</button>
-        <button disabled={rawDisabled} title={rawDisabledReason || "로우 셀렉"} onClick={() => onRawOpen("mark")}><Star size={13} />로우 셀렉</button></> : null}
-        <button data-primary="true" onClick={() => setModal("upload")}><Upload size={13} />{isGallery ? "행사 사진 올리기" : "보정본 올리기"}</button>
-        {!isGallery ? <><button data-active={data.event.offers_open === true} onClick={() => void onOffersOpenChange(!data.event.offers_open)}><ShoppingBag size={13} />액자·앨범 {data.event.offers_open ? "공개" : "비공개"}</button>
+        <button disabled={rawDisabled} title={rawDisabledReason || "RAW 매칭"} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : "RAW 매칭"}</button>
+        <button disabled={rawDisabled} title={rawDisabledReason || "로우 셀렉"} onClick={() => onRawOpen("mark")}><Star size={13} />로우 셀렉</button>
+        <button data-primary="true" onClick={() => setModal("upload")}><Upload size={13} />보정본 올리기</button>
+        <button data-active={data.event.offers_open === true} onClick={() => void onOffersOpenChange(!data.event.offers_open)}><ShoppingBag size={13} />액자·앨범 {data.event.offers_open ? "공개" : "비공개"}</button>
         <button onClick={onOpenSync}><RefreshCw size={13} />동기화 확인</button>
-        <button onClick={onCopyNotice}><Clipboard size={13} />안내 문구 복사</button></> : null}
+        <button onClick={onCopyNotice}><Clipboard size={13} />안내 문구 복사</button>
         <button onClick={() => setModal("settings")}><Settings size={13} />설정</button>
       </div>
-    </section>
+    </section> : null}
     <footer className={`${bridgeStyles.shortcutBar} ${styles.shortcutBar}`}><div className={bridgeStyles.shortcutHints}><span>↑↓ {isGallery ? "참석자" : "고객"} 이동</span>{!isGallery ? <span>⌥⌘숫자 필터</span> : null}<span>⌘F 검색</span><span>⌘+/− 썸네일</span></div><div className={styles.zoomButtons}><button aria-label="썸네일 축소" onClick={() => setThumbnailSize((value) => Math.max(MIN_THUMBNAIL_SIZE, value - THUMBNAIL_STEP))}><Minus size={13} /></button><span>{thumbnailSize}</span><button aria-label="썸네일 확대" onClick={() => setThumbnailSize((value) => Math.min(MAX_THUMBNAIL_SIZE, value + THUMBNAIL_STEP))}><Plus size={13} /></button></div></footer>
-    {modal ? <div className={styles.modalBackdrop} onClick={() => setModal(null)}><section className={styles.modal} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}><header><div><strong>{modal === "upload" ? isGallery ? "행사 사진 올리기" : "보정본 올리기" : "프로젝트 설정"}</strong><span>{data.event.title}</span></div><button aria-label="닫기" onClick={() => setModal(null)}><X /></button></header><div className={styles.modalBody}>{modal === "upload" ? uploadPanel : settingsPanel}</div></section></div> : null}
+    {modal ? <div className={styles.modalBackdrop} onClick={() => setModal(null)}>
+      <section className={styles.modal} data-gallery={isGallery} role="dialog" aria-modal="true" aria-label={modalTitle} onClick={(event) => event.stopPropagation()}>
+        <header><div><strong>{modalTitle}</strong><span>{data.event.title}</span></div><button aria-label="닫기" onClick={() => setModal(null)}><X /></button></header>
+        <div className={styles.modalBody}>{showUploadModal ? uploadPanel : settingsPanel}</div>
+      </section>
+    </div> : null}
     {previewPhoto ? <div className={styles.previewBackdrop} onClick={() => setPreviewPhotoId(null)}><div className={styles.previewDialog} onClick={(event) => event.stopPropagation()}><button aria-label="닫기" onClick={() => setPreviewPhotoId(null)}><X /></button>{imageUrls[previewPhoto.id]?.image_url || imageUrls[previewPhoto.id]?.thumbnail_url || previewPhoto.thumbnail_url ? <img src={imageUrls[previewPhoto.id]?.image_url || imageUrls[previewPhoto.id]?.thumbnail_url || previewPhoto.thumbnail_url} alt={previewPhoto.original_file_name} /> : <ImageIcon />}<strong>{previewPhoto.original_file_name}</strong></div></div> : null}
   </section>;
 }

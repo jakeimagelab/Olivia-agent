@@ -1,4 +1,4 @@
-import type { GalleryViewer, PersonSelectDeliveryKind, PersonSelectGalleryBrand } from "@/lib/person-select/gallery";
+import type { GalleryPersonalGroup, GalleryViewer, PersonSelectDeliveryKind, PersonSelectGalleryBrand } from "@/lib/person-select/gallery";
 
 export type GalleryEvent = { title: string; brand_settings: PersonSelectGalleryBrand };
 export type GalleryPhoto = {
@@ -17,6 +17,7 @@ export type GalleryResponse = {
   role: GalleryViewer["role"];
   shared: GalleryPhoto[];
   mine: GalleryPhoto[];
+  staffPhotos?: { personal: GalleryPhoto[]; groups: GalleryPersonalGroup[]; unassigned: GalleryPhoto[] };
   access: DownloadAccess & { group: DownloadAccess };
 };
 

@@ -16,7 +16,8 @@ export type GalleryDeliveryRow = {
 
 const galleryDeliveryFields = "id,person_id,delivery_kind,display_name,group_label,current_version";
 export const galleryOwnershipFields = "source_path,is_staff_label,owners:person_select_delivery_owners(person_id,person:person_select_people(display_name))";
-export type GalleryDeliverySelection = { scope: "mine"; personId: string; includeSpeaker?: boolean } | { scope: "group" | "shared" };
+export type GalleryDeliverySelection = { scope: "mine"; personId: string; includeSpeaker?: boolean } | { scope: "group" | "shared" | "personal" };
+export type GalleryBundleSelection = { scope: GalleryDownloadScope; personId?: string | null; deliveryId?: string; multiOwner?: boolean; staffCanDownloadPersonal?: boolean };
 
 export async function loadGalleryDeliveryRows(db: SupabaseClient, eventId: string, selection: GalleryDeliverySelection, multiOwner = false) {
   return readAllPersonSelectRows<GalleryDeliveryRow>((from, to) => {
@@ -30,6 +31,8 @@ export async function loadGalleryDeliveryRows(db: SupabaseClient, eventId: strin
         query.eq("viewer_assignment.person_id", selection.personId)
           .or(`viewer_assignment.not.is.null,and(source_path.is.null,person_id.eq.${selection.personId})`);
       } else query.eq("person_id", selection.personId);
+    } else if (selection.scope === "personal") {
+      query.in("delivery_kind", PERSON_SELECT_GALLERY_PERSONAL_KINDS);
     } else {
       if (!multiOwner) query.is("person_id", null);
       if (selection.scope === "group") query.eq("delivery_kind", "group");
@@ -50,13 +53,13 @@ export async function loadGalleryDeliveryRow(db: SupabaseClient, eventId: string
 export async function loadGalleryBundleRows(
   db: SupabaseClient,
   eventId: string,
-  selection: { scope: GalleryDownloadScope; personId?: string | null; deliveryId?: string; multiOwner?: boolean },
+  selection: GalleryBundleSelection,
 ) {
   if (selection.scope === "mine" && !selection.personId) return [];
   if (selection.scope === "staff" && (!selection.multiOwner || !selection.deliveryId)) return [];
   const viewer: GalleryViewer = selection.scope === "mine"
     ? { role: "attendee", personId: selection.personId! }
-    : { role: "staff" };
+    : { role: "staff", staffCanDownloadPersonal: selection.staffCanDownloadPersonal };
   const rows = selection.deliveryId
     ? [await loadGalleryDeliveryRow(db, eventId, selection.deliveryId, selection.multiOwner)]
     : await loadGalleryDeliveryRows(db, eventId, selection.scope === "mine"

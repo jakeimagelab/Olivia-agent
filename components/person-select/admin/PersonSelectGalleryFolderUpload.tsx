@@ -202,6 +202,7 @@ export function PersonSelectGalleryFolderUpload({ eventId, onUploaded }: {
         {showResults ? ` · 등록 ${uploadedSummary.fileCount.toLocaleString()}장 · 이미 등록 ${existingCount.toLocaleString()}장 · 실패 ${failed.length.toLocaleString()}장`
           : ` · 업로드 가능 ${summary.readyCount.toLocaleString()}장`}
         {held.length ? ` · 보류 ${held.length.toLocaleString()}장` : ""}</p>
+      <p className={styles.summary}>미배정 {counts.unassignedCount.toLocaleString()}장</p>
       <table className={styles.galleryUploadTable}>
         <thead><tr><th scope="col">사진 종류</th><th scope="col">장수</th></tr></thead>
         <tbody>{PERSON_SELECT_GALLERY_KINDS.map((kind) => <tr key={kind}><td>{PERSON_SELECT_GALLERY_KIND_LABELS[kind]}</td><td>{counts.byKind[kind].toLocaleString()}</td></tr>)}</tbody>

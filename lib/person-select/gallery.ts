@@ -11,7 +11,7 @@ export type PersonSelectDeliveryMode = "review" | "gallery";
 export type PersonSelectDeliveryKind = typeof PERSON_SELECT_GALLERY_KINDS[number];
 export type PersonSelectGalleryScope = "mine" | "group";
 export type GalleryDownloadScope = PersonSelectGalleryScope | "staff";
-export type GalleryViewer = { role: "attendee"; personId: string } | { role: "staff" };
+export type GalleryViewer = { role: "attendee"; personId: string } | { role: "staff"; staffCanDownloadPersonal?: boolean };
 export type PersonSelectGalleryPinMode = "phone" | "random";
 
 export type PersonSelectGalleryBrand = {
@@ -27,7 +27,10 @@ export type PersonSelectGalleryBrand = {
 export type PersonSelectGallerySettings = PersonSelectGalleryBrand & {
   pinMode?: PersonSelectGalleryPinMode;
   previewWatermark?: boolean;
+  staffCanDownloadPersonal?: boolean;
 };
+
+export type GalleryPersonalGroup = { personId: string; displayName: string; hospitalName: string | null; photoIds: string[] };
 
 export const PERSON_SELECT_GALLERY_KIND_LABELS: Record<PersonSelectDeliveryKind, string> = {
   portrait: "포토존",
@@ -68,7 +71,7 @@ export type GalleryOwnerRow = {
 };
 
 type GalleryOwnedPhoto = {
-  delivery_kind: unknown;
+  delivery_kind?: unknown;
   person_id: string | null;
   source_path?: string | null;
   is_staff_label?: boolean;
@@ -76,13 +79,17 @@ type GalleryOwnedPhoto = {
 };
 
 export function galleryPhotoOwnerIds(photo: Pick<GalleryOwnedPhoto, "person_id" | "source_path" | "owners">) {
-  if (photo.source_path) return photo.owners?.map((owner) => owner.person_id) ?? [];
+  if (photo.source_path || photo.owners?.length) return photo.owners?.map((owner) => owner.person_id) ?? [];
   return photo.person_id ? [photo.person_id] : [];
+}
+
+export function isGalleryUnassignedPhoto(photo: GalleryOwnedPhoto) {
+  return photo.delivery_kind === "portrait" && galleryPhotoOwnerIds(photo).length === 0;
 }
 
 export function canViewGalleryPhoto(photo: GalleryOwnedPhoto, viewer: GalleryViewer) {
   if (isGalleryPersonalKind(photo.delivery_kind)) {
-    return viewer.role === "attendee" && galleryPhotoOwnerIds(photo).includes(viewer.personId);
+    return viewer.role === "staff" || galleryPhotoOwnerIds(photo).includes(viewer.personId);
   }
   return isGallerySharedKind(photo.delivery_kind) && (photo.person_id === null || Boolean(photo.source_path));
 }
@@ -90,7 +97,10 @@ export function canViewGalleryPhoto(photo: GalleryOwnedPhoto, viewer: GalleryVie
 export function galleryPhotoDownloadScope(photo: GalleryOwnedPhoto, viewer: GalleryViewer): GalleryDownloadScope | null {
   if (!canViewGalleryPhoto(photo, viewer)) return null;
   if (photo.delivery_kind === "group") return "group";
-  if (viewer.role === "staff") return photo.delivery_kind === "sketch" && photo.is_staff_label === true ? "staff" : null;
+  if (viewer.role === "staff") {
+    if (isGalleryPersonalKind(photo.delivery_kind)) return viewer.staffCanDownloadPersonal === true ? "staff" : null;
+    return photo.delivery_kind === "sketch" && photo.is_staff_label === true ? "staff" : null;
+  }
   if (isGalleryPersonalKind(photo.delivery_kind)) return "mine";
   return photo.delivery_kind === "speaker" && galleryPhotoOwnerIds(photo).includes(viewer.personId) ? "mine" : null;
 }
@@ -135,6 +145,7 @@ export function personSelectGallerySettings(input: unknown, slug: string): Perso
     footerText: text("footerText", 160),
     pinMode: value.pinMode === "phone" ? "phone" : "random",
     previewWatermark: value.previewWatermark === true,
+    staffCanDownloadPersonal: value.staffCanDownloadPersonal === true,
   };
 }
 

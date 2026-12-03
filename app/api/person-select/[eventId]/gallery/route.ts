@@ -31,7 +31,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (retentionDays !== undefined && (!Number.isInteger(retentionDays) || Number(retentionDays) < 1 || Number(retentionDays) > 3650)) {
     return Response.json({ ok: false, error: "보관 기간은 1~3650일로 입력해 주세요." }, { status: 400 });
   }
-  const staffSettings = body.staff_label_value !== undefined || body.generate_staff_pin === true;
+  const suppliedBrand = body.brand_settings as Record<string, unknown> | null | undefined;
+  const downloadPersonal = body.staff_can_download_personal ?? suppliedBrand?.staffCanDownloadPersonal;
+  if ((body.staff_can_download_personal !== undefined && typeof body.staff_can_download_personal !== "boolean")
+    || (suppliedBrand?.staffCanDownloadPersonal !== undefined && typeof suppliedBrand.staffCanDownloadPersonal !== "boolean")) {
+    return Response.json({ ok: false, error: "직원의 원본 다운로드 설정을 확인해 주세요." }, { status: 400 });
+  }
+  const staffSettings = body.staff_label_value !== undefined || body.generate_staff_pin === true || downloadPersonal !== undefined;
   if (mode !== "gallery" && (body.publish === true || body.brand_settings !== undefined || staffSettings)) {
     return Response.json({ ok: false, error: "행사 갤러리 모드를 먼저 선택해 주세요." }, { status: 409 });
   }
@@ -47,10 +53,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
   const now = new Date().toISOString();
   const publish = body.publish === true && !event.delivery_published_at;
+  const updatesBrand = body.brand_settings !== undefined || downloadPersonal !== undefined;
+  const existingBrand = personSelectGallerySettings(event.brand_settings, event.slug);
   const patch = {
     ...(body.delivery_mode !== undefined ? { delivery_mode: mode } : {}),
     ...(retentionDays !== undefined ? { delivery_retention_days: retentionDays } : {}),
-    ...(body.brand_settings !== undefined ? { brand_settings: personSelectGallerySettings(body.brand_settings, event.slug) } : {}),
+    ...(updatesBrand ? { brand_settings: {
+      ...(body.brand_settings === undefined ? event.brand_settings : personSelectGallerySettings(body.brand_settings, event.slug)),
+      staffCanDownloadPersonal: downloadPersonal ?? existingBrand.staffCanDownloadPersonal ?? false,
+    } } : {}),
     ...(body.staff_label_value !== undefined ? { staff_label_value: staffLabel } : {}),
     ...(pin ? { staff_pin_hash: pin.pinHash } : {}),
     ...(publish ? { delivery_published_at: now } : {}),
@@ -58,6 +69,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   };
   const query = db.from("person_select_events").update(patch).eq("id", eventId);
   if (body.publish === true || body.brand_settings !== undefined || staffSettings) query.eq("delivery_mode", event.delivery_mode);
+  if (updatesBrand && typeof event.updated_at === "string") query.eq("updated_at", event.updated_at);
   if (publish) query.is("delivery_published_at", null);
   if (pin) {
     if (event.staff_pin_hash) query.eq("staff_pin_hash", event.staff_pin_hash);
