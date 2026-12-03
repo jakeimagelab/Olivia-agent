@@ -99,7 +99,7 @@ export function galleryPhotoDownloadScope(photo: GalleryOwnedPhoto, viewer: Gall
   if (photo.delivery_kind === "group") return "group";
   if (viewer.role === "staff") {
     if (isGalleryPersonalKind(photo.delivery_kind)) return viewer.staffCanDownloadPersonal === true ? "staff" : null;
-    return photo.delivery_kind === "sketch" && photo.is_staff_label === true ? "staff" : null;
+    return "staff";
   }
   if (isGalleryPersonalKind(photo.delivery_kind)) return "mine";
   return photo.delivery_kind === "speaker" && galleryPhotoOwnerIds(photo).includes(viewer.personId) ? "mine" : null;

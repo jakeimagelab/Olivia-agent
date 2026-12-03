@@ -156,6 +156,26 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
 .galleryTabs button[aria-pressed="true"] { border-color: #f1e8fa; background: #f1e8fa; color: #1c1130; }
 .galleryContent { flex: 1; padding: 17px var(--gallery-padding) 20px; }
 .galleryContent > .description { margin: 7px 0 17px; }
+.staffSearch {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-inline: 12px 4px;
+  border: 1px solid var(--gallery-stroke);
+  border-radius: 12px;
+  background: #140e20;
+  color: var(--gallery-muted);
+}
+.staffSearch:focus-within { border-color: var(--gallery-accent); }
+.staffSearch input { width: 100%; min-width: 0; min-height: 46px; padding: 0; border: 0; background: transparent; color: var(--gallery-text); font: inherit; }
+.staffSearch input::placeholder { color: var(--gallery-muted); }
+.staffSearch input:focus-visible { outline: none; }
+.staffSearch input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.staffResultTitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--gallery-text); text-align: left; font-weight: 600; }
+.staffResultTitle:hover { color: var(--gallery-accent); }
+.staffResultTitle svg { flex-shrink: 0; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
 .pills button, .subtleButton {
   display: inline-flex;
@@ -292,6 +312,10 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
 .lightboxMedia .iconButton:last-of-type { right: 5px; }
 .lightboxBar { display: flex; align-items: center; justify-content: space-between; min-height: 31px; gap: 8px; padding-inline: 7px; font-size: 12px; }
 .lightboxBar button { flex-shrink: 0; }
+.staffPersonDialog { position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--gallery-bg); color: var(--gallery-text); overscroll-behavior: contain; }
+.staffPersonBar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: calc(8px + env(safe-area-inset-top, 0px)) var(--gallery-padding) 8px; background: var(--gallery-bg); }
+.staffPersonPhotos { max-width: 1440px; margin: 0 auto; padding: 10px var(--gallery-padding) 20px; }
+.staffPersonPhotos .photoGrid[data-kind="mine"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 @media (min-width: 700px) {
   .root { --gallery-padding: 28px; }
   .keyVisual { max-height: min(73svh, 740px); }

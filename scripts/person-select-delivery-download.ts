@@ -122,7 +122,7 @@ async function main() {
     }
     await createZip(staging, archive);
     await ensurePersonSelectDownloadBucket();
-    const prefix = gallery ? galleryDeliveryArchivePrefix(eventId, personId, deliveryId) : `deliveries/${eventId}/${personId ?? "shared"}`;
+    const prefix = gallery ? galleryDeliveryArchivePrefix(eventId, personId, deliveryId, galleryScope === "staff") : `deliveries/${eventId}/${personId ?? "shared"}`;
     const storagePath = `${prefix}/${fingerprint}.zip`;
     const { error: uploadError } = await db.storage.from(PERSON_SELECT_DOWNLOAD_BUCKET)
       .upload(storagePath, await readFile(archive), { contentType: "application/zip", upsert: true });

@@ -11,9 +11,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { eventSlug } = await params;
     const { db, event, person, viewer, multiOwner } = await getGalleryContext(request, eventSlug, "download");
-    const { scope, items } = await loadGalleryDownloadSelection(db, event.id, viewer, galleryDownloadTarget(request.nextUrl.searchParams), multiOwner);
+    const target = galleryDownloadTarget(request.nextUrl.searchParams);
+    const { scope, items } = await loadGalleryDownloadSelection(db, event.id, viewer, target, multiOwner);
     const expiresIn = galleryOriginalUrlLifetime(event, person, scope);
-    const files = await createDeliveryDownloadUrls(db, { eventId: event.id, items, expiresIn });
+    const files = await createDeliveryDownloadUrls(db, {
+      eventId: event.id, items, expiresIn, forArchive: "scope" in target && target.scope === "staff",
+    });
     if (scope === "mine" && files.length && person && !person.delivery_downloaded_at) {
       const now = new Date().toISOString();
       await db.from("person_select_people").update({ delivery_downloaded_at: now, updated_at: now })

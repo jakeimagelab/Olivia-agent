@@ -209,7 +209,6 @@ export function normalizePersonSelectRequestPayload(
         const { gallery_scope, delivery_id, person_id } = requested;
         if ((gallery_scope === "mine") !== Boolean(person_id)
           || (gallery_scope !== "mine" && gallery_scope !== "group" && gallery_scope !== "staff")
-          || (gallery_scope === "staff" && !delivery_id)
           || (delivery_id !== undefined && !isRemoteJobUuid(delivery_id))) {
           throw new Error("행사 사진 다운로드 범위가 올바르지 않습니다.");
         }

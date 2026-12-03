@@ -1,3 +1,4 @@
+import { normalizeDeliveryFileName } from "@/lib/person-select/deliveries";
 import type { GalleryPersonalGroup, GalleryViewer, PersonSelectDeliveryKind, PersonSelectGalleryBrand } from "@/lib/person-select/gallery";
 
 export type GalleryEvent = { title: string; brand_settings: PersonSelectGalleryBrand };
@@ -17,7 +18,7 @@ export type GalleryResponse = {
   role: GalleryViewer["role"];
   shared: GalleryPhoto[];
   mine: GalleryPhoto[];
-  staffPhotos?: { personal: GalleryPhoto[]; groups: GalleryPersonalGroup[]; unassigned: GalleryPhoto[] };
+  staffPhotos?: { personal: GalleryPhoto[]; groups: GalleryPersonalGroup[]; unassigned: GalleryPhoto[]; canDownloadAll?: boolean };
   access: DownloadAccess & { group: DownloadAccess };
 };
 
@@ -37,6 +38,90 @@ export async function galleryRequest<T>(url: string, options?: RequestInit) {
 }
 
 type GalleryDownloadFile = { url: string; fileName: string };
+const STAFF_ARCHIVE_CONCURRENCY = 4;
+
+function startDownload(url: string, fileName: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+function archiveFileName(fileName: string, usedNames: Set<string>) {
+  const base = fileName.normalize("NFC").replace(/[\\/:*?"<>|]/gu, "_").trim().replace(/\.+$/u, "") || "사진.jpg";
+  const extension = /\.[^.]+$/u.exec(base)?.[0] ?? "";
+  const stem = base.slice(0, base.length - extension.length);
+  let name = base;
+  let suffix = 2;
+  while (usedNames.has(normalizeDeliveryFileName(name))) {
+    name = `${stem} (${suffix++})${extension}`;
+  }
+  usedNames.add(normalizeDeliveryFileName(name));
+  return name;
+}
+
+async function downloadStaffArchive(
+  files: GalleryDownloadFile[],
+  title: string,
+  signal: AbortSignal,
+  onProgress: (message: string) => void,
+) {
+  if (!files.length) throw new Error("받을 사진이 없습니다.");
+  const { Zip, ZipPassThrough } = await import("fflate");
+  const chunks: BlobPart[] = [];
+  const usedNames = new Set<string>();
+  let archiveError: Error | undefined;
+  const archive = new Zip((error, chunk) => {
+    if (error) archiveError = error;
+    else chunks.push(chunk as BlobPart);
+  });
+  let doneCount = 0;
+  onProgress(`원본 받는 중 0/${files.length}장`);
+  try {
+    for (let offset = 0; offset < files.length; offset += STAFF_ARCHIVE_CONCURRENCY) {
+      signal.throwIfAborted();
+      const batch = files.slice(offset, offset + STAFF_ARCHIVE_CONCURRENCY);
+      const results = await Promise.allSettled(batch.map(async (file) => {
+        const entry = new ZipPassThrough(archiveFileName(file.fileName, usedNames));
+        archive.add(entry);
+        const response = await fetch(file.url, { signal });
+        if (!response.ok || !response.body) throw new Error(`${file.fileName} 원본을 받지 못했습니다. 다시 시도해 주세요.`);
+        const reader = response.body.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            entry.push(value);
+          }
+          entry.push(new Uint8Array(), true);
+        } finally {
+          reader.releaseLock();
+        }
+        onProgress(`원본 받는 중 ${++doneCount}/${files.length}장`);
+      }));
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+      if (archiveError) throw archiveError;
+    }
+    signal.throwIfAborted();
+    archive.end();
+    if (archiveError) throw archiveError;
+  } catch (error) {
+    archive.terminate();
+    throw error;
+  }
+  const url = URL.createObjectURL(new Blob(chunks, { type: "application/zip" }));
+  try {
+    startDownload(url, `${title}_행사사진.zip`);
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 2_000);
+  }
+}
+
 type PrepareJob = {
   id: string;
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED";
@@ -71,12 +156,13 @@ async function prepareDownload(apiBase: string, query: string, signal: AbortSign
 
 export async function downloadGalleryFiles(input: {
   apiBase: string;
-  target: { deliveryId: string } | { scope: "mine" };
+  target: { deliveryId: string } | { scope: "mine" | "staff" };
   useArchive: boolean;
+  title: string;
   signal: AbortSignal;
   onProgress: (message: string) => void;
 }) {
-  const { apiBase, target, useArchive, signal, onProgress } = input;
+  const { apiBase, target, useArchive, title, signal, onProgress } = input;
   const query = new URLSearchParams(target).toString();
   let files: GalleryDownloadFile[] | undefined;
   if (!useArchive) {
@@ -86,17 +172,15 @@ export async function downloadGalleryFiles(input: {
       if (!(error instanceof GalleryRequestError && error.code === "NAS_REQUIRED")) throw error;
     }
   }
+  if (files && "scope" in target && target.scope === "staff") {
+    await downloadStaffArchive(files, title, signal, onProgress);
+    return;
+  }
   files ??= await prepareDownload(apiBase, query, signal, onProgress);
   if (!files.length) throw new Error("받을 사진이 없습니다.");
   for (const [index, file] of files.entries()) {
     if (index) await wait(180);
     signal.throwIfAborted();
-    const link = document.createElement("a");
-    link.href = file.url;
-    link.download = file.fileName;
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    startDownload(file.url, file.fileName);
   }
 }

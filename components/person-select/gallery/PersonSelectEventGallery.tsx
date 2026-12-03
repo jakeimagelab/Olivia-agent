@@ -1,16 +1,17 @@
 /* eslint-disable @next/next/no-img-element -- Private previews use short-lived signed URLs. */
 "use client";
 
-import { ArrowDownToLine, ChevronLeft, ChevronRight, ImageIcon, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
+import { ArrowDownToLine, ChevronLeft, ChevronRight, ImageIcon, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { resolvePersonSelectDeliveryDownloadMode } from "@/lib/person-select/deliveries";
-import { GALLERY_STAFF_NAME, PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_SHARED_KINDS, type GalleryViewer } from "@/lib/person-select/gallery";
+import { GALLERY_STAFF_NAME, PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_SHARED_KINDS, type GalleryPersonalGroup, type GalleryViewer } from "@/lib/person-select/gallery";
 import { downloadGalleryFiles, GalleryRequestError, galleryRequest, type GalleryEvent, type GalleryPhoto, type GalleryResponse } from "./eventGalleryClient";
 import styles from "./PersonSelectEventGallery.module.css";
 
 export type EventGalleryEntry = "landing" | "login" | "shared" | "mine";
 type SharedFilter = "all" | "staff" | "personal" | "unassigned" | typeof PERSON_SELECT_GALLERY_SHARED_KINDS[number];
 const kakaoNoticeKey = "person-select-kakao-notice-dismissed";
+const staffPersonHistoryKey = "personSelectGalleryStaffPersonId";
 
 export function resolveEventGalleryDefaultView(role: GalleryViewer["role"], mineCount: number): "mine" | "shared" {
   return role === "attendee" && mineCount > 0 ? "mine" : "shared";
@@ -146,6 +147,135 @@ function PhotoGrid({ photos, kind, canDownload, onOpen, onDownload, downloading 
   </div>;
 }
 
+type StaffPhotoControls = Pick<Parameters<typeof PhotoGrid>[0], "canDownload" | "onDownload" | "downloading"> & {
+  apiBase: string;
+  onSessionExpired: () => void;
+};
+type StaffPeoplePhotos = { groups: GalleryPersonalGroup[]; photos: GalleryPhoto[] };
+
+function StaffPeopleGrid({ apiBase, query, personId, onSessionExpired, onOpenPerson, ...photoControls }: StaffPhotoControls & {
+  query?: string;
+  personId?: string;
+  onOpenPerson?: (id: string) => void;
+}) {
+  const [result, setResult] = useState<StaffPeoplePhotos | null>(null);
+  const [error, setError] = useState("");
+  const [activePhoto, setActivePhoto] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams(personId ? { personId } : { q: query ?? "" });
+    const request = () => {
+      void galleryRequest<StaffPeoplePhotos>(`${apiBase}/gallery/people?${params}`, { signal: controller.signal })
+        .then((data) => { if (!controller.signal.aborted) setResult(data); })
+        .catch((cause) => {
+          if (controller.signal.aborted) return;
+          if (cause instanceof GalleryRequestError && cause.status === 401) onSessionExpired();
+          else setError(cause instanceof Error ? cause.message : "사진을 불러오지 못했어요.");
+        });
+    };
+    const timer = personId ? undefined : window.setTimeout(request, 300);
+    if (personId) request();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [apiBase, onSessionExpired, personId, query]);
+
+  if (error) return <p className={styles.error} role="alert">{error}</p>;
+  if (!result) return <p className={styles.empty} role="status">{personId ? "사진을 불러오는 중이에요." : "원장님 사진을 찾는 중이에요."}</p>;
+  if (!result.groups.length) return <p className={styles.empty} role="status">검색 결과가 없습니다</p>;
+
+  const photosById = new Map(result.photos.map((photo) => [photo.id, photo]));
+  const previews = result.photos.filter((photo) => photo.preview_url);
+  return <>
+    {result.groups.map((group) => {
+      const photos = group.photoIds.flatMap((id) => {
+        const photo = photosById.get(id);
+        return photo ? [photo] : [];
+      });
+      const title = `${[group.displayName, group.hospitalName].filter(Boolean).join(" · ")} (${photos.length.toLocaleString()}장)`;
+      return <section className={styles.photoSection} key={group.personId}>
+        <h2>{onOpenPerson ? <button className={styles.staffResultTitle} type="button" onClick={() => onOpenPerson(group.personId)}>
+          <span>{title}</span><ChevronRight size={17} aria-hidden="true" />
+        </button> : title}</h2>
+        {photos.length ? <PhotoGrid photos={photos} kind="mine" onOpen={setActivePhoto} {...photoControls} />
+          : <p className={styles.description}>배정된 사진이 없습니다.</p>}
+      </section>;
+    })}
+    {activePhoto && previews.some((photo) => photo.id === activePhoto) ? <GalleryLightbox photos={previews} activeId={activePhoto}
+      onChange={setActivePhoto} onClose={() => setActivePhoto(null)} canDownload={photoControls.canDownload}
+      onDownload={(photo) => { setActivePhoto(null); photoControls.onDownload(photo); }} /> : null}
+  </>;
+}
+
+function StaffGallerySearch({ children, downloadStatus, downloadError, ...photoControls }: StaffPhotoControls & {
+  children: ReactNode;
+  downloadStatus: string;
+  downloadError: string;
+}) {
+  const [value, setValue] = useState("");
+  const [personId, setPersonId] = useState<string | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const query = value.trim();
+  const viewingPerson = personId !== null;
+
+  useEffect(() => {
+    const readPersonFromHistory = () => {
+      const id: unknown = window.history.state?.[staffPersonHistoryKey];
+      setPersonId(typeof id === "string" ? id : null);
+    };
+    window.addEventListener("popstate", readPersonFromHistory);
+    return () => window.removeEventListener("popstate", readPersonFromHistory);
+  }, []);
+  useEffect(() => {
+    if (!viewingPerson) return;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [viewingPerson]);
+
+  function openPerson(id: string) {
+    const current = window.history.state;
+    const next = { ...current, [staffPersonHistoryKey]: id };
+    if (current?.[staffPersonHistoryKey]) window.history.replaceState(next, "");
+    else window.history.pushState(next, "");
+    setPersonId(id);
+  }
+
+  function closePerson() {
+    if (window.history.state?.[staffPersonHistoryKey] === personId) window.history.back();
+    else setPersonId(null);
+  }
+
+  return <>
+    <div className={styles.staffSearch} role="search" aria-label="원장님 사진 검색">
+      <Search size={18} aria-hidden="true" />
+      <input ref={searchInput} type="search" value={value} autoComplete="off"
+        placeholder="원장님 이름 또는 병원명 검색" aria-label="원장님 이름 또는 병원명 검색"
+        onChange={(e) => setValue(e.target.value)} />
+      {value ? <button type="button" className={styles.iconButton} aria-label="검색어 지우기" onClick={() => {
+        setValue("");
+        searchInput.current?.focus();
+      }}><X size={17} /></button> : null}
+    </div>
+    {query ? <StaffPeopleGrid key={query} query={query} onOpenPerson={openPerson} {...photoControls} /> : children}
+    {personId ? <dialog ref={dialogRef} className={styles.staffPersonDialog} aria-label="원장님 사진 전체 보기" onCancel={(e) => {
+      if (e.target !== e.currentTarget) return;
+      e.preventDefault();
+      closePerson();
+    }}>
+      <div className={styles.staffPersonBar}>
+        <button type="button" className={styles.subtleButton} onClick={closePerson} aria-label="검색 결과로 돌아가기"><ChevronLeft size={18} />뒤로</button>
+        {downloadStatus ? <p role="status">{downloadStatus}</p> : null}
+        {downloadError ? <p className={styles.error} role="alert">{downloadError}</p> : null}
+      </div>
+      <div className={styles.staffPersonPhotos}><StaffPeopleGrid key={personId} personId={personId} {...photoControls} /></div>
+      <GalleryFooter />
+    </dialog> : null}
+  </>;
+}
+
 export function PersonSelectEventGallery({ slug, event, published, initialView = "landing", previewData }: {
   slug: string;
   event: GalleryEvent;
@@ -182,6 +312,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
     window.history.replaceState(null, "", url);
     window.scrollTo(0, 0);
   }, []);
+  const onSessionExpired = useCallback(() => { setData(null); go("login"); }, [go]);
 
   useEffect(() => {
     if (!inGallery || data) return;
@@ -254,6 +385,8 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   }
   async function download(photo?: GalleryPhoto) {
     if (!data || downloadController.current || (photo ? !canDownload(photo) : !data.access.downloadAvailable)) return;
+    const staffBundle = !photo && data.role === "staff";
+    if (staffBundle && (!data.staffPhotos?.canDownloadAll || !data.access.group.downloadAvailable)) return;
     const controller = new AbortController();
     downloadController.current = controller;
     setDownloadError("");
@@ -261,8 +394,9 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
     try {
       await downloadGalleryFiles({
         apiBase,
-        target: photo ? { deliveryId: photo.id } : { scope: "mine" },
-        useArchive: !photo && resolvePersonSelectDeliveryDownloadMode(data.mine.length) === "nas",
+        target: photo ? { deliveryId: photo.id } : { scope: staffBundle ? "staff" : "mine" },
+        useArchive: !staffBundle && !photo && resolvePersonSelectDeliveryDownloadMode(data.mine.length) === "nas",
+        title: data.event.title,
         signal: controller.signal,
         onProgress: setDownloadStatus,
       });
@@ -286,9 +420,12 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const isStaff = data?.role === "staff";
   const mine = view === "mine" && !isStaff;
   const mineCount = data?.mine.length ?? 0;
+  const staffPhotos = isStaff ? data.staffPhotos : undefined;
+  const staffPhotoCount = isStaff && staffPhotos ? data.shared.length + staffPhotos.personal.length + staffPhotos.unassigned.length : 0;
   const showMineButton = Boolean(data && !mine && !isStaff && mineCount);
   const showDownloadAll = Boolean(data && mine && !previewData);
-  const showBottomActions = Boolean(inGallery && (showMineButton || showDownloadAll || downloadStatus || downloadError));
+  const showStaffDownloadAll = Boolean(staffPhotos?.canDownloadAll && staffPhotoCount);
+  const showBottomActions = Boolean(inGallery && (showMineButton || showDownloadAll || showStaffDownloadAll || downloadStatus || downloadError));
   useEffect(() => {
     const gallery = galleryElement.current;
     const actions = bottomActions.current;
@@ -303,7 +440,6 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
     };
   }, [showBottomActions]);
   const staffCount = isStaff ? data.shared.filter((photo) => photo.isStaffLabel).length : 0;
-  const staffPhotos = isStaff ? data.staffPhotos : undefined;
   const personalById = useMemo(() => new Map(staffPhotos?.personal.map((photo) => [photo.id, photo])), [staffPhotos]);
   const showingPersonal = isStaff && filter === "personal";
   const showingUnassigned = isStaff && filter === "unassigned";
@@ -319,6 +455,9 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
     dateStyle: "long", timeZone: "Asia/Seoul",
   }).format(new Date(expiresAt)) : "";
   const accentStyle = brand.accentColor ? { "--gallery-accent": brand.accentColor } as CSSProperties : undefined;
+  const withStaffSearch = (content: ReactNode) => isStaff ? <StaffGallerySearch apiBase={apiBase} onSessionExpired={onSessionExpired}
+    canDownload={canDownload} onDownload={(photo) => void download(photo)} downloading={Boolean(downloadStatus)}
+    downloadStatus={downloadStatus} downloadError={downloadError}>{content}</StaffGallerySearch> : content;
 
   return <main className={styles.root} data-view={view} style={accentStyle}>
     <KakaoNotice />
@@ -379,7 +518,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
           <p>{loadError}</p>
           {!data ? <button type="button" className={styles.subtleButton} onClick={() => { setLoadError(""); setAttempt((value) => value + 1); }}>다시 시도</button> : null}
         </div> : null}
-        {!data ? !loadError ? <p className={styles.empty} role="status">행사 사진을 불러오는 중이에요.</p> : null : <>
+        {!data ? !loadError ? <p className={styles.empty} role="status">행사 사진을 불러오는 중이에요.</p> : null : withStaffSearch(<>
           {!mine ? <div className={styles.pills} role="group" aria-label="현장 사진 종류">
             {(["all", ...PERSON_SELECT_GALLERY_SHARED_KINDS] as const).map((kind) =>
               <button type="button" key={kind} aria-pressed={filter === kind} onClick={() => setFilter(kind)}>
@@ -430,7 +569,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
                   onOpen={setActivePhoto} onDownload={(photo) => void download(photo)} downloading={Boolean(downloadStatus)} />
               </section>;
             })}
-        </>}
+        </>)}
       </div>
       <GalleryFooter />
       {data && showBottomActions ? <div className={styles.bottomBar} ref={bottomActions}>
@@ -441,6 +580,8 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
           <button type="button" className={styles.primary} disabled={!mineCount || !data.access.downloadAvailable || Boolean(downloadStatus)}
             onClick={() => void download()}><ArrowDownToLine size={20} />원본 전체 다운로드 ({mineCount.toLocaleString()}장)</button>
         </> : null}
+        {showStaffDownloadAll ? <button type="button" className={styles.primary} disabled={!data.access.group.downloadAvailable || Boolean(downloadStatus)}
+          onClick={() => void download()}><ArrowDownToLine size={20} /> 행사 원본 전체 다운로드 ({staffPhotoCount.toLocaleString()}장)</button> : null}
         {showMineButton ? <button type="button" className={styles.primary} onClick={() => go("mine")}>
           내 사진 {mineCount.toLocaleString()}장 보기
         </button> : null}

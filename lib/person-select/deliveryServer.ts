@@ -180,7 +180,7 @@ export function deliveryDownloadSummary(photoCount: number) {
 
 export async function createDeliveryDownloadUrls(
   db: SupabaseClient,
-  scope: ReviewDeliveryScope | { eventId: string; items: readonly DeliveryFileReference[]; expiresIn: number },
+  scope: ReviewDeliveryScope | { eventId: string; items: readonly DeliveryFileReference[]; expiresIn: number; forArchive?: boolean },
 ) {
   if ("items" in scope) {
     const paths = await loadCurrentDeliveryPaths(db, scope.items);
@@ -191,6 +191,14 @@ export async function createDeliveryDownloadUrls(
       }
       return { item, storagePath };
     });
+    if (scope.forArchive) {
+      const urls = await signedImageUrls(originals.map(({ storagePath }) => storagePath), scope.expiresIn);
+      return originals.map(({ item, storagePath }) => {
+        const url = urls.get(storagePath);
+        if (!url) throw new Error(`${item.display_name} 원본을 준비하지 못했습니다.`);
+        return { id: item.id, fileName: item.display_name, url };
+      });
+    }
     const bucket = db.storage.from(PERSON_SELECT_BUCKET);
     const files: Array<{ id: string; fileName: string; url: string }> = [];
     for (const { item, storagePath } of originals) {

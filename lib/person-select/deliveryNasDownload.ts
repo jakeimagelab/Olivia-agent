@@ -45,8 +45,8 @@ export function galleryDeliveryArchiveOwnerPrefix(eventId: string, personId?: st
   return `deliveries/${eventId}/gallery/${personId ?? "group"}`;
 }
 
-export function galleryDeliveryArchivePrefix(eventId: string, personId?: string | null, deliveryId?: string) {
-  return `${galleryDeliveryArchiveOwnerPrefix(eventId, personId)}/${deliveryId ?? "all"}`;
+export function galleryDeliveryArchivePrefix(eventId: string, personId?: string | null, deliveryId?: string, staffBundle = false) {
+  return `${galleryDeliveryArchiveOwnerPrefix(eventId, personId)}/${deliveryId ?? (staffBundle ? "staff" : "all")}`;
 }
 
 export function deliveryFilesFingerprint(rows: readonly { id: string; current_version: number }[]) {
@@ -153,7 +153,7 @@ export async function readDeliveryNasDownloadJob(
   if (!storagePath) throw new Error("완료된 ZIP 파일 경로가 없습니다.");
   if (scope.gallery) {
     const { fingerprint } = await deliveryBundleFingerprint(db, scope);
-    const expectedPath = `${galleryDeliveryArchivePrefix(scope.eventId, scope.personId, scope.gallery.deliveryId)}/${fingerprint}.zip`;
+    const expectedPath = `${galleryDeliveryArchivePrefix(scope.eventId, scope.personId, scope.gallery.deliveryId, scope.gallery.scope === "staff")}/${fingerprint}.zip`;
     if (job.payload?.fingerprint !== fingerprint || storagePath !== expectedPath) {
       throw new DeliveryNasDownloadUnavailableError("갤러리 사진이 변경되었습니다. 다시 다운로드해 주세요.");
     }
