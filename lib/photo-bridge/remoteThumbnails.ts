@@ -1,10 +1,16 @@
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 
-const PAGE_SIZE = 400;
+const INITIAL_PAGE_SIZE = 100;
 const POLL_INTERVAL_MS = 1_000;
 const TIMEOUT_MS = 5 * 60_000;
 
 type JsonRecord = Record<string, unknown>;
+
+class RemoteThumbnailPageTooLargeError extends Error {
+  constructor() {
+    super("원격 썸네일이 전송 용량 한도를 초과했습니다.");
+  }
+}
 
 export type RemoteBridgeThumbnail = {
   relativePath: string;
@@ -98,6 +104,7 @@ async function wait(ms: number, signal?: AbortSignal) {
 async function fetchPage(
   remotePath: string,
   offset: number,
+  pageSize: number,
   options: Required<Pick<RemoteThumbnailOptions, "fetcher" | "pollIntervalMs" | "timeoutMs">> & Pick<RemoteThumbnailOptions, "signal">,
 ) {
   if (options.signal?.aborted) throw abortError();
@@ -106,7 +113,7 @@ async function fetchPage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       action: "PHOTO_THUMBS",
-      payload: { remote_path: remotePath, max_count: PAGE_SIZE, offset },
+      payload: { remote_path: remotePath, max_count: pageSize, offset },
     }),
     signal: options.signal,
   });
@@ -124,12 +131,17 @@ async function fetchPage(
       cache: "no-store",
       signal: options.signal,
     });
+    if (response.status === 413) throw new RemoteThumbnailPageTooLargeError();
     const body = await readJson(response);
     if (!response.ok) throw new Error(message(body, "원격 썸네일 상태를 확인하지 못했습니다."));
     const job = jobFromBody(body);
     if (job.action !== "PHOTO_THUMBS") throw new Error("다른 원격 작업 결과가 반환되었습니다.");
     if (job.status === "FAILED" || job.status === "CANCELED") {
-      throw new Error(typeof job.error === "string" ? job.error : typeof job.message === "string" ? job.message : "원격 썸네일 작업에 실패했습니다.");
+      const failure = typeof job.error === "string" ? job.error : typeof job.message === "string" ? job.message : "원격 썸네일 작업에 실패했습니다.";
+      if (job.status === "FAILED" && /FUNCTION_(?:RESPONSE_)?PAYLOAD_TOO_LARGE|작업 상태 보고 실패 \(413\)|Request Entity Too Large/iu.test(failure)) {
+        throw new RemoteThumbnailPageTooLargeError();
+      }
+      throw new Error(failure);
     }
     if (job.status === "COMPLETED") {
       if (!isRecord(job.result) || job.result.ok !== true || !Array.isArray(job.result.thumbs)) {
@@ -159,12 +171,20 @@ export async function loadRemoteBridgeThumbnails(
   };
   const thumbs: RemoteBridgeThumbnail[] = [];
   const seenPaths = new Set<string>();
+  let pageSize = INITIAL_PAGE_SIZE;
   let total: number | null = null;
   let folder = path;
 
   while (total === null || thumbs.length < total) {
     const offset = thumbs.length;
-    const page = await fetchPage(path, offset, resolved);
+    let page: RemoteBridgeThumbnailResult;
+    try {
+      page = await fetchPage(path, offset, pageSize, resolved);
+    } catch (error) {
+      if (!(error instanceof RemoteThumbnailPageTooLargeError) || pageSize === 1) throw error;
+      pageSize = Math.floor(pageSize / 2);
+      continue;
+    }
     const pageFolder = normalizeRemoteNasRelativePath(page.folder);
     if (pageFolder !== path) {
       throw new Error("요청한 폴더와 다른 NAS 썸네일 결과가 반환되었습니다. 폴더를 다시 선택해 주세요.");
@@ -172,7 +192,7 @@ export async function loadRemoteBridgeThumbnails(
     if (total !== null && page.total !== total) throw new Error("원격 썸네일 전체 장수가 조회 중 달라졌습니다. 폴더를 다시 선택해 주세요.");
     total = page.total;
     folder = pageFolder;
-    if (page.thumbs.length > PAGE_SIZE) throw new Error("원격 썸네일 묶음 크기가 400장을 초과했습니다.");
+    if (page.thumbs.length > pageSize) throw new Error(`원격 썸네일 묶음이 요청한 ${pageSize}장을 초과했습니다.`);
     if (page.thumbs.length === 0 && thumbs.length < total) throw new Error(`원격 썸네일이 중간에 끊겼습니다. ${thumbs.length}/${total}장만 받았습니다.`);
     for (const thumb of page.thumbs) {
       if (seenPaths.has(thumb.relativePath)) throw new Error("원격 썸네일에 중복 파일이 있습니다. 폴더를 다시 선택해 주세요.");

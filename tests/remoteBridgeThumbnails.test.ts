@@ -19,31 +19,38 @@ function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+type PageRequest = { remote_path: string; max_count: number; offset: number };
+
+function completedPage(request: PageRequest, total: number) {
+  return response({
+    ok: true,
+    job: {
+      action: "PHOTO_THUMBS",
+      status: "COMPLETED",
+      result: {
+        ok: true,
+        folder: request.remote_path,
+        total,
+        thumbs: Array.from(
+          { length: Math.min(request.max_count, total - request.offset) },
+          (_, index) => thumb(request.offset + index),
+        ),
+      },
+    },
+  });
+}
+
 describe("remote Bridge thumbnails", () => {
   it("loads more than 400 thumbnails in verified pages", async () => {
-    let created = 0;
-    const posts: Array<Record<string, unknown>> = [];
+    const posts: PageRequest[] = [];
     const progress: Array<{ offset: number; received: number; count: number }> = [];
-    const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+    const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { payload: Record<string, unknown> };
+        const body = JSON.parse(String(init.body)) as { payload: PageRequest };
         posts.push(body.payload);
-        created += 1;
-        return response({ ok: true, job: { id: `job-${created}` } });
+        return response({ ok: true, job: { id: `job-${posts.length}` } });
       }
-      const page = url.includes("job-1")
-        ? Array.from({ length: 400 }, (_, index) => thumb(index))
-        : [thumb(400)];
-      return response({
-        ok: true,
-        job: {
-          id: created === 1 ? "job-1" : "job-2",
-          action: "PHOTO_THUMBS",
-          status: "COMPLETED",
-          result: { ok: true, folder: "shoot/JPG전체", total: 401, thumbs: page },
-        },
-      });
+      return completedPage(posts.at(-1)!, 401);
     });
 
     const result = await loadRemoteBridgeThumbnails("shoot/JPG전체", {
@@ -60,14 +67,41 @@ describe("remote Bridge thumbnails", () => {
     expect(result.thumbs).toHaveLength(401);
     expect(result.thumbs[0].captureTimestamp).toBe(1_600_000_000_000);
     expect(result.thumbs[0].timestampSource).toBe("datetime_original");
-    expect(posts).toEqual([
-      { remote_path: "shoot/JPG전체", max_count: 400, offset: 0 },
-      { remote_path: "shoot/JPG전체", max_count: 400, offset: 400 },
-    ]);
+    expect(posts).toEqual([0, 100, 200, 300, 400].map((offset) => ({ remote_path: "shoot/JPG전체", max_count: 100, offset })));
     expect(progress).toEqual([
-      { offset: 0, received: 400, count: 400 },
+      { offset: 0, received: 100, count: 100 },
+      { offset: 100, received: 200, count: 100 },
+      { offset: 200, received: 300, count: 100 },
+      { offset: 300, received: 400, count: 100 },
       { offset: 400, received: 401, count: 1 },
     ]);
+  });
+
+  it.each(["worker report", "HTTP response"])("continues from the same offset after a 413 in the %s", async (source) => {
+    const posts: PageRequest[] = [];
+    const progress: number[] = [];
+    const fetcher = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push((JSON.parse(String(init.body)) as { payload: PageRequest }).payload);
+        return response({ ok: true, job: { id: `job-${posts.length}` } });
+      }
+      const request = posts.at(-1)!;
+      if (request.offset === 100 && request.max_count === 100) {
+        return source === "HTTP response" ? new Response("FUNCTION_RESPONSE_PAYLOAD_TOO_LARGE", { status: 413 })
+          : response({
+            job: { action: "PHOTO_THUMBS", status: "FAILED", error: "작업 상태 보고 실패 (413): Request Entity Too Large\nFUNCTION_PAYLOAD_TOO_LARGE" },
+          });
+      }
+      return completedPage(request, 161);
+    });
+
+    const result = await loadRemoteBridgeThumbnails("shoot/JPG전체", {
+      fetcher: fetcher as typeof fetch,
+      onPage: (page) => progress.push(page.received),
+    });
+    expect(posts.map(({ offset, max_count }) => [offset, max_count])).toEqual([[0, 100], [100, 100], [100, 50], [150, 50]]);
+    expect(progress).toEqual([100, 150, 161]);
+    expect(result.thumbs.map((item) => item.relativePath)).toEqual(Array.from({ length: 161 }, (_, index) => thumb(index).relativePath));
   });
 
   it("fails when a completed page stops before the reported total", async () => {
@@ -86,8 +120,8 @@ describe("remote Bridge thumbnails", () => {
           result: {
             ok: true,
             folder: "shoot/JPG전체",
-            total: 401,
-            thumbs: created === 1 ? Array.from({ length: 400 }, (_, index) => thumb(index)) : [],
+            total: 101,
+            thumbs: created === 1 ? Array.from({ length: 100 }, (_, index) => thumb(index)) : [],
           },
         },
       });
@@ -96,7 +130,7 @@ describe("remote Bridge thumbnails", () => {
     await expect(loadRemoteBridgeThumbnails("shoot/JPG전체", {
       fetcher: fetcher as typeof fetch,
       pollIntervalMs: 0,
-    })).rejects.toThrow("400/401장만 받았습니다");
+    })).rejects.toThrow("100/101장만 받았습니다");
   });
 
   it("rejects thumbnails returned for a different NAS folder", async () => {
