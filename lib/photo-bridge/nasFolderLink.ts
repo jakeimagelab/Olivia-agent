@@ -134,6 +134,27 @@ export function requireMappedBridgeNasPhotos(result: BridgeNasMapResult): Bridge
   return { selection: result.selection, photoPaths };
 }
 
+export async function verifyBridgeNasPhotoSource(
+  folder: RemoteNasSelection,
+  mapPhotos: (selection: RemoteNasSelection) => Promise<BridgeNasMapResult>,
+  findFolder: () => Promise<BridgeNasFindResult>,
+): Promise<{ folder: RemoteNasSelection; source: BridgeNasToolSource }> {
+  const mapped = await mapPhotos(folder);
+  if (!mapped.photoPaths.includes(null)) return { folder, source: requireMappedBridgeNasPhotos(mapped) };
+
+  const found = await findFolder().catch(() => null);
+  if (found) {
+    const candidates = found.candidates.filter(({ match }) => match !== "different");
+    if (resolveBridgeNasFindResult({ ...found, candidates }) === "linked" && isSameShootJpgFolder(folder, candidates[0].selection)) {
+      const selection = candidates[0].selection;
+      const corrected = await mapPhotos(selection).catch(() => null);
+      if (corrected && !corrected.photoPaths.includes(null)) return { folder: selection, source: requireMappedBridgeNasPhotos(corrected) };
+    }
+  }
+
+  return { folder, source: requireMappedBridgeNasPhotos(mapped) };
+}
+
 export function linkedNasRawSearchFolder(selection: RemoteNasSelection): RemoteNasSelection {
   const parts = selection.path.split("/");
   const jpgIndex = parts.findLastIndex((part) => part.normalize("NFC") === "JPG전체");
@@ -146,6 +167,16 @@ export function linkedNasRawSearchFolder(selection: RemoteNasSelection): RemoteN
     path: parts.slice(0, -remove).join("/"),
     displayPath: selection.displayPath.split("/").slice(0, -remove).map((part) => part.trim()).join(" / "),
   };
+}
+
+function isSameShootJpgFolder(current: RemoteNasSelection, candidate: RemoteNasSelection): boolean {
+  const currentPath = current.path.normalize("NFC");
+  const candidatePath = candidate.path.normalize("NFC");
+  if (candidatePath === currentPath || /^root-\d+$/u.test(currentPath)) return false;
+  if (candidatePath.startsWith(`${currentPath}/`)) return true;
+
+  const shootPath = linkedNasRawSearchFolder(candidate).path.normalize("NFC");
+  return shootPath !== candidatePath && (currentPath === shootPath || currentPath.startsWith(`${shootPath}/`));
 }
 
 function pathList(value: unknown, limit: number, normalize: (name: string) => string): string[] {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   bridgeNasTrailMatches, compareBridgeNasSignatures, linkedNasRawSearchFolder, normalizeBridgeNasLinkRequest,
-  readBridgeNasFolderSignature, requireMappedBridgeNasPhotos, resolveBridgeNasFindResult,
+  readBridgeNasFolderSignature, requireMappedBridgeNasPhotos, resolveBridgeNasFindResult, verifyBridgeNasPhotoSource,
   type BridgeNasFindRequest,
 } from "@/lib/photo-bridge/nasFolderLink";
 import { lookupBridgeNasFolder } from "@/lib/photo-bridge/node/nasFolderLink";
@@ -227,6 +227,44 @@ describe("Bridge NAS worker", () => {
     expect(() => requireMappedBridgeNasPhotos(mapped)).toThrow("사진 1장");
     expect(() => normalizeBridgeNasLinkRequest({ ...request, childNames: [".."] })).toThrow();
     expect(() => normalizeBridgeNasLinkRequest({ ...request, photoPaths: ["../사진.JPG"] })).toThrow();
+  });
+
+  it("reuses the folder search to verify all 240 JPGs when the remembered R5 points to RAW", async () => {
+    const { project } = await createFixture();
+    const raw = path.join(project, "R5");
+    const jpg = path.join(project, "JPG전체", "R5");
+    const photos = Array.from({ length: 240 }, (_, index) => `R5K${index.toString().padStart(5, "0")}.JPG`);
+    await Promise.all([mkdir(raw), mkdir(jpg, { recursive: true })]);
+    await Promise.all([writeFile(path.join(raw, "R5K00000.CR3"), "raw"), ...photos.map(name => writeFile(path.join(jpg, name), "jpg"))]);
+    const folder = { ...remoteSelection, path: `root-0/${path.basename(project)}/R5` };
+    const map = async (selection: typeof folder) => {
+      const result = await lookupBridgeNasFolder({ mode: "map", basePath: selection.path, childNames: [], photoPaths: photos });
+      if (result.mode !== "map") throw new Error("Expected NAS mapping result");
+      return result;
+    };
+    const local = await signature(photos);
+    const find = async () => {
+      const result = await lookupBridgeNasFolder({ mode: "find", trail: ["R5"], signature: local, recentPaths: [folder.path] });
+      if (result.mode !== "find") throw new Error("Expected NAS search result");
+      return result;
+    };
+
+    expect((await map(folder)).photoPaths).toEqual(photos.map(() => null));
+    const verified = await verifyBridgeNasPhotoSource(folder, map, find);
+    expect(verified.folder.path.normalize("NFC")).toBe(`${remoteSelection.path}/JPG전체/R5`);
+    expect(verified.source.selection.path).toBe(verified.folder.path);
+    expect(verified.source.photoPaths).toEqual(photos);
+  });
+
+  it("does not switch a remembered link to a JPG folder in another shoot", async () => {
+    const folder = { ...remoteSelection, path: `${remoteSelection.path}/R5` };
+    const other = { ...remoteSelection, path: "root-0/다른 촬영/JPG전체/R5" };
+    const mapPhotos = vi.fn(async () => ({ mode: "map" as const, selection: folder, photoPaths: [null] }));
+
+    await expect(verifyBridgeNasPhotoSource(folder, mapPhotos, async () => ({
+      mode: "find", candidates: [{ match: "exact", selection: other }], complete: true,
+    }))).rejects.toThrow("사진 1장");
+    expect(mapPhotos).toHaveBeenCalledTimes(1);
   });
 
   it("halts classification before staging when a selected NAS file is missing", async () => {

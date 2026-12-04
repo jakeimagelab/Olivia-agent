@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BRIDGE_NAS_LOCAL_NOTICE, BRIDGE_NAS_MAPPING_LIMIT, BRIDGE_NAS_RECENT_LIMIT, BRIDGE_NAS_SEARCH_MS,
-  readBridgeNasFolderSignature, requireMappedBridgeNasPhotos, resolveBridgeNasFindResult, type BridgeNasCandidate,
+  readBridgeNasFolderSignature, resolveBridgeNasFindResult, verifyBridgeNasPhotoSource, type BridgeNasCandidate,
 } from "@/lib/photo-bridge/nasFolderLink";
 import {
   findBridgeNasFolderLink, readBridgeNasFolderLinks, rememberBridgeNasFolderLink,
@@ -49,6 +49,23 @@ async function* readLocalEntries(directory: FileSystemDirectoryHandle) {
   }
 }
 
+async function findLocalFolderOnNas(
+  directory: FileSystemDirectoryHandle,
+  trail: readonly BridgeFolderTrailItem[],
+  signal: AbortSignal,
+  previousPath?: string,
+) {
+  const deadline = Date.now() + BRIDGE_NAS_SEARCH_MS;
+  const signature = await readBridgeNasFolderSignature(directory, readLocalEntries, () => !signal.aborted && Date.now() < deadline);
+  signal.throwIfAborted();
+  const recentPaths = readRecentNasFolders();
+  if (previousPath) recentPaths.unshift(previousPath);
+  return remoteWorkerNasDataSource.lookupBridgeFolder({
+    mode: "find", trail: trail.slice(-3).map((entry) => entry.name), signature,
+    recentPaths: [...new Set(recentPaths)].slice(0, BRIDGE_NAS_RECENT_LIMIT),
+  }, signal);
+}
+
 export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
   trail: readonly BridgeFolderTrailItem[];
   folderId: string | undefined;
@@ -59,7 +76,14 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
   const [dismissedFolderId, setDismissedFolderId] = useState<string>();
   const [pickerFolderId, setPickerFolderId] = useState<string>();
   const search = useRef<AbortController | null>(null);
+  const mapping = useRef<AbortController | null>(null);
   const inSession = useRef<BridgeNasFolderLink[]>([]);
+
+  const rememberLink = useCallback((link: BridgeNasFolderLink) => {
+    inSession.current = [link, ...inSession.current.filter((entry) => entry.directory !== link.directory)].slice(0, 30);
+    rememberBridgeRecentNasFolder(link.selection);
+    return rememberBridgeNasFolderLink(link);
+  }, []);
 
   useEffect(() => {
     if (!directory || !folderId) return;
@@ -91,12 +115,7 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
           if (controller.signal.aborted) return;
         }
       }
-      const deadline = Date.now() + BRIDGE_NAS_SEARCH_MS;
-      const signature = await readBridgeNasFolderSignature(directory, readLocalEntries, () => !controller.signal.aborted && Date.now() < deadline);
-      if (controller.signal.aborted) return;
-      const found = await remoteWorkerNasDataSource.lookupBridgeFolder({
-        mode: "find", trail: trail.slice(-3).map((entry) => entry.name), signature, recentPaths: readRecentNasFolders(),
-      }, controller.signal);
+      const found = await findLocalFolderOnNas(directory, trail, controller.signal);
       if (controller.signal.aborted) return;
       const decision = resolveBridgeNasFindResult(found);
       if (decision === "linked") {
@@ -115,6 +134,7 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
     return () => {
       clearTimeout(timer);
       controller.abort();
+      mapping.current?.abort();
     };
   }, [directory, folderId, trail, workerOnline]);
 
@@ -129,28 +149,46 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
   const select = useCallback((selected: RemoteNasSelection) => {
     if (!directory || !folderId) return;
     search.current?.abort();
+    mapping.current?.abort();
     const link = { directory, selection: selected };
-    inSession.current = [link, ...inSession.current.filter((entry) => entry.directory !== directory)].slice(0, 30);
     setResult({ directory, link: { status: "searching" } });
     setDismissedFolderId(folderId);
     closePicker();
-    rememberBridgeRecentNasFolder(selected);
     const showLink = (note?: string) => {
       setResult((current) => current?.directory === directory ? { directory, link: { status: "linked", selection: selected, note } } : current);
     };
-    void rememberBridgeNasFolderLink(link).then(
+    void rememberLink(link).then(
       () => showLink(),
       () => showLink("이 브라우저에 NAS 연결을 저장하지 못했습니다."),
     );
-  }, [closePicker, directory, folderId]);
+  }, [closePicker, directory, folderId, rememberLink]);
 
   const verify = useCallback(async (photoPaths: string[], useParent = false) => {
-    if (!selection) throw new Error(BRIDGE_NAS_LOCAL_NOTICE);
+    if (!selection || !directory) throw new Error(BRIDGE_NAS_LOCAL_NOTICE);
     if (photoPaths.length > BRIDGE_NAS_MAPPING_LIMIT) throw new Error(`한 번에 ${BRIDGE_NAS_MAPPING_LIMIT.toLocaleString("ko-KR")}장까지 NAS 경로를 확인할 수 있습니다.`);
-    const basePath = useParent ? parentRemoteNasPath(selection.path) : selection.path;
-    if (!basePath) throw new Error(`NAS 연결 폴더에서 선택한 사진 ${photoPaths.length.toLocaleString("ko-KR")}장의 기준 폴더를 찾지 못했습니다.`);
-    return requireMappedBridgeNasPhotos(await remoteWorkerNasDataSource.lookupBridgeFolder({ mode: "map", basePath, childNames: [], photoPaths }));
-  }, [selection]);
+    mapping.current?.abort();
+    const controller = new AbortController();
+    mapping.current = controller;
+    try {
+      const { folder, source } = await verifyBridgeNasPhotoSource(selection, (candidate) => {
+        const basePath = useParent ? parentRemoteNasPath(candidate.path) : candidate.path;
+        if (!basePath) throw new Error(`NAS 연결 폴더에서 선택한 사진 ${photoPaths.length.toLocaleString("ko-KR")}장의 기준 폴더를 찾지 못했습니다.`);
+        return remoteWorkerNasDataSource.lookupBridgeFolder({ mode: "map", basePath, childNames: [], photoPaths }, controller.signal);
+      }, () => findLocalFolderOnNas(directory, trail, controller.signal, selection.path));
+      controller.signal.throwIfAborted();
+      if (folder.path !== selection.path) {
+        setResult({ directory, link: { status: "linked", selection: folder } });
+        void rememberLink({ directory, selection: folder }).catch(() => {
+          setResult((current) => current?.directory === directory && current.link.status === "linked" && current.link.selection.path === folder.path
+            ? { directory, link: { ...current.link, note: "이 브라우저에 NAS 연결을 저장하지 못했습니다." } }
+            : current);
+        });
+      }
+      return source;
+    } finally {
+      if (mapping.current === controller) mapping.current = null;
+    }
+  }, [directory, rememberLink, selection, trail]);
 
   const pickerOpen = Boolean(folderId && pickerFolderId === folderId);
   const nearbyPath = link?.status === "choose" ? parentRemoteNasPath(link.candidates[0].selection.path) : link?.status === "missing" ? link.nearbyPath : undefined;
