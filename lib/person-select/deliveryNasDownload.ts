@@ -51,7 +51,7 @@ export function galleryDeliveryArchivePrefix(eventId: string, personId?: string 
 
 export function deliveryFilesFingerprint(rows: readonly { id: string; current_version: number }[], watermarkLogoPath?: string) {
   const hash = createHash("sha256").update(rows.map((row) => `${row.id}:${row.current_version}`).sort().join("|"));
-  if (watermarkLogoPath) hash.update(`|download-watermark-1:${watermarkLogoPath}`);
+  if (watermarkLogoPath) hash.update(`|download-watermark-2:${watermarkLogoPath}`);
   return hash.digest("hex").slice(0, 32);
 }
 

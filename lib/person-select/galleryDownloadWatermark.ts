@@ -26,8 +26,8 @@ export async function galleryWatermarkedJpeg(input: Buffer | string, logo: Buffe
   if (!photoWidth || !photoHeight) throw new Error("사진의 크기를 읽을 수 없습니다.");
 
   const { data, info } = await sharp(logo).trim({ background: "#030106", threshold: 18 }).resize({
-    width: Math.max(1, Math.round(photoWidth * .16)),
-    height: Math.max(1, Math.round(photoHeight * .065)),
+    width: Math.max(1, Math.round(photoWidth * .12)),
+    height: Math.max(1, Math.round(photoHeight * .05)),
     fit: "inside",
   }).toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 
