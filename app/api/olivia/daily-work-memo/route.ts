@@ -41,7 +41,10 @@ export async function PUT(request: NextRequest) {
     return memoError("메모 내용과 날짜를 확인해 주세요.", 400);
   }
   try {
-    const memo = await saveDailyWorkMemo(getSupabaseAdmin(), draft.data, body.initialize === true);
+    const memo = await saveDailyWorkMemo(getSupabaseAdmin(), draft.data, {
+      initialize: body.initialize === true,
+      preserveTodayTasks: body.memo.todayTasks === undefined,
+    });
     return NextResponse.json({ memo });
   } catch (error) {
     console.error("[daily-work-memo] save failed", error);

@@ -12,6 +12,7 @@ export type DailyWorkTodo = DailyWorkItem & {
 
 export type DailyWorkMemo = {
   date: string;
+  todayTasks: DailyWorkItem[];
   done: DailyWorkItem[];
   todo: DailyWorkTodo[];
   notes: string;
@@ -38,6 +39,7 @@ export function formatDailyWorkDate(value: string, withYear = false) {
 export function createDailyWorkMemo(date: string, previous?: DailyWorkMemo | null): DailyWorkMemo {
   return {
     date,
+    todayTasks: [],
     done: [],
     todo: previous?.todo.filter(item => !item.completed).map(item => ({ ...item, carriedOver: true })) ?? [],
     notes: "",

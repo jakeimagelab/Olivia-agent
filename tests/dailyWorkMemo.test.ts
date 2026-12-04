@@ -49,7 +49,7 @@ function get(query = "") {
   return GET(new NextRequest(`${endpoint}${query}`, { headers: cookie }));
 }
 
-function put(memo: DailyWorkMemo, initialize = false) {
+function put(memo: DailyWorkMemo | Omit<DailyWorkMemo, "todayTasks">, initialize = false) {
   return PUT(new NextRequest(endpoint, {
     method: "PUT",
     headers: { ...cookie, "Content-Type": "application/json" },
@@ -91,6 +91,23 @@ describe("하루 일과", () => {
     expect((await (await get(`?date=${yesterday}`)).json()).memo.notes).toBe("장비 점검\n배터리 충전");
   });
 
+  it("opens older completed records and preserves pending work when an older editor saves", async () => {
+    const oldMemo = {
+      date,
+      done: [{ id: "done", text: "이미 끝낸 일" }],
+      todo: [],
+      notes: "",
+      savedAt: "2026-12-03T15:00:00.000Z",
+    };
+    objects.set(`daily-work-memos/${date}.json`, JSON.stringify(oldMemo));
+    expect((await (await get()).json()).memo).toEqual({ ...oldMemo, todayTasks: [] });
+
+    const todayTasks = [{ id: "pending", text: "오늘 추가한 일" }];
+    expect((await put({ ...oldMemo, todayTasks })).ok).toBe(true);
+    expect((await put({ ...oldMemo, notes: "메모 수정" })).ok).toBe(true);
+    expect((await (await get()).json()).memo).toMatchObject({ todayTasks, done: oldMemo.done, notes: "메모 수정" });
+  });
+
   it("rolls unfinished tasks into the new Seoul day and initializes it once", async () => {
     vi.setSystemTime(new Date("2026-12-03T14:59:59Z"));
     await put(yesterdayDraft());
@@ -99,7 +116,7 @@ describe("하루 일과", () => {
     vi.setSystemTime(new Date("2026-12-03T15:00:00Z"));
     const { memo } = await (await get()).json();
     expect(memo).toEqual({
-      date, done: [], todo: [{ id: "pending", text: "보정본 확인", completed: false, carriedOver: true }], notes: "", savedAt: null,
+      date, todayTasks: [], done: [], todo: [{ id: "pending", text: "보정본 확인", completed: false, carriedOver: true }], notes: "", savedAt: null,
     });
     expect(objects.size).toBe(1);
     expect((await put(memo, true)).ok).toBe(true);
@@ -118,18 +135,26 @@ describe("하루 일과", () => {
 
   it("answers Olivia memo questions read-only and keeps the calendar question working", async () => {
     await put(yesterdayDraft());
+    const { memo } = await (await get()).json();
+    await put({
+      ...memo,
+      todayTasks: [{ id: "planned", text: "오늘 보고서 작성" }],
+      done: [{ id: "done-today", text: "오늘 회의 완료" }],
+    });
     storageFetch.mockClear();
     const answer = (message: string) => resolveDatabaseFastPath(db, message, context, date);
     for (const message of ["어제 뭐 했지?", "오늘 할 일 뭐야?", "12월 3일 메모 보여줘"]) {
       expect(hasDatabaseFastPath(message)).toBe(true);
     }
     expect(await answer("어제 뭐 했지?")).toContain("앨범 전달");
-    expect(await answer("오늘 할 일 뭐야?")).toContain("보정본 확인 (어제에서 이월)");
+    expect(await answer("오늘 할 일 뭐야?")).toContain("오늘 보고서 작성");
+    expect(await answer("오늘 뭐 했지?")).toContain("오늘 회의 완료");
+    expect(await answer("내일 할 일 뭐야?")).toContain("보정본 확인 (어제에서 이월)");
     expect(await answer("12월 3일 메모 보여줘")).toContain("장비 점검\n배터리 충전");
     expect(await answer("오늘 일정 알려줘")).toContain("18:00 촬영 일정");
     expect(await answer("12월 3일 메모 수정해 줘")).toBeNull();
     expect(hasDatabaseFastPath("어제 뭐 했지?", false)).toBe(false);
-    expect(objects.size).toBe(1);
+    expect(objects.size).toBe(2);
     expect(storageFetch.mock.calls.some(([path, init]) => init?.method === "POST" && !String(path).includes("/list/"))).toBe(false);
   });
 });

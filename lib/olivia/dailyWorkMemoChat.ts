@@ -4,7 +4,7 @@ import { readDailyWorkMemo } from "./dailyWorkMemoStorage";
 
 type MemoQuery = {
   date: number | string | { month: string; day: string; year?: string };
-  section: "all" | "done" | "todo";
+  section: "all" | "done" | "todayTasks" | "tomorrowTasks";
 };
 
 const MEMO_REQUEST = /^(?:하루\s*일과(?:\s*메모)?|메모)(?:를|는)?(?:\s*(?:보여\s*(?:줘(?:요)?|주세요)|알려\s*(?:줘(?:요)?|주세요)))?$/;
@@ -21,7 +21,9 @@ export function parseDailyWorkMemoQuery(message: string): MemoQuery | null {
     const request = relative[2];
     if (MEMO_REQUEST.test(request)) return { date, section: "all" };
     if (DONE_REQUEST.test(request)) return { date, section: "done" };
-    if (TODO_REQUEST.test(request)) return { date: day === "내일" ? 0 : date, section: "todo" };
+    if (TODO_REQUEST.test(request)) return day === "내일"
+      ? { date: 0, section: "tomorrowTasks" }
+      : { date, section: "todayTasks" };
   }
 
   const iso = /^(\d{4}-\d{2}-\d{2})\s*(.+)$/.exec(text);
@@ -51,20 +53,25 @@ export async function answerDailyWorkMemo(db: SupabaseClient, query: MemoQuery, 
   try {
     const memo = await readDailyWorkMemo(db, date, today);
     if (!memo.savedAt && memo.todo.length === 0) return `${title} 메모는 아직 없어요.`;
+    const todayTasks = memo.todayTasks.map(({ text }) => `- ${text}`);
     const done = memo.done.map(({ text }) => `- ${text}`);
-    const pending = memo.todo.filter(item => !item.completed);
-    const todo = memo.todo.map(item => `- ${item.text}${item.completed ? " (완료)" : item.carriedOver ? " (어제에서 이월)" : ""}`);
     if (query.section === "done") {
       return done.length ? `${title}에 기록한 일은 ${done.length}개예요.\n${done.join("\n")}` : `${title}에 기록한 일이 없어요.`;
     }
-    if (query.section === "todo") {
-      return pending.length
-        ? `${title} 메모에 남은 할 일은 ${pending.length}개예요.\n${pending.map(item => `- ${item.text}${item.carriedOver ? " (어제에서 이월)" : ""}`).join("\n")}`
-        : `${title} 메모에 남은 할 일이 없어요.`;
+    if (query.section === "todayTasks" || query.section === "tomorrowTasks") {
+      const askingToday = query.section === "todayTasks";
+      const label = askingToday ? "오늘 할 일" : "내일 할 일";
+      const tasks = askingToday ? todayTasks : memo.todo.filter(item => !item.completed)
+        .map(item => `- ${item.text}${item.carriedOver ? " (어제에서 이월)" : ""}`);
+      return tasks.length
+        ? `${title}에 남은 ${label}은 ${tasks.length}개예요.\n${tasks.join("\n")}`
+        : `${title}에 남은 ${label}이 없어요.`;
     }
+    const todo = memo.todo.map(item => `- ${item.text}${item.completed ? " (완료)" : item.carriedOver ? " (어제에서 이월)" : ""}`);
     return [
       title,
-      `한 일\n${done.join("\n") || "기록 없음"}`,
+      `오늘 할 일\n${todayTasks.join("\n") || "기록 없음"}`,
+      `오늘 한 일\n${done.join("\n") || "기록 없음"}`,
       `내일 할 일\n${todo.join("\n") || "기록 없음"}`,
       `메모 · 이슈\n${memo.notes.trim() || "기록 없음"}`,
     ].join("\n\n");

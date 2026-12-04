@@ -111,7 +111,8 @@
 .column { min-width: 0; padding: 18px var(--memo-inset) 20px; }
 .column + .column { border-left: 1px solid var(--ui-border); }
 
-.column h3 {
+.column h3,
+.completed h4 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -133,6 +134,8 @@
 
 .help { margin: 4px 0 12px; }
 .items { margin: 0; padding: 0; list-style: none; }
+.completed { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ui-border); }
+.completed h4 { margin-bottom: 5px; font-size: 13px; }
 
 .line {
   display: flex;
@@ -141,13 +144,6 @@
   min-height: 35px;
   padding: 3px 0;
   border-bottom: 1px dashed var(--ui-border);
-}
-
-.bullet {
-  flex: 0 0 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ui-brand-green);
 }
 
 .card :is(.editLine, .addLine input)[type="text"] {
@@ -164,6 +160,7 @@
 }
 
 .editLine:not(:focus) { text-overflow: ellipsis; }
+.line[data-completed="true"] .editLine:not(:focus) { color: var(--ui-text-secondary); text-decoration: line-through; }
 
 .deleteLine,
 .addLine button {
@@ -195,12 +192,14 @@
   cursor: pointer;
 }
 
+.taskCheckbox[type="checkbox"],
 .todo input[type="checkbox"] {
   flex: 0 0 14px;
   width: 14px;
   height: 14px;
   margin: 0;
   accent-color: var(--ui-brand-green);
+  cursor: pointer;
 }
 
 .todo span { min-width: 0; overflow-wrap: anywhere; }

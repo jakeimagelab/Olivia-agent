@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, type KeyboardEvent } from "react";
+import { useId, useRef, type KeyboardEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   DAILY_WORK_ITEM_LENGTH,
   DAILY_WORK_NOTES_LENGTH,
   formatDailyWorkDate,
   shiftDailyWorkDate,
+  type DailyWorkItem,
 } from "@/lib/olivia/dailyWorkMemo";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import desktopStyles from "./OliviaDesktop.module.css";
@@ -49,7 +50,65 @@ export function DailyWorkMemoCard() {
     historyOpen, history, edit, openDate, save, reload, toggleHistory,
   } = useDailyWorkMemo();
   const id = useId();
+  const movedCheckbox = useRef<string | null>(null);
   const savedAt = memo?.savedAt ? buildOliviaRuntimeContext(new Date(memo.savedAt)).localTime : "—";
+
+  function renderTodayTask(item: DailyWorkItem, list: "todayTasks" | "done") {
+    const completed = list === "done";
+    const nextList = completed ? "todayTasks" : "done";
+    return (
+      <li key={item.id} className={styles.line} data-completed={completed}>
+        <input
+          className={styles.taskCheckbox}
+          type="checkbox"
+          aria-label={`${item.text} ${completed ? "완료 취소" : "완료로 표시"}`}
+          checked={completed}
+          ref={checkbox => {
+            if (checkbox && movedCheckbox.current === item.id) {
+              movedCheckbox.current = null;
+              checkbox.focus();
+            }
+          }}
+          onChange={event => {
+            if (event.currentTarget === document.activeElement) movedCheckbox.current = item.id;
+            edit(current => {
+              const task = current[list].find(row => row.id === item.id);
+              return task ? {
+                ...current,
+                [list]: current[list].filter(row => row.id !== item.id),
+                [nextList]: [...current[nextList], task],
+              } : current;
+            });
+          }}
+        />
+        <input
+          className={styles.editLine}
+          type="text"
+          aria-label={`${item.text} 수정`}
+          defaultValue={item.text}
+          maxLength={DAILY_WORK_ITEM_LENGTH}
+          onBlur={event => {
+            const input = event.currentTarget;
+            const text = input.value.trim() || item.text;
+            input.value = text;
+            if (text !== item.text) edit(current => ({
+              ...current, [list]: current[list].map(row => row.id === item.id ? { ...row, text } : row),
+            }));
+          }}
+          onKeyDown={event => {
+            if ((event.key !== "Enter" && event.key !== "Escape") || isComposing(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") event.currentTarget.value = item.text;
+            event.currentTarget.blur();
+          }}
+        />
+        <button type="button" className={styles.deleteLine} aria-label={`${item.text} 삭제`} onClick={() => edit(current => ({
+          ...current, [list]: current[list].filter(row => row.id !== item.id),
+        }))}><Trash2 size={14} /></button>
+      </li>
+    );
+  }
 
   return (
     <section className={styles.card} aria-labelledby={`${id}-title`}>
@@ -92,42 +151,19 @@ export function DailyWorkMemoCard() {
 
       {memo ? (
         <fieldset className={styles.columns} disabled={switching}>
-          <section className={styles.column} aria-labelledby={`${id}-done`}>
-            <h3 id={`${id}-done`}>오늘 한 일 <span className={styles.count}>{memo.done.length}</span></h3>
-            <p className={styles.help}>끝낸 작업을 한 줄씩 기록</p>
+          <section className={styles.column} aria-labelledby={`${id}-today`}>
+            <h3 id={`${id}-today`}>오늘 할 일 <span className={styles.count}>{memo.todayTasks.length}</span></h3>
+            <p className={styles.help}>끝낸 항목에 체크하세요.</p>
             <ul className={styles.items}>
-              {memo.done.map((item, index) => (
-                <li key={item.id} className={styles.line}>
-                  <span className={styles.bullet} aria-hidden="true" />
-                  <input
-                    className={styles.editLine}
-                    type="text"
-                    aria-label={`한 일 ${index + 1} 수정`}
-                    defaultValue={item.text}
-                    maxLength={DAILY_WORK_ITEM_LENGTH}
-                    onBlur={event => {
-                      const input = event.currentTarget;
-                      const text = input.value.trim() || item.text;
-                      input.value = text;
-                      if (text !== item.text) edit(current => ({
-                        ...current, done: current.done.map(row => row.id === item.id ? { ...row, text } : row),
-                      }));
-                    }}
-                    onKeyDown={event => {
-                      if ((event.key !== "Enter" && event.key !== "Escape") || isComposing(event)) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      if (event.key === "Escape") event.currentTarget.value = item.text;
-                      event.currentTarget.blur();
-                    }}
-                  />
-                  <button type="button" className={styles.deleteLine} aria-label={`${item.text} 삭제`} onClick={() => edit(current => ({
-                    ...current, done: current.done.filter(row => row.id !== item.id),
-                  }))}><Trash2 size={14} /></button>
-                </li>
-              ))}
+              {memo.todayTasks.map(item => renderTodayTask(item, "todayTasks"))}
             </ul>
-            <AddWorkLine label="한 일 추가" onAdd={text => edit(current => ({ ...current, done: [...current.done, workItem(text)] }))} />
+            <AddWorkLine label="오늘 할 일 추가" onAdd={text => edit(current => ({
+              ...current, todayTasks: [...current.todayTasks, workItem(text)],
+            }))} />
+            {memo.done.length ? <section className={styles.completed} aria-labelledby={`${id}-done`}>
+              <h4 id={`${id}-done`}>오늘 한 일 <span className={styles.count}>{memo.done.length}</span></h4>
+              <ul className={styles.items}>{memo.done.map(item => renderTodayTask(item, "done"))}</ul>
+            </section> : null}
           </section>
 
           <section className={styles.column} aria-labelledby={`${id}-todo`}>

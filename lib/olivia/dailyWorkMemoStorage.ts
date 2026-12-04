@@ -14,6 +14,7 @@ const PAGE_SIZE = 100;
 const item = z.object({ id: z.string().min(1).max(80), text: z.string().trim().min(1).max(DAILY_WORK_ITEM_LENGTH) });
 export const dailyWorkMemoSchema = z.object({
   date: z.string().refine(isDailyWorkDate),
+  todayTasks: z.array(item).default([]),
   done: z.array(item),
   todo: z.array(item.extend({ completed: z.boolean(), carriedOver: z.boolean() })),
   notes: z.string().max(DAILY_WORK_NOTES_LENGTH),
@@ -63,8 +64,13 @@ export async function readDailyWorkMemo(db: SupabaseClient, date: string, today:
   return createDailyWorkMemo(date, previous ? await readStoredMemo(db, previous) : null);
 }
 
-export async function saveDailyWorkMemo(db: SupabaseClient, draft: DailyWorkMemo, initialize: boolean) {
-  const memo = { ...draft, savedAt: new Date().toISOString() };
+export async function saveDailyWorkMemo(
+  db: SupabaseClient,
+  draft: DailyWorkMemo,
+  { initialize, preserveTodayTasks }: { initialize: boolean; preserveTodayTasks: boolean },
+) {
+  const stored = preserveTodayTasks && !initialize ? await readStoredMemo(db, draft.date) : null;
+  const memo = { ...draft, todayTasks: stored?.todayTasks ?? draft.todayTasks, savedAt: new Date().toISOString() };
   const { error } = await db.storage.from(OLIVIA_ATTACHMENT_BUCKET).upload(memoPath(memo.date), Buffer.from(JSON.stringify(memo)), {
     cacheControl: "0",
     contentType: "application/octet-stream",
