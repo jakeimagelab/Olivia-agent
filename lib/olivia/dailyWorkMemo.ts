@@ -3,7 +3,7 @@ import { weekdayKoForDate } from "./runtime/buildRuntimeContext";
 export const DAILY_WORK_ITEM_LENGTH = 500;
 export const DAILY_WORK_NOTES_LENGTH = 20_000;
 
-export type DailyWorkItem = { id: string; text: string };
+export type DailyWorkItem = { id: string; text: string; carriedOver?: boolean };
 
 export type DailyWorkCalendarTask = {
   id: string;
@@ -64,7 +64,7 @@ export function formatDailyWorkDate(value: string, withYear = false) {
 export function createDailyWorkMemo(date: string, previous?: DailyWorkMemo | null): DailyWorkMemo {
   return {
     date,
-    todayTasks: [],
+    todayTasks: previous?.todayTasks.map(item => ({ ...item, carriedOver: true })) ?? [],
     calendarChecks: {},
     done: [],
     todo: previous?.todo.filter(item => !item.completed).map(item => ({ ...item, carriedOver: true })) ?? [],

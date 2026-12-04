@@ -76,8 +76,10 @@ export async function answerDailyWorkMemo(db: SupabaseClient, query: MemoQuery, 
       completed: isDailyWorkCalendarTaskDone(task, memo),
       carriedOver: false,
     }))];
-    if (!memo.savedAt && tomorrowItems.length === 0 && calendarTasks.length === 0) return `${title} 메모는 아직 없어요.`;
-    const todayTasks = memo.todayTasks.map(({ text }) => `- ${text}`);
+    if (!memo.savedAt && memo.todayTasks.length === 0 && tomorrowItems.length === 0 && calendarTasks.length === 0) {
+      return `${title} 메모는 아직 없어요.`;
+    }
+    const todayTasks = memo.todayTasks.map(({ text, carriedOver }) => `- ${text}${carriedOver ? " (이월)" : ""}`);
     const done = memo.done.map(({ text }) => `- ${text}`);
     for (const task of calendarTasks) {
       const list = isDailyWorkCalendarTaskDone(task, memo, previousCalendarChecks) ? done : todayTasks;

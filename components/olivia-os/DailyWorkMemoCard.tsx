@@ -140,6 +140,7 @@ export function DailyWorkMemoCard() {
             event.currentTarget.blur();
           }}
         />
+        {!completed && item.carriedOver ? <span className={styles.rollover}>이월</span> : null}
         <button type="button" className={styles.deleteLine} aria-label={`${item.text} 삭제`} onClick={() => edit(current => ({
           ...current, [list]: current[list].filter(row => row.id !== item.id),
         }))}><Trash2 size={14} /></button>
@@ -190,7 +191,7 @@ export function DailyWorkMemoCard() {
         <fieldset className={styles.columns} disabled={switching}>
           <section className={styles.column} aria-labelledby={`${id}-today`}>
             <h3 id={`${id}-today`}>오늘 할 일 <span className={styles.count}>{memo.todayTasks.length + pendingCalendar.length}</span></h3>
-            <p className={styles.help}>끝낸 항목에 체크하세요.</p>
+            <p className={styles.help}>직접 추가한 미완료 할 일은 다음 날로 자동 이월돼요.</p>
             <ul className={styles.items}>
               {memo.todayTasks.map(item => renderTodayTask(item, "todayTasks"))}
             </ul>

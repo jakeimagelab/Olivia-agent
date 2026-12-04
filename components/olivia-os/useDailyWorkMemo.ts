@@ -45,7 +45,8 @@ export function useDailyWorkMemo() {
     const controller = new AbortController();
     requestMemo<DailyWorkMemoView>(`?date=${date}`, { signal: controller.signal }).then(({ memo, previousCalendarChecks = {} }) => {
       if (controller.signal.aborted) return;
-      replaceEditor({ memo, previousCalendarChecks, change: !memo.savedAt && memo.todo.length > 0 ? "rollover" : "clean" });
+      const hasCarryover = !memo.savedAt && (memo.todayTasks.length > 0 || memo.todo.length > 0);
+      replaceEditor({ memo, previousCalendarChecks, change: hasCarryover ? "rollover" : "clean" });
     }).catch(() => {
       if (!controller.signal.aborted) setLoadingError("하루 일과를 불러오지 못했어요.");
     });

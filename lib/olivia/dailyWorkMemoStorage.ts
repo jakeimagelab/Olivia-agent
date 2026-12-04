@@ -13,7 +13,11 @@ import {
 
 const FOLDER = "daily-work-memos";
 const PAGE_SIZE = 100;
-const item = z.object({ id: z.string().min(1).max(80), text: z.string().trim().min(1).max(DAILY_WORK_ITEM_LENGTH) });
+const item = z.object({
+  id: z.string().min(1).max(80),
+  text: z.string().trim().min(1).max(DAILY_WORK_ITEM_LENGTH),
+  carriedOver: z.boolean().optional(),
+});
 export const dailyWorkMemoSchema = z.object({
   date: z.string().refine(isDailyWorkDate),
   todayTasks: z.array(item).default([]),

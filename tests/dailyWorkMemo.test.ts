@@ -136,6 +136,29 @@ describe("하루 일과", () => {
     expect((await (await get()).json()).memo).toMatchObject({ todo: memo.todo, notes: "오늘 추가한 메모" });
   });
 
+  it("carries unfinished today tasks into the next Seoul day's today list until completed", async () => {
+    calendarByDate.clear();
+    const unfinished = { id: "unfinished", text: "사진 보정 마무리" };
+    const finished = { id: "finished", text: "촬영 장비 정리" };
+    vi.setSystemTime(new Date("2026-12-03T14:59:59Z"));
+    expect((await put({ ...createDailyWorkMemo(yesterday), todayTasks: [unfinished], done: [finished] })).ok).toBe(true);
+
+    vi.setSystemTime(new Date("2026-12-03T15:00:00Z"));
+    const { memo } = await (await get()).json();
+    const carried = { ...unfinished, carriedOver: true };
+    expect(memo).toMatchObject({ date, todayTasks: [carried], done: [], todo: [], savedAt: null });
+    expect(await resolveDatabaseFastPath(db, "오늘 할 일 뭐야?", context, date)).toContain("사진 보정 마무리 (이월)");
+    expect((await (await get(`?date=${yesterday}`)).json()).memo).toMatchObject({ todayTasks: [unfinished], done: [finished] });
+
+    expect((await put(memo, true)).ok).toBe(true);
+    expect((await (await get()).json()).memo.todayTasks).toEqual([carried]);
+    expect((await put({ ...memo, todayTasks: [], done: [carried] })).ok).toBe(true);
+    expect((await (await put(memo, true)).json()).memo.todayTasks).toEqual([]);
+
+    vi.setSystemTime(new Date("2026-12-04T15:00:00Z"));
+    expect((await (await get()).json()).memo).toMatchObject({ date: tomorrow, todayTasks: [], done: [] });
+  });
+
   it("rejects unauthorized reads and writes and invalid or future dates", async () => {
     expect((await GET(new NextRequest(endpoint))).status).toBe(401);
     expect((await PUT(new NextRequest(endpoint, { method: "PUT" }))).status).toBe(401);
