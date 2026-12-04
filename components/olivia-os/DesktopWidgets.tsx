@@ -8,6 +8,7 @@ import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import { resolveOliviaAppRoute } from "./registry/oliviaAppRegistry";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
+import { DailyWorkMemoCard } from "./DailyWorkMemoCard";
 import styles from "./OliviaDesktop.module.css";
 
 type HomeFilter = "all" | "document" | "media";
@@ -151,6 +152,7 @@ export function DesktopWidgets({ windowMode = false }: { windowMode?: boolean })
           </div>
         </section>
       </div>
+      <DailyWorkMemoCard />
     </main>
   );
 }

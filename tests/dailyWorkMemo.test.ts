@@ -1,0 +1,135 @@
+import { createClient } from "@supabase/supabase-js";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET, PUT } from "@/app/api/olivia/daily-work-memo/route";
+import { createDailyWorkMemo, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
+import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
+
+vi.mock("@/lib/supabase", () => ({ getSupabaseAdmin: () => db }));
+
+const bucket = "olivia-chat-attachments";
+const objects = new Map<string, string>();
+const storageFetch = vi.fn<typeof fetch>(async (input, init) => {
+  const url = new URL(String(input));
+  if (url.pathname === "/rest/v1/calendar_tasks") return Response.json([{ time: "18:00", title: "촬영 일정" }]);
+  if (url.pathname === `/storage/v1/object/list/${bucket}`) {
+    const { prefix, offset, limit } = JSON.parse(String(init?.body));
+    return Response.json([...objects.keys()].sort().reverse()
+      .filter(path => path.startsWith(`${prefix}/`)).slice(offset, offset + limit)
+      .map(path => ({ name: path.slice(prefix.length + 1) })));
+  }
+  const prefix = `/storage/v1/object/${bucket}/`;
+  if (!url.pathname.startsWith(prefix)) throw new Error(`Unexpected request: ${url.pathname}`);
+  const path = url.pathname.slice(prefix.length);
+  if (init?.method === "POST") {
+    if (objects.has(path) && new Headers(init.headers).get("x-upsert") !== "true") {
+      return Response.json({ code: "ResourceAlreadyExists", message: "The resource already exists" }, { status: 409 });
+    }
+    objects.set(path, Buffer.from(init.body as Buffer).toString());
+    return Response.json({ Key: `${bucket}/${path}` });
+  }
+  const body = objects.get(path);
+  return body === undefined
+    ? Response.json({ statusCode: "404", message: "Object not found" }, { status: 400 })
+    : new Response(body);
+});
+
+const db = createClient("https://storage.example.test", "test-key", {
+  auth: { autoRefreshToken: false, persistSession: false },
+  global: { fetch: storageFetch },
+});
+
+const endpoint = "http://localhost/api/olivia/daily-work-memo";
+const cookie = { Cookie: "pc_admin_session=active" };
+const date = "2026-12-04";
+const yesterday = "2026-12-03";
+const context = { recentActions: [], revision: 0 };
+
+function get(query = "") {
+  return GET(new NextRequest(`${endpoint}${query}`, { headers: cookie }));
+}
+
+function put(memo: DailyWorkMemo, initialize = false) {
+  return PUT(new NextRequest(endpoint, {
+    method: "PUT",
+    headers: { ...cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ memo, initialize }),
+  }));
+}
+
+function yesterdayDraft(): DailyWorkMemo {
+  return {
+    ...createDailyWorkMemo(yesterday),
+    done: [{ id: "done", text: "앨범 전달" }],
+    todo: [
+      { id: "pending", text: "보정본 확인", completed: false, carriedOver: false },
+      { id: "checked", text: "예약 문의 답변", completed: true, carriedOver: false },
+    ],
+    notes: "장비 점검\n배터리 충전",
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-03T15:07:00Z"));
+  objects.clear();
+  storageFetch.mockClear();
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("하루 일과", () => {
+  it("stores one memo per calendar date and lists saved past dates", async () => {
+    expect((await put(yesterdayDraft())).status).toBe(200);
+    expect((await put({ ...createDailyWorkMemo(date), notes: "첫 번째 저장" })).ok).toBe(true);
+    expect((await put({ ...createDailyWorkMemo(date), notes: "수정\n두 번째 줄" })).ok).toBe(true);
+
+    const { memo } = await (await get(`?date=${date}`)).json();
+    expect(memo).toMatchObject({ date, notes: "수정\n두 번째 줄", savedAt: "2026-12-03T15:07:00.000Z" });
+    expect(objects.size).toBe(2);
+    expect(await (await get("?history=1")).json()).toEqual({ dates: [yesterday] });
+    expect((await (await get(`?date=${yesterday}`)).json()).memo.notes).toBe("장비 점검\n배터리 충전");
+  });
+
+  it("rolls unfinished tasks into the new Seoul day and initializes it once", async () => {
+    vi.setSystemTime(new Date("2026-12-03T14:59:59Z"));
+    await put(yesterdayDraft());
+    expect((await (await get()).json()).memo.date).toBe(yesterday);
+
+    vi.setSystemTime(new Date("2026-12-03T15:00:00Z"));
+    const { memo } = await (await get()).json();
+    expect(memo).toEqual({
+      date, done: [], todo: [{ id: "pending", text: "보정본 확인", completed: false, carriedOver: true }], notes: "", savedAt: null,
+    });
+    expect(objects.size).toBe(1);
+    expect((await put(memo, true)).ok).toBe(true);
+    await put({ ...memo, notes: "오늘 추가한 메모" });
+    expect((await put(memo, true)).ok).toBe(true);
+    expect((await (await get()).json()).memo).toMatchObject({ todo: memo.todo, notes: "오늘 추가한 메모" });
+  });
+
+  it("rejects unauthorized reads and writes and invalid or future dates", async () => {
+    expect((await GET(new NextRequest(endpoint))).status).toBe(401);
+    expect((await PUT(new NextRequest(endpoint, { method: "PUT" }))).status).toBe(401);
+    expect((await get("?date=2026-02-30")).status).toBe(400);
+    expect((await put(createDailyWorkMemo("2026-12-05"))).status).toBe(400);
+    expect(storageFetch).not.toHaveBeenCalled();
+  });
+
+  it("answers Olivia memo questions read-only and keeps the calendar question working", async () => {
+    await put(yesterdayDraft());
+    storageFetch.mockClear();
+    const answer = (message: string) => resolveDatabaseFastPath(db, message, context, date);
+    for (const message of ["어제 뭐 했지?", "오늘 할 일 뭐야?", "12월 3일 메모 보여줘"]) {
+      expect(hasDatabaseFastPath(message)).toBe(true);
+    }
+    expect(await answer("어제 뭐 했지?")).toContain("앨범 전달");
+    expect(await answer("오늘 할 일 뭐야?")).toContain("보정본 확인 (어제에서 이월)");
+    expect(await answer("12월 3일 메모 보여줘")).toContain("장비 점검\n배터리 충전");
+    expect(await answer("오늘 일정 알려줘")).toContain("18:00 촬영 일정");
+    expect(await answer("12월 3일 메모 수정해 줘")).toBeNull();
+    expect(hasDatabaseFastPath("어제 뭐 했지?", false)).toBe(false);
+    expect(objects.size).toBe(1);
+    expect(storageFetch.mock.calls.some(([path, init]) => init?.method === "POST" && !String(path).includes("/list/"))).toBe(false);
+  });
+});

@@ -1,0 +1,46 @@
+import { weekdayKoForDate } from "./runtime/buildRuntimeContext";
+
+export const DAILY_WORK_ITEM_LENGTH = 500;
+export const DAILY_WORK_NOTES_LENGTH = 20_000;
+
+export type DailyWorkItem = { id: string; text: string };
+
+export type DailyWorkTodo = DailyWorkItem & {
+  completed: boolean;
+  carriedOver: boolean;
+};
+
+export type DailyWorkMemo = {
+  date: string;
+  done: DailyWorkItem[];
+  todo: DailyWorkTodo[];
+  notes: string;
+  savedAt: string | null;
+};
+
+export function isDailyWorkDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function shiftDailyWorkDate(value: string, days: number) {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function formatDailyWorkDate(value: string, withYear = false) {
+  const [year, month, day] = value.split("-").map(Number);
+  return `${withYear ? `${year}년 ` : ""}${month}월 ${day}일 ${weekdayKoForDate(value)}`;
+}
+
+export function createDailyWorkMemo(date: string, previous?: DailyWorkMemo | null): DailyWorkMemo {
+  return {
+    date,
+    done: [],
+    todo: previous?.todo.filter(item => !item.completed).map(item => ({ ...item, carriedOver: true })) ?? [],
+    notes: "",
+    savedAt: null,
+  };
+}

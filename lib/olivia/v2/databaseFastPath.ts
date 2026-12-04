@@ -1,13 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OliviaContextSnapshot } from "./types";
+import { answerDailyWorkMemo, parseDailyWorkMemoQuery } from "../dailyWorkMemoChat";
 
-export function hasDatabaseFastPath(message:string){
+export function hasDatabaseFastPath(message: string, includeDailyWorkMemo = true) {
+  if (includeDailyWorkMemo && parseDailyWorkMemoQuery(message)) return true;
   return /(오늘.*(일정|할\s*일)|승인.*(대기|목록)|진행\s*중.*(Agent\s*Run|에이전트\s*런|업무)|최근.*완료.*업무|긴급.*(인사이트|문제)|현재.*(프로젝트|업무).*(상태|진행))/i.test(message);
 }
 
 function rows<T>(data:T[]|null){return data??[]}
 
-export async function resolveDatabaseFastPath(db:SupabaseClient,message:string,context:OliviaContextSnapshot,todayISO:string):Promise<string|null>{
+export async function resolveDatabaseFastPath(db:SupabaseClient,message:string,context:OliviaContextSnapshot,todayISO:string,includeDailyWorkMemo = true):Promise<string|null>{
+  const memoQuery = includeDailyWorkMemo ? parseDailyWorkMemoQuery(message) : null;
+  if (memoQuery) return answerDailyWorkMemo(db, memoQuery, todayISO);
   if(/오늘.*(일정|할\s*일)|(일정|할\s*일).*오늘/i.test(message)){
     const {data,error}=await db.from("calendar_tasks").select("title,time,completed,location").eq("date",todayISO).order("time",{ascending:true,nullsFirst:false}).limit(10);
     if(error)return null; if(!rows(data).length)return "오늘 등록된 일정은 없어요.";

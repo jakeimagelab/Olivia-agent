@@ -170,7 +170,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   // 만들어서 "셀렉매칭" 같은 요청까지 체감상 느려졌다(2026-08-24 사용자 리포트) — 특히 마이그레이션
   // 미적용 상태(테이블 없음)에서는 매 요청마다 실패하는 조회를 순차로 기다린 셈이라 더 심했다.
   const memoryScopes = getOliviaToolDomains(message, context, recentUserText);
-  const databaseFastPath = hasDatabaseFastPath(message);
+  const databaseFastPath = hasDatabaseFastPath(message, messageChannel === "web");
   const removedFeatureNotice = resolveRemovedChatFeatureNotice(rawMessage);
   const engineRoute = resolveOliviaEngineRoute({
     configuredEngine: configuredAgentEngine,
@@ -849,7 +849,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         }
 
         if (databaseFastPath) {
-          const fastText=await resolveDatabaseFastPath(db,message,effectiveContext,oliviaRuntime.todayISO);
+          const fastText=await resolveDatabaseFastPath(db,message,effectiveContext,oliviaRuntime.todayISO,messageChannel === "web");
           if(fastText){
             send({type:"text_delta",messageId,delta:fastText});
             await saveTurnAssistant(fastText,{blocks:[{type:"text",text:fastText}],routeDecision:"DATABASE_FAST_PATH"});

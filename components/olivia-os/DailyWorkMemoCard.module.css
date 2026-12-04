@@ -1,0 +1,256 @@
+.card {
+  --memo-inset: clamp(14px, 1.8cqi, 24px);
+  container-type: inline-size;
+  margin-top: 24px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ui-text);
+  font-size: var(--ui2-f3, 13px);
+}
+
+.header,
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 14px var(--memo-inset);
+}
+
+.header { border-bottom: 1px solid var(--ui-border); }
+.footer { border-top: 1px solid var(--ui-border); }
+
+.title,
+.controls,
+.dayButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.title { gap: 4px 10px; }
+.controls { gap: 6px 16px; }
+.dayButtons { gap: 6px; }
+
+.title h2 {
+  margin: 0;
+  font-size: var(--ui2-f4, 18px);
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+
+.title time,
+.help,
+.footer p,
+.history p,
+.message {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui2-f2, 11px);
+  line-height: 1.55;
+}
+
+.controls button,
+.history button,
+.message button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.controls button:hover:not(:disabled),
+.history button:hover:not(:disabled),
+.message button:hover { background: var(--ui-green-soft); }
+
+.controls button[aria-pressed="true"] {
+  border-color: var(--ui-brand-green);
+  background: var(--ui-brand-green);
+  color: #fff;
+}
+
+.controls button[aria-pressed="true"]:hover { background: var(--ui-brand-green); }
+.controls button:disabled,
+.history button:disabled { opacity: .5; cursor: default; }
+
+.history {
+  max-height: 176px;
+  overflow: auto;
+  padding: 12px var(--memo-inset);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.history ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history button[aria-current] { background: var(--ui-green-soft); }
+.history p { margin: 0; }
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.column { min-width: 0; padding: 18px var(--memo-inset) 20px; }
+.column + .column { border-left: 1px solid var(--ui-border); }
+
+.column h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--ui-green-soft);
+  color: var(--ui-brand-green);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.help { margin: 4px 0 12px; }
+.items { margin: 0; padding: 0; list-style: none; }
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 35px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--ui-border);
+}
+
+.bullet {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-brand-green);
+}
+
+.card :is(.editLine, .addLine input)[type="text"] {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 28px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.editLine:not(:focus) { text-overflow: ellipsis; }
+
+.deleteLine,
+.addLine button {
+  display: inline-grid;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+}
+
+.deleteLine { opacity: 0; pointer-events: none; }
+.line:hover .deleteLine,
+.line:focus-within .deleteLine { opacity: 1; pointer-events: auto; }
+.deleteLine:hover { color: var(--ui2-risk); background: var(--ui-surface); }
+
+.todo {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.todo input[type="checkbox"] {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ui-brand-green);
+}
+
+.todo span { min-width: 0; overflow-wrap: anywhere; }
+.todo input:checked + span { color: var(--ui-text-secondary); text-decoration: line-through; }
+.rollover { flex: 0 0 auto; color: var(--ui-orange-strong); font-size: 10px; }
+
+.addLine,
+.notes {
+  width: 100%;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--ui-surface);
+  color: inherit;
+}
+
+.addLine { display: flex; align-items: center; min-height: 38px; padding: 0 5px; }
+.items:not(:empty) + .addLine { margin-top: 10px; }
+.addLine button { color: var(--ui-brand-green); }
+.addLine button:hover { background: var(--ui-green-soft); }
+.addLine input::placeholder { color: var(--ui-text-secondary); }
+
+.notes {
+  display: block;
+  min-height: 148px;
+  padding: 10px 12px;
+  font: inherit;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.card :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--ui-brand-green);
+  outline-offset: 1px;
+}
+
+.addLine:focus-within { border-color: var(--ui-brand-green); }
+.card .addLine input:focus-visible { outline: none; }
+.card :is(.editLine, .addLine input, .notes):focus { box-shadow: none !important; }
+.card .notes:focus { border-color: var(--ui-brand-green); }
+.footer p { margin: 0; }
+.footer .pending { margin-top: 2px; }
+.footer .error { margin-top: 2px; color: var(--ui2-risk); }
+.save { flex: 0 0 auto; min-width: 60px; justify-content: center; }
+.message { display: flex; align-items: center; gap: 10px; padding: 20px var(--memo-inset); }
+
+@container (max-width: 690px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .column + .column { border-left: 0; border-top: 1px solid var(--ui-border); }
+}
+
+@media (hover: none) {
+  .deleteLine { opacity: 1; pointer-events: auto; }
+}
