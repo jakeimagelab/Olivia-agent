@@ -28,7 +28,7 @@ function memoPath(date: string) {
   return `${FOLDER}/${date}.json`;
 }
 
-async function readStoredMemo(db: SupabaseClient, date: string): Promise<DailyWorkMemo | null> {
+export async function readStoredMemo(db: SupabaseClient, date: string): Promise<DailyWorkMemo | null> {
   const { data, error } = await db.storage.from(OLIVIA_ATTACHMENT_BUCKET)
     .download(memoPath(date), {}, { cache: "no-store" });
   if (error) {

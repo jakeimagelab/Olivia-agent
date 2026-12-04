@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as getMenuBarTodos } from "@/app/api/daily-memo/todos.txt/route";
 import { GET, PUT } from "@/app/api/olivia/daily-work-memo/route";
 import { createDailyWorkMemo, type DailyWorkCalendarTask, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
@@ -221,5 +222,62 @@ describe("하루 일과", () => {
     expect((await put({ ...memo, calendarChecks: { [tomorrowAppointment.id]: false } })).ok).toBe(true);
     expect(await answer("오늘 할 일 뭐야?")).toContain("종일 다음 날 미팅");
     expect(calendarByDate.get(tomorrow)?.[0].completed).toBe(false);
+  });
+});
+
+describe("하루 일과 메뉴바 목록", () => {
+  const token = "local-test-token";
+
+  beforeEach(() => {
+    vi.stubEnv("OLIVIA_MENUBAR_TOKEN", token);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function getTodos(authorization?: string) {
+    return getMenuBarTodos(new Request("http://localhost/api/daily-memo/todos.txt", {
+      headers: authorization ? { Authorization: authorization } : {},
+    }));
+  }
+
+  it("requires the configured bearer token before reading storage", async () => {
+    expect((await getTodos()).status).toBe(401);
+    expect((await getTodos("Bearer local-test-other")).status).toBe(401);
+    expect((await getTodos(`Basic ${token}`)).status).toBe(401);
+    vi.stubEnv("OLIVIA_MENUBAR_TOKEN", undefined);
+    expect((await getTodos(`Bearer ${token}`)).status).toBe(401);
+    expect(storageFetch).not.toHaveBeenCalled();
+  });
+
+  it("returns only open tomorrow items from the Seoul date as UTF-8 text", async () => {
+    expect((await put(yesterdayDraft())).ok).toBe(true);
+    expect((await put({
+      ...createDailyWorkMemo(date),
+      todayTasks: [{ id: "today", text: "오늘 할 일" }],
+      todo: [
+        { id: "carry", text: "JPG정리 | 승인\r\n확인", completed: false, carriedOver: true },
+        { id: "done", text: "끝낸 일", completed: true, carriedOver: false },
+        { id: "next", text: "WCD송년회 보정본\n1차 전달", completed: false, carriedOver: false },
+      ],
+      notes: "개인 메모",
+    })).ok).toBe(true);
+    storageFetch.mockClear();
+
+    const response = await getTodos(`Bearer ${token}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.text()).toBe("2\n[이월] JPG정리 / 승인 확인\nWCD송년회 보정본 1차 전달");
+    expect(storageFetch).toHaveBeenCalledTimes(1);
+    expect(storageFetch.mock.calls[0][1]?.method).toBe("GET");
+  });
+
+  it("returns exactly zero when today's memo does not exist", async () => {
+    expect((await put(yesterdayDraft())).ok).toBe(true);
+    const response = await getTodos(`Bearer ${token}`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("0");
   });
 });
