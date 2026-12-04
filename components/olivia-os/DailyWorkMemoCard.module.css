@@ -1,7 +1,7 @@
 .card {
   --memo-inset: clamp(14px, 1.8cqi, 24px);
   container-type: inline-size;
-  margin-top: 24px;
+  margin-top: var(--home-section-gap, 24px);
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: #fff;
@@ -134,6 +134,7 @@
 
 .help { margin: 4px 0 12px; }
 .items { margin: 0; padding: 0; list-style: none; }
+.calendarItems { margin-top: 10px; }
 .completed { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ui-border); }
 .completed h4 { margin-bottom: 5px; font-size: 13px; }
 
@@ -205,6 +206,7 @@
 .todo span { min-width: 0; overflow-wrap: anywhere; }
 .todo input:checked + span { color: var(--ui-text-secondary); text-decoration: line-through; }
 .rollover { flex: 0 0 auto; color: var(--ui-orange-strong); font-size: 10px; }
+.calendarTime { flex: 0 0 auto; color: var(--ui-text-secondary); font-size: var(--ui2-f2, 11px); }
 
 .addLine,
 .notes {

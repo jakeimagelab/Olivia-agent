@@ -44,6 +44,7 @@ export async function PUT(request: NextRequest) {
     const memo = await saveDailyWorkMemo(getSupabaseAdmin(), draft.data, {
       initialize: body.initialize === true,
       preserveTodayTasks: body.memo.todayTasks === undefined,
+      preserveCalendarChecks: body.memo.calendarChecks === undefined,
     });
     return NextResponse.json({ memo });
   } catch (error) {

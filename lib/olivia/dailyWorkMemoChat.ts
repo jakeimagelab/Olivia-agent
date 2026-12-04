@@ -1,5 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { formatDailyWorkDate, isDailyWorkDate, shiftDailyWorkDate } from "./dailyWorkMemo";
+import {
+  dailyWorkCalendarTime,
+  formatDailyWorkDate,
+  isDailyWorkCalendarTaskDone,
+  isDailyWorkDate,
+  shiftDailyWorkDate,
+  type DailyWorkCalendarTask,
+} from "./dailyWorkMemo";
 import { readDailyWorkMemo } from "./dailyWorkMemoStorage";
 
 type MemoQuery = {
@@ -45,16 +52,30 @@ function resolveMemoDate(requested: MemoQuery["date"], today: string) {
   return !requested.year && date > today ? `${Number(year) - 1}-${monthDay}` : date;
 }
 
+async function readCalendarTasks(db: SupabaseClient, date: string): Promise<DailyWorkCalendarTask[]> {
+  const { data, error } = await db.from("calendar_tasks").select("id,title,time,completed")
+    .eq("date", date).order("time", { ascending: true, nullsFirst: false }).order("id");
+  if (error) console.warn("[daily-work-memo] calendar read failed", error.code);
+  return data ?? [];
+}
+
 export async function answerDailyWorkMemo(db: SupabaseClient, query: MemoQuery, today: string) {
   const date = resolveMemoDate(query.date, today);
   if (!isDailyWorkDate(date)) return "메모를 확인할 날짜를 다시 알려 주세요.";
   const title = `${formatDailyWorkDate(date, date.slice(0, 4) !== today.slice(0, 4))} 하루 일과`;
   if (date > today) return `${title} 메모는 아직 없어요.`;
   try {
-    const memo = await readDailyWorkMemo(db, date, today);
-    if (!memo.savedAt && memo.todo.length === 0) return `${title} 메모는 아직 없어요.`;
+    const [memo, calendarTasks] = await Promise.all([
+      readDailyWorkMemo(db, date, today),
+      query.section === "tomorrowTasks" ? [] : readCalendarTasks(db, date),
+    ]);
+    if (!memo.savedAt && memo.todo.length === 0 && calendarTasks.length === 0) return `${title} 메모는 아직 없어요.`;
     const todayTasks = memo.todayTasks.map(({ text }) => `- ${text}`);
     const done = memo.done.map(({ text }) => `- ${text}`);
+    for (const task of calendarTasks) {
+      const list = isDailyWorkCalendarTaskDone(task, memo) ? done : todayTasks;
+      list.push(`- ${dailyWorkCalendarTime(task)} ${task.title}`);
+    }
     if (query.section === "done") {
       return done.length ? `${title}에 기록한 일은 ${done.length}개예요.\n${done.join("\n")}` : `${title}에 기록한 일이 없어요.`;
     }

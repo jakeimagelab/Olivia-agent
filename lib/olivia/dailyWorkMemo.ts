@@ -5,6 +5,13 @@ export const DAILY_WORK_NOTES_LENGTH = 20_000;
 
 export type DailyWorkItem = { id: string; text: string };
 
+export type DailyWorkCalendarTask = {
+  id: string;
+  title: string;
+  time: string | null;
+  completed: boolean;
+};
+
 export type DailyWorkTodo = DailyWorkItem & {
   completed: boolean;
   carriedOver: boolean;
@@ -13,11 +20,20 @@ export type DailyWorkTodo = DailyWorkItem & {
 export type DailyWorkMemo = {
   date: string;
   todayTasks: DailyWorkItem[];
+  calendarChecks: Record<string, boolean>;
   done: DailyWorkItem[];
   todo: DailyWorkTodo[];
   notes: string;
   savedAt: string | null;
 };
+
+export function isDailyWorkCalendarTaskDone(task: DailyWorkCalendarTask, memo: DailyWorkMemo) {
+  return memo.calendarChecks?.[task.id] ?? task.completed;
+}
+
+export function dailyWorkCalendarTime(task: DailyWorkCalendarTask) {
+  return task.time?.slice(0, 5) || "종일";
+}
 
 export function isDailyWorkDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -40,6 +56,7 @@ export function createDailyWorkMemo(date: string, previous?: DailyWorkMemo | nul
   return {
     date,
     todayTasks: [],
+    calendarChecks: {},
     done: [],
     todo: previous?.todo.filter(item => !item.completed).map(item => ({ ...item, carriedOver: true })) ?? [],
     notes: "",

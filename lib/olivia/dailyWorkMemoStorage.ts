@@ -15,6 +15,7 @@ const item = z.object({ id: z.string().min(1).max(80), text: z.string().trim().m
 export const dailyWorkMemoSchema = z.object({
   date: z.string().refine(isDailyWorkDate),
   todayTasks: z.array(item).default([]),
+  calendarChecks: z.record(z.uuid(), z.boolean()).default({}),
   done: z.array(item),
   todo: z.array(item.extend({ completed: z.boolean(), carriedOver: z.boolean() })),
   notes: z.string().max(DAILY_WORK_NOTES_LENGTH),
@@ -67,10 +68,19 @@ export async function readDailyWorkMemo(db: SupabaseClient, date: string, today:
 export async function saveDailyWorkMemo(
   db: SupabaseClient,
   draft: DailyWorkMemo,
-  { initialize, preserveTodayTasks }: { initialize: boolean; preserveTodayTasks: boolean },
+  { initialize, preserveTodayTasks, preserveCalendarChecks }: {
+    initialize: boolean;
+    preserveTodayTasks: boolean;
+    preserveCalendarChecks: boolean;
+  },
 ) {
-  const stored = preserveTodayTasks && !initialize ? await readStoredMemo(db, draft.date) : null;
-  const memo = { ...draft, todayTasks: stored?.todayTasks ?? draft.todayTasks, savedAt: new Date().toISOString() };
+  const stored = !initialize && (preserveTodayTasks || preserveCalendarChecks) ? await readStoredMemo(db, draft.date) : null;
+  const memo = {
+    ...draft,
+    todayTasks: preserveTodayTasks && stored ? stored.todayTasks : draft.todayTasks,
+    calendarChecks: preserveCalendarChecks && stored ? stored.calendarChecks : draft.calendarChecks,
+    savedAt: new Date().toISOString(),
+  };
   const { error } = await db.storage.from(OLIVIA_ATTACHMENT_BUCKET).upload(memoPath(memo.date), Buffer.from(JSON.stringify(memo)), {
     cacheControl: "0",
     contentType: "application/octet-stream",

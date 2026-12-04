@@ -2,16 +2,19 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, PUT } from "@/app/api/olivia/daily-work-memo/route";
-import { createDailyWorkMemo, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
+import { createDailyWorkMemo, type DailyWorkCalendarTask, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
 
 vi.mock("@/lib/supabase", () => ({ getSupabaseAdmin: () => db }));
 
 const bucket = "olivia-chat-attachments";
 const objects = new Map<string, string>();
+const calendarByDate = new Map<string, DailyWorkCalendarTask[]>();
 const storageFetch = vi.fn<typeof fetch>(async (input, init) => {
   const url = new URL(String(input));
-  if (url.pathname === "/rest/v1/calendar_tasks") return Response.json([{ time: "18:00", title: "촬영 일정" }]);
+  if (url.pathname === "/rest/v1/calendar_tasks") {
+    return Response.json(calendarByDate.get(url.searchParams.get("date")?.slice(3) ?? "") ?? []);
+  }
   if (url.pathname === `/storage/v1/object/list/${bucket}`) {
     const { prefix, offset, limit } = JSON.parse(String(init?.body));
     return Response.json([...objects.keys()].sort().reverse()
@@ -44,12 +47,14 @@ const cookie = { Cookie: "pc_admin_session=active" };
 const date = "2026-12-04";
 const yesterday = "2026-12-03";
 const context = { recentActions: [], revision: 0 };
+const appointment = { id: "10000000-0000-4000-8000-000000000001", time: "18:00:00", title: "촬영 일정", completed: false };
+type MemoDraft = Omit<DailyWorkMemo, "todayTasks" | "calendarChecks"> & Partial<Pick<DailyWorkMemo, "todayTasks" | "calendarChecks">>;
 
 function get(query = "") {
   return GET(new NextRequest(`${endpoint}${query}`, { headers: cookie }));
 }
 
-function put(memo: DailyWorkMemo | Omit<DailyWorkMemo, "todayTasks">, initialize = false) {
+function put(memo: MemoDraft, initialize = false) {
   return PUT(new NextRequest(endpoint, {
     method: "PUT",
     headers: { ...cookie, "Content-Type": "application/json" },
@@ -73,6 +78,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-03T15:07:00Z"));
   objects.clear();
+  calendarByDate.clear();
+  calendarByDate.set(date, [appointment]);
   storageFetch.mockClear();
 });
 
@@ -100,12 +107,13 @@ describe("하루 일과", () => {
       savedAt: "2026-12-03T15:00:00.000Z",
     };
     objects.set(`daily-work-memos/${date}.json`, JSON.stringify(oldMemo));
-    expect((await (await get()).json()).memo).toEqual({ ...oldMemo, todayTasks: [] });
+    expect((await (await get()).json()).memo).toEqual({ ...oldMemo, todayTasks: [], calendarChecks: {} });
 
     const todayTasks = [{ id: "pending", text: "오늘 추가한 일" }];
-    expect((await put({ ...oldMemo, todayTasks })).ok).toBe(true);
+    const calendarChecks = { [appointment.id]: true };
+    expect((await put({ ...oldMemo, todayTasks, calendarChecks })).ok).toBe(true);
     expect((await put({ ...oldMemo, notes: "메모 수정" })).ok).toBe(true);
-    expect((await (await get()).json()).memo).toMatchObject({ todayTasks, done: oldMemo.done, notes: "메모 수정" });
+    expect((await (await get()).json()).memo).toMatchObject({ todayTasks, calendarChecks, done: oldMemo.done, notes: "메모 수정" });
   });
 
   it("rolls unfinished tasks into the new Seoul day and initializes it once", async () => {
@@ -116,7 +124,7 @@ describe("하루 일과", () => {
     vi.setSystemTime(new Date("2026-12-03T15:00:00Z"));
     const { memo } = await (await get()).json();
     expect(memo).toEqual({
-      date, todayTasks: [], done: [], todo: [{ id: "pending", text: "보정본 확인", completed: false, carriedOver: true }], notes: "", savedAt: null,
+      date, todayTasks: [], calendarChecks: {}, done: [], todo: [{ id: "pending", text: "보정본 확인", completed: false, carriedOver: true }], notes: "", savedAt: null,
     });
     expect(objects.size).toBe(1);
     expect((await put(memo, true)).ok).toBe(true);
@@ -151,10 +159,31 @@ describe("하루 일과", () => {
     expect(await answer("오늘 뭐 했지?")).toContain("오늘 회의 완료");
     expect(await answer("내일 할 일 뭐야?")).toContain("보정본 확인 (어제에서 이월)");
     expect(await answer("12월 3일 메모 보여줘")).toContain("장비 점검\n배터리 충전");
-    expect(await answer("오늘 일정 알려줘")).toContain("18:00 촬영 일정");
+    expect(await answer("오늘 일정 알려줘")).toContain("18:00:00 촬영 일정");
     expect(await answer("12월 3일 메모 수정해 줘")).toBeNull();
     expect(hasDatabaseFastPath("어제 뭐 했지?", false)).toBe(false);
     expect(objects.size).toBe(2);
     expect(storageFetch.mock.calls.some(([path, init]) => init?.method === "POST" && !String(path).includes("/list/"))).toBe(false);
+  });
+
+  it("shows dated calendar events in memo replies and stores checks without copying events", async () => {
+    calendarByDate.set(yesterday, [{ ...appointment, title: "전날 미팅" }]);
+    const answer = (message: string) => resolveDatabaseFastPath(db, message, context, date);
+    expect(await answer("오늘 할 일 뭐야?")).toContain("18:00 촬영 일정");
+    expect(await answer("오늘 할 일 뭐야?")).not.toContain("전날 미팅");
+    expect(objects.size).toBe(0);
+
+    const today = { ...createDailyWorkMemo(date), calendarChecks: { [appointment.id]: true } };
+    expect((await put(today)).ok).toBe(true);
+    expect((await (await get()).json()).memo).toMatchObject({ calendarChecks: today.calendarChecks, todayTasks: [], done: [] });
+    expect(await answer("오늘 뭐 했지?")).toContain("18:00 촬영 일정");
+    expect(await answer("오늘 할 일 뭐야?")).not.toContain("촬영 일정");
+
+    calendarByDate.set(date, [{ ...appointment, title: "촬영 시간 변경", time: "19:00:00" }]);
+    expect(await answer("오늘 뭐 했지?")).toContain("19:00 촬영 시간 변경");
+    expect(await answer("어제 뭐 했지?")).not.toContain("촬영 시간 변경");
+    expect(calendarByDate.get(date)?.[0].completed).toBe(false);
+    expect(storageFetch.mock.calls.filter(([request]) => String(request).includes("/rest/v1/calendar_tasks"))
+      .every(([, init]) => init?.method === "GET")).toBe(true);
   });
 });
