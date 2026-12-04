@@ -326,3 +326,10 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
   .photoGrid[data-kind="viewOnly"] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .bottomBar .primary { justify-self: center; max-width: 490px; }
 }
+
+.saveDialog { width: min(100% - 24px, 420px); }
+.saveDialogContent { display: grid; gap: 14px; padding: 14px; }
+.saveDialogContent .lightboxBar { padding-inline: 0; }
+.saveDialogContent h2 { font-size: 17px; font-weight: 600; }
+.saveDialogContent a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
+.savePhoto { display: block; max-width: 100%; max-height: 55svh; margin-inline: auto; object-fit: contain; -webkit-touch-callout: default; }

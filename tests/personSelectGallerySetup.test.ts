@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as XLSX from "xlsx";
 import { isKakaoTalkBrowser, PersonSelectEventGallery, resolveEventGalleryDefaultView } from "@/components/person-select/gallery/PersonSelectEventGallery";
+import { downloadGalleryFiles, isGalleryAppleMobile, type GalleryReadyDownload } from "@/components/person-select/gallery/eventGalleryClient";
 import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
 import type { PersonSelectAdminDeliveryItem } from "@/lib/person-select/adminPerson";
 import { resolveGalleryDeliveryOwner, publicGalleryBrand } from "@/lib/person-select/gallery";
@@ -173,5 +174,45 @@ describe("event gallery setup", () => {
     expect(migration).toMatch(/\('portrait', 'closeup'\) and person_id is not null/);
     expect(migration).toMatch(/\('speaker', 'sketch', 'group'\) and person_id is null/);
     expect(migration.trim()).toMatch(/notify pgrst, 'reload schema';$/);
+  });
+});
+
+describe("iPhone gallery saving", () => {
+  it.each([
+    ["Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) KAKAOTALK", 5, true],
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit Safari", 5, true],
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit Safari", 0, false],
+    ["Mozilla/5.0 (Linux; Android 16) KAKAOTALK", 5, false],
+  ] as const)("detects Apple mobile devices from %s with %d touch points", (userAgent, touchPoints, expected) => {
+    expect(isGalleryAppleMobile(userAgent, touchPoints)).toBe(expected);
+  });
+
+  it.each([true, false])("prepares an authorized JPEG for user-triggered saving when valid=%s", async (valid) => {
+    const photo = { url: "/api/pick/infinity/gallery/files/sample", fileName: "포토존.jpg" };
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, files: [photo] }))
+      .mockResolvedValueOnce(new Response(valid ? bytes : "<html>session error</html>"));
+    vi.stubGlobal("fetch", request);
+    const onReady = vi.fn<(download: GalleryReadyDownload) => void>();
+    try {
+      const download = downloadGalleryFiles({
+        apiBase: "/api/pick/infinity", target: { deliveryId: "sample" },
+        title: "INFINITY", useArchive: false, downloadWatermark: true,
+        signal: new AbortController().signal, onProgress: vi.fn(), onReady,
+      });
+      if (valid) {
+        await download;
+        expect(onReady).toHaveBeenCalledTimes(1);
+        expect(onReady.mock.calls[0][0].file).toMatchObject({ name: photo.fileName, type: "image/jpeg", size: bytes.length });
+        expect(new Uint8Array(await onReady.mock.calls[0][0].file!.arrayBuffer())).toEqual(bytes);
+      } else {
+        await expect(download).rejects.toThrow("JPG 사진을 받지 못했습니다");
+        expect(onReady).not.toHaveBeenCalled();
+      }
+      expect(request).toHaveBeenNthCalledWith(2, photo.url, expect.objectContaining({ cache: "no-store" }));
+    } finally {
+      for (const [{ url }] of onReady.mock.calls) URL.revokeObjectURL(url);
+      vi.unstubAllGlobals();
+    }
   });
 });

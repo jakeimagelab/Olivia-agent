@@ -39,6 +39,11 @@ export async function galleryRequest<T>(url: string, options?: RequestInit) {
 }
 
 type GalleryDownloadFile = { url: string; fileName: string };
+export type GalleryReadyDownload = GalleryDownloadFile & { file?: File };
+
+export function isGalleryAppleMobile(userAgent: string, maxTouchPoints: number) {
+  return /iPhone|iPad|iPod/iu.test(userAgent) || (/Macintosh/iu.test(userAgent) && maxTouchPoints > 1);
+}
 const GALLERY_ARCHIVE_CONCURRENCY = 4;
 
 function startDownload(url: string, fileName: string) {
@@ -64,7 +69,7 @@ function archiveFileName(fileName: string, usedNames: Set<string>) {
   return name;
 }
 
-async function downloadGalleryArchive(
+async function buildGalleryArchive(
   files: GalleryDownloadFile[],
   title: string,
   signal: AbortSignal,
@@ -115,12 +120,7 @@ async function downloadGalleryArchive(
     archive.terminate();
     throw error;
   }
-  const url = URL.createObjectURL(new Blob(chunks, { type: "application/zip" }));
-  try {
-    startDownload(url, `${title}_행사사진.zip`);
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(url), 2_000);
-  }
+  return new File(chunks, `${title}_행사사진.zip`, { type: "application/zip" });
 }
 
 type PrepareJob = {
@@ -163,8 +163,9 @@ export async function downloadGalleryFiles(input: {
   title: string;
   signal: AbortSignal;
   onProgress: (message: string) => void;
+  onReady?: (download: GalleryReadyDownload) => void;
 }) {
-  const { apiBase, target, useArchive, downloadWatermark, title, signal, onProgress } = input;
+  const { apiBase, target, useArchive, downloadWatermark, title, signal, onProgress, onReady } = input;
   const query = new URLSearchParams(target).toString();
   let files: GalleryDownloadFile[] | undefined;
   if (!useArchive || downloadWatermark) {
@@ -174,12 +175,43 @@ export async function downloadGalleryFiles(input: {
       if (!(error instanceof GalleryRequestError && error.code === "NAS_REQUIRED")) throw error;
     }
   }
-  if (files && "scope" in target && (target.scope === "staff" || (downloadWatermark && useArchive))) {
-    await downloadGalleryArchive(files, title, signal, onProgress);
+  if (files && "scope" in target && (target.scope === "staff" || (downloadWatermark && useArchive) || (onReady && files.length > 1))) {
+    const file = await buildGalleryArchive(files, title, signal, onProgress);
+    signal.throwIfAborted();
+    const url = URL.createObjectURL(file);
+    if (onReady) {
+      onReady({ url, fileName: file.name, file });
+    } else {
+      try {
+        startDownload(url, file.name);
+      } finally {
+        window.setTimeout(() => URL.revokeObjectURL(url), 2_000);
+      }
+    }
     return;
   }
   files ??= await prepareDownload(apiBase, query, signal, onProgress);
   if (!files.length) throw new Error("받을 사진이 없습니다.");
+  if (onReady) {
+    const [download] = files;
+    signal.throwIfAborted();
+    if (!/\.jpe?g$/iu.test(download.fileName)) {
+      onReady(download);
+      return;
+    }
+    onProgress("저장할 사진을 받는 중이에요.");
+    const response = await fetch(download.url, { cache: "no-store", signal });
+    if (!response.ok) throw new GalleryRequestError("사진을 받지 못했습니다. 다시 시도해 주세요.", response.status);
+    const image = await response.blob();
+    const header = new Uint8Array(await image.slice(0, 3).arrayBuffer());
+    signal.throwIfAborted();
+    if (header[0] !== 0xff || header[1] !== 0xd8 || header[2] !== 0xff) {
+      throw new Error("JPG 사진을 받지 못했습니다. 다시 시도해 주세요.");
+    }
+    const file = new File([image], download.fileName, { type: "image/jpeg" });
+    onReady({ url: URL.createObjectURL(file), fileName: file.name, file });
+    return;
+  }
   for (const [index, file] of files.entries()) {
     if (index) await wait(180);
     signal.throwIfAborted();

@@ -9,7 +9,9 @@ import {
   PERSON_SELECT_GALLERY_PERSONAL_KINDS, PERSON_SELECT_GALLERY_SHARED_DISPLAY_KINDS,
   type GalleryPersonalGroup, type GalleryPhotoDisplayKind, type GalleryViewer,
 } from "@/lib/person-select/gallery";
-import { downloadGalleryFiles, GalleryRequestError, galleryRequest, type GalleryEvent, type GalleryPhoto, type GalleryResponse } from "./eventGalleryClient";
+import { downloadGalleryFiles, GalleryRequestError, galleryRequest, isGalleryAppleMobile,
+  type GalleryEvent, type GalleryPhoto, type GalleryReadyDownload, type GalleryResponse } from "./eventGalleryClient";
+import { GallerySaveDialog } from "./GallerySaveDialog";
 import styles from "./PersonSelectEventGallery.module.css";
 
 export type EventGalleryEntry = "landing" | "login" | "shared" | "mine";
@@ -316,6 +318,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const [activePhoto, setActivePhoto] = useState<string | null>(null);
   const [downloadStatus, setDownloadStatus] = useState("");
   const [downloadError, setDownloadError] = useState("");
+  const [readyDownload, setReadyDownload] = useState<GalleryReadyDownload | null>(null);
   const downloadController = useRef<AbortController | null>(null);
   const afterLogin = useRef(false);
   const galleryElement = useRef<HTMLDivElement>(null);
@@ -325,6 +328,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const go = useCallback((next: EventGalleryEntry) => {
     setView(next);
     setActivePhoto(null);
+    setReadyDownload(null);
     setLoadError("");
     const url = new URL(window.location.href);
     if (next === "landing") url.searchParams.delete("view");
@@ -358,6 +362,9 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
     return () => controller.abort();
   }, [apiBase, attempt, data, go, inGallery, view]);
   useEffect(() => () => downloadController.current?.abort(), []);
+  useEffect(() => () => {
+    if (readyDownload?.file) URL.revokeObjectURL(readyDownload.url);
+  }, [readyDownload]);
 
   async function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -420,6 +427,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
         title: data.event.title,
         signal: controller.signal,
         onProgress: setDownloadStatus,
+        onReady: isGalleryAppleMobile(navigator.userAgent, navigator.maxTouchPoints) ? setReadyDownload : undefined,
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -625,5 +633,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
         onChange={setActivePhoto} onClose={() => setActivePhoto(null)} canDownload={canDownload} staffPersonal={showingPersonal}
         onDownload={(photo) => { setActivePhoto(null); void download(photo); }} /> : null}
     </div>}
+    {readyDownload ? <GallerySaveDialog download={readyDownload} inKakaoTalk={isKakaoTalkBrowser(navigator.userAgent)}
+      onClose={() => setReadyDownload(null)} /> : null}
   </main>;
 }
