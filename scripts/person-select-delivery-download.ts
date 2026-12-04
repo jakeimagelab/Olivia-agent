@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 
 import { ensurePersonSelectDownloadBucket, PERSON_SELECT_DOWNLOAD_BUCKET } from "@/lib/person-select/downloads";
 import { deliveryFilesFingerprint, galleryDeliveryArchivePrefix } from "@/lib/person-select/deliveryNasDownload";
-import { galleryPhotoStoragePath, isGalleryPublished, personSelectGallerySettings } from "@/lib/person-select/gallery";
+import { galleryDownloadWatermarkPath, galleryPhotoStoragePath, isGalleryPublished, personSelectGallerySettings } from "@/lib/person-select/gallery";
 import { loadGalleryBundleRows } from "@/lib/person-select/galleryDeliveryRepository";
+import { galleryWatermarkedJpeg, loadGalleryDownloadLogo } from "@/lib/person-select/galleryDownloadWatermark";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
 import { resolvePersonSelectSourceFile } from "@/lib/person-select/sourceRoots";
@@ -84,7 +85,9 @@ async function main() {
     return data ?? [];
   })();
   if (!deliveries?.length) throw new Error("전달할 보정본이 없습니다.");
-  if (gallery && deliveryFilesFingerprint(deliveries) !== fingerprint) throw new Error("갤러리 사진이 변경되었습니다. 다시 다운로드해 주세요.");
+  const watermarkLogoPath = gallery ? galleryDownloadWatermarkPath(event) : undefined;
+  if (gallery && deliveryFilesFingerprint(deliveries, watermarkLogoPath) !== fingerprint) throw new Error("갤러리 사진이 변경되었습니다. 다시 다운로드해 주세요.");
+  const watermarkLogo = watermarkLogoPath ? await loadGalleryDownloadLogo(db, watermarkLogoPath) : undefined;
   const versions: Array<{ delivery_id: string; version: number; storage_path_original: string | null; source_virtual_path: string | null }> = [];
   for (let index = 0; index < deliveries.length; index += 200) {
     const chunk = deliveries.slice(index, index + 200).map((delivery) => delivery.id);
@@ -109,12 +112,15 @@ async function main() {
       if (version.source_virtual_path) {
         const source = await resolvePersonSelectSourceFile(version.source_virtual_path);
         await stat(source.canonicalPath);
-        await dittoCopy(source.canonicalPath, destination);
+        if (watermarkLogo) await (await galleryWatermarkedJpeg(source.canonicalPath, watermarkLogo)).toFile(destination);
+        else await dittoCopy(source.canonicalPath, destination);
       } else if (version.storage_path_original && (!gallery
         || version.storage_path_original === galleryPhotoStoragePath(eventId, delivery.id, delivery.current_version, "original"))) {
         const { data, error } = await db.storage.from(PERSON_SELECT_BUCKET).download(version.storage_path_original);
         if (error || !data) throw new Error(error?.message ?? `${delivery.display_name} 원본을 읽지 못했습니다.`);
-        await writeFile(destination, new Uint8Array(await data.arrayBuffer()));
+        const bytes = Buffer.from(await data.arrayBuffer());
+        if (watermarkLogo) await (await galleryWatermarkedJpeg(bytes, watermarkLogo)).toFile(destination);
+        else await writeFile(destination, bytes);
       } else {
         throw new Error(`${delivery.display_name} 원본 위치가 없습니다.`);
       }

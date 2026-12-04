@@ -26,7 +26,7 @@ export type PersonSelectGalleryBrand = {
   eventDateText?: string;
   placeText?: string;
   footerText?: string;
-  previewWatermark?: boolean;
+  downloadWatermark?: boolean;
 };
 
 export type PersonSelectGallerySettings = PersonSelectGalleryBrand & {
@@ -209,15 +209,28 @@ export function personSelectGallerySettings(input: unknown, slug: string): Perso
     placeText: text("placeText", 80),
     footerText: text("footerText", 160),
     pinMode: value.pinMode === "phone" ? "phone" : "random",
-    previewWatermark: value.previewWatermark === true,
+    downloadWatermark: value.downloadWatermark === true,
     staffCanDownloadPersonal: value.staffCanDownloadPersonal === true,
   };
 }
 
+export function galleryUploadedLogoId(logoUrl: string | undefined, slug: string) {
+  const prefix = `/api/pick/${encodeURIComponent(slug)}/gallery/brand/logo/`;
+  if (!logoUrl?.startsWith(prefix)) return undefined;
+  const id = logoUrl.slice(prefix.length);
+  return /^[\da-f]{32}$/iu.test(id) ? id : undefined;
+}
+
 export function publicGalleryBrand(input: unknown, slug: string): PersonSelectGalleryBrand {
-  const { logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText, previewWatermark } = personSelectGallerySettings(input, slug);
+  const { logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText, downloadWatermark } = personSelectGallerySettings(input, slug);
   return {
     logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText,
-    ...(logoUrl && previewWatermark ? { previewWatermark: true } : {}),
+    ...(downloadWatermark && galleryUploadedLogoId(logoUrl, slug) ? { downloadWatermark: true } : {}),
   };
+}
+
+export function galleryDownloadWatermarkPath(event: { id: string; slug: string; brand_settings?: unknown }) {
+  const brand = publicGalleryBrand(event.brand_settings, event.slug);
+  const assetId = brand.downloadWatermark && galleryUploadedLogoId(brand.logoUrl, event.slug);
+  return assetId ? `${event.id}/gallery-brand/logo/${assetId}.jpg` : undefined;
 }

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { createDeliveryDownloadUrls } from "@/lib/person-select/deliveryServer";
+import { createDeliveryDownloadUrls, loadGalleryStorageOriginals } from "@/lib/person-select/deliveryServer";
+import { galleryDownloadWatermarkPath } from "@/lib/person-select/gallery";
 import { DeliveryNasDownloadUnavailableError } from "@/lib/person-select/deliveryNasDownload";
 import { galleryDownloadTarget, galleryOriginalUrlLifetime, getGalleryContext, loadGalleryDownloadSelection } from "@/lib/person-select/galleryServer";
 import { publicSelectionErrorResponse } from "@/lib/select-gallery/publicSelection";
@@ -14,9 +15,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const target = galleryDownloadTarget(request.nextUrl.searchParams);
     const { scope, items } = await loadGalleryDownloadSelection(db, event.id, viewer, target, multiOwner);
     const expiresIn = galleryOriginalUrlLifetime(event, person, scope);
-    const files = await createDeliveryDownloadUrls(db, {
-      eventId: event.id, items, expiresIn, forArchive: "scope" in target && target.scope === "staff",
-    });
+    const files = galleryDownloadWatermarkPath(event)
+      ? (await loadGalleryStorageOriginals(db, event.id, items)).map(({ item }) => ({
+        id: item.id, fileName: item.display_name,
+        url: `/api/pick/${encodeURIComponent(eventSlug)}/gallery/files/${item.id}`,
+      }))
+      : await createDeliveryDownloadUrls(db, {
+        eventId: event.id, items, expiresIn, forArchive: "scope" in target && target.scope === "staff",
+      });
     if (scope === "mine" && files.length && person && !person.delivery_downloaded_at) {
       const now = new Date().toISOString();
       await db.from("person_select_people").update({ delivery_downloaded_at: now, updated_at: now })

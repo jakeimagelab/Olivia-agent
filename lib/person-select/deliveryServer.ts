@@ -178,19 +178,27 @@ export function deliveryDownloadSummary(photoCount: number) {
   };
 }
 
+export async function loadGalleryStorageOriginals(
+  db: SupabaseClient,
+  eventId: string,
+  items: readonly DeliveryFileReference[],
+) {
+  const paths = await loadCurrentDeliveryPaths(db, items);
+  return items.map((item) => {
+    const storagePath = paths.get(item.id)?.storage_path_original;
+    if (storagePath !== galleryPhotoStoragePath(eventId, item.id, item.current_version, "original")) {
+      throw new DeliveryNasDownloadUnavailableError("원본을 NAS에서 준비해야 합니다.");
+    }
+    return { item, storagePath };
+  });
+}
+
 export async function createDeliveryDownloadUrls(
   db: SupabaseClient,
   scope: ReviewDeliveryScope | { eventId: string; items: readonly DeliveryFileReference[]; expiresIn: number; forArchive?: boolean },
 ) {
   if ("items" in scope) {
-    const paths = await loadCurrentDeliveryPaths(db, scope.items);
-    const originals = scope.items.map((item) => {
-      const storagePath = paths.get(item.id)?.storage_path_original;
-      if (storagePath !== galleryPhotoStoragePath(scope.eventId, item.id, item.current_version, "original")) {
-        throw new DeliveryNasDownloadUnavailableError("원본을 NAS에서 준비해야 합니다.");
-      }
-      return { item, storagePath };
-    });
+    const originals = await loadGalleryStorageOriginals(db, scope.eventId, scope.items);
     if (scope.forArchive) {
       const urls = await signedImageUrls(originals.map(({ storagePath }) => storagePath), scope.expiresIn);
       return originals.map(({ item, storagePath }) => {

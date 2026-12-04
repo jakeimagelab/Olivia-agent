@@ -39,7 +39,7 @@ export async function galleryRequest<T>(url: string, options?: RequestInit) {
 }
 
 type GalleryDownloadFile = { url: string; fileName: string };
-const STAFF_ARCHIVE_CONCURRENCY = 4;
+const GALLERY_ARCHIVE_CONCURRENCY = 4;
 
 function startDownload(url: string, fileName: string) {
   const link = document.createElement("a");
@@ -64,7 +64,7 @@ function archiveFileName(fileName: string, usedNames: Set<string>) {
   return name;
 }
 
-async function downloadStaffArchive(
+async function downloadGalleryArchive(
   files: GalleryDownloadFile[],
   title: string,
   signal: AbortSignal,
@@ -82,9 +82,9 @@ async function downloadStaffArchive(
   let doneCount = 0;
   onProgress(`원본 받는 중 0/${files.length}장`);
   try {
-    for (let offset = 0; offset < files.length; offset += STAFF_ARCHIVE_CONCURRENCY) {
+    for (let offset = 0; offset < files.length; offset += GALLERY_ARCHIVE_CONCURRENCY) {
       signal.throwIfAborted();
-      const batch = files.slice(offset, offset + STAFF_ARCHIVE_CONCURRENCY);
+      const batch = files.slice(offset, offset + GALLERY_ARCHIVE_CONCURRENCY);
       const results = await Promise.allSettled(batch.map(async (file) => {
         const entry = new ZipPassThrough(archiveFileName(file.fileName, usedNames));
         archive.add(entry);
@@ -159,22 +159,23 @@ export async function downloadGalleryFiles(input: {
   apiBase: string;
   target: { deliveryId: string } | { scope: "mine" | "staff" };
   useArchive: boolean;
+  downloadWatermark?: boolean;
   title: string;
   signal: AbortSignal;
   onProgress: (message: string) => void;
 }) {
-  const { apiBase, target, useArchive, title, signal, onProgress } = input;
+  const { apiBase, target, useArchive, downloadWatermark, title, signal, onProgress } = input;
   const query = new URLSearchParams(target).toString();
   let files: GalleryDownloadFile[] | undefined;
-  if (!useArchive) {
+  if (!useArchive || downloadWatermark) {
     try {
       ({ files } = await galleryRequest<{ files: GalleryDownloadFile[] }>(`${apiBase}/gallery/download-urls?${query}`, { signal }));
     } catch (error) {
       if (!(error instanceof GalleryRequestError && error.code === "NAS_REQUIRED")) throw error;
     }
   }
-  if (files && "scope" in target && target.scope === "staff") {
-    await downloadStaffArchive(files, title, signal, onProgress);
+  if (files && "scope" in target && (target.scope === "staff" || (downloadWatermark && useArchive))) {
+    await downloadGalleryArchive(files, title, signal, onProgress);
     return;
   }
   files ??= await prepareDownload(apiBase, query, signal, onProgress);

@@ -260,8 +260,9 @@ export function PersonSelectGallerySettings({ event, setup, uploadPanel, onOpenP
             onChange={(e) => setBrand({ ...brand, footerText: e.target.value })} />
         </label>
         <label className={styles.check}>
-          <input type="checkbox" checked={brand.previewWatermark === true} disabled={busy}
-            onChange={(e) => setBrand({ ...brand, previewWatermark: e.target.checked })} /> 미리보기 워터마크 설정
+          <input type="checkbox" checked={brand.downloadWatermark === true} disabled={busy || !brand.logoUrl?.startsWith("/api/pick/")}
+            onChange={(e) => setBrand({ ...brand, downloadWatermark: e.target.checked })} />
+          {brand.logoUrl?.startsWith("/api/pick/") ? "다운로드 사진에 로고 워터마크 넣기" : "다운로드 워터마크에 사용할 로고를 먼저 올려 주세요."}
         </label>
         {drawer ? <div className={styles.galleryProjectOptions}>
           <label className={styles.field}>프로젝트명

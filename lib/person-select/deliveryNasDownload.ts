@@ -10,7 +10,7 @@ type DeliveryDownloadScope = {
   personId?: string | null;
   title: string;
   reviewOnly?: boolean;
-  gallery?: Omit<GalleryBundleSelection, "personId">;
+  gallery?: Omit<GalleryBundleSelection, "personId"> & { watermarkLogoPath?: string };
 };
 
 type RemoteJobRow = {
@@ -49,10 +49,10 @@ export function galleryDeliveryArchivePrefix(eventId: string, personId?: string 
   return `${galleryDeliveryArchiveOwnerPrefix(eventId, personId)}/${deliveryId ?? (staffBundle ? "staff" : "all")}`;
 }
 
-export function deliveryFilesFingerprint(rows: readonly { id: string; current_version: number }[]) {
-  return createHash("sha256")
-    .update(rows.map((row) => `${row.id}:${row.current_version}`).sort().join("|"))
-    .digest("hex").slice(0, 32);
+export function deliveryFilesFingerprint(rows: readonly { id: string; current_version: number }[], watermarkLogoPath?: string) {
+  const hash = createHash("sha256").update(rows.map((row) => `${row.id}:${row.current_version}`).sort().join("|"));
+  if (watermarkLogoPath) hash.update(`|download-watermark-1:${watermarkLogoPath}`);
+  return hash.digest("hex").slice(0, 32);
 }
 
 export async function deliveryBundleFingerprint(db: SupabaseClient, scope: DeliveryDownloadScope) {
@@ -68,7 +68,7 @@ export async function deliveryBundleFingerprint(db: SupabaseClient, scope: Deliv
   if (!rows.length) throw new Error("전달할 보정본이 없습니다.");
   return {
     photoCount: rows.length,
-    fingerprint: deliveryFilesFingerprint(rows),
+    fingerprint: deliveryFilesFingerprint(rows, scope.gallery?.watermarkLogoPath),
   };
 }
 

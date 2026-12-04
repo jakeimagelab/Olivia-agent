@@ -118,9 +118,7 @@ function GalleryLightbox({ photos, activeId, onChange, onClose, onDownload, canD
         <button type="button" className={styles.iconButton} onClick={onClose} aria-label="크게 보기 닫기"><X size={22} /></button>
       </div>
       <div className={styles.lightboxMedia}>
-        <div className={styles.lightboxPhoto}>
-          <img src={photo.preview_url ?? undefined} alt={photo.fileName} />
-        </div>
+        <img src={photo.preview_url ?? undefined} alt={photo.fileName} />
         <button type="button" className={styles.iconButton} onClick={() => move(-1)} disabled={index === 0} aria-label="이전 사진"><ChevronLeft /></button>
         <button type="button" className={styles.iconButton} onClick={() => move(1)} disabled={index === photos.length - 1} aria-label="다음 사진"><ChevronRight /></button>
       </div>
@@ -418,6 +416,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
         apiBase,
         target: photo ? { deliveryId: photo.id } : { scope: staffBundle ? "staff" : "mine" },
         useArchive: !staffBundle && !photo && resolvePersonSelectDeliveryDownloadMode(data.mine.length) === "nas",
+        downloadWatermark: data.event.brand_settings.downloadWatermark,
         title: data.event.title,
         signal: controller.signal,
         onProgress: setDownloadStatus,
@@ -498,16 +497,12 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const expiryDate = expiresAt ? new Intl.DateTimeFormat("ko-KR", {
     dateStyle: "long", timeZone: "Asia/Seoul",
   }).format(new Date(expiresAt)) : "";
-  const watermarkLogo = brand.previewWatermark ? brand.logoUrl : undefined;
-  const galleryStyle = {
-    "--gallery-accent": brand.accentColor,
-    "--gallery-watermark-logo": watermarkLogo ? `url(${JSON.stringify(watermarkLogo)})` : undefined,
-  } as CSSProperties;
+  const accentStyle = brand.accentColor ? { "--gallery-accent": brand.accentColor } as CSSProperties : undefined;
   const withStaffSearch = (content: ReactNode) => isStaff ? <StaffGallerySearch apiBase={apiBase} onSessionExpired={onSessionExpired}
     canDownload={canDownload} onDownload={(photo) => void download(photo)} downloading={Boolean(downloadStatus)}
     downloadStatus={downloadStatus} downloadError={downloadError}>{content}</StaffGallerySearch> : content;
 
-  return <main className={styles.root} data-view={view} data-preview-watermark={watermarkLogo ? "true" : undefined} style={galleryStyle}>
+  return <main className={styles.root} data-view={view} style={accentStyle}>
     <KakaoNotice />
     {view === "landing" ? <div className={styles.landing} data-key-visual={Boolean(keyVisualUrl)}>
       {keyVisualUrl ? <div className={styles.keyVisualFrame}>

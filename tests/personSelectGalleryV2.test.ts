@@ -7,6 +7,7 @@ import { GET as readRoster, PATCH as finishUpload, POST as prepareUpload } from 
 import { GET as viewGallery } from "@/app/api/pick/[eventSlug]/gallery/route";
 import { GET as searchGalleryPeople } from "@/app/api/pick/[eventSlug]/gallery/people/route";
 import { GET as download } from "@/app/api/pick/[eventSlug]/gallery/download-urls/route";
+import { GET as downloadWatermarkedPhoto } from "@/app/api/pick/[eventSlug]/gallery/files/[deliveryId]/route";
 import { GET as pollArchive, POST as prepareArchive } from "@/app/api/pick/[eventSlug]/gallery/download/route";
 import { GET as loadReview } from "@/app/api/pick/[eventSlug]/deliveries/route";
 import { POST as login } from "@/app/api/pick/[eventSlug]/login/route";
@@ -500,6 +501,68 @@ describe("행사 갤러리 서버 권한", () => {
     expect((await pollArchive(publicRequest(poll, token), galleryContext)).status).toBe(200);
     state.tables.person_select_events[0].brand_settings = { staffCanDownloadPersonal: false };
     expect((await pollArchive(publicRequest(poll, token), galleryContext)).status).toBe(403);
+  });
+
+  it("미리보기는 기존 사진으로 표시하고 다운로드 JPG 하단 중앙에 등록 로고를 합성한다", async () => {
+    const assetId = "a".repeat(32);
+    const logoUrl = `/api/pick/infinity/gallery/brand/logo/${assetId}`;
+    const originalPath = galleryPhotoStoragePath(ids.event, ids.group, 1, "original");
+    const original = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#283848" } })
+      .jpeg().toBuffer();
+    const white = await sharp({ create: { width: 54, height: 18, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const logo = await sharp({ create: { width: 72, height: 30, channels: 3, background: "#030106" } })
+      .composite([{ input: white, gravity: "centre" }]).jpeg().toBuffer();
+    state.storage.set(originalPath, original);
+    state.storage.set(`${ids.event}/gallery-brand/logo/${assetId}.jpg`, logo);
+    const saved = await saveSettings(adminRequest("PATCH", { brand_settings: { logoUrl, downloadWatermark: true } }), adminContext);
+    expect(saved.status).toBe(200);
+
+    const token = createPersonSelectSession(ids.b, ids.event);
+    const gallery = await (await viewGallery(publicRequest("/gallery", token), galleryContext)).json();
+    expect(gallery.event.brand_settings).toMatchObject({ logoUrl, downloadWatermark: true });
+    expect(gallery.event.brand_settings).not.toHaveProperty("previewWatermark");
+    expect(gallery.shared).toContainEqual(expect.objectContaining({
+      id: ids.group, preview_url: `https://storage.test/${galleryPhotoStoragePath(ids.event, ids.group, 1, "preview")}`,
+    }));
+
+    const links = await (await download(publicRequest("/gallery/download-urls?scope=group", token), galleryContext)).json();
+    expect(links.files).toEqual([{ id: ids.group, fileName: `${ids.group}.jpg`, url: `/api/pick/infinity/gallery/files/${ids.group}` }]);
+    expect(state.sign).not.toHaveBeenCalled();
+    const getFile = (deliveryId: string) => downloadWatermarkedPhoto(publicRequest(`/gallery/files/${deliveryId}`, token), {
+      params: Promise.resolve({ eventSlug: "infinity", deliveryId }),
+    });
+    expect((await getFile(ids.staffSketch)).status).toBe(403);
+    const file = await getFile(ids.group);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(file.headers.get("Content-Disposition")).toContain(`${ids.group}.jpg`);
+    const { data, info } = await sharp(Buffer.from(await file.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
+    expect(info).toMatchObject({ width: 320, height: 240, channels: 3 });
+    const pixel = (x: number, y: number) => data[(y * info.width + x) * info.channels];
+    expect(pixel(160, 226)).toBeGreaterThan(170);
+    expect(pixel(20, 226)).toBeLessThan(85);
+    expect(pixel(160, 120)).toBeLessThan(85);
+    expect(state.storage.get(originalPath)).toBe(original);
+  });
+
+  it("워터마크를 켜면 기존 원본 ZIP을 다시 내주지 않는다", async () => {
+    const token = createPersonSelectSession(ids.b, ids.event);
+    const path = "/gallery/download?scope=group";
+    const initial = await prepareArchive(publicRequest(path, token, "POST"), galleryContext);
+    expect(initial.status).toBe(200);
+    const job = state.tables.remote_jobs[0];
+    const fingerprint = (job.payload as Row).fingerprint;
+    const storagePath = `${galleryDeliveryArchivePrefix(ids.event)}/${fingerprint}.zip`;
+    Object.assign(job, { status: "COMPLETED", result: { storagePath } });
+    expect((await pollArchive(publicRequest(`${path}&jobId=${ids.job}`, token), galleryContext)).status).toBe(200);
+
+    state.tables.person_select_events[0].brand_settings = {
+      logoUrl: `/api/pick/infinity/gallery/brand/logo/${"a".repeat(32)}`, downloadWatermark: true,
+    };
+    const stale = await pollArchive(publicRequest(`${path}&jobId=${ids.job}`, token), galleryContext);
+    expect(stale.status).toBe(503);
+    expect((await prepareArchive(publicRequest(path, token, "POST"), galleryContext)).status).toBe(200);
+    expect((state.tables.remote_jobs.at(-1)?.payload as Row).fingerprint).not.toBe(fingerprint);
   });
 
   it("직원 PIN 원문은 발급 때만 주고 재발급 시 기존 세션을 무효화한다", async () => {

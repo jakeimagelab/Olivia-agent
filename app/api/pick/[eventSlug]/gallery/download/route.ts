@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createDeliveryNasDownloadJob, DeliveryNasDownloadUnavailableError, readDeliveryNasDownloadJob } from "@/lib/person-select/deliveryNasDownload";
+import { galleryDownloadWatermarkPath } from "@/lib/person-select/gallery";
 import { galleryDownloadTarget, galleryOriginalUrlLifetime, getGalleryContext, loadGalleryDownloadSelection } from "@/lib/person-select/galleryServer";
 import { isRemoteJobUuid } from "@/lib/remote-jobs/requestValidation";
 import { PublicSelectionRequestError, publicSelectionErrorResponse } from "@/lib/select-gallery/publicSelection";
@@ -21,6 +22,7 @@ async function handleDownload(request: NextRequest, eventSlug: string, poll: boo
       gallery: {
         scope, deliveryId: "deliveryId" in target ? target.deliveryId : undefined, multiOwner,
         staffCanDownloadPersonal: viewer.role === "staff" && viewer.staffCanDownloadPersonal,
+        watermarkLogoPath: galleryDownloadWatermarkPath(event),
       },
     };
     const jobId = request.nextUrl.searchParams.get("jobId");

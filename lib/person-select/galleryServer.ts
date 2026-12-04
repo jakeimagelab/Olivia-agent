@@ -26,7 +26,7 @@ export function galleryPublicEvent(event: PersonSelectEvent) {
   return { title: event.title, brand_settings: publicGalleryBrand(event.brand_settings, event.slug) };
 }
 
-export async function getGalleryContext(request: NextRequest, slug: string, action: "view" | "download" | "bundle" | "people") {
+export async function getGalleryContext(request: NextRequest, slug: string, action: "view" | "download" | "bundle" | "people" | "file") {
   const db = getSupabaseAdmin();
   const session = sessionFromRequest(request);
   const context = session?.role === "attendee" ? await getPublicSessionContext(request, slug, "gallery") : null;
@@ -40,8 +40,8 @@ export async function getGalleryContext(request: NextRequest, slug: string, acti
   if (!isGalleryPublished(event)) throw new PublicSelectionRequestError("아직 행사 사진이 공개되지 않았어요.", 403);
   await enforcePublicSelectionRateLimit({
     db, request, token: `event-gallery:${event.id}:${person?.id ?? "staff"}`, action: `person-gallery-${action}`,
-    limit: action === "download" ? 12 : 60,
-    windowSeconds: action === "download" ? 300 : 60,
+    limit: action === "file" ? 720 : action === "download" ? 12 : 60,
+    windowSeconds: action === "download" || action === "file" ? 300 : 60,
     identityOnly: true,
   });
   const viewer: GalleryViewer = person ? { role: "attendee", personId: person.id } : {
