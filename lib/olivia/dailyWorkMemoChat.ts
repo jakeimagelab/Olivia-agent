@@ -65,15 +65,22 @@ export async function answerDailyWorkMemo(db: SupabaseClient, query: MemoQuery, 
   const title = `${formatDailyWorkDate(date, date.slice(0, 4) !== today.slice(0, 4))} 하루 일과`;
   if (date > today) return `${title} 메모는 아직 없어요.`;
   try {
-    const [memo, calendarTasks] = await Promise.all([
+    const includeTomorrow = query.section === "all" || query.section === "tomorrowTasks";
+    const [{ memo, previousCalendarChecks }, calendarTasks, tomorrowCalendar] = await Promise.all([
       readDailyWorkMemo(db, date, today),
       query.section === "tomorrowTasks" ? [] : readCalendarTasks(db, date),
+      includeTomorrow ? readCalendarTasks(db, shiftDailyWorkDate(date, 1)) : [],
     ]);
-    if (!memo.savedAt && memo.todo.length === 0 && calendarTasks.length === 0) return `${title} 메모는 아직 없어요.`;
+    const tomorrowItems = [...memo.todo, ...tomorrowCalendar.map(task => ({
+      text: `${dailyWorkCalendarTime(task)} ${task.title}`,
+      completed: isDailyWorkCalendarTaskDone(task, memo),
+      carriedOver: false,
+    }))];
+    if (!memo.savedAt && tomorrowItems.length === 0 && calendarTasks.length === 0) return `${title} 메모는 아직 없어요.`;
     const todayTasks = memo.todayTasks.map(({ text }) => `- ${text}`);
     const done = memo.done.map(({ text }) => `- ${text}`);
     for (const task of calendarTasks) {
-      const list = isDailyWorkCalendarTaskDone(task, memo) ? done : todayTasks;
+      const list = isDailyWorkCalendarTaskDone(task, memo, previousCalendarChecks) ? done : todayTasks;
       list.push(`- ${dailyWorkCalendarTime(task)} ${task.title}`);
     }
     if (query.section === "done") {
@@ -82,13 +89,13 @@ export async function answerDailyWorkMemo(db: SupabaseClient, query: MemoQuery, 
     if (query.section === "todayTasks" || query.section === "tomorrowTasks") {
       const askingToday = query.section === "todayTasks";
       const label = askingToday ? "오늘 할 일" : "내일 할 일";
-      const tasks = askingToday ? todayTasks : memo.todo.filter(item => !item.completed)
+      const tasks = askingToday ? todayTasks : tomorrowItems.filter(item => !item.completed)
         .map(item => `- ${item.text}${item.carriedOver ? " (어제에서 이월)" : ""}`);
       return tasks.length
         ? `${title}에 남은 ${label}은 ${tasks.length}개예요.\n${tasks.join("\n")}`
         : `${title}에 남은 ${label}이 없어요.`;
     }
-    const todo = memo.todo.map(item => `- ${item.text}${item.completed ? " (완료)" : item.carriedOver ? " (어제에서 이월)" : ""}`);
+    const todo = tomorrowItems.map(item => `- ${item.text}${item.completed ? " (완료)" : item.carriedOver ? " (어제에서 이월)" : ""}`);
     return [
       title,
       `오늘 할 일\n${todayTasks.join("\n") || "기록 없음"}`,

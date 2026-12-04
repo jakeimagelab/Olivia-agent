@@ -49,15 +49,21 @@ function workItem(text: string) {
 
 export function DailyWorkMemoCard() {
   const {
-    today, date, memo, calendar, editing, saving, switching, loadingError, saveError,
+    today, date, memo, calendar, tomorrowCalendar, previousCalendarChecks,
+    editing, saving, switching, loadingError, saveError,
     historyOpen, history, edit, openDate, save, reload, toggleHistory,
   } = useDailyWorkMemo();
   const id = useId();
   const movedCheckbox = useRef<string | null>(null);
   const savedAt = memo?.savedAt ? buildOliviaRuntimeContext(new Date(memo.savedAt)).localTime : "—";
-  const calendarTasks = memo ? calendar?.tasks.map(task => ({ task, completed: isDailyWorkCalendarTaskDone(task, memo) })) ?? [] : [];
+  const calendarTasks = memo ? (calendar?.tasks ?? []).map(task => ({
+    task,
+    completed: isDailyWorkCalendarTaskDone(task, memo, previousCalendarChecks),
+    defaultCompleted: previousCalendarChecks?.[task.id] ?? task.completed,
+  })) : [];
   const pendingCalendar = calendarTasks.filter(entry => !entry.completed);
   const completedCalendar = calendarTasks.filter(entry => entry.completed);
+  const tomorrowCalendarTasks = tomorrowCalendar?.tasks ?? [];
 
   function renderTaskCheckbox(key: string, text: string, completed: boolean, toggle: () => void) {
     return (
@@ -80,7 +86,7 @@ export function DailyWorkMemoCard() {
     );
   }
 
-  function renderCalendarTask(task: DailyWorkCalendarTask, completed: boolean) {
+  function renderCalendarTask(task: DailyWorkCalendarTask, completed: boolean, defaultCompleted = task.completed) {
     const key = `calendar-${task.id}`;
     return (
       <li key={key} className={styles.line}>
@@ -88,7 +94,7 @@ export function DailyWorkMemoCard() {
           {renderTaskCheckbox(key, task.title, completed, () => edit(current => {
             const calendarChecks = { ...current.calendarChecks };
             const checked = !completed;
-            if (checked === task.completed) delete calendarChecks[task.id];
+            if (checked === defaultCompleted) delete calendarChecks[task.id];
             else calendarChecks[task.id] = checked;
             return { ...current, calendarChecks };
           }))}
@@ -192,20 +198,20 @@ export function DailyWorkMemoCard() {
               ...current, todayTasks: [...current.todayTasks, workItem(text)],
             }))} />
             {pendingCalendar.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="캘린더 일정">
-              {pendingCalendar.map(({ task, completed }) => renderCalendarTask(task, completed))}
+              {pendingCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
             </ul> : null}
             {calendar?.error ? <p className={styles.help} role="status">캘린더 일정을 불러오지 못했어요.</p> : null}
             {memo.done.length + completedCalendar.length ? <section className={styles.completed} aria-labelledby={`${id}-done`}>
               <h4 id={`${id}-done`}>오늘 한 일 <span className={styles.count}>{memo.done.length + completedCalendar.length}</span></h4>
               <ul className={styles.items}>
                 {memo.done.map(item => renderTodayTask(item, "done"))}
-                {completedCalendar.map(({ task, completed }) => renderCalendarTask(task, completed))}
+                {completedCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
               </ul>
             </section> : null}
           </section>
 
           <section className={styles.column} aria-labelledby={`${id}-todo`}>
-            <h3 id={`${id}-todo`}>내일 할 일 <span className={styles.count}>{memo.todo.length}</span></h3>
+            <h3 id={`${id}-todo`}>내일 할 일 <span className={styles.count}>{memo.todo.length + tomorrowCalendarTasks.length}</span></h3>
             <p className={styles.help}>못 끝낸 항목은 다음 날로 자동 이월</p>
             <ul className={styles.items}>
               {memo.todo.map(item => (
@@ -226,6 +232,10 @@ export function DailyWorkMemoCard() {
             <AddWorkLine label="할 일 추가" onAdd={text => edit(current => ({
               ...current, todo: [...current.todo, { ...workItem(text), completed: false, carriedOver: false }],
             }))} />
+            {tomorrowCalendarTasks.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="내일 캘린더 일정">
+              {tomorrowCalendarTasks.map(task => renderCalendarTask(task, isDailyWorkCalendarTaskDone(task, memo)))}
+            </ul> : null}
+            {tomorrowCalendar?.error ? <p className={styles.help} role="status">내일 캘린더 일정을 불러오지 못했어요.</p> : null}
           </section>
 
           <section className={styles.column} aria-labelledby={`${id}-notes`}>

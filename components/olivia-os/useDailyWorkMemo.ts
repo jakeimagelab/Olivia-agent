@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { shiftDailyWorkDate, type DailyWorkCalendarTask, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
+import { shiftDailyWorkDate, type DailyWorkCalendarTask, type DailyWorkMemo, type DailyWorkMemoView } from "@/lib/olivia/dailyWorkMemo";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 
 const MEMO_API = "/api/olivia/daily-work-memo";
 const AUTOSAVE_MS = 2000;
 
-type Editor = { memo: DailyWorkMemo; change: "clean" | "rollover" | "edited" };
+type Editor = DailyWorkMemoView & { change: "clean" | "rollover" | "edited" };
 type MemoHistory = { dates: string[] } | { error: string };
 type CalendarState = { date: string; tasks: DailyWorkCalendarTask[]; error?: boolean };
 
@@ -23,6 +23,8 @@ export function useDailyWorkMemo() {
   const [date, setDate] = useState(today);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [calendar, setCalendar] = useState<CalendarState | null>(null);
+  const [tomorrowCalendar, setTomorrowCalendar] = useState<CalendarState | null>(null);
+  const tomorrowDate = shiftDailyWorkDate(date, 1);
   const [loadingError, setLoadingError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
@@ -41,9 +43,9 @@ export function useDailyWorkMemo() {
 
   useEffect(() => {
     const controller = new AbortController();
-    requestMemo<{ memo: DailyWorkMemo }>(`?date=${date}`, { signal: controller.signal }).then(({ memo }) => {
+    requestMemo<DailyWorkMemoView>(`?date=${date}`, { signal: controller.signal }).then(({ memo, previousCalendarChecks = {} }) => {
       if (controller.signal.aborted) return;
-      replaceEditor({ memo, change: !memo.savedAt && memo.todo.length > 0 ? "rollover" : "clean" });
+      replaceEditor({ memo, previousCalendarChecks, change: !memo.savedAt && memo.todo.length > 0 ? "rollover" : "clean" });
     }).catch(() => {
       if (!controller.signal.aborted) setLoadingError("하루 일과를 불러오지 못했어요.");
     });
@@ -57,15 +59,20 @@ export function useDailyWorkMemo() {
       pending?.abort();
       const request = new AbortController();
       pending = request;
-      void fetch(`/api/calendar?date=${date}`, { cache: "no-store", signal: request.signal })
-        .then(async response => {
+      async function loadCalendar(day: string, setLoaded: typeof setCalendar) {
+        try {
+          const response = await fetch(`/api/calendar?date=${day}`, { cache: "no-store", signal: request.signal });
           const data = await response.json();
           if (!response.ok || !data?.ok || !Array.isArray(data.tasks)) throw new Error("일정 조회 실패");
-          if (!request.signal.aborted) setCalendar({ date, tasks: data.tasks });
-        }).catch(() => {
+          if (!request.signal.aborted) setLoaded({ date: day, tasks: data.tasks });
+        } catch {
           if (request.signal.aborted) return;
-          setCalendar(previous => ({ date, tasks: previous?.date === date ? previous.tasks : [], error: true }));
-        });
+          setLoaded(previous => ({ date: day, tasks: previous?.date === day ? previous.tasks : [], error: true }));
+        }
+      }
+
+      void loadCalendar(date, setCalendar);
+      void loadCalendar(tomorrowDate, setTomorrowCalendar);
     }
 
     refreshCalendar();
@@ -76,7 +83,7 @@ export function useDailyWorkMemo() {
       window.removeEventListener("olivia-calendar-updated", refreshCalendar);
       window.removeEventListener("focus", refreshCalendar);
     };
-  }, [date, reloadCount]);
+  }, [date, reloadCount, tomorrowDate]);
 
   const save = useCallback((force = false) => {
     const next = saveQueue.current.then(async () => {
@@ -94,7 +101,7 @@ export function useDailyWorkMemo() {
         });
         const active = latest.current;
         if (active === snapshot) {
-          replaceEditor({ memo, change: "clean" });
+          replaceEditor({ ...snapshot, memo, change: "clean" });
         } else if (active?.memo.date === snapshot.memo.date) {
           replaceEditor({ ...active, memo: { ...active.memo, savedAt: memo.savedAt } });
         }
@@ -126,8 +133,9 @@ export function useDailyWorkMemo() {
   }, [save]);
 
   function edit(update: (current: DailyWorkMemo) => DailyWorkMemo) {
-    if (latest.current && !navigating.current) {
-      replaceEditor({ memo: update(latest.current.memo), change: "edited" });
+    const active = latest.current;
+    if (active && !navigating.current) {
+      replaceEditor({ ...active, memo: update(active.memo), change: "edited" });
     }
   }
 
@@ -182,6 +190,8 @@ export function useDailyWorkMemo() {
   return {
     today, date, memo: editor?.memo, editing: editor?.change === "edited",
     calendar: calendar?.date === date ? calendar : null,
+    tomorrowCalendar: tomorrowCalendar?.date === tomorrowDate ? tomorrowCalendar : null,
+    previousCalendarChecks: editor?.previousCalendarChecks,
     saving, switching, loadingError, saveError, historyOpen, history, edit, openDate, save,
     reload() {
       setLoadingError("");

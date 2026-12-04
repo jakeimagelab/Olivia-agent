@@ -46,8 +46,10 @@ const endpoint = "http://localhost/api/olivia/daily-work-memo";
 const cookie = { Cookie: "pc_admin_session=active" };
 const date = "2026-12-04";
 const yesterday = "2026-12-03";
+const tomorrow = "2026-12-05";
 const context = { recentActions: [], revision: 0 };
 const appointment = { id: "10000000-0000-4000-8000-000000000001", time: "18:00:00", title: "촬영 일정", completed: false };
+const tomorrowAppointment = { id: "10000000-0000-4000-8000-000000000002", time: null, title: "다음 날 미팅", completed: false };
 type MemoDraft = Omit<DailyWorkMemo, "todayTasks" | "calendarChecks"> & Partial<Pick<DailyWorkMemo, "todayTasks" | "calendarChecks">>;
 
 function get(query = "") {
@@ -185,5 +187,39 @@ describe("하루 일과", () => {
     expect(calendarByDate.get(date)?.[0].completed).toBe(false);
     expect(storageFetch.mock.calls.filter(([request]) => String(request).includes("/rest/v1/calendar_tasks"))
       .every(([, init]) => init?.method === "GET")).toBe(true);
+  });
+
+  it("includes next-day calendar entries alongside manual tomorrow tasks", async () => {
+    calendarByDate.set(tomorrow, [tomorrowAppointment]);
+    const answer = (message: string) => resolveDatabaseFastPath(db, message, context, date);
+    expect(await answer("내일 할 일 뭐야?")).toContain("종일 다음 날 미팅");
+    expect(await answer("오늘 할 일 뭐야?")).not.toContain("다음 날 미팅");
+    expect(objects.size).toBe(0);
+
+    const todo = [{ id: "manual", text: "장비 챙기기", completed: false, carriedOver: false }];
+    expect((await put({ ...createDailyWorkMemo(date), todo })).ok).toBe(true);
+    const response = await answer("내일 할 일 뭐야?");
+    expect(response).toContain("장비 챙기기");
+    expect(response).toContain("종일 다음 날 미팅");
+    expect(response).not.toContain("촬영 일정");
+    expect(await answer("하루 일과")).toContain("내일 할 일\n- 장비 챙기기\n- 종일 다음 날 미팅");
+  });
+
+  it("keeps a linked event checked when its date becomes today", async () => {
+    calendarByDate.set(tomorrow, [tomorrowAppointment]);
+    const calendarChecks = { [tomorrowAppointment.id]: true };
+    expect((await put({ ...createDailyWorkMemo(date), calendarChecks })).ok).toBe(true);
+    expect(await resolveDatabaseFastPath(db, "내일 할 일 뭐야?", context, date)).not.toContain("다음 날 미팅");
+
+    vi.setSystemTime(new Date("2026-12-04T15:00:00Z"));
+    const { memo, previousCalendarChecks } = await (await get()).json();
+    const answer = (message: string) => resolveDatabaseFastPath(db, message, context, tomorrow);
+    expect(memo).toMatchObject({ date: tomorrow, calendarChecks: {} });
+    expect(previousCalendarChecks).toEqual(calendarChecks);
+    expect(await answer("오늘 뭐 했지?")).toContain("종일 다음 날 미팅");
+
+    expect((await put({ ...memo, calendarChecks: { [tomorrowAppointment.id]: false } })).ok).toBe(true);
+    expect(await answer("오늘 할 일 뭐야?")).toContain("종일 다음 날 미팅");
+    expect(calendarByDate.get(tomorrow)?.[0].completed).toBe(false);
   });
 });

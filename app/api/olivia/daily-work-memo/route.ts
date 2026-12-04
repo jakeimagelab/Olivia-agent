@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const db = getSupabaseAdmin();
     const data = request.nextUrl.searchParams.has("history")
       ? { dates: (await listDailyWorkMemoDates(db)).filter(day => day < today) }
-      : { memo: await readDailyWorkMemo(db, date, today) };
+      : await readDailyWorkMemo(db, date, today);
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[daily-work-memo] read failed", error);

@@ -6,7 +6,9 @@ import {
   DAILY_WORK_ITEM_LENGTH,
   DAILY_WORK_NOTES_LENGTH,
   isDailyWorkDate,
+  shiftDailyWorkDate,
   type DailyWorkMemo,
+  type DailyWorkMemoView,
 } from "./dailyWorkMemo";
 
 const FOLDER = "daily-work-memos";
@@ -57,12 +59,21 @@ export async function listDailyWorkMemoDates(db: SupabaseClient, firstBefore?: s
   }
 }
 
-export async function readDailyWorkMemo(db: SupabaseClient, date: string, today: string): Promise<DailyWorkMemo> {
-  const saved = await readStoredMemo(db, date);
-  if (saved) return saved;
-  // If the workspace was closed for several days, the last memo still holds the unfinished work.
-  const [previous] = date === today ? await listDailyWorkMemoDates(db, date) : [];
-  return createDailyWorkMemo(date, previous ? await readStoredMemo(db, previous) : null);
+export async function readDailyWorkMemo(db: SupabaseClient, date: string, today: string): Promise<DailyWorkMemoView> {
+  const [saved, yesterday] = await Promise.all([
+    readStoredMemo(db, date),
+    readStoredMemo(db, shiftDailyWorkDate(date, -1)),
+  ]);
+  let previous = yesterday;
+  if (!saved && !previous && date === today) {
+    // The latest memo still holds unfinished tasks after several days away.
+    const [previousDate] = await listDailyWorkMemoDates(db, date);
+    if (previousDate) previous = await readStoredMemo(db, previousDate);
+  }
+  return {
+    memo: saved ?? createDailyWorkMemo(date, date === today ? previous : null),
+    previousCalendarChecks: yesterday?.calendarChecks ?? {},
+  };
 }
 
 export async function saveDailyWorkMemo(

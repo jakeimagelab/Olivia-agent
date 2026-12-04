@@ -27,8 +27,17 @@ export type DailyWorkMemo = {
   savedAt: string | null;
 };
 
-export function isDailyWorkCalendarTaskDone(task: DailyWorkCalendarTask, memo: DailyWorkMemo) {
-  return memo.calendarChecks?.[task.id] ?? task.completed;
+export type DailyWorkMemoView = {
+  memo: DailyWorkMemo;
+  previousCalendarChecks: DailyWorkMemo["calendarChecks"];
+};
+
+export function isDailyWorkCalendarTaskDone(
+  task: DailyWorkCalendarTask,
+  memo: DailyWorkMemo,
+  previousCalendarChecks?: DailyWorkMemo["calendarChecks"],
+) {
+  return memo.calendarChecks?.[task.id] ?? previousCalendarChecks?.[task.id] ?? task.completed;
 }
 
 export function dailyWorkCalendarTime(task: DailyWorkCalendarTask) {
