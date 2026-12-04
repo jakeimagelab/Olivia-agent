@@ -438,6 +438,12 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
   const brand = currentEvent.brand_settings;
   const keyVisualUrl = brand.keyVisualUrl;
   const isStaff = data?.role === "staff";
+  const attendeeName = data?.viewer.displayName ?? "";
+  const isInfinityGallery = slug === "aa-infinity-photo";
+  const attendeeDisplayName = isInfinityGallery
+    ? attendeeName.trim().normalize("NFC").replace(/\s*(?:원장님?|님)$/u, "")
+    : attendeeName;
+  const attendeeHonorific = isInfinityGallery ? "원장님" : " 님";
   const shared = isStaff ? data.shared : data?.shared.filter((photo) => !photo.isStaffLabel && photo.displayKind !== GALLERY_STAFF_PHOTO_ZONE) ?? [];
   const mine = view === "mine" && !isStaff;
   const mineCount = data?.mine.length ?? 0;
@@ -540,7 +546,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
       <header className={styles.header}>
         <GalleryLogo event={currentEvent} className={styles.logo} />
         {data ? <div className={styles.viewer}>
-          <span>{previewData ? "미리보기 · " : ""}{isStaff ? `${GALLERY_STAFF_NAME} 직원` : `${data.viewer.displayName} 님`}</span>
+          <span>{previewData ? "미리보기 · " : ""}{isStaff ? `${GALLERY_STAFF_NAME} 직원` : `${attendeeDisplayName}${attendeeHonorific}`}</span>
           {previewData ? <button type="button" className={styles.logout} onClick={() => go("landing")}>표지 보기</button>
             : <button type="button" className={styles.logout} disabled={authPending} onClick={() => void logout()}>로그아웃</button>}
         </div> : null}
@@ -569,7 +575,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
                 미배정 {staffPhotos.unassigned.length.toLocaleString()}
               </button> : null}
           </div> : null}
-          <h1>{mine ? <><span>{data.viewer.displayName}</span> 님의 사진</>
+          <h1>{mine ? <><span>{attendeeDisplayName}</span>{attendeeHonorific}의 사진</>
             : showingPersonal ? "원장님 사진" : showingUnassigned ? "미배정 사진" : "현장 사진"}</h1>
           <p className={styles.description}>{showingPersonal || showingUnassigned ? "앨러간 직원 계정에서만 보이는 화면입니다"
             : mine ? "본인에게 배정된 사진입니다." : "모든 참석자가 함께 보는 사진입니다"}</p>
