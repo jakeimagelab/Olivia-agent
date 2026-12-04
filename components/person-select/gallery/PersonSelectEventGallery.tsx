@@ -561,7 +561,7 @@ export function PersonSelectEventGallery({ slug, event, published, initialView =
         </div> : null}
       </header>
       {data && !isStaff ? <nav className={styles.galleryTabs} aria-label="사진 보기">
-        <button type="button" aria-pressed={mine} onClick={() => go("mine")}>내 사진 {mineCount.toLocaleString()}</button>
+        {mineCount > 0 ? <button type="button" aria-pressed={mine} onClick={() => go("mine")}>내 사진 {mineCount.toLocaleString()}</button> : null}
         <button type="button" aria-pressed={!mine} onClick={() => go("shared")}>현장 사진 {shared.length.toLocaleString()}</button>
       </nav> : null}
       <div className={styles.galleryContent}>

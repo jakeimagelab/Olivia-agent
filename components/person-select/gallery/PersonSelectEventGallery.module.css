@@ -153,6 +153,7 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
   color: #f1e8fa;
   font-weight: 700;
 }
+.galleryTabs button:only-child { grid-column: 1 / -1; }
 .galleryTabs button[aria-pressed="true"] { border-color: #f1e8fa; background: #f1e8fa; color: #1c1130; }
 .galleryContent { flex: 1; padding: 17px var(--gallery-padding) 20px; }
 .galleryContent > .description { margin: 7px 0 17px; }
