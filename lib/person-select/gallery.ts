@@ -26,11 +26,11 @@ export type PersonSelectGalleryBrand = {
   eventDateText?: string;
   placeText?: string;
   footerText?: string;
+  previewWatermark?: boolean;
 };
 
 export type PersonSelectGallerySettings = PersonSelectGalleryBrand & {
   pinMode?: PersonSelectGalleryPinMode;
-  previewWatermark?: boolean;
   staffCanDownloadPersonal?: boolean;
 };
 
@@ -215,6 +215,9 @@ export function personSelectGallerySettings(input: unknown, slug: string): Perso
 }
 
 export function publicGalleryBrand(input: unknown, slug: string): PersonSelectGalleryBrand {
-  const { logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText } = personSelectGallerySettings(input, slug);
-  return { logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText };
+  const { logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText, previewWatermark } = personSelectGallerySettings(input, slug);
+  return {
+    logoUrl, keyVisualUrl, accentColor, tagline, eventDateText, placeText, footerText,
+    ...(logoUrl && previewWatermark ? { previewWatermark: true } : {}),
+  };
 }

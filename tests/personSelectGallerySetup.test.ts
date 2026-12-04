@@ -133,6 +133,29 @@ describe("event gallery setup", () => {
     expect(login).toContain("Powered by PhotoClinic");
   });
 
+  it("displays a preview watermark only when enabled with a valid logo", () => {
+    const logoUrl = `/api/pick/infinity/gallery/brand/logo/${"1".repeat(32)}`;
+    const brand = publicGalleryBrand({ logoUrl, previewWatermark: true, pinMode: "phone", staffCanDownloadPersonal: true }, "infinity");
+    expect(brand).toMatchObject({ logoUrl, previewWatermark: true });
+    expect(brand).not.toHaveProperty("pinMode");
+    expect(brand).not.toHaveProperty("staffCanDownloadPersonal");
+
+    const markup = (settings: typeof brand) => renderToStaticMarkup(createElement(PersonSelectEventGallery, {
+      slug: "infinity", event: { title: "INFINITY", brand_settings: settings }, published: true, initialView: "shared",
+    }));
+    expect(markup(brand)).toContain('data-preview-watermark="true"');
+    expect(markup(brand)).toContain("--gallery-watermark-logo:");
+    for (const value of [
+      { logoUrl, previewWatermark: false },
+      { previewWatermark: true },
+      { logoUrl: "javascript:alert(1)", previewWatermark: true },
+    ]) {
+      const disabled = publicGalleryBrand(value, "infinity");
+      expect(disabled).not.toHaveProperty("previewWatermark");
+      expect(markup(disabled)).not.toContain("data-preview-watermark");
+    }
+  });
+
   it.each([
     ["attendee", 1, "mine"], ["attendee", 0, "shared"], ["staff", 0, "shared"], ["staff", 3, "shared"],
   ] as const)("opens the right gallery after login for %s with %i personal photos", (role, count, view) => {
