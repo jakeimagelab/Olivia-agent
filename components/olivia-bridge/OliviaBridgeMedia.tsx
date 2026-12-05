@@ -280,17 +280,19 @@ export function BridgeFullscreenPreview({
   const color = colorLabel ? BRIDGE_COLOR_LABELS[colorLabel] : null;
   return (
     <section className={styles.fullscreenPreview} role="dialog" aria-modal="true" aria-label="사진 전체화면 미리보기">
-      <BridgePreviewImage photo={photo} />
-      <button type="button" className={styles.fullscreenClose} onClick={onClose} aria-label="전체화면 닫기">
-        <X size={25} strokeWidth={1.8} />
-      </button>
-      <button type="button" className={`${styles.fullscreenArrow} ${styles.fullscreenArrowLeft}`} onClick={() => onMove(-1)} disabled={!canMovePrevious} aria-label="이전 사진">
-        <ChevronLeft size={30} strokeWidth={1.6} />
-      </button>
-      <button type="button" className={`${styles.fullscreenArrow} ${styles.fullscreenArrowRight}`} onClick={() => onMove(1)} disabled={!canMoveNext} aria-label="다음 사진">
-        <ChevronRight size={30} strokeWidth={1.6} />
-      </button>
-      <div className={styles.fullscreenLabelBar}>
+      <div className={styles.fullscreenStage}>
+        <BridgePreviewImage photo={photo} />
+        <button type="button" className={styles.fullscreenClose} onClick={onClose} aria-label="전체화면 닫기">
+          <X size={25} strokeWidth={1.8} />
+        </button>
+        <button type="button" className={`${styles.fullscreenArrow} ${styles.fullscreenArrowLeft}`} onClick={() => onMove(-1)} disabled={!canMovePrevious} aria-label="이전 사진">
+          <ChevronLeft size={30} strokeWidth={1.6} />
+        </button>
+        <button type="button" className={`${styles.fullscreenArrow} ${styles.fullscreenArrowRight}`} onClick={() => onMove(1)} disabled={!canMoveNext} aria-label="다음 사진">
+          <ChevronRight size={30} strokeWidth={1.6} />
+        </button>
+      </div>
+      <footer className={styles.fullscreenLabelBar}>
         <div><strong>{photo.name}</strong><span>{position.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}</span></div>
         <div className={styles.fullscreenActiveLabels}>
           {rating ? <span className={styles.fullscreenRating}><Star size={13} fill="currentColor" /> {rating}</span> : null}
@@ -298,7 +300,7 @@ export function BridgeFullscreenPreview({
           {!rating && !color ? <small>레이블 없음</small> : null}
         </div>
         <p>1–5 별점 · 0 해제 · 6–9 컬러 · ⌥⌘ 숫자만 보기 · ⌥⌘A 전체</p>
-      </div>
+      </footer>
     </section>
   );
 }

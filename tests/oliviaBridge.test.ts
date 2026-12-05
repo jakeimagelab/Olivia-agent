@@ -412,10 +412,11 @@ describe("Olivia Bridge", () => {
     expect(actionBar).not.toContain("Space 선택");
     expect(actionBar).toContain("1–5 별점 · 0 해제");
     expect(actionBar).toContain("6–9 컬러 · 같은 키 해제");
-    expect(styles).toMatch(/\.fullscreenPreview\s*>\s*img[\s\S]*object-fit:\s*contain/);
-    expect(styles).toMatch(/\.fullscreenPreview\s*>\s*img[\s\S]*width:\s*auto[\s\S]*height:\s*auto/);
-    expect(styles).toMatch(/\.fullscreenPreview\s*>\s*img[\s\S]*max-width:\s*100%[\s\S]*max-height:\s*100%/);
-    expect(styles).toMatch(/\.fullscreenPreview\s*>\s*img[\s\S]*image-orientation:\s*from-image/);
+    expect(styles).toMatch(/\.fullscreenPreview\s*\{[^}]*grid-template-rows:\s*minmax\(0, 1fr\) auto/);
+    expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*object-fit:\s*contain/);
+    expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*width:\s*auto[^}]*height:\s*auto/);
+    expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*max-width:\s*100%[^}]*max-height:\s*100%/);
+    expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*image-orientation:\s*from-image/);
     expect(styles).not.toContain(".bridge:fullscreen");
     expect(styles).toContain(".fullscreenLabelBar");
   });
