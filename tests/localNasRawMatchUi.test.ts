@@ -1,18 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-describe("Bridge 셀렉의 Mac Studio RAW 매칭", () => {
-  it("uses the same RAW-only workspace for local and remote Bridge folders", () => {
+describe("Bridge 셀렉의 RAW 매칭", () => {
+  it("retains the RAW-only Mac Studio workspace and opens the local matcher with local JPGs offline", () => {
     const raw = readFileSync("components/photo-workspace/PhotoRawMatchWorkspace.tsx", "utf8");
     const embedded = readFileSync("components/photo-workspace/PhotoWorkspace.tsx", "utf8");
+    const launch = readFileSync("components/olivia-bridge/useOliviaBridgeToolLaunch.ts", "utf8");
     expect(embedded).toContain("sourceFolder={initialRemoteSelection}");
     expect(embedded).not.toContain("RemoteBridgeRawMatchWorkspace");
     expect(raw).toContain('purpose="raw-match"');
     expect(raw).toContain("readNasRawMatchPreference");
     expect(raw).toContain("rawOnly");
     expect(raw).toContain("Mac Studio가 꺼져 있어요");
-    expect(raw).not.toContain("useLocalMatcher");
-    expect(raw).not.toContain("RawMatchLocationChoice");
+    expect(raw).toContain("canUseLocal && workerPresence.online !== true");
+    expect(raw).toContain("rawMatchOnThisMac");
+    expect(launch).toContain('key === "raw-match" && !currentLocalFolder && rawMatchWorkerReason');
   });
 
   it("does not scan browser files before sending confirmed names and known capture metadata", () => {

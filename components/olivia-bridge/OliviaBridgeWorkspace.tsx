@@ -1247,8 +1247,9 @@ export default function OliviaBridgeWorkspace({
             workflowRunId,
             initialRemoteSelection: linkedToolSource?.source.selection ?? remoteProjectSelection,
             initialRemoteJpgs: linkedToolSource?.jpgs ?? selectedPhotos,
+            bridgeJpgRoot: scan.classificationScope?.outputDirectory,
             linkedNasSource: linkedToolSource?.source,
-            onStartLinkedRawMatch: linkedNasFolder ? openLinkedRawFromSelect : undefined,
+            onStartLinkedRawMatch: linkedNasFolder && workerPresence.online === true ? openLinkedRawFromSelect : undefined,
             rawMatchTargetMode,
           },
         } : null}

@@ -13,6 +13,7 @@ import {
 
 import {
   buildCaptureMatchPreflight,
+  type ApprovedCaptureMatch,
   type CaptureMatchPreflight,
   type JpgMatchSource,
 } from "@/lib/selectMatch/captureMatch";
@@ -28,12 +29,6 @@ export type RawDiscoveryState = {
   status: "idle" | "searching" | "found" | "not_found" | "error" | "manual";
   message: string;
   folderName?: string;
-};
-
-export type ApprovedCaptureMatch = {
-  item: CaptureMatchPreflight["items"][number];
-  candidate: CaptureMatchPreflight["items"][number]["candidates"][number];
-  manual: boolean;
 };
 
 export function useSelectMatchPreflight({

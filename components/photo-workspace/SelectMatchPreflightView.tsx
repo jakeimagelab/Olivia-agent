@@ -25,6 +25,7 @@ export function SelectMatchPreflightView({
   deliveredFolderName,
   onDeliveredFolderNameChange,
   workerOnline,
+  localRawMatch,
   remoteExecutionError,
   onCancel,
   onRun,
@@ -44,6 +45,7 @@ export function SelectMatchPreflightView({
   deliveredFolderName: string;
   onDeliveredFolderNameChange: (value: string) => void;
   workerOnline: boolean | null;
+  localRawMatch: boolean;
   remoteExecutionError: string;
   onCancel: () => void;
   onRun: () => void;
@@ -52,7 +54,9 @@ export function SelectMatchPreflightView({
   const unresolvedItems = preflight?.items.filter((item) => item.status !== "confirmed") ?? [];
   const manualCount = Object.keys(manualRawChoices).length;
   const summaryTotal = preflight ? captureMatchSummaryTotal(preflight) : 0;
-  const runDisabledReason = remoteRawMatchRunDisabledReason(approvedMatchCount, workerOnline);
+  const runDisabledReason = localRawMatch && approvedMatchCount > 0
+    ? targetCountMatches ? null : "JPG 폴더와 매칭 대상 수를 확인해 주세요."
+    : remoteRawMatchRunDisabledReason(approvedMatchCount, workerOnline);
   const runDisabled = runDisabledReason !== null;
 
   return (
@@ -153,7 +157,8 @@ export function SelectMatchPreflightView({
                 </div>;
               })}
             </div> : null}
-            {approvedMatchCount > 0 ? <div style={{ marginBottom: 16, padding: "12px 14px", border: `1px solid ${colors.uiBorder}`, borderRadius: 10, background: colors.groupedSurface }}>
+            {localRawMatch ? <p style={{ color: colors.uiMuted, fontSize: 11, margin: "0 0 16px" }}>이 Mac에서 RAW를 복사하고 결과 파일의 내용을 확인합니다.</p> : null}
+            {!localRawMatch && approvedMatchCount > 0 ? <div style={{ marginBottom: 16, padding: "12px 14px", border: `1px solid ${colors.uiBorder}`, borderRadius: 10, background: colors.groupedSurface }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, color: colors.uiText, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
                 <input type="checkbox" checked={moveMatchedJpgs} onChange={(event) => onMoveMatchedJpgsChange(event.currentTarget.checked)} />
                 매칭한 JPG를 보정본 폴더로 옮기기

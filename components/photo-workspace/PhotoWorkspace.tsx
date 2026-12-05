@@ -61,6 +61,7 @@ export type PhotoWorkspaceEmbeddedToolProps = {
   workflowRunId?: string;
   initialRemoteSelection?: RemoteNasSelection;
   initialRemoteJpgs?: readonly BridgeJpgFile[];
+  bridgeJpgRoot?: FileSystemDirectoryHandle;
   rawMatchTargetMode?: BridgeRawMatchTargetMode;
   linkedNasSource?: BridgeNasToolSource;
   onStartLinkedRawMatch?: (relativePaths: string[]) => void;
@@ -79,6 +80,7 @@ export function PhotoWorkspaceEmbeddedTool({
   workflowRunId,
   initialRemoteSelection,
   initialRemoteJpgs = [],
+  bridgeJpgRoot,
   rawMatchTargetMode = "criteria",
   linkedNasSource,
   onStartLinkedRawMatch,
@@ -124,6 +126,7 @@ export function PhotoWorkspaceEmbeddedTool({
             bridgeTargetMode={matchFromConfirmedSelection ? "active-selection" : rawMatchTargetMode}
             selectedJpgNames={selectedJpgNames}
             bridgeJpgs={initialRemoteJpgs}
+            bridgeJpgRoot={matchFromConfirmedSelection ? undefined : bridgeJpgRoot}
             sourceFolder={initialRemoteSelection}
             linkedNasSource={linkedNasSource}
           />

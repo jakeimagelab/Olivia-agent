@@ -64,6 +64,8 @@ export function SelectMatchWorkspace({
   bridgeTargetMode = "criteria",
   initialView = "raw",
   selectionOnly = false,
+  rawMatchOnThisMac = false,
+  bridgeJpgRoot,
   selectedJpgNames = EMPTY_JPG_NAMES,
   onSelectionComplete,
   ratingWorkFolder,
@@ -74,6 +76,8 @@ export function SelectMatchWorkspace({
   initialView?: SelectMatchInitialView;
   /** 사진 셀렉 탭에서는 JPG 목록만 저장하고 RAW 탐색 UI를 렌더하지 않는다. */
   selectionOnly?: boolean;
+  rawMatchOnThisMac?: boolean;
+  bridgeJpgRoot?: FileSystemDirectoryHandle;
   /** 사진 셀렉에서 확정한 JPG 이름. RAW 매칭 탭에서만 자동으로 이어받는다. */
   selectedJpgNames?: readonly string[];
   onSelectionComplete?: (names: string[]) => void;
@@ -91,6 +95,7 @@ export function SelectMatchWorkspace({
     rawMatchFolderPath,
     workerPresence,
   } = usePhotoStudioExecution();
+  const localRawMatch = rawMatchOnThisMac || workerPresence.online !== true;
   const confirmedOnlyScan = bridgeLinked && initialView === "raw";
   const [scanFailure, setScanFailure] = useState<{ directory: FileSystemDirectoryHandle; message: string } | null>(null);
   const [step,       setStep]       = useState<Step>("idle");
@@ -233,7 +238,7 @@ export function SelectMatchWorkspace({
     result,
     remoteExecutionError,
     runMatch,
-    cancelRemoteRawMatch,
+    cancelRawMatch,
     openRawOutputFolder,
     resetOutputStatus,
   } = useSelectMatchExecution({
@@ -245,6 +250,7 @@ export function SelectMatchWorkspace({
     preflight,
     approvedMatches,
     workerOnline: workerPresence.online,
+    localRawMatch,
     projectKey: rawMatchFolderPath || rootDir?.name || currentLocalFolder?.name || "current-project",
     rawMatchFolderPath,
     moveMatchedJpgs,
@@ -265,7 +271,7 @@ export function SelectMatchWorkspace({
     return () => { disposed = true; };
   }, [confirmedOnlyScan, rootDir]);
 
-  const shouldCheckDeliveredFolder = !confirmedOnlyScan || step === "preflight";
+  const shouldCheckDeliveredFolder = !localRawMatch && (!confirmedOnlyScan || step === "preflight");
   useEffect(() => {
     if (!jpgScanRootDir || !shouldCheckDeliveredFolder) return;
     let disposed = false;
@@ -347,9 +353,9 @@ export function SelectMatchWorkspace({
       });
       setConfirmedProgress(0);
       try {
-        const jpgDirectory = total ? await resolveJpgScanRootDirectory(dir) : dir;
+        const jpgDirectory = bridgeJpgRoot ?? (total ? await resolveJpgScanRootDirectory(dir) : dir);
         const jpgPrefix = `${jpgDirectory.name.trim().normalize("NFC").toLocaleLowerCase("en-US")}/`;
-        const scanDir = [...resolvedBridgeTargets].some((target) => target.startsWith(jpgPrefix)) ? dir : jpgDirectory;
+        const scanDir = !bridgeJpgRoot && [...resolvedBridgeTargets].some((target) => target.startsWith(jpgPrefix)) ? dir : jpgDirectory;
         setJpgScanRootDir(scanDir);
         setScenes(await collectConfirmedJpgs(scanDir, resolvedBridgeTargets, setConfirmedProgress));
         lastScannedTargetsRef.current = resolvedBridgeTargets;
@@ -384,7 +390,7 @@ export function SelectMatchWorkspace({
     for (const basename of collectRatedBasenames(afterEmbedded)) autoKeys.add(basename);
     setSelected(autoKeys);
     setRatingLoading(false);
-  }, [confirmedOnlyScan, jpgRatingsByName, resetSceneThumbnails, resolvedBridgeTargets, selectedJpgNames, setJpgRatingsByName, setProgress]);
+  }, [bridgeJpgRoot, confirmedOnlyScan, jpgRatingsByName, resetSceneThumbnails, resolvedBridgeTargets, selectedJpgNames, setJpgRatingsByName, setProgress]);
 
   const loadFolder = useCallback(async () => {
     try {
@@ -557,6 +563,7 @@ export function SelectMatchWorkspace({
       setDeliveredFolderName(value);
     }}
     workerOnline={workerPresence.online}
+    localRawMatch={localRawMatch}
     remoteExecutionError={remoteExecutionError}
     onCancel={cancelPreflight}
     onRun={() => void runMatch()}
@@ -566,7 +573,7 @@ export function SelectMatchWorkspace({
   /* ── Matching ── */
   if (step === "matching") return <SelectMatchProgressView
     progress={progress}
-    onCancel={cancelRemoteRawMatch}
+    onCancel={cancelRawMatch}
     colors={controlColors}
   />;
 

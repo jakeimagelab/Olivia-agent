@@ -15,6 +15,10 @@ async function sha256(file: File): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export async function haveSameFileContents(source: File, destination: File): Promise<boolean> {
+  return source.size === destination.size && await sha256(source) === await sha256(destination);
+}
+
 export async function copyFileStreamedAndVerify(
   src: FileSystemFileHandle,
   dest: FileSystemDirectoryHandle,
@@ -28,9 +32,7 @@ export async function copyFileStreamedAndVerify(
   if (destinationFile.size !== sourceFile.size) {
     throw new Error(`${name} 복사 크기 검증에 실패했습니다 (${sourceFile.size} → ${destinationFile.size} bytes).`);
   }
-  const sourceHash = await sha256(sourceFile);
-  const destinationHash = await sha256(destinationFile);
-  if (sourceHash !== destinationHash) {
+  if (!await haveSameFileContents(sourceFile, destinationFile)) {
     throw new Error(`${name} 복사 SHA-256 검증에 실패했습니다.`);
   }
   return destinationHandle;

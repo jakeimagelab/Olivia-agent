@@ -185,9 +185,14 @@ export function SelectMatchDoneView({
             RAW {result.matched.toLocaleString("ko-KR")}장 Selected_RAW로 {rawSelectMode === "move" ? "이동" : "복사"}
             {result.alreadyCopied ? <> · 이미 있음 {result.alreadyCopied.toLocaleString("ko-KR")}장</> : null}
             {result.deliveredFolderName ? <> · JPG {result.jpgMoved.toLocaleString("ko-KR")}장(+xmp {result.xmpMoved.toLocaleString("ko-KR")}개) {result.deliveredFolderName}으로 이동</> : null}
-            {` · 검증 제외 ${result.missing.toLocaleString("ko-KR")}장 · 실패 ${result.failed.toLocaleString("ko-KR")}장 · _match_log.csv 기록`}
-            <br />속성 확인: 통과 {result.attributePassed.toLocaleString("ko-KR")}개 파일 · 실패 {result.attributeFailed.toLocaleString("ko-KR")}개 파일
+            {` · 검증 제외 ${result.missing.toLocaleString("ko-KR")}장 · 실패 ${result.failed.toLocaleString("ko-KR")}${result.localCopy ? "건" : "장"}`}
+            {!result.localCopy || result.logWritten ? " · _match_log.csv 기록" : null}
+            {result.localCopy ? <><br />이 Mac에서 파일 내용 확인 {result.matched.toLocaleString("ko-KR")}장</> : <><br />속성 확인: 통과 {result.attributePassed.toLocaleString("ko-KR")}개 파일 · 실패 {result.attributeFailed.toLocaleString("ko-KR")}개 파일</>}
           </div>
+          {result.localCopy && result.failedNames.length > 0 ? <details style={{ color: colors.uiMuted, fontSize: 11, marginBottom: 12 }}>
+            <summary>실패 상세</summary>
+            <ul>{result.failedNames.map((name, index) => <li key={`${index}-${name}`}>{name}</li>)}</ul>
+          </details> : null}
           {result.moveNotice ? <div role="status" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: "rgba(214,188,125,.12)", border: "1px solid rgba(214,188,125,.36)", color: "#D6BC7D", fontSize: 11 }}>{result.moveNotice}</div> : null}
           {rawOutputOpenError ? <div role="status" style={{ marginBottom: 12, color: colors.uiMuted, fontSize: 11 }}>{rawOutputOpenError}</div> : null}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

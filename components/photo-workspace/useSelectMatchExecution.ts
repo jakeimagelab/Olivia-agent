@@ -8,11 +8,11 @@ import {
   type SetStateAction,
 } from "react";
 
-import type { ApprovedCaptureMatch } from "@/components/photo-workspace/useSelectMatchPreflight";
 import type { BridgeRawFolderCandidate } from "@/lib/photo-bridge/recentFolder";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
-import type { CaptureMatchPreflight } from "@/lib/selectMatch/captureMatch";
+import type { ApprovedCaptureMatch, CaptureMatchPreflight } from "@/lib/selectMatch/captureMatch";
 import { formatCaptureTime } from "@/lib/selectMatch/captureTime";
+import { copyLocalRawMatches } from "@/lib/selectMatch/localRawMatchCopy";
 import {
   remoteRawMatchUnavailableReason,
   runRemoteRawMatchCopy,
@@ -41,6 +41,8 @@ export type RawMatchResult = {
   cancelled: boolean;
   attributePassed: number;
   attributeFailed: number;
+  localCopy?: boolean;
+  logWritten?: boolean;
 };
 
 const EMPTY_RESULT: RawMatchResult = {
@@ -69,6 +71,7 @@ export function useSelectMatchExecution({
   preflight,
   approvedMatches,
   workerOnline,
+  localRawMatch,
   projectKey,
   rawMatchFolderPath,
   moveMatchedJpgs,
@@ -82,6 +85,7 @@ export function useSelectMatchExecution({
   preflight: CaptureMatchPreflight | null;
   approvedMatches: readonly ApprovedCaptureMatch[];
   workerOnline: boolean | null;
+  localRawMatch: boolean;
   projectKey: string;
   rawMatchFolderPath: string;
   moveMatchedJpgs: boolean;
@@ -106,7 +110,7 @@ export function useSelectMatchExecution({
       setRemoteExecutionError("확정된 RAW가 1장 이상 필요합니다.");
       return;
     }
-    const unavailableReason = remoteRawMatchUnavailableReason(workerOnline);
+    const unavailableReason = localRawMatch ? null : remoteRawMatchUnavailableReason(workerOnline);
     if (unavailableReason) {
       setRemoteExecutionError(unavailableReason);
       return;
@@ -125,6 +129,7 @@ export function useSelectMatchExecution({
     setRemoteExecutionError("");
     setRawOutputPath("");
     setRawOutputOpenError("");
+    setResult(EMPTY_RESULT);
     useBackgroundJobsStore.getState().startJob({
       id: RAW_MATCH_JOB_ID,
       label: "RAW 복사 중",
@@ -137,18 +142,39 @@ export function useSelectMatchExecution({
     setProgress({
       cur: 0,
       total: approvedMatches.length,
-      msg: "Mac Studio 워커에 속성 보존 작업을 전달하고 있습니다.",
+      msg: localRawMatch ? "이 Mac에서 RAW 복사를 준비하고 있습니다." : "Mac Studio 워커에 속성 보존 작업을 전달하고 있습니다.",
     });
 
-    const missingNames = preflight.items
-      .filter((item) => !approvedMatches.some((approved) => approved.item.id === item.id))
-      .map((item) => `${item.jpg.name} — ${item.status === "time_mismatch" ? "촬영시각 불일치" : item.status === "multiple_candidates" ? "후보 여러 개" : item.status === "missing_time" ? "촬영시각 없음" : "RAW 없음"}`);
     const approvedById = new Map(approvedMatches.map((match) => [match.item.id, match]));
-    const approvedRawPaths = approvedMatches.map(({ candidate }) => (
-      relativeToDirectoryRoot(candidate.entry.relativePath, rawDirectory.name)
-    ));
-    const destinationDirectories = resolveRawMatchDestinationDirectories(approvedRawPaths);
+    const missingNames = preflight.items
+      .filter((item) => !approvedById.has(item.id))
+      .map((item) => `${item.jpg.name} — ${item.status === "time_mismatch" ? "촬영시각 불일치" : item.status === "multiple_candidates" ? "후보 여러 개" : item.status === "missing_time" ? "촬영시각 없음" : "RAW 없음"}`);
     try {
+      if (localRawMatch) {
+        const copied = await copyLocalRawMatches({ rawDirectory, preflight, approvedMatches, shouldCancel: () => cancelRef.current, onProgress: setProgress });
+        setRawOutputPath(copied.outputPath);
+        setProgress({ cur: copied.processed, total: approvedMatches.length, msg: cancelRef.current ? "RAW 매칭 중단됨" : "RAW 매칭 완료" });
+        setResult({
+          ...EMPTY_RESULT,
+          localCopy: true,
+          logWritten: copied.logWritten,
+          matched: copied.copied + copied.alreadyCopied,
+          alreadyCopied: copied.alreadyCopied,
+          missing: missingNames.length,
+          selected: preflight.items.length,
+          failed: copied.failedNames.length,
+          missingNames,
+          failedNames: copied.failedNames,
+          cancelled: cancelRef.current,
+        });
+        setStep("done");
+        useBackgroundJobsStore.getState().finishJob(RAW_MATCH_JOB_ID, cancelRef.current ? "cancelled" : "done");
+        return;
+      }
+      const approvedRawPaths = approvedMatches.map(({ candidate }) => (
+        relativeToDirectoryRoot(candidate.entry.relativePath, rawDirectory.name)
+      ));
+      const destinationDirectories = resolveRawMatchDestinationDirectories(approvedRawPaths);
       const ancestry = rawMatchFolderCandidates.map((candidate) => candidate.handle);
       if (rootDir) ancestry.push(rootDir);
       const rawRootRelation = await resolveLocalRawMatchRootRelation(jpgRootDir, rawDirectory, ancestry);
@@ -233,11 +259,12 @@ export function useSelectMatchExecution({
       setStep("done");
       useBackgroundJobsStore.getState().finishJob(RAW_MATCH_JOB_ID, cancelRef.current ? "cancelled" : "done");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Mac Studio RAW 복사 작업에 실패했습니다.";
+      const message = error instanceof Error ? error.message : "RAW 복사 작업에 실패했습니다.";
       useBackgroundJobsStore.getState().finishJob(RAW_MATCH_JOB_ID, cancelRef.current ? "cancelled" : "error");
       if (cancelRef.current) {
         setResult((current) => ({
           ...current,
+          localCopy: localRawMatch,
           selected: preflight.items.length,
           missing: missingNames.length,
           cancelled: true,
@@ -251,9 +278,9 @@ export function useSelectMatchExecution({
     } finally {
       remoteRawMatchJobIdRef.current = "";
     }
-  }, [approvedMatches, deliveredFolderName, jpgRootDir, moveMatchedJpgs, preflight, projectKey, rawMatchFolderCandidates, rawMatchFolderPath, rawRootDir, rootDir, setProgress, setStep, workerOnline]);
+  }, [approvedMatches, deliveredFolderName, jpgRootDir, localRawMatch, moveMatchedJpgs, preflight, projectKey, rawMatchFolderCandidates, rawMatchFolderPath, rawRootDir, rootDir, setProgress, setStep, workerOnline]);
 
-  const cancelRemoteRawMatch = useCallback(() => {
+  const cancelRawMatch = useCallback(() => {
     cancelRef.current = true;
     const jobId = remoteRawMatchJobIdRef.current;
     if (!jobId) return;
@@ -266,8 +293,8 @@ export function useSelectMatchExecution({
       setRawOutputOpenError("Selected_RAW 폴더 위치를 확인할 수 없습니다.");
       return;
     }
-    setRawOutputOpenError(`Mac Studio 결과 폴더: ${rawOutputPath}`);
-  }, [rawOutputPath]);
+    setRawOutputOpenError(`${result.localCopy ? "이 Mac" : "Mac Studio"} 결과 폴더: ${rawOutputPath}`);
+  }, [rawOutputPath, result.localCopy]);
 
   const resetOutputStatus = useCallback(() => {
     setRawOutputPath("");
@@ -283,7 +310,7 @@ export function useSelectMatchExecution({
     result,
     remoteExecutionError,
     runMatch,
-    cancelRemoteRawMatch,
+    cancelRawMatch,
     openRawOutputFolder,
     resetOutputStatus,
   };

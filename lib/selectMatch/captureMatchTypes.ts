@@ -39,6 +39,12 @@ export type CaptureMatchPreflight = {
   rawMissing: number;
 };
 
+export type ApprovedCaptureMatch = {
+  item: CaptureMatchDecision;
+  candidate: RawMatchCandidate;
+  manual: boolean;
+};
+
 export type MatchLogResult = "확정" | "수동선택" | "건너뜀";
 
 export type MatchLogRow = {
