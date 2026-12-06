@@ -3,7 +3,7 @@ import { CheckSquare2, FileCheck2, FolderOpen, FolderTree, Images, Link2, Messag
 import { GuidePanel } from "@/components/workspace-shell/GuidePanel";
 import type { PhotoFileOpsMode, PhotoSelectMode, PhotoWorkspaceMode } from "./types";
 
-type GuideKey = "jpg_prep" | "select_ai" | "select_manual" | "select_client" | "select_tcut" | "raw_match" | "classification" | "retouch" | "resize" | "rename";
+type GuideKey = "jpg_prep" | "select_ai" | "select_manual" | "select_client" | "select_tcut" | "raw_match" | "local_file_match" | "classification" | "retouch" | "resize" | "rename";
 type GuideStep = { icon: LucideIcon; title: string; description: string };
 
 const GUIDES: Record<GuideKey, GuideStep[]> = {
@@ -36,6 +36,12 @@ const GUIDES: Record<GuideKey, GuideStep[]> = {
     { icon: FolderOpen, title: "RAW 원본 선택", description: "RAW 원본이 있는 폴더를 선택하세요." },
     { icon: Link2, title: "자동 매칭", description: "기존 파일명 matcher로 RAW를 연결합니다." },
     { icon: FileCheck2, title: "결과 확인", description: "매칭 성공과 누락 결과를 확인합니다." },
+  ],
+  local_file_match: [
+    { icon: Images, title: "셀렉 완료 폴더", description: "셀렉이 끝난 JPG 폴더를 놓거나 선택합니다." },
+    { icon: FolderOpen, title: "RAW 검색 폴더", description: "이 Mac에서 열 수 있는 RAW 폴더를 지정합니다. 하위 폴더도 검색합니다." },
+    { icon: ScanSearch, title: "검증 및 찾기", description: "파일명이 일치하는 RAW와 미발견·중복 항목을 확인합니다." },
+    { icon: FileCheck2, title: "결과 저장", description: "결과 폴더를 골라 충돌을 확인하고 복사 또는 이동합니다." },
   ],
   classification: [
     { icon: FolderOpen, title: "사진 폴더 선택", description: "분류할 JPG와 RAW 폴더를 선택합니다." },
@@ -73,6 +79,7 @@ function guideKey(mode: PhotoWorkspaceMode, selectMode: PhotoSelectMode, fileOps
   if (mode === "jpg-prep") return "jpg_prep";
   if (mode === "select") return `select_${selectMode}` as GuideKey;
   if (mode === "raw-match") return "raw_match";
+  if (mode === "local-file-match") return "local_file_match";
   if (mode === "retouch") return "retouch";
   if (mode === "file-ops") return fileOpsMode;
   return "classification";

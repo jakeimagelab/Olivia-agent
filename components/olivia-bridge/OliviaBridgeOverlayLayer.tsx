@@ -104,7 +104,7 @@ export function OliviaBridgeOverlayLayer({
       windowId={`tool-${toolWindow.tool.key}`}
       variant="tool"
       title={toolWindow.tool.label}
-      subtitle={`${toolWindow.activeFolderName} · 선택 JPG ${toolWindow.selectedCount}장`}
+      subtitle={toolWindow.tool.key === "local-file-match" ? "Local File Match" : `${toolWindow.activeFolderName} · 선택 JPG ${toolWindow.selectedCount}장`}
       ariaLabel={`${toolWindow.tool.label} 도구`}
       containerRef={containerRef}
       rect={toolWindow.rect}

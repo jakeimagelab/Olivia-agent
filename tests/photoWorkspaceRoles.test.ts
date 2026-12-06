@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { BRIDGE_TOOL_ITEMS } from "@/components/olivia-bridge/OliviaBridgeActionBar";
 import { PHOTO_WORKSPACE_TABS } from "@/components/photo-workspace/PhotoWorkspaceTabs";
 import { canonicalizePhotoWorkspaceParams, resolvePhotoWorkspaceToolState } from "@/components/photo-workspace/photoWorkspaceToolState";
 
@@ -8,15 +9,27 @@ function source(path: string): string {
 }
 
 describe("사진 작업실 역할 분리", () => {
-  it("keeps the six photo tools in their operational order after conti is detached", () => {
+  it("places local file matching next to RAW matching in the photo workspace", () => {
     expect(PHOTO_WORKSPACE_TABS.map((tab) => tab.title)).toEqual([
       "JPG정리",
       "사진 셀렉",
       "RAW 매칭",
+      "로컬 파일 매칭",
       "사진 분류",
       "파일 정리",
       "사진 보정",
     ]);
+  });
+
+  it("opens the same local file matching workspace next to the RAW tool in Bridge", () => {
+    const rawIndex = BRIDGE_TOOL_ITEMS.findIndex(({ key }) => key === "raw-match");
+    expect(rawIndex).toBeGreaterThanOrEqual(0);
+    expect(BRIDGE_TOOL_ITEMS[rawIndex + 1]).toMatchObject({
+      key: "local-file-match",
+      label: "로컬 파일 매칭",
+      mode: "local-file-match",
+    });
+    expect(source("components/photo-workspace/PhotoWorkspace.tsx")).toContain("<LocalFileMatchWorkspace embedded />");
   });
 
   it("does not map the standalone shooting conti into the photo workspace", () => {

@@ -31,6 +31,10 @@ const PhotoRawMatchWorkspace = dynamic(() => import("./PhotoRawMatchWorkspace"),
   ssr: false,
   loading: () => <div className={styles.workspaceLoading}>RAW 매칭 도구를 불러오는 중...</div>,
 });
+const LocalFileMatchWorkspace = dynamic(() => import("./LocalFileMatchWorkspace"), {
+  ssr: false,
+  loading: () => <div className={styles.workspaceLoading}>로컬 파일 매칭 도구를 불러오는 중...</div>,
+});
 const PhotoSortingWorkspace = dynamic(() => import("@/components/photo-classifier/PhotoSortingWorkspace"), {
   ssr: false,
   loading: () => <div className={styles.workspaceLoading}>사진 분류 도구를 불러오는 중...</div>,
@@ -48,7 +52,7 @@ const PhotoFileOpsWorkspace = dynamic(() => import("./PhotoFileOpsWorkspace"), {
   loading: () => <div className={styles.workspaceLoading}>파일 정리 도구를 불러오는 중...</div>,
 });
 
-const WORKSPACE_MODES = new Set<PhotoWorkspaceMode>(["jpg-prep", "select", "raw-match", "classification", "file-ops", "retouch"]);
+const WORKSPACE_MODES = new Set<PhotoWorkspaceMode>(["jpg-prep", "select", "raw-match", "local-file-match", "classification", "file-ops", "retouch"]);
 const SELECT_MODES = new Set<PhotoSelectMode>(["ai", "manual", "client", "tcut"]);
 const FILE_OPS_MODES = new Set<PhotoFileOpsMode>(["resize", "rename"]);
 
@@ -132,6 +136,7 @@ export function PhotoWorkspaceEmbeddedTool({
           />
         </div>
       ) : null}
+      {mode === "local-file-match" ? <LocalFileMatchWorkspace embedded /> : null}
       {mode === "classification" ? <PhotoSortingWorkspace mode="embedded" clientId={clientId} workflowRunId={workflowRunId} initialRemoteSelection={initialRemoteSelection} linkedNasSource={linkedNasSource} onOpenPhotoSelect={() => { setSelectMode("manual"); setMode("select"); }} /> : null}
       {mode === "retouch" ? <DesktopWindowProvider value={true}><PhotoRetouchingWorkspace /></DesktopWindowProvider> : null}
       {mode === "file-ops" ? <PhotoFileOpsWorkspace value={fileOpsMode} onChange={setFileOpsMode} /> : null}
@@ -177,7 +182,7 @@ function PhotoWorkspaceContent({
   const fileOpsMode = toolState?.fileOpsMode ?? legacyModeState?.fileOpsMode ?? (rawFileOpsMode && FILE_OPS_MODES.has(rawFileOpsMode) ? rawFileOpsMode : initialToolState?.fileOpsMode ?? initialFileOpsMode ?? "resize");
   const { executionMode, currentLocalFolder, selectedJpgNames } = usePhotoStudioExecution();
   const remote = executionMode === "REMOTE_WORKER";
-  const remoteUnavailable = remote && mode !== "jpg-prep" && mode !== "classification" && mode !== "select";
+  const remoteUnavailable = remote && mode !== "jpg-prep" && mode !== "classification" && mode !== "select" && mode !== "local-file-match";
 
   useEffect(() => {
     if (!legacyContiLink) return;
@@ -248,6 +253,7 @@ function PhotoWorkspaceContent({
                 <footer className={styles.workspaceToolActions}>JPG와 RAW 폴더를 선택하면 파일명·촬영시각을 확인해 매칭합니다.</footer>
               </div>
             ) : null}
+            {mode === "local-file-match" ? <LocalFileMatchWorkspace /> : null}
             {!remoteUnavailable && mode === "classification" ? <PhotoSortingWorkspace mode="embedded" clientId={clientId} workflowRunId={workflowRunId} onOpenPhotoSelect={() => updateQuery("select", "manual")} /> : null}
             {!remoteUnavailable && mode === "retouch" ? <DesktopWindowProvider value={true}><PhotoRetouchingWorkspace /></DesktopWindowProvider> : null}
             {!remoteUnavailable && mode === "file-ops" ? <PhotoFileOpsWorkspace value={fileOpsMode} onChange={(next) => updateQuery("file-ops", selectMode, next)} /> : null}

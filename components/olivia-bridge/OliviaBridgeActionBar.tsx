@@ -2,6 +2,7 @@
 
 import {
   Check,
+  FolderSearch,
   Images,
   Link2,
   PencilLine,
@@ -21,7 +22,7 @@ import type {
 } from "@/components/photo-workspace/types";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
-export type BridgeToolKey = "jpg-prep" | "select" | "raw-match" | "classification" | "tcut" | "resize" | "rename";
+export type BridgeToolKey = "jpg-prep" | "select" | "raw-match" | "local-file-match" | "classification" | "tcut" | "resize" | "rename";
 
 export type BridgeToolItem = {
   key: BridgeToolKey;
@@ -36,6 +37,7 @@ export const BRIDGE_TOOL_ITEMS: BridgeToolItem[] = [
   { key: "jpg-prep", label: "JPG 정리", icon: Images, mode: "jpg-prep" },
   { key: "select", label: "사진 셀렉", icon: Check, mode: "select", selectMode: "manual" },
   { key: "raw-match", label: "RAW 매칭", icon: Link2, mode: "raw-match" },
+  { key: "local-file-match", label: "로컬 파일 매칭", icon: FolderSearch, mode: "local-file-match" },
   { key: "tcut", label: "T컷 정리", icon: Scissors, mode: "select", selectMode: "tcut" },
   { key: "resize", label: "리사이즈", icon: Scaling, mode: "file-ops", fileOpsMode: "resize" },
   { key: "rename", label: "이름변경", icon: PencilLine, mode: "file-ops", fileOpsMode: "rename" },

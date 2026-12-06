@@ -23,7 +23,7 @@ export function PhotoWorkspaceWindowContent({ context }: { context?: WindowConte
   const initialTool = route?.searchParams.get("tool") ?? undefined;
   const modeParam = route?.searchParams.get("mode");
   const legacyMode = resolveLegacyPhotoWorkspaceMode(modeParam);
-  const validModes: readonly string[] = ["jpg-prep", "select", "raw-match", "classification", "file-ops", "retouch"];
+  const validModes: readonly string[] = ["jpg-prep", "select", "raw-match", "local-file-match", "classification", "file-ops", "retouch"];
   const selectModeParam = route?.searchParams.get("selectMode");
   const fileOpsModeParam = route?.searchParams.get("fileOpsMode");
   const initialMode = legacyMode?.mode

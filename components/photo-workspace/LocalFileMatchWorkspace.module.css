@@ -1,0 +1,120 @@
+.content {
+  container-type: inline-size;
+  display: grid;
+  gap: 18px;
+  padding: 20px clamp(14px, 3%, 24px) 24px;
+  font-size: 13px;
+}
+
+.content h3 { margin: 0; color: inherit; font-size: 14px; font-weight: 600; }
+.folders, .counts { display: grid; gap: 12px; }
+.folders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.folder, .output, .results {
+  min-width: 0;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 12px;
+  background: rgba(255,255,255,.04);
+  padding: 16px;
+}
+
+.folder {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 12px;
+  border-style: dashed;
+}
+
+.folder[data-dragging="true"] {
+  border-color: #4FD8B8;
+  background: rgba(79,216,184,.12);
+}
+
+.folder h3, .folderName, .actions, .outputTop, .createForm,
+.button, .pagination, .progressText, .actionBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(79,216,184,.12);
+  color: #4FD8B8;
+  font-size: 11px;
+}
+
+.folderName { max-width: 100%; margin: 0; color: rgba(255,255,255,.76); }
+.folderName svg, .button svg { flex: none; }
+.folderName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verify { display: grid; gap: 8px; }
+.verify .button { width: 100%; }
+.help, .unsupported { margin: 0; color: rgba(255,255,255,.65); font-size: 12px; line-height: 1.55; }
+.unsupported { padding: 20px 24px 26px; }
+
+.button {
+  justify-content: center;
+  flex: none;
+  min-height: 36px;
+  border: 1px solid rgba(255,255,255,.20);
+  border-radius: 8px;
+  padding: 6px 13px;
+  background: transparent;
+  color: rgba(255,255,255,.88);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) { border-color: #4FD8B8; }
+.button[data-primary="true"]:not(:disabled) { border-color: #37C39D; background: #37C39D; color: #103E36; }
+.button:disabled { cursor: default; border-color: rgba(255,255,255,.10); color: rgba(255,255,255,.40); }
+.button:focus-visible, .createForm input:focus-visible { outline: 2px solid #4FD8B8; outline-offset: 2px; }
+
+.results { display: grid; gap: 12px; }
+.counts { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); margin: 0; }
+.counts div { padding: 8px 0; }
+.counts dt { color: rgba(255,255,255,.68); font-size: 12px; }
+.counts dd { margin: 3px 0 0; font-size: 16px; font-weight: 600; }
+.tableScroll { overflow: auto; }
+.table { width: 100%; min-width: 300px; border-collapse: collapse; text-align: left; table-layout: fixed; }
+.table th, .table td { padding: 8px; border-top: 1px solid rgba(255,255,255,.10); vertical-align: top; overflow-wrap: anywhere; }
+.table th { color: rgba(255,255,255,.68); font-size: 12px; font-weight: 500; }
+.table th:last-child { width: 106px; }
+.table td small { display: block; color: rgba(255,255,255,.62); }
+.table td[data-status="matched"], .table td[data-status="existing"] { color: #4FD8B8; }
+.table td[data-status="conflict"], .table td[data-status="duplicate"], .error { color: var(--ui-orange-light, #FFB391); }
+.error { margin: 0; line-height: 1.55; }
+.pagination { justify-content: flex-end; }
+
+.outputTop, .progressText, .actionBar { justify-content: space-between; flex-wrap: wrap; }
+.outputTop p, .actionBar p + p { margin-top: 3px; }
+.actions, .createForm { flex-wrap: wrap; }
+.actionBar { border-top: 1px solid rgba(255,255,255,.10); padding-top: 16px; }
+.actionBar > div:first-child { flex: 1 1 250px; }
+.createForm { margin-top: 12px; }
+.createForm label { display: grid; gap: 5px; }
+.createForm input {
+  width: min(100%, 210px);
+  min-height: 36px;
+  border: 1px solid rgba(255,255,255,.20);
+  border-radius: 8px;
+  background: #2A2A2A;
+  color: inherit;
+  padding: 6px 10px;
+  font: inherit;
+}
+.createForm .button { align-self: end; }
+.progressText strong { font-weight: 500; overflow-wrap: anywhere; }
+.results progress { width: 100%; accent-color: #37C39D; }
+.failures { max-height: 160px; overflow: auto; margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+
+@container (max-width: 400px) {
+  .folders { grid-template-columns: minmax(0, 1fr); }
+  .table th:last-child { width: 83px; }
+}

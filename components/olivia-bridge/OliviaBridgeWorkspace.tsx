@@ -814,12 +814,12 @@ export default function OliviaBridgeWorkspace({
   }, [getFolderLoadGeneration, launchTool, toolDisabledReason]);
 
   const openTool = useCallback((key: ToolKey) => {
-    if (awaitingFolderScan) return;
+    if (awaitingFolderScan && key !== "local-file-match") return;
     nasToolRequestRef.current += 1;
     if (linkedTool && linkedTool.folderId !== localView?.id) setLinkedTool(null);
     setWaitingTool(null);
     setToolFailure(null);
-    if (!localView) {
+    if (!localView || key === "local-file-match") {
       void launchTool(key);
       return;
     }
