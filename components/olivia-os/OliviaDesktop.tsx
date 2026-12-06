@@ -7,7 +7,7 @@ import { HomeDashboardDataProvider } from "@/components/dashboard/HomeDashboardD
 import { clearOliviaRootLaunchParams, type OliviaRootLaunch } from "@/lib/olivia/navigation/clientRoute";
 import { requestOliviaDesktopExitConfirmation } from "@/lib/olivia/desktopExitGuard";
 import { useOliviaDesktopContextBridge } from "./useOliviaDesktopContextBridge";
-import { DesktopTopBar } from "./DesktopTopBar";
+import { DesktopHeaderSlots, DesktopTopBar, type BridgeHeaderLocation } from "./DesktopTopBar";
 import { DesktopSurface } from "./DesktopSurface";
 import { DesktopDock } from "./DesktopDock";
 import { DesktopGlobalSearch } from "./DesktopGlobalSearch";
@@ -15,12 +15,20 @@ import { DesktopUtilityToast } from "./DesktopUtilityToast";
 import { DesktopAppChatPanel } from "./DesktopAppChatPanel";
 import { oliviaAppRegistry } from "./registry/oliviaAppRegistry";
 import { DesktopShellErrorBoundary } from "./DesktopShellErrorBoundary";
-import { PhotoTaskStatusBar } from "./PhotoTaskStatusBar";
 import { OliviaRuntimeStatusProvider } from "./OliviaRuntimeStatusProvider";
 import styles from "./OliviaDesktop.module.css";
 
 function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLaunch | null }) {
   const [appChatMounted, setAppChatMounted] = useState(false);
+  const [headerPath, setHeaderPath] = useState<HTMLDivElement | null>(null);
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
+  const [bridgeLocation, setBridgeLocation] = useState<BridgeHeaderLocation | null>(null);
+
+  useEffect(() => {
+    const receive = (event: Event) => setBridgeLocation((event as CustomEvent<BridgeHeaderLocation | null>).detail);
+    window.addEventListener("olivia-bridge-header", receive);
+    return () => window.removeEventListener("olivia-bridge-header", receive);
+  }, []);
   const handledInitialLaunchRef = useRef<OliviaRootLaunch | null>(null);
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
   const activeWindow = useOliviaDesktopStore((state) => activeWindowId ? state.windows[activeWindowId] : undefined);
@@ -105,8 +113,10 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
         <HomeDashboardDataProvider>
           <div className={styles.desktopBody} data-chat-open={showAppChat} data-active-app={activeWindow?.appId ?? "home"}>
             <section className={styles.desktopStage}>
-              <DesktopTopBar />
-              <DesktopSurface />
+              <DesktopTopBar pathRef={setHeaderPath} actionsRef={setHeaderActions} bridge={bridgeLocation} />
+              <DesktopHeaderSlots.Provider value={{ path: headerPath, actions: headerActions, bridge: bridgeLocation }}>
+                <DesktopSurface />
+              </DesktopHeaderSlots.Provider>
             </section>
             {appChatMounted ? <DesktopAppChatPanel open={showAppChat} screenTitle={chatScreenTitle} onClose={() => setAppChatOpen(false)} /> : null}
           </div>
@@ -114,7 +124,6 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
         <div className={styles.dockArea}><DesktopDock /></div>
         <DesktopGlobalSearch />
         <DesktopUtilityToast />
-        <PhotoTaskStatusBar />
       </OliviaRuntimeStatusProvider>
     </div>
   );

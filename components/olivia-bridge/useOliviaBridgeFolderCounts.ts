@@ -7,7 +7,7 @@ import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 
 const FOLDER_COUNT_CONCURRENCY = 3;
 
-export async function countOliviaBridgeFolderImages(
+export async function countOliviaBridgeFolderJpgs(
   directory: FileSystemDirectoryHandle,
   depth = 0,
   signal?: AbortSignal,
@@ -23,11 +23,11 @@ export async function countOliviaBridgeFolderImages(
       if (name.startsWith(".")) continue;
       if (handle.kind === "directory") {
         if (isDeliveredRoundFolder(name)) continue;
-        count += await countOliviaBridgeFolderImages(handle as FileSystemDirectoryHandle, depth + 1, signal);
+        count += await countOliviaBridgeFolderJpgs(handle as FileSystemDirectoryHandle, depth + 1, signal);
         continue;
       }
       const kind = bridgeFileKind(name);
-      if (kind === "jpg" || kind === "raw") count += 1;
+      if (kind === "jpg") count += 1;
     }
   } catch {
     return count;
@@ -69,7 +69,7 @@ export function useOliviaBridgeFolderCounts(
         cursor += 1;
         const folder = folders[index];
         if (!folder) return;
-        const count = await countOliviaBridgeFolderImages(folder, 0, signal);
+        const count = await countOliviaBridgeFolderJpgs(folder, 0, signal);
         if (signal.aborted) return;
         setCounts((current) => ({
           ...current,

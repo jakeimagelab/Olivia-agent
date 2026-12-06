@@ -12,7 +12,7 @@ function relativeLastSeen(value: string | null): string {
   return `${Math.floor(seconds / 60)}분 전`;
 }
 
-export default function PhotoStudioExecutionBar() {
+export default function PhotoStudioExecutionBar({ showConnectionStatus = true }: { showConnectionStatus?: boolean }) {
   const {
     executionMode,
     availableModes,
@@ -45,7 +45,7 @@ export default function PhotoStudioExecutionBar() {
           </div>
         </div>
 
-        {remote ? (
+        {remote && showConnectionStatus ? (
           <div className={styles.remoteState}>
             <span data-state={workerPresence.online === true ? "online" : workerPresence.online === false ? "offline" : "unknown"}>
               <i /> Mac Studio {workerPresence.online === true ? "Online" : workerPresence.online === false ? "Offline" : "확인 중"}

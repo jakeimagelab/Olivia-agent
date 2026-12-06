@@ -22,10 +22,13 @@ describe("remote job request validation", () => {
     expect(normalizeRemoteJobAction(null)).toBeNull();
   });
 
-  it("limits secondary workers to read-only and video actions", () => {
+  it("allows local RAW copy on secondary workers while keeping legacy photo jobs on the primary worker", () => {
     expect(canRunOnNonPrimaryWorker("LIST_FOLDER")).toBe(true);
     expect(canRunOnNonPrimaryWorker("VIDEO_AUDIO_EXTRACT")).toBe(true);
     expect(canRunOnNonPrimaryWorker("PERSON_SELECT_RAW_MATCH")).toBe(false);
+    expect(canRunOnNonPrimaryWorker("PHOTO_BRIDGE_RAW_MATCH")).toBe(false);
+    expect(canRunOnNonPrimaryWorker("PHOTO_BRIDGE_RAW_COPY", { sourceKind: "local" })).toBe(true);
+    expect(canRunOnNonPrimaryWorker("PHOTO_BRIDGE_RAW_COPY", { sourceKind: "nas" })).toBe(false);
   });
 
   it("accepts only versioned UUIDs used by remote jobs", () => {

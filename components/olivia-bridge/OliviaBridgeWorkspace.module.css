@@ -940,48 +940,50 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .compactInspectorEntry { display: none; }
 .compactFilterClose,
 .compactFilterBackdrop { display: none; }
-.actionBar { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 18px; border-top: 1px solid var(--bridge-line); background: var(--ui2-card); }
-.actionSummary { display: flex; align-items: center; gap: 12px; color: var(--ui2-dim); font-size: var(--ui2-f1); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.actionSummary b { color: var(--ui2-text); }
-.actionTools {
-  min-width: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(118px, 1fr);
-  gap: 4px;
-  overflow-x: auto;
-}
-.actionTools button {
-  min-width: 0;
-  height: 28px;
+.actionBar { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 18px; border-top: 1px solid var(--bridge-line); background: var(--ui2-card); }
+.actionTools { min-width: 0; flex: 1; display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 2px; }
+.workflowStep { min-width: max-content; display: flex; align-items: center; gap: 4px; }
+.workflowSeparator { color: var(--ui2-faint); flex: none; }
+.actionTools button, .workflowExtra summary {
+  min-height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border: 1px solid color-mix(in srgb, var(--ui2-run) 28%, var(--ui2-run-soft));
+  gap: 5px;
+  border: 1px solid var(--ui2-line);
   border-radius: 7px;
-  padding: 0 6px;
-  color: color-mix(in srgb, var(--ui2-run) 52%, var(--ui2-text));
-  background: var(--ui2-run-soft);
-  font-family: inherit;
+  padding: 4px 9px;
+  color: var(--ui2-text);
+  background: var(--ui2-card);
+  font: inherit;
   font-size: var(--ui2-f2);
-  font-weight: 500;
-  line-height: 1;
   white-space: nowrap;
 }
-.actionTools button svg { flex: none; }
-.actionTools button[data-primary="true"] {
-  border-color: color-mix(in srgb, var(--ui2-run) 50%, var(--ui2-run-soft));
-  font-weight: 600;
+.actionTools button[data-complete="true"] { color: var(--ui2-dim); background: var(--ui2-sunk); }
+.actionTools button[data-current="true"]:not(:disabled) {
+  min-width: 128px;
+  min-height: 39px;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 5px;
+  row-gap: 2px;
+  border-color: #d25a33;
+  background: #d25a33;
+  color: #211714;
+  font-weight: 700;
 }
-.actionTools button:hover:not(:disabled),
-.actionTools button[data-active="true"] {
-  border-color: var(--ui2-run);
-  background: color-mix(in srgb, var(--ui2-run) 12%, var(--ui2-run-soft));
-}
-.actionTools button:focus-visible { outline: 2px solid var(--ui2-run); outline-offset: -2px; }
-.actionTools button:disabled { border-color: var(--ui2-line); color: var(--ui2-faint); background: transparent; cursor: not-allowed; opacity: 1; }
-.actionTools button small { display: none; }
+.actionTools button small { grid-column: 1 / -1; font-size: 10px; font-weight: 500; line-height: 1.1; }
+.actionTools button:hover:not(:disabled), .workflowExtra summary:hover { border-color: #1f4e46; }
+.actionTools button:focus-visible, .workflowExtra summary:focus-visible { outline: 2px solid var(--ui2-run); outline-offset: -2px; }
+.actionTools button:disabled { color: var(--ui2-faint); background: transparent; cursor: not-allowed; }
+.actionTools button:disabled small { display: none; }
+.workflowExtra { position: relative; flex: none; }
+.workflowExtra summary { cursor: pointer; list-style: none; }
+.workflowExtra summary::-webkit-details-marker { display: none; }
+.workflowExtraMenu { position: absolute; z-index: 12; right: 0; bottom: calc(100% + 6px); min-width: 155px; display: grid; gap: 2px; padding: 5px; border: 1px solid var(--ui2-line); border-radius: 8px; color: var(--ui2-text); background: var(--ui2-card); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
+.workflowExtraMenu button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: var(--ui2-f2); text-align: left; }
+.workflowExtraMenu button:hover:not(:disabled) { background: var(--ui2-sunk); }
+.workflowExtraMenu button:disabled { color: var(--ui2-faint); }
 .folderThumbnailGauge { display: grid; gap: 4px; padding: 7px 14px 8px; border-top: 1px solid var(--bridge-line); color: var(--ui2-dim); font-size: var(--ui2-f1); }
 .folderThumbnailGauge input { width: 100%; accent-color: var(--ui2-green); }
 .folderThumbnailGauge small { color: var(--ui2-faint); font-size: var(--ui2-f1); }
@@ -1235,7 +1237,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
   .bridge[data-desktop-ui="true"] .fileCountSummary:not(.localFileCount) { display: none; }
   .bridge[data-desktop-ui="true"] .compactFilterEntry,
   .bridge[data-desktop-ui="true"] .compactInspectorEntry { min-height: 30px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid rgba(255,255,255,.2); border-radius: 7px; padding: 0 8px; color: rgba(255,255,255,.72); background: rgba(255,255,255,.06); font: 500 var(--ui2-f1)/1 inherit; }
-  .bridge[data-desktop-ui="true"] .actionBar { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .bridge[data-desktop-ui="true"] .actionBar { gap: 5px; padding-inline: 8px; }
   .bridge[data-desktop-ui="true"] .actionSummary { display: none; }
 }
 
@@ -1246,3 +1248,62 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 @container olivia-bridge (min-width: 901px) and (max-width: 1180px) {
   .bridge[data-desktop-ui="true"] .workspace { --bridge-folder-width: 190px; --bridge-preview-width: 280px; }
 }
+
+.bridge, .bridge[data-desktop-ui="true"] { grid-template-rows: 43px minmax(0, 1fr) auto 25px; }
+.bridge .pathBar { gap: 6px; padding-inline: 10px; }
+.bridge .browserPanel, .bridge[data-desktop-ui="true"] .browserPanel { grid-template-rows: 32px minmax(0, 1fr); }
+.bridge .browserHeader { min-height: 32px; padding-block: 0; }
+.bridgeToolbarRight { display: flex; min-width: 0; align-items: center; gap: 5px; margin-inline-start: auto; }
+.bridge .bridgeToolbarRight .filenameSearch {
+  min-width: 86px;
+  width: clamp(86px, 13vw, 206px);
+  height: 30px;
+  min-height: 0;
+  border-color: var(--ui2-line);
+  color: #1f4e46;
+  background: var(--ui2-card);
+}
+.bridge .bridgeToolbarRight .filenameSearch input[type="search"] {
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  color: var(--ui2-text);
+}
+.bridgeToolbarRight .filenameSearch input::placeholder,
+.bridgeToolbarRight .filenameSearch button,
+.bridgeToolbarRight .filenameSearch kbd { color: var(--ui2-dim); }
+.bridgeToolbarRight .photoSortControl { border-color: var(--ui2-line); background: var(--ui2-card); }
+.bridgeToolbarRight .photoSortControl button { border-color: var(--ui2-line); color: var(--ui2-dim); }
+.bridgeToolbarRight .photoSortControl button[data-active="true"] { color: #1f4e46; background: var(--ui2-green-soft); }
+.bridgeGridControl { position: relative; }
+.bridgeGridControl summary {
+  display: grid; width: 30px; height: 30px; place-items: center; list-style: none;
+  border: 1px solid var(--ui2-line); border-radius: 6px; color: #1f4e46; background: var(--ui2-card); cursor: pointer;
+}
+.bridgeGridPopover {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 35; display: grid;
+  width: 192px; gap: 8px; padding: 11px; border: 1px solid var(--ui2-line);
+  border-radius: 9px; background: var(--ui2-card); color: var(--ui2-text);
+}
+.bridgeGridPopover label { display: grid; gap: 7px; }
+.bridge .folderNavigator, .bridge[data-desktop-ui="true"] .folderPanel.folderNavigator { grid-template-rows: auto minmax(0, 1fr); }
+.folderNavigator .folderTreeRow { grid-template-columns: 24px minmax(0, 1fr) 24px; }
+.folderNavigator .filterList > button > span { display: flex; align-items: center; min-width: 0; gap: 5px; }
+.bridge .folderNavigator .filterList button b { color: var(--ui2-dim); }
+.navigatorFavorite { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.navigatorFavorite > button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navigatorStar, .navigatorFavorite > .navigatorStar { display: grid; flex: 0 0 24px; width: 24px; place-items: center; border: 0; background: none; cursor: pointer; color: #1f4e46; }
+.navigatorStar[aria-pressed="true"] svg { fill: #d25a33; color: #d25a33; }
+.navigatorOptions { padding: 6px 3px; }
+.navigatorOptions[open] { display: grid; gap: 3px; }
+.navigatorOptions > summary { cursor: pointer; }
+.bridge .shortcutBar { min-height: 25px; font-size: 9px; }
+
+.rawCopyPanel { display: grid; gap: 10px; max-width: 720px; padding: 18px; margin: 0 auto; color: var(--ui2-text); }
+.rawCopyCard { display: grid; justify-items: start; gap: 8px; padding: 14px; border: 1px solid var(--ui2-line); border-radius: 9px; background: var(--ui2-card); }
+.rawCopyCard h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--ui2-f4); }
+.rawCopyCard p { margin: 0; color: var(--ui2-dim); font-size: var(--ui2-f2); }
+.rawCopyCard progress { width: 100%; accent-color: var(--ui2-run); }
+.rawCopyCard details { width: 100%; font-size: var(--ui2-f2); }
+.rawCopyCard summary { cursor: pointer; }
+.rawCopyLocation { overflow-wrap: anywhere; }

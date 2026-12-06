@@ -3,26 +3,14 @@
 import {
   Check,
   ChevronDown,
-  ChevronRight,
-  CircleAlert,
   FolderOpen,
-  LoaderCircle,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 
 import type { BridgeRecentFoldersControl } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
-import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
 import type { BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
 import styles from "./OliviaBridgeWorkspace.module.css";
-
-type SceneStatus = {
-  status: string;
-  stage: string;
-  completed: number;
-  total: number;
-};
 
 type AdobeMarkStatus = {
   total: number;
@@ -65,11 +53,10 @@ function BridgeRecentFolders({ folders }: { folders: BridgeRecentFoldersControl 
 }
 
 export function OliviaBridgeTopBars({
+  rightTools,
+  ratingCount,
+  colorCount,
   hasActiveFolder,
-  sceneStatus,
-  connectionLabel,
-  onOpenSceneReview,
-  onOpenOlivia,
   folderSourceOpen,
   onOpenFolderSource,
   recentFolders,
@@ -82,26 +69,19 @@ export function OliviaBridgeTopBars({
   adobeSelectionLoading,
   adobeMarkStatus,
   onRefreshAdobeMarks,
-  remoteFolderPath,
-  breadcrumbs,
-  onOpenBreadcrumb,
   includeNestedJpgs,
   canToggleNestedJpgs,
   onNestedJpgsChange,
-  visibleCount,
-  totalCount,
   compactFilterButtonRef,
   compactFiltersOpen,
   onOpenCompactFilters,
   onOpenSelection,
   topNotice,
-  nasLinkStatus,
 }: {
+  rightTools: ReactNode;
+  ratingCount: number;
+  colorCount: number;
   hasActiveFolder: boolean;
-  sceneStatus: SceneStatus;
-  connectionLabel: "NAS 연결" | "Mac 연결" | "폴더 미연결";
-  onOpenSceneReview: () => void;
-  onOpenOlivia: () => void;
   folderSourceOpen: boolean;
   onOpenFolderSource: () => void;
   recentFolders: BridgeRecentFoldersControl;
@@ -123,43 +103,17 @@ export function OliviaBridgeTopBars({
   adobeSelectionLoading: boolean;
   adobeMarkStatus: AdobeMarkStatus;
   onRefreshAdobeMarks: () => void;
-  remoteFolderPath?: string;
-  breadcrumbs: BridgeFolderTrailItem[];
-  onOpenBreadcrumb: (index: number) => void;
   includeNestedJpgs: boolean;
   canToggleNestedJpgs: boolean;
   onNestedJpgsChange: (checked: boolean) => void;
-  visibleCount: number;
-  totalCount: number;
   compactFilterButtonRef: RefObject<HTMLButtonElement | null>;
   compactFiltersOpen: boolean;
   onOpenCompactFilters: () => void;
   onOpenSelection: () => void;
   topNotice: string;
-  nasLinkStatus?: ReactNode;
 }) {
   return (
     <>
-      <header className={styles.bridgeBar}>
-        <strong>Bridge</strong>
-        <div className={styles.bridgeHeaderStatus}>
-          {hasActiveFolder ? (
-            <button
-              type="button"
-              className={`${styles.sceneStatusButton} ${sceneStatus.status === "complete" ? styles.sceneReady : sceneStatus.status === "error" ? styles.sceneFailed : ""}`}
-              onClick={onOpenSceneReview}
-              aria-label={sceneStatus.stage}
-              title={sceneStatus.stage}
-            >
-              {sceneStatus.status === "running" ? <LoaderCircle className={styles.spin} size={15} /> : sceneStatus.status === "error" ? <CircleAlert size={15} /> : <Sparkles size={15} />}
-              <span>{sceneStatus.status === "running" ? `${sceneStatus.completed}/${sceneStatus.total}` : sceneStatus.stage}</span>
-            </button>
-          ) : null}
-          <span className={styles.connectionState}><i />{connectionLabel}</span>
-          <button type="button" className={styles.oliviaEntry} onClick={onOpenOlivia}>Olivia</button>
-        </div>
-      </header>
-
       <div className={styles.pathBar}>
         <button
           type="button"
@@ -171,7 +125,7 @@ export function OliviaBridgeTopBars({
           aria-haspopup="dialog"
           aria-expanded={folderSourceOpen}
         >
-          <FolderOpen size={17} /> {hasActiveFolder ? "폴더 바꾸기" : "폴더 선택"}
+          <FolderOpen size={17} /> {hasActiveFolder ? "폴더 바꾸기" : "폴더 열기"}
         </button>
         <BridgeRecentFolders folders={recentFolders} />
         <div className={styles.selectionSourceControl} role="group" aria-label="셀렉 기준">
@@ -188,25 +142,9 @@ export function OliviaBridgeTopBars({
             </button>
           ))}
         </div>
-        {selectionSource !== "olivia" || (localStatus && adobeMarkStatus.failed) ? (
-          <div
-            className={styles.adobeMarkStatus}
-            title={adobeMarkStatus.failedFileNames.length ? `실패: ${adobeMarkStatus.failedFileNames.join(", ")}${adobeMarkStatus.firstError ? ` · ${adobeMarkStatus.firstError}` : ""}` : undefined}
-          >
-            <span>{adobeSelectionLoading || (localStatus?.reading && !localStatus.verifying)
-              ? `${localStatus ? "별점 확인" : "어도비 별점 읽는 중…"} ${(adobeMarkStatus.read + adobeMarkStatus.failed).toLocaleString("ko-KR")}/${(adobeMarkStatus.total || localStatus?.total || 0).toLocaleString("ko-KR")}`
-              : `어도비 별점 ${adobeMarkStatus.rated.toLocaleString("ko-KR")}장 · 컬러 ${adobeMarkStatus.colored.toLocaleString("ko-KR")}장`}</span>
-            {adobeMarkStatus.failed ? <b>실패 {adobeMarkStatus.failed.toLocaleString("ko-KR")}장</b> : null}
-            <button type="button" disabled={adobeSelectionLoading || localStatus?.reading} onClick={onRefreshAdobeMarks}>{localStatus && adobeMarkStatus.failed ? "다시 시도" : "다시 읽기"}</button>
-          </div>
-        ) : null}
-        <div className={styles.breadcrumbs} aria-label="현재 폴더 경로">
-          {remoteFolderPath ? <span>NAS · {remoteFolderPath}</span> : breadcrumbs.length ? breadcrumbs.map((item, index) => (
-            <span key={`${item.name}-${index}`}>
-              {index ? <ChevronRight size={12} /> : null}
-              <button type="button" onClick={() => onOpenBreadcrumb(index)}>{item.name}</button>
-            </span>
-          )) : <span>{localStatus?.droppedLabel ?? "작업할 촬영 폴더를 선택해 주세요."}</span>}
+        <div className={styles.adobeMarkStatus} title={adobeMarkStatus.firstError ?? undefined}>
+          <span>★{ratingCount.toLocaleString("ko-KR")} · 컬러 {colorCount.toLocaleString("ko-KR")}</span>
+          <button type="button" disabled={!hasActiveFolder || adobeSelectionLoading || localStatus?.reading} onClick={onRefreshAdobeMarks}>다시 읽기</button>
         </div>
         <label className={styles.nestedJpgPathToggle}>
           <input
@@ -215,14 +153,8 @@ export function OliviaBridgeTopBars({
             disabled={!canToggleNestedJpgs}
             onChange={(event) => onNestedJpgsChange(event.currentTarget.checked)}
           />
-          <span>하위 폴더 JPG 포함</span>
+          <span>하위 폴더 포함</span>
         </label>
-        {localStatus ? <span className={`${styles.fileCountSummary} ${styles.localFileCount}`} role="status">
-          {localStatus.failed ? "읽기 실패" : localStatus.verifying
-            ? `확인 중 · 전체 ${localStatus.total.toLocaleString("ko-KR")}장`
-            : localStatus.reading ? `읽는 중 ${localStatus.total.toLocaleString("ko-KR")}장…`
-              : `전체 ${localStatus.total.toLocaleString("ko-KR")}장`}
-        </span> : <span className={styles.fileCountSummary}>보이는 중 {visibleCount.toLocaleString("ko-KR")} · 전체 {totalCount.toLocaleString("ko-KR")}장</span>}
         {localStatus && (localStatus.unreadableFolders.length > 0 || localStatus.unreadableFiles.length > 0) ? (
           <details key={localStatus.id} className={styles.pathIssues}>
             <summary>{[
@@ -243,11 +175,11 @@ export function OliviaBridgeTopBars({
           aria-controls="olivia-bridge-folder-panel"
           onClick={onOpenCompactFilters}
         >
-          <SlidersHorizontal size={14} /> 필터
+          <SlidersHorizontal size={14} /> 네비게이터
         </button>
         <button type="button" className={styles.compactInspectorEntry} onClick={onOpenSelection}><Check size={14} /> 선택한 파일</button>
         {topNotice ? <span className={styles.topNotice} role="status">{topNotice}</span> : null}
-        {nasLinkStatus ? <div className={styles.nasLinkStatus} role="status">{nasLinkStatus}</div> : null}
+        {rightTools}
         {dropMessage ? <div className={styles.dropNotice} role="status"><span>{dropMessage}</span><button type="button" onClick={() => recentFolders.refind()}>폴더 열기</button></div> : null}
         {!dropMessage && toolFailure ? <div className={styles.dropNotice} role="status"><span>{toolFailure.reason}</span><button type="button" onClick={toolFailure.retry}>다시 시도</button></div> : null}
       </div>

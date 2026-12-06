@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
   if (!isKnownWorkerId(targetWorker)) {
     return Response.json({ ok: false, error: "등록되지 않은 Worker입니다." }, { status: 400 });
   }
-  if (targetWorker !== getConfiguredWorkerId() && !canRunOnNonPrimaryWorker(action)) {
+  if (targetWorker !== getConfiguredWorkerId() && !canRunOnNonPrimaryWorker(action, payload)) {
     return Response.json({ ok: false, error: "선택한 Worker에서는 이 작업을 실행할 수 없습니다." }, { status: 400 });
   }
 

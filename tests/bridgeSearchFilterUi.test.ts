@@ -49,11 +49,12 @@ describe("Bridge filename search and shared label shortcuts", () => {
     expect(customerKeyboard.indexOf("handleSearchFilterShortcut(event)")).toBeLessThan(customerKeyboard.indexOf("event.isComposing || isTypingTarget(event.target)"));
   });
 
-  it("keeps folder statistics outside the independently scrolling list", () => {
-    for (const source of [adminFolderPanel, customerFolderPanel]) {
-      expect(source.indexOf("styles.folderPanelScroll")).toBeGreaterThan(0);
-      expect(source.indexOf("styles.folderSummary")).toBeGreaterThan(source.indexOf("styles.folderPanelScroll"));
-    }
+  it("keeps the navigator scrollable and retains the customer folder statistics", () => {
+    expect(adminFolderPanel).toContain("styles.folderPanelScroll");
+    expect(adminFolderPanel).toContain("styles.folderNavigator");
+    expect(adminFolderPanel).not.toContain("styles.folderSummary");
+    expect(customerFolderPanel.indexOf("styles.folderPanelScroll")).toBeGreaterThan(0);
+    expect(customerFolderPanel.indexOf("styles.folderSummary")).toBeGreaterThan(customerFolderPanel.indexOf("styles.folderPanelScroll"));
     expect(adminCss).toMatch(/\.folderPanel\s*\{[\s\S]*grid-template-rows:[^;]*minmax\(0,\s*1fr\)[^;]*auto/);
     expect(customerCss).toMatch(/\.folderPanel\s*\{[\s\S]*grid-template-rows:[^;]*minmax\(0,\s*1fr\)[^;]*auto/);
     expect(adminCss).toMatch(/\.folderPanelScroll\s*\{[^}]*overflow-y:\s*auto/);

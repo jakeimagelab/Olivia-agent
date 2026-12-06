@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
+import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import {
   createRunnerInvocation,
   type RunnerInvocation,
@@ -106,7 +107,7 @@ async function isCancellationRequested(jobId: string): Promise<boolean> {
 export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Promise<boolean> {
   // 파일 단위 경계에서 멈출 수 있는 작업만 취소 요청을 확인한다.
   // 기존 Worker action의 HTTP 계약에는 추가 요청을 끼워 넣지 않아 회귀를 막는다.
-  const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY";
+  const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY" || job.action === BRIDGE_RAW_COPY_ACTION;
   if (supportsSafeCancellation && await isCancellationRequested(job.job_id)) {
     await reportJob(job.job_id, { status: "CANCELED", message: "사용자 취소 요청으로 작업을 시작하지 않았습니다." });
     return true;
@@ -115,12 +116,34 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
   try {
     const invocation = createRunnerInvocation(job, repoRoot);
     if (!invocation) {
-      const result = await executeWorkerBuiltIn(job, {
-        workerId: configuredWorkerId(),
-        onProgress: (progress) => reportJob(job.job_id, { status: "RUNNING", progress }),
-        ...(supportsSafeCancellation ? { shouldCancel: () => isCancellationRequested(job.job_id) } : {}),
-      });
-      await reportJob(job.job_id, { status: "COMPLETED", result, message: `${job.action} 완료` });
+      const isBridgeRawCopy = job.action === BRIDGE_RAW_COPY_ACTION;
+      const sendProgress = (progress: JsonRecord) => reportJob(job.job_id, { status: "RUNNING", progress });
+      const coalescedProgress = isBridgeRawCopy ? createCoalescedProgressReporter(sendProgress, {
+        onError: (error) => console.warn("[remote-bridge] RAW 복사 진행 상태 보고 실패", error),
+      }) : undefined;
+      let canceled = false;
+      let nextCancelCheck = 0;
+      const checkCancellation = async () => {
+        if (!isBridgeRawCopy) return isCancellationRequested(job.job_id);
+        if (!canceled && Date.now() >= nextCancelCheck) {
+          nextCancelCheck = Date.now() + 1_000;
+          canceled = await isCancellationRequested(job.job_id);
+        }
+        return canceled;
+      };
+      let result: JsonRecord;
+      try {
+        result = await executeWorkerBuiltIn(job, {
+          workerId: configuredWorkerId(),
+          onProgress: coalescedProgress ? async (progress) => coalescedProgress.push(progress) : sendProgress,
+          ...(supportsSafeCancellation ? { shouldCancel: checkCancellation } : {}),
+        });
+      } finally {
+        await coalescedProgress?.flush();
+      }
+      await reportJob(job.job_id, canceled
+        ? { status: "CANCELED", result, message: "남은 RAW 복사를 취소했습니다." }
+        : { status: "COMPLETED", result, message: `${job.action} 완료` });
       return true;
     }
 

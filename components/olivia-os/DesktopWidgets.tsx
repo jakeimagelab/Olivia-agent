@@ -11,7 +11,7 @@ import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { DailyWorkMemoCard } from "./DailyWorkMemoCard";
 import styles from "./OliviaDesktop.module.css";
 
-type HomeFilter = "all" | "document" | "media";
+export type HomeFilter = "all" | "document" | "media";
 
 function dateHeading() {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
@@ -36,11 +36,10 @@ function EntryIcon({ entry }: { entry: StatusPanelEntry }) {
   return <FileText size={17} />;
 }
 
-export function DesktopWidgets({ windowMode = false }: { windowMode?: boolean }) {
+export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowMode?: boolean; filter?: HomeFilter }) {
   const { data, state } = useHomeDashboardData();
   const launchHref = useDesktopAppLauncher();
   const { data: panel, initialized: panelLoaded } = useOliviaRuntimeStatus();
-  const [filter, setFilter] = useState<HomeFilter>("all");
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
 
   const continueEntries = useMemo(() => {
@@ -82,31 +81,15 @@ export function DesktopWidgets({ windowMode = false }: { windowMode?: boolean })
     });
   }, [selectedEntry]);
 
-  const openSelected = () => {
-    if (!selectedEntry?.href) return;
-    launchHref(selectedEntry.href, selectedEntry.title, {
-      clientId: selectedEntry.clientId ?? undefined,
-      workflowRunId: selectedEntry.workflowRunId ?? undefined,
-    });
-  };
-
   return (
     <main className={`${styles.homeWorkspace} ${windowMode ? styles.homeWorkspaceWindow : ""}`}>
       <header className={styles.homeHeading}>
         <div><h1>오늘의 작업</h1><span>{dateHeading()} · 하던 작업을 이어갑니다.</span></div>
-        <button type="button" className={styles.homePrimaryAction} disabled={!selectedEntry?.href} onClick={openSelected}>
-          <ArrowUpRight size={14} /> 이어 열기
-        </button>
       </header>
 
       <section className={styles.homeContinue} aria-labelledby="home-continue-title">
         <div className={styles.homeSectionHead}>
           <h2 id="home-continue-title">이어할 작업</h2>
-          <div className={styles.homeFilters} role="group" aria-label="작업 종류">
-            {([['all', '전체'], ['document', '문서'], ['media', '사진·영상']] as const).map(([key, label]) => (
-              <button key={key} type="button" data-active={filter === key} onClick={() => setFilter(key)}>{label}</button>
-            ))}
-          </div>
         </div>
         <div className={styles.homeWorkList}>
           {loading ? <p className={styles.homeEmpty}><LoaderCircle size={16} /> 작업을 불러오는 중이에요</p> : null}

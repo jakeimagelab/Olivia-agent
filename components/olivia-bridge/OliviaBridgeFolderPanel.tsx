@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderOpen, Sparkles, X } from "lucide-react";
+import { FolderOpen, HardDrive, Star, Sparkles, X } from "lucide-react";
 import { memo } from "react";
 import type { RefObject } from "react";
 
@@ -10,6 +10,7 @@ import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } 
 import type { BridgeSelectionView } from "@/lib/photo-bridge/labels";
 import type { PhotoQualityFlag } from "@/lib/photo-quality/types";
 import type { CustomerSelectionComparisonFilter } from "@/lib/select-gallery/customerBridge";
+import { useOliviaBridgeNavigator } from "./useOliviaBridgeNavigator";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
 export type BridgeWorkspaceFileFilter = "all" | "jpg" | "raw" | "sidecar" | BridgeSelectionView | "excluded";
@@ -23,10 +24,9 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   onCloseCompact,
   root,
   tree,
-  includeNestedJpgs,
-  canToggleNestedJpgs,
-  nestedJpgCount,
-  onNestedJpgsChange,
+  onPickLocal,
+  onPickNas,
+  nasOnline,
   fileFilters,
   selectionFilters,
   fileFilter,
@@ -46,24 +46,15 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   qualityMessage,
   onStartQuality,
   onControlQuality,
-  selectedCount,
-  labeledCount,
-  excludedCount,
-  thumbnailSize,
-  thumbnailMin,
-  thumbnailMax,
-  thumbnailStep,
-  onThumbnailSizeChange,
 }: {
   panelRef: RefObject<HTMLElement | null>;
   compactOpen: boolean;
   onCloseCompact: () => void;
   root: BridgeFolderTreeEntry | null;
-  tree: FolderTreeProps;
-  includeNestedJpgs: boolean;
-  canToggleNestedJpgs: boolean;
-  nestedJpgCount: number;
-  onNestedJpgsChange: (checked: boolean) => void;
+  tree: Omit<FolderTreeProps, "isFavorite" | "onToggleFavorite">;
+  onPickLocal: () => void;
+  onPickNas: () => void;
+  nasOnline: boolean;
   fileFilters: FilterItem[];
   selectionFilters: FilterItem[];
   fileFilter: BridgeWorkspaceFileFilter;
@@ -83,14 +74,6 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   qualityMessage: string;
   onStartQuality: () => void;
   onControlQuality: (action: "pause" | "resume" | "retry") => void;
-  selectedCount: number;
-  labeledCount: number;
-  excludedCount: number;
-  thumbnailSize: number;
-  thumbnailMin: number;
-  thumbnailMax: number;
-  thumbnailStep: number;
-  onThumbnailSizeChange: (size: number) => void;
 }) {
   const qualityFilters: Array<[BridgeWorkspaceQualityFilter, string]> = [
     ["all", "전체 사진"],
@@ -112,31 +95,51 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   const rootPath = root ? (tree.catalog.listings[rootKey]?.displayPath ?? bridgeFolderDisplayPath(root)) : "";
   const rootCount = tree.folderTotals[rootKey];
 
+  const navigator = useOliviaBridgeNavigator(root);
+  const visibleFilters = ["all", "starred", "raw"].flatMap((key) => {
+    const item = [...fileFilters, ...selectionFilters].find((filter) => filter.key === key);
+    return item ? [item] : [];
+  });
   return (
-    <aside ref={panelRef} id="olivia-bridge-folder-panel" className={`${styles.folderPanel} ${styles.folderNavigator}`} data-compact-open={compactOpen ? "true" : "false"} tabIndex={-1} aria-label="폴더와 파일 필터">
+    <aside ref={panelRef} id="olivia-bridge-folder-panel" className={`${styles.folderPanel} ${styles.folderNavigator}`} data-compact-open={compactOpen ? "true" : "false"} tabIndex={-1} aria-label="네비게이터">
       <div>
         <div className={styles.panelTitle}>
-          <span>폴더와 필터</span>
+          <span>네비게이터</span>
           {compactOpen ? <button type="button" className={styles.compactFilterClose} onClick={onCloseCompact} aria-label="필터 닫기"><X size={15} /></button> : null}
         </div>
-        {root ? <button type="button" className={styles.rootFolder} title={rootPath} aria-current={tree.activePath === root.path ? "location" : undefined} onClick={() => tree.onOpenFolder(root)}>
-          <FolderOpen size={17} />
-          <span className={styles.rootFolderPath}><small>루트</small><strong>{rootPath}</strong></span>
-          {rootCount !== undefined ? <b>{rootCount.toLocaleString("ko-KR")}</b> : null}
-        </button> : null}
       </div>
       <div className={styles.folderPanelScroll}>
-        <label className={styles.nestedJpgToggle}>
-          <input type="checkbox" checked={includeNestedJpgs} disabled={!canToggleNestedJpgs} onChange={(event) => onNestedJpgsChange(event.currentTarget.checked)} />
-          <span>하위 폴더 JPG 포함</span>
-          {nestedJpgCount ? <b>{nestedJpgCount.toLocaleString("ko-KR")}</b> : null}
-        </label>
-        {root ? <OliviaBridgeFolderTree key={rootKey} root={root} {...tree} /> : null}
         <div className={styles.filterList}>
-          <small>파일 필터</small>
-          {fileFilters.map((filter) => <button key={filter.key} type="button" data-zero={filter.count === 0 ? "true" : undefined} className={!hasLabelFilters && fileFilter === filter.key ? styles.activeFilter : ""} onClick={() => onChooseFileFilter(filter.key)}><span>{filter.label}</span><b>{filter.count.toLocaleString("ko-KR")}</b></button>)}
-          <small>셀렉 보기</small>
-          {selectionFilters.map((filter) => <button key={filter.key} type="button" data-zero={filter.count === 0 ? "true" : undefined} className={!hasLabelFilters && fileFilter === filter.key ? styles.activeFilter : ""} onClick={() => onChooseFileFilter(filter.key)}><span>{filter.label}</span><b>{filter.count.toLocaleString("ko-KR")}</b></button>)}
+          <small>위치</small>
+          <button type="button" onClick={onPickLocal}><span><HardDrive size={13} /> MacBook / 외장 드라이브</span></button>
+          <button type="button" disabled={!nasOnline} onClick={onPickNas}><span><HardDrive size={13} /> NAS</span>{nasOnline ? null : <b>미연결</b>}</button>
+          {navigator.locations.map(({ entry, disconnected }) => (
+            <button key={bridgeFolderDisplayPath(entry)} type="button" disabled={disconnected || (entry.kind === "remote" && !nasOnline)} onClick={() => tree.onOpenFolder(entry)}>
+              <span>{entry.name}</span>{disconnected || (entry.kind === "remote" && !nasOnline) ? <b>미연결</b> : null}
+            </button>
+          ))}
+          <small>즐겨찾기</small>
+          {navigator.favorites.map((entry) => <div key={bridgeFolderDisplayPath(entry)} className={styles.navigatorFavorite}>
+            <button type="button" onClick={() => tree.onOpenFolder(entry)} title={bridgeFolderDisplayPath(entry)}>{entry.name}</button>
+            <button type="button" className={styles.navigatorStar} aria-label={`${entry.name} 즐겨찾기 삭제`} aria-pressed="true" onClick={() => navigator.toggleFavorite(entry)}><Star size={13} /></button>
+          </div>)}
+          {navigator.error ? <p role="alert">{navigator.error}</p> : null}
+          <small>폴더</small>
+          {root ? <div className={styles.navigatorFavorite}>
+            <button type="button" className={styles.rootFolder} title={rootPath} aria-current={tree.activePath === root.path ? "location" : undefined} onClick={() => tree.onOpenFolder(root)}>
+              <FolderOpen size={15} /><span>{root.name}</span>{rootCount !== undefined ? <b>{rootCount.toLocaleString("ko-KR")}</b> : null}
+            </button>
+            <button type="button" className={styles.navigatorStar} aria-label={`${root.name} 즐겨찾기`} aria-pressed={navigator.isFavorite(root)} onClick={() => navigator.toggleFavorite(root)}><Star size={13} /></button>
+          </div> : null}
+        </div>
+        {root ? <OliviaBridgeFolderTree key={rootKey} root={root} {...tree} isFavorite={navigator.isFavorite} onToggleFavorite={navigator.toggleFavorite} /> : null}
+        <div className={styles.filterList}>
+          <small>보기</small>
+          {visibleFilters.map((filter) => <button key={filter.key} type="button" className={!hasLabelFilters && fileFilter === filter.key ? styles.activeFilter : ""} onClick={() => onChooseFileFilter(filter.key)}>
+            <span>{filter.key === "all" ? "모든 파일" : filter.key === "starred" ? "★ 별점 파일" : "RAW"}</span><b>{filter.count.toLocaleString("ko-KR")}</b>
+          </button>)}
+          <details className={styles.navigatorOptions}>
+            <summary>셀렉 비교 · 품질 검사</summary>
           <small>고객 셀렉 비교{galleryTitle ? ` · ${galleryTitle}` : ""}</small>
           {comparisonFilters.map(([key, label]) => <button key={key} type="button" disabled={key !== "all" && !hasCustomerComparison} data-zero={comparisonCounts[key] === 0 ? "true" : undefined} className={comparisonFilter === key ? styles.activeFilter : ""} onClick={() => onComparisonFilterChange(key)}><span>{label}</span><b>{comparisonCounts[key].toLocaleString("ko-KR")}</b></button>)}
           <small>AI 품질 검사</small>
@@ -147,14 +150,9 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
           {qualityJob?.status === "paused" ? <button type="button" onClick={() => onControlQuality("resume")}><span>검사 계속</span></button> : null}
           {qualityJob && ["failed", "partial_failed"].includes(String(qualityJob.status ?? "")) ? <button type="button" onClick={() => onControlQuality("retry")}><span>실패 사진 재시도</span></button> : null}
           {qualityMessage ? <p>{qualityMessage}</p> : null}
+          </details>
         </div>
       </div>
-      <div className={styles.folderSummary}><span>선택 <b>{selectedCount}</b></span><span>레이블 <b>{labeledCount}</b></span><span>제외 <b>{excludedCount}</b></span></div>
-      <label className={styles.folderThumbnailGauge} title="썸네일 크기">
-        <span>썸네일 크기</span>
-        <input type="range" min={thumbnailMin} max={thumbnailMax} step={thumbnailStep} value={thumbnailSize} onChange={(event) => onThumbnailSizeChange(Number(event.currentTarget.value))} aria-label="썸네일 크기" />
-        <small>⌘ + / - 로도 조절</small>
-      </label>
     </aside>
   );
 });

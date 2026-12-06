@@ -254,6 +254,7 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
     case "PHOTO_CHECK_WORK_FOLDER":
     case "PHOTO_RAW_MATCH_COPY":
     case "PHOTO_BRIDGE_RAW_MATCH":
+    case "PHOTO_BRIDGE_RAW_COPY":
       return null;
     default:
       throw new Error(`지원하지 않는 Worker action입니다: ${job.action}`);

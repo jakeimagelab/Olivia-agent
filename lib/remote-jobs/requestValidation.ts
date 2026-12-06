@@ -1,3 +1,5 @@
+import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+
 const REMOTE_JOB_ACTIONS = [
   "PING",
   "PHOTO_SORT",
@@ -13,6 +15,7 @@ const REMOTE_JOB_ACTIONS = [
   "PHOTO_RAW_MATCH",
   "PHOTO_RAW_MATCH_COPY",
   "PHOTO_BRIDGE_RAW_MATCH",
+  BRIDGE_RAW_COPY_ACTION,
   "PHOTO_RESIZE",
   "PHOTO_AI_SELECT",
   "PHOTO_RETOUCH",
@@ -48,8 +51,8 @@ export function normalizeRemoteJobAction(value: unknown): RemoteJobAction | null
   return REMOTE_JOB_ACTION_SET.has(action) ? action as RemoteJobAction : null;
 }
 
-export function canRunOnNonPrimaryWorker(action: RemoteJobAction): boolean {
-  return NON_PRIMARY_WORKER_ACTIONS.has(action);
+export function canRunOnNonPrimaryWorker(action: RemoteJobAction, payload?: Record<string, unknown>): boolean {
+  return NON_PRIMARY_WORKER_ACTIONS.has(action) || (action === BRIDGE_RAW_COPY_ACTION && payload?.sourceKind === "local");
 }
 
 export function isRemoteJobUuid(value: unknown): value is string {

@@ -1,8 +1,9 @@
 "use client";
 
-import { DesktopWidgets } from "../DesktopWidgets";
+import { DesktopWidgets, type HomeFilter } from "../DesktopWidgets";
+import type { WindowContext } from "@/lib/store/useOliviaDesktopStore";
 import styles from "./TodayWindowContent.module.css";
 
-export function TodayWindowContent() {
-  return <div className={styles.root}><DesktopWidgets windowMode /></div>;
+export function TodayWindowContent({ filter }: { filter?: HomeFilter; context?: WindowContext } = {}) {
+  return <div className={styles.root}><DesktopWidgets windowMode filter={filter} /></div>;
 }

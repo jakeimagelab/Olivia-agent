@@ -5,7 +5,6 @@ import { oliviaAppRegistry } from "./registry/oliviaAppRegistry";
 import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { AppWindow } from "./window/AppWindow";
 import { getDesktopContentKey } from "@/lib/olivia/desktopContentKey";
-import { TodayWindowContent } from "./adapters/TodayWindowContent";
 import { DesktopCaseChrome } from "./DesktopCaseChrome";
 import styles from "./OliviaDesktop.module.css";
 
@@ -182,9 +181,7 @@ export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?
             </AppWindow>
           </div>
         ) : (
-          <DesktopCaseChrome appId="home">
-            <TodayWindowContent />
-          </DesktopCaseChrome>
+          <DesktopCaseChrome appId="home" />
         )}
       </div>
     </main>

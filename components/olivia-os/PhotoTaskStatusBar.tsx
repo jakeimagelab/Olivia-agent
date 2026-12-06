@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, LoaderCircle, Square, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Square, TriangleAlert } from "lucide-react";
 import { cancelRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
 import { useRemotePhotoJobStore } from "@/lib/store/useRemotePhotoJobStore";
 import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhotoProgressDetails";
 import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
 import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
+import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { StatusPanelButton } from "./StatusPanelButton";
 import styles from "./OliviaDesktop.module.css";
 const DISMISSED_JOB_STORAGE_KEY = "olivia.photo-task.dismissed-job-ids.v1";
 const MAX_DISMISSED_JOB_IDS = 500;
@@ -37,6 +39,7 @@ function operationLabel(job: PhotoTaskJob): string {
   if (job.action === "PERSON_SELECT_COLOR_RENDER" || job.action === "PHOTO_COLOR_RENDER") return "색 맞춤 저장";
   if (job.action === "PERSON_SELECT_DELIVERY_PURGE") return "보정본 보관 정리";
   if (job.action === "PERSON_SELECT_RAW_MATCH") return "개인별 셀렉 RAW 매칭";
+  if (job.action === BRIDGE_RAW_COPY_ACTION) return "RAW 매칭";
   if (job.action === "PHOTO_PREPARE_SOURCE") return "JPG정리";
   if (job.action === "PHOTO_STAGE_JPG") return "JPG정리";
   if (job.payload?.only === "연출" || job.payload?.only === "프로필" || job.payload?.only === "인테리어") return `${job.payload.only}정리`;
@@ -45,7 +48,7 @@ function operationLabel(job: PhotoTaskJob): string {
 }
 
 function folderName(job: PhotoTaskJob): string {
-  const raw = job.payload?.source_relative_path || job.payload?.source_folder || job.payload?.work_relative_path || "촬영 폴더";
+  const raw = job.payload?.source_relative_path || job.payload?.source_folder || job.payload?.work_relative_path || job.payload?.jpgRoot?.folderName || "촬영 폴더";
   return raw.split("/").at(-1) || raw;
 }
 
@@ -82,13 +85,18 @@ export function PhotoTaskStatusBar() {
   }, []);
 
   const visible = useMemo(
-    () => jobs.filter((job) => !dismissedJobIds.includes(job.id)).slice(0, 4),
+    () => jobs.filter((job) => !dismissedJobIds.includes(job.id)),
     [dismissedJobIds, jobs],
   );
-  if (!visible.length) return null;
+  const activeCount = jobs.filter((job) => job.status === "QUEUED" || job.status === "RUNNING").length;
 
   return (
-    <aside className={styles.photoTaskStatusBar} aria-live="polite" aria-label="사진 작업 진행 상태">
+    <details className={styles.headerTaskMenu}>
+      <summary>작업 <b>{activeCount}</b><ChevronDown size={13} aria-hidden="true" /></summary>
+      <div className={styles.headerTaskPopover} aria-label="작업 진행 상태">
+        <StatusPanelButton />
+        {!visible.length ? <p>진행하거나 확인할 작업이 없습니다.</p> : null}
+        {visible.length ? <div className={styles.headerTaskJobs}>
       {visible.map((job) => {
         const failed = job.status === "FAILED";
         const done = job.status === "COMPLETED";
@@ -137,6 +145,8 @@ export function PhotoTaskStatusBar() {
           </div>
         );
       })}
-    </aside>
+        </div> : null}
+      </div>
+    </details>
   );
 }

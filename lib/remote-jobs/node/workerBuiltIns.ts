@@ -26,6 +26,8 @@ import {
 } from "@/lib/person-select/sourceRoots";
 import { executeRemoteRawMatchCopy } from "@/lib/selectMatch/node/rawMatchCopy";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
+import { executeBridgeRawCopy } from "@/lib/selectMatch/node/bridgeRawCopy";
+import { BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import type { RemoteRawMatchCopyPayload } from "@/lib/selectMatch/remoteRawMatch";
 import type { RemoteBridgeRawMatchPayload } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
 import {
@@ -226,6 +228,12 @@ export async function executeWorkerBuiltIn(
   }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
+  if (job.action === BRIDGE_RAW_COPY_ACTION) {
+    return executeBridgeRawCopy(job.payload as BridgeRawCopyPayload, {
+      shouldCancel: options.shouldCancel,
+      onProgress: async (progress) => options.onProgress?.({ stage: "COPYING", ...progress }),
+    });
+  }
   if (job.action === "PHOTO_RAW_MATCH_COPY") {
     return executeRemoteRawMatchCopy(job.payload as RemoteRawMatchCopyPayload, {
       shouldCancel: options.shouldCancel,

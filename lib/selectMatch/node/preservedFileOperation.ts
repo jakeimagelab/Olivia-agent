@@ -100,8 +100,9 @@ async function verifyCopiedFile(
   destination: string,
   contentVerifiedWarnings: ReadonlyMap<string, string>,
   bytesAlreadyVerified = false,
+  strict = false,
 ) {
-  const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination));
+  const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination), strict);
   if (checked.ok) return { warnings: checked.warnings, bytesAlreadyVerified };
   const warnings = [...checked.warnings];
   for (const reason of checked.reasons) {
@@ -119,8 +120,10 @@ export async function copyOrMovePreservingMetadata(input: {
   destinationDirectory: string;
   move: boolean;
   keepAddedQuarantine?: boolean;
+  strictAttributes?: boolean;
 }): Promise<PreservedOperationResult> {
-  const keepAddedQuarantine = !input.move && input.keepAddedQuarantine === true;
+  const strict = input.strictAttributes === true;
+  const keepAddedQuarantine = !strict && !input.move && input.keepAddedQuarantine === true;
   const sourceMetadata = await lstat(input.source);
   if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
   const source = await realpath(input.source);
@@ -139,7 +142,10 @@ export async function copyOrMovePreservingMetadata(input: {
     }
     await assertUnchanged(source, sourceMetadata);
     await assertUnchanged(destination, existingDestination);
-    const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot);
+    const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot, strict);
+    if (strict && ((existingDestination.mode & 0o777) !== (sourceMetadata.mode & 0o777) || !checked.ok)) {
+      throw new Error(`기존 파일 속성 불일치: ${checked.reasons.join(", ") || "권한 차이"}`);
+    }
     const forbiddenReasons = checked.reasons.filter((reason) => reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
       || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
     if (forbiddenReasons.length) throw new Error(`속성 확인 실패: ${forbiddenReasons.join(", ")}`);
@@ -174,7 +180,7 @@ export async function copyOrMovePreservingMetadata(input: {
   }
 
   const contentVerifiedWarnings = new Map<string, string>();
-  if (!input.move) contentVerifiedWarnings.set(CREATION_TIME_MISMATCH, "생성일 차이 · 파일 내용 SHA-256 일치");
+  if (!strict && !input.move) contentVerifiedWarnings.set(CREATION_TIME_MISMATCH, "생성일 차이 · 파일 내용 SHA-256 일치");
   if (keepAddedQuarantine) contentVerifiedWarnings.set(ADDED_QUARANTINE_ATTRIBUTE, QUARANTINE_CONTENT_VERIFIED);
   const temporary = path.join(destinationDirectory, `.olivia-copy-${randomUUID()}-${path.basename(source)}`);
   let published: Stats | undefined;
@@ -183,11 +189,15 @@ export async function copyOrMovePreservingMetadata(input: {
     // 일부 SMB/NAS 서버는 ditto가 보존한 mtime을 파일 생성 시각으로 다시 쓴다.
     // 원본은 건드리지 않고 복사본의 수정일만 원본과 재동기화한다.
     await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
-    const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings);
+    const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings, false, strict);
+    if (strict) {
+      if (!await sameContents(source, temporary)) throw new Error("복사본 SHA-256 불일치");
+      if (((await lstat(temporary)).mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
+    }
     await assertUnchanged(source, sourceMetadata);
     await renameIntoFreePath(temporary, destination);
     published = await lstat(destination);
-    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, checked.bytesAlreadyVerified);
+    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, strict || checked.bytesAlreadyVerified, strict);
     if (input.move) {
       if (!await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
       await assertUnchanged(source, sourceMetadata);

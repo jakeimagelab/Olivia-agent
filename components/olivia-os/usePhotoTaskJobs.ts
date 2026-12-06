@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
+import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+
+export const PHOTO_TASK_JOBS_CHANGED = "olivia:photo-task-jobs-changed";
 
 export type PhotoTaskJob = {
   id: string;
@@ -11,6 +14,7 @@ export type PhotoTaskJob = {
     source_relative_path?: string;
     source_folder?: string;
     work_relative_path?: string;
+    jpgRoot?: { folderName?: string };
     only?: "all" | "연출" | "프로필" | "인테리어";
   } | null;
   progress?: RemoteJobProgress | null;
@@ -36,6 +40,7 @@ const PHOTO_TASK_ACTIONS = new Set([
   "PHOTO_COLOR_RENDER",
   "PERSON_SELECT_DELIVERY_PURGE",
   "PERSON_SELECT_RAW_MATCH",
+  BRIDGE_RAW_COPY_ACTION,
 ]);
 
 const COMPLETED_VISIBILITY_MS = 8_000;
@@ -106,10 +111,12 @@ export function usePhotoTaskJobs() {
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener(PHOTO_TASK_JOBS_CHANGED, onVisibilityChange);
     void read();
     return () => {
       mounted = false;
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener(PHOTO_TASK_JOBS_CHANGED, onVisibilityChange);
       if (timer !== null) window.clearTimeout(timer);
     };
   }, []);

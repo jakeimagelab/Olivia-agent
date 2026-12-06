@@ -65,3 +65,18 @@ export function normalizeBridgeRawMatchRequestPayload(requested: JsonRecord): Js
     ...(typeof requested.openOutput === "boolean" ? { openOutput: requested.openOutput } : {}),
   };
 }
+
+export function normalizeBridgeRawCopyRequestPayload(requested: JsonRecord): JsonRecord {
+  if (requested.sourceKind !== "nas" && requested.sourceKind !== "local") throw new Error("사진을 읽는 위치가 올바르지 않습니다.");
+  if (!Array.isArray(requested.selectedJpgs) || requested.selectedJpgs.length < 1 || requested.selectedJpgs.length > 10_000) {
+    throw new Error("RAW 매칭에는 1~10000장의 JPG가 필요합니다.");
+  }
+  const jpgRoot = normalizeRoot(requested.jpgRoot);
+  if (jpgRoot.relativePath) jpgRoot.relativePath = safeWorkerRelativePath(jpgRoot.relativePath, "JPG 폴더 경로");
+  if (requested.sourceKind === "nas" && !jpgRoot.relativePath) throw new Error("선택한 NAS 폴더 경로가 없습니다.");
+  return {
+    sourceKind: requested.sourceKind,
+    jpgRoot,
+    selectedJpgs: requested.selectedJpgs.map((jpg, index) => normalizeJpg(jpg, index, true)),
+  };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderOpen, Star } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import type { BridgeFolderCatalog } from "@/components/olivia-bridge/useOliviaBridgeFolderCatalog";
@@ -16,6 +16,8 @@ export type FolderTreeProps = {
   folderTotals: Record<string, number>;
   onFolderExpanded: (path: string, open: boolean) => void;
   onOpenFolder: (entry: BridgeFolderTreeEntry) => void;
+  isFavorite: (entry: BridgeFolderTreeEntry) => boolean;
+  onToggleFavorite: (entry: BridgeFolderTreeEntry) => void;
 };
 
 function FolderChildren({ parent, depth, ...tree }: FolderTreeProps & {
@@ -96,6 +98,7 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
         <span>{folder.name}</span>
         {imageCount !== undefined ? <b>{imageCount.toLocaleString("ko-KR")}</b> : null}
       </button>
+      <button type="button" className={styles.navigatorStar} aria-pressed={tree.isFavorite(folder)} aria-label={`${folder.name} 즐겨찾기`} onClick={() => tree.onToggleFavorite(folder)}><Star size={13} /></button>
       {selected ? <span id={descriptionId} hidden>이전에 연 폴더</span> : null}
     </div>
     {open ? <FolderChildren {...tree} parent={folder} depth={depth + 1} /> : null}
@@ -106,7 +109,6 @@ export function OliviaBridgeFolderTree({ root, ...tree }: FolderTreeProps & {
   root: BridgeFolderTreeEntry;
 }) {
   return <div className={`${styles.folderList} ${styles.folderTree}`}>
-    <small>하위 폴더</small>
     <FolderChildren {...tree} parent={root} depth={0} />
   </div>;
 }

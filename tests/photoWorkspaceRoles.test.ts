@@ -21,14 +21,10 @@ describe("사진 작업실 역할 분리", () => {
     ]);
   });
 
-  it("opens the same local file matching workspace next to the RAW tool in Bridge", () => {
-    const rawIndex = BRIDGE_TOOL_ITEMS.findIndex(({ key }) => key === "raw-match");
-    expect(rawIndex).toBeGreaterThanOrEqual(0);
-    expect(BRIDGE_TOOL_ITEMS[rawIndex + 1]).toMatchObject({
-      key: "local-file-match",
-      label: "로컬 파일 매칭",
-      mode: "local-file-match",
-    });
+  it("keeps one Bridge RAW workflow entry and the standalone folder matching route", () => {
+    expect(BRIDGE_TOOL_ITEMS.map(({ key }) => key)).toEqual([
+      "jpg-prep", "select", "raw-match", "resize", "classification", "tcut", "rename",
+    ]);
     expect(source("components/photo-workspace/PhotoWorkspace.tsx")).toContain("<LocalFileMatchWorkspace embedded />");
   });
 

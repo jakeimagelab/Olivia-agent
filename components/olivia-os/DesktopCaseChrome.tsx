@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   CalendarDays,
+  ChevronRight,
   FileText,
   FolderOpen,
   History,
@@ -26,6 +28,9 @@ import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { useDesktopCaseData } from "./useDesktopCaseData";
+import { DesktopHeaderSlots } from "./DesktopTopBar";
+import { TodayWindowContent } from "./adapters/TodayWindowContent";
+import type { HomeFilter } from "./DesktopWidgets";
 import styles from "./OliviaDesktop.module.css";
 type ShellTab = {
   key: string;
@@ -75,7 +80,9 @@ function todayLabel() {
   }).format(new Date()).replace(/\. /g, ".").replace(/\.$/, "");
 }
 
-export function DesktopCaseChrome({ appId, context, children }: { appId: string; context?: WindowContext; children: ReactNode }) {
+export function DesktopCaseChrome({ appId, context, children }: { appId: string; context?: WindowContext; children?: ReactNode }) {
+  const header = useContext(DesktopHeaderSlots);
+  const [homeFilter, setHomeFilter] = useState<HomeFilter>("all");
   const launchHref = useDesktopAppLauncher();
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const updateWindowContext = useOliviaDesktopStore((state) => state.updateWindowContext);
@@ -164,8 +171,8 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
 
   const tabs = useMemo<ShellTab[]>(() => {
     if (appId === "home") return [
-      { key: "home", label: "홈", subtitle: "오늘 · 이어할 작업", icon: House },
-      { key: "recent", label: "최근 작업", subtitle: "열어 둔 문서와 촬영건", icon: History },
+      { key: "home", label: "홈·오늘", icon: House },
+      { key: "recent", label: "최근 작업", icon: History },
     ];
     if (appId === "calendar") return [
       { key: "calendar", label: "월간 일정", subtitle: new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long" }).format(new Date()), icon: CalendarDays },
@@ -230,14 +237,38 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
   const contextSubtitle = selection?.title
     ?? (verifiedTargetVisible ? context?.documentTitle ?? clientName ?? run?.project_name ?? context?.projectName : undefined)
     ?? (appId === "home" ? todayLabel() : "목록");
-  const currentChildren = appId === "home" && localTab === "recent"
-    ? <div className={styles.recentWorkspace}><DesktopRecentNotice /></div>
+  const currentChildren = appId === "home"
+    ? localTab === "recent" ? <div className={styles.recentWorkspace}><DesktopRecentNotice /></div> : <TodayWindowContent filter={homeFilter} />
     : children;
+  const headerTarget = appId === "home" ? todayLabel() : appId === "olivia-bridge" ? header.bridge?.folder : contextSubtitle;
+  const headerPath = <>
+    <ChevronRight size={13} aria-hidden="true" />
+    <strong>{isGallery ? "사진공유" : contextTitle}</strong>
+    {headerTarget ? <><ChevronRight size={13} aria-hidden="true" /><span title={headerTarget}>{headerTarget}</span></> : null}
+  </>;
+  const headerActions = <>
+    <button type="button" data-active={panelOpen && !focusMode} onClick={() => {
+      if (DEDICATED_INSPECTOR_APPS.has(appId)) {
+        window.dispatchEvent(new CustomEvent("olivia-bridge-open-inspector"));
+        return;
+      }
+      setFocusMode(false);
+      setPanelOpen((value) => !value);
+    }} aria-pressed={panelOpen && !focusMode}>
+      <SlidersHorizontal size={15} /> {PANEL_LABELS[appId] ?? "작업 정보"}
+    </button>
+    <button type="button" data-active={focusMode} onClick={() => { setFocusMode((value) => !value); setPanelOpen(false); }} aria-pressed={focusMode}>
+      <Maximize size={15} /> 집중 보기
+    </button>
+  </>;
 
   return (
     <div className={styles.caseChrome} data-panel-open={showSidePanel} data-focus={focusMode} data-has-tabs={tabs.length > 1} data-gallery={isGallery || undefined}>
+      {header.path ? createPortal(headerPath, header.path) : null}
+      {header.actions && !isGallery ? createPortal(headerActions, header.actions) : null}
       <section className={styles.caseChromeStage}>
         {!isGallery && tabs.length > 1 ? (
+          <div className={styles.desktopScreenToolbar}>
           <nav className={styles.caseTabs} role="tablist" aria-label={`${appLabel} 보기`}>
             {tabs.map((tab) => {
               const Icon = tab.icon;
@@ -250,30 +281,19 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
               );
             })}
           </nav>
-        ) : null}
-        {!isGallery ? <div className={styles.caseContextBar}>
-          <div><strong>{contextTitle}</strong><span aria-hidden="true">›</span><small>{contextSubtitle}</small></div>
-          <div className={styles.caseContextActions}>
-            <button type="button" data-active={panelOpen && !focusMode} onClick={() => {
-              if (DEDICATED_INSPECTOR_APPS.has(appId)) {
-                window.dispatchEvent(new CustomEvent("olivia-bridge-open-inspector"));
-                return;
-              }
-              setFocusMode(false);
-              setPanelOpen((value) => !value);
-            }} aria-pressed={panelOpen && !focusMode}>
-              <SlidersHorizontal size={15} /> {PANEL_LABELS[appId] ?? "작업 정보"}
+          {appId === "home" && localTab === "home" ? <>
+            <div className={styles.homeFilters} role="group" aria-label="작업 종류">
+              {([["all", "전체"], ["document", "문서"], ["media", "사진·영상"]] as const).map(([key, label]) => (
+                <button key={key} type="button" data-active={homeFilter === key} onClick={() => setHomeFilter(key)}>{label}</button>
+              ))}
+            </div>
+            <button type="button" className={styles.homePrimaryAction} disabled={!selection?.href} onClick={openSelection}>
+              <ArrowUpRight size={14} /> 이어 열기
             </button>
-            <button type="button" data-active={focusMode} onClick={() => { setFocusMode((value) => !value); setPanelOpen(false); }} aria-pressed={focusMode}>
-              <Maximize size={15} /> 집중 보기
-            </button>
+          </> : null}
           </div>
-        </div> : null}
+        ) : null}
         <div className={styles.caseChromeContent}>{currentChildren}</div>
-        {!isGallery ? <footer className={styles.caseStatusBar}>
-          <span>{selection ? `선택한 작업 · ${selection.title}` : `${appLabel} · ${contextSubtitle}`}</span>
-          <span>고객·일정·작업 상태는 Olivia와 연결됩니다</span>
-        </footer> : null}
       </section>
       {showSidePanel ? (
         <aside className={styles.caseSidePanel}>

@@ -37,7 +37,7 @@ export function PhotoWorkspaceWindowContent({ context }: { context?: WindowConte
     <DesktopWindowProvider value={true}>
       <PhotoStudioExecutionProvider>
         <div data-photo-workspace-window style={{ width: "100%", height: "100%", minHeight: 0, display: "grid", gridTemplateRows: "auto minmax(0, 1fr)", overflow: "hidden" }}>
-          <PhotoStudioExecutionBar />
+          <PhotoStudioExecutionBar showConnectionStatus={false} />
           <div style={{ minHeight: 0, overflow: "auto" }}>
             <PhotoWorkspace
               hideHeader

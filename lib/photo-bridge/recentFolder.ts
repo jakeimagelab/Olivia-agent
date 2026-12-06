@@ -353,3 +353,14 @@ export async function saveBridgeScrollTop(id: string, y: number) {
     database.close();
   }
 }
+
+export async function readBridgeFolderFavorites(): Promise<import("./folderTree").BridgeFolderTreeEntry[]> {
+  const value = await transact<unknown>("readonly", (store) => store.get("folder-favorites"));
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => entry?.kind === "local" ? isFolderTrail(entry.trail)
+    : entry?.kind === "remote" && typeof entry.selection?.path === "string");
+}
+
+export async function saveBridgeFolderFavorites(favorites: readonly import("./folderTree").BridgeFolderTreeEntry[]) {
+  await transact("readwrite", (store) => store.put(favorites, "folder-favorites"));
+}

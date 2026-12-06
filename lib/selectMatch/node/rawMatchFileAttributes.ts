@@ -54,12 +54,14 @@ export async function readFileAttributeSnapshot(filePath: string): Promise<FileA
 export function verifyFileAttributeSnapshot(
   source: FileAttributeSnapshot,
   destination: FileAttributeSnapshot,
+  strict = false,
 ): { ok: boolean; reasons: string[]; warnings: string[] } {
   const reasons: string[] = [];
   const warnings: string[] = [];
   if (source.size !== destination.size) reasons.push(`크기 불일치 ${destination.size}/${source.size}`);
-  if (Math.abs(source.mtimeSeconds - destination.mtimeSeconds) > ATTRIBUTE_TIME_TOLERANCE_SECONDS) reasons.push("수정일 불일치");
-  if (Math.abs(source.birthtimeSeconds - destination.birthtimeSeconds) > ATTRIBUTE_TIME_TOLERANCE_SECONDS) reasons.push(CREATION_TIME_MISMATCH);
+  const timeTolerance = strict ? 0 : ATTRIBUTE_TIME_TOLERANCE_SECONDS;
+  if (Math.abs(source.mtimeSeconds - destination.mtimeSeconds) > timeTolerance) reasons.push("수정일 불일치");
+  if (Math.abs(source.birthtimeSeconds - destination.birthtimeSeconds) > timeTolerance) reasons.push(CREATION_TIME_MISMATCH);
   for (const name of FORBIDDEN_ADDED_XATTRS) {
     if (!(name in source.xattrs) && name in destination.xattrs) {
       reasons.push(name === "com.apple.quarantine"
@@ -69,8 +71,10 @@ export function verifyFileAttributeSnapshot(
   }
   const xattrNames = new Set([...Object.keys(source.xattrs), ...Object.keys(destination.xattrs)]);
   for (const name of xattrNames) {
-    if (FORBIDDEN_ADDED_XATTRS.includes(name as typeof FORBIDDEN_ADDED_XATTRS[number])) continue;
-    if (source.xattrs[name] !== destination.xattrs[name]) warnings.push(`확장속성 차이: ${name}`);
+    if (!strict && FORBIDDEN_ADDED_XATTRS.includes(name as typeof FORBIDDEN_ADDED_XATTRS[number])) continue;
+    if (source.xattrs[name] !== destination.xattrs[name]) {
+      (strict ? reasons : warnings).push(`확장속성 차이: ${name}`);
+    }
   }
   return { ok: reasons.length === 0, reasons, warnings };
 }

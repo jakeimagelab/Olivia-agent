@@ -1,12 +1,12 @@
 "use client";
 
 import { memo, useLayoutEffect, useRef, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, Images, LayoutGrid, LoaderCircle, Maximize2, Minus, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, Images, LoaderCircle, X } from "lucide-react";
 
 import { BridgePhotoCard, PlainFileCard } from "@/components/olivia-bridge/OliviaBridgeMedia";
 import { useOliviaBridgeVirtualGrid } from "@/components/olivia-bridge/useOliviaBridgeVirtualGrid";
 import type { useOliviaBridgeFolderNavigation } from "@/components/olivia-bridge/useOliviaBridgeFolderNavigation";
-import type { BridgeFolderScan, BridgeJpgFile, BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeFolderScan, BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import type { BridgeColorLabels, BridgeLabelFilterCommand, BridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
@@ -25,9 +25,7 @@ export type OliviaBridgeCaptureMetadataState = {
 
 type OliviaBridgeBrowserPanelProps = {
   activeFolderName?: string;
-  filenameSearch: string;
   filenameSearchActive: boolean;
-  searchInputRef: RefObject<HTMLInputElement | null>;
   visibleJpgs: readonly BridgeJpgFile[];
   centerFileCount: number;
   scan: BridgeFolderScan;
@@ -50,8 +48,6 @@ type OliviaBridgeBrowserPanelProps = {
   activeRatingFilterName: string | null;
   activeColorFilterName: string | null;
   labelFilters: BridgeLabelFilters;
-  jpgSortMode: BridgeJpgSortMode;
-  captureMetadataState: OliviaBridgeCaptureMetadataState;
   thumbnailSize: number;
   selectedIds: ReadonlySet<string>;
   customerSelectedIds: ReadonlySet<string>;
@@ -72,11 +68,6 @@ type OliviaBridgeBrowserPanelProps = {
   fileAreaRef: RefObject<HTMLDivElement | null>;
   marqueeRef: RefObject<HTMLDivElement | null>;
   onApplyLabelFilterCommand: (command: BridgeLabelFilterCommand) => void;
-  onSortModeChange: (mode: BridgeJpgSortMode) => void;
-  onOpenPreview: () => void;
-  onFilenameSearchChange: (value: string) => void;
-  onClearFilenameSearch: () => void;
-  onResizeThumbnails: (direction: -1 | 1) => void;
   onRestoreLastFolder: () => void;
   onFileAreaClickCapture: MouseEventHandler<HTMLDivElement>;
   onFileAreaClick: MouseEventHandler<HTMLDivElement>;
@@ -90,9 +81,7 @@ type OliviaBridgeBrowserPanelProps = {
 
 export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   activeFolderName,
-  filenameSearch,
   filenameSearchActive,
-  searchInputRef,
   visibleJpgs,
   centerFileCount,
   scan,
@@ -114,8 +103,6 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   activeRatingFilterName,
   activeColorFilterName,
   labelFilters,
-  jpgSortMode,
-  captureMetadataState,
   thumbnailSize,
   selectedIds,
   customerSelectedIds,
@@ -136,11 +123,6 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   fileAreaRef,
   marqueeRef,
   onApplyLabelFilterCommand,
-  onSortModeChange,
-  onOpenPreview,
-  onFilenameSearchChange,
-  onClearFilenameSearch,
-  onResizeThumbnails,
   onRestoreLastFolder,
   onFileAreaClickCapture,
   onFileAreaClick,
@@ -196,22 +178,8 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
         {localView?.droppedFileCount !== undefined ? <span>파일이 든 폴더를 열려면 폴더째 끌어다 놓아 주세요.</span> : null}
         {activeRatingFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "rating", rating: labelFilters.rating! })}>{activeRatingFilterName}<X size={11} /></button> : null}
         {activeColorFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "color", label: labelFilters.color! })}>{activeColorFilterName}<X size={11} /></button> : null}
-        {jpgSortMode === "capture" ? <span className={styles.captureMetadataStatus} role="status">{captureMetadataState.status === "loading" ? `촬영시각 ${captureMetadataState.completed.toLocaleString("ko-KR")}/${captureMetadataState.total.toLocaleString("ko-KR")}` : captureMetadataState.status === "error" ? "촬영시각 읽기 실패" : captureMetadataState.status === "ready" && captureMetadataState.fallbackCount ? `EXIF 없음 ${captureMetadataState.fallbackCount.toLocaleString("ko-KR")}장 · 수정시각 사용` : "EXIF 촬영순"}</span> : null}
       </div>
-      <div className={styles.browserActions}>
-        <div className={styles.photoSortControl} aria-label="사진 표시 순서">
-          <span>정렬</span>
-          <button type="button" data-active={jpgSortMode === "filename"} onClick={() => onSortModeChange("filename")}>파일명</button>
-          <button type="button" data-active={jpgSortMode === "capture"} onClick={() => onSortModeChange("capture")}>촬영순</button>
-        </div>
-        <button type="button" className={styles.compactPreviewButton} onClick={onOpenPreview} aria-label="미리보기 열기"><Maximize2 size={15} /> 미리보기</button>
-        <label className={styles.filenameSearch}>
-          <Search size={13} aria-hidden="true" />
-          <input ref={searchInputRef} type="search" value={filenameSearch} onChange={(event) => onFilenameSearchChange(event.currentTarget.value)} placeholder="파일명 검색" aria-label="파일명 검색" />
-          {filenameSearch ? <button type="button" onClick={onClearFilenameSearch} aria-label="검색 지우기"><X size={12} /></button> : <kbd>⌘F</kbd>}
-        </label>
-        <div className={styles.thumbnailControls}><button type="button" onClick={() => onResizeThumbnails(-1)} aria-label="썸네일 작게"><Minus size={15} /></button><LayoutGrid size={16} aria-hidden="true" /><button type="button" onClick={() => onResizeThumbnails(1)} aria-label="썸네일 크게"><Plus size={15} /></button></div>
-      </div>
+
     </div>
 
     <div className={styles.browserBody}>

@@ -19,7 +19,7 @@ import {
   samePhotoToolSelectionNames,
 } from "@/lib/photo-bridge/toolLinkage";
 import { matchPersonSelectFileNames } from "@/lib/photo-bridge/personSelectImport";
-import { countOliviaBridgeFolderImages } from "@/components/olivia-bridge/useOliviaBridgeFolderCounts";
+import { countOliviaBridgeFolderJpgs } from "@/components/olivia-bridge/useOliviaBridgeFolderCounts";
 import { bridgeToolShortcutFromEvent } from "@/lib/photo-bridge/toolShortcuts";
 
 describe("Olivia Bridge", () => {
@@ -36,7 +36,7 @@ describe("Olivia Bridge", () => {
     });
   });
 
-  it("폴더 장수 계산은 보정 전달 폴더를 건너뛰고 JPG·RAW만 센다", async () => {
+  it("네비게이터 장수는 보정 전달 폴더를 건너뛰고 JPG만 센다", async () => {
     const file = (name: string) => ({ name, kind: "file" as const });
     const directory = (name: string, children: Array<{ name: string; kind: "file" | "directory"; entries?: () => AsyncIterableIterator<[string, FileSystemHandle]> }>) => ({
       name,
@@ -49,7 +49,7 @@ describe("Olivia Bridge", () => {
     const nested = directory("C1", [file("A.JPG"), file("A.CR3"), file("A.XMP")]);
     const root = directory("촬영", [nested, delivered, file("B.JPEG"), file(".hidden.JPG")]);
 
-    await expect(countOliviaBridgeFolderImages(root as unknown as FileSystemDirectoryHandle)).resolves.toBe(3);
+    await expect(countOliviaBridgeFolderJpgs(root as unknown as FileSystemDirectoryHandle)).resolves.toBe(2);
   });
 
   it("일반·추가·범위 선택을 Bridge 순서대로 계산한다", () => {
@@ -254,8 +254,8 @@ describe("Olivia Bridge", () => {
     expect(folderRestore).toContain("toRemoteNasDisplayPath(path)");
     expect(workspaceRuntime).toContain('key === "classification"');
     expect(workspaceUi).toContain("initialRemoteSelection");
-    expect(workspace).toContain("remoteFolderPath={remoteFolder?.displayPath}");
-    expect(workspaceUi).toContain("NAS · {remoteFolderPath}");
+    expect(workspace).toContain("remoteFolder?.displayPath ?? activeFolderName");
+    expect(workspace).toContain('new CustomEvent("olivia-bridge-header"');
     expect(workspaceUi).toContain('sourceScope="person-select"');
     expect(windowAdapter).toContain("DesktopWindowRouteProvider");
     expect(windowAdapter).toContain("routeHref: context?.routeHref");
@@ -306,7 +306,7 @@ describe("Olivia Bridge", () => {
     expect(styles).toMatch(/\.bridge\[data-desktop-ui="true"\] \.browserPanel\s*\{[^}]*grid-template-rows:\s*46px minmax\(0, 1fr\)/);
     expect(styles).not.toMatch(/\.bridge\[data-desktop-ui="true"\] \.browserPanel\s*\{[^}]*grid-template-rows:\s*46px 36px minmax\(0, 1fr\)/);
     expect(topBars).toContain("styles.nestedJpgPathToggle");
-    expect(folderPanel).toContain("styles.nestedJpgToggle");
+    expect(folderPanel).not.toContain("styles.nestedJpgToggle");
     expect(topBars).toContain("styles.compactFilterEntry");
     expect(folderPanel).toContain('data-compact-open={compactOpen ? "true" : "false"}');
     expect(styles).toMatch(/\.bridge\[data-desktop-ui="true"\] \.folderPanel\s*\{[^}]*grid-template-rows:\s*38px minmax\(0, 1fr\) auto auto/);
@@ -437,7 +437,7 @@ describe("Olivia Bridge", () => {
     expect(workspaceRuntime).toContain('setFileFilter("all")');
   });
 
-  it("Command +/-와 하단 게이지로 썸네일 크기를 조절한다", () => {
+  it("Command +/-와 툴바의 그리드 설정으로 썸네일 크기를 조절한다", () => {
     const workspace = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.tsx", "utf8");
     const keyboard = readFileSync("components/olivia-bridge/useOliviaBridgeKeyboard.ts", "utf8");
     const folderPanel = readFileSync("components/olivia-bridge/OliviaBridgeFolderPanel.tsx", "utf8");
@@ -448,13 +448,10 @@ describe("Olivia Bridge", () => {
     expect(keyboard).toContain('event.code === "Minus"');
     expect(keyboard).toContain("resizeThumbnails(1)");
     expect(keyboard).toContain("resizeThumbnails(-1)");
-    expect(folderPanel).toContain('type="range"');
-    expect(workspace).toContain("thumbnailMin={THUMBNAIL_SIZE_MIN}");
-    expect(workspace).toContain("thumbnailMax={THUMBNAIL_SIZE_MAX}");
-    expect(folderPanel).toContain("⌘ + / -");
-    expect(styles).toContain(".thumbnailGauge");
-    expect(styles).toContain("::-webkit-slider-thumb");
-    expect(styles).toContain("::-moz-range-thumb");
+    expect(folderPanel).not.toContain('type="range"');
+    expect(workspace).toContain('aria-label="그리드 설정"');
+    expect(workspace).toContain('type="range" min={THUMBNAIL_SIZE_MIN} max={THUMBNAIL_SIZE_MAX}');
+    expect(styles).toContain(".bridgeGridPopover");
   });
 
   it("기능 창은 Bridge 오른쪽에 열리고 앱 경계 안으로 보정된다", () => {

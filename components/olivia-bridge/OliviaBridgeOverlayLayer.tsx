@@ -10,6 +10,7 @@ import {
   BridgeSelectionReview,
 } from "@/components/olivia-bridge/OliviaBridgeMedia";
 import type { BridgeToolItem } from "@/components/olivia-bridge/OliviaBridgeActionBar";
+import { OliviaBridgeRawCopy, type BridgeRawCopyDraft } from "@/components/olivia-bridge/OliviaBridgeRawCopy";
 import { OliviaBridgeSceneReviewContent } from "@/components/olivia-bridge/OliviaBridgeSceneReviewContent";
 import {
   BridgeFolderSourceDialog,
@@ -52,6 +53,7 @@ type ToolWindow = {
   onRectChange: (rect: BridgeFloatingWindowRect) => void;
   onClose: () => void;
   embeddedTool: Omit<PhotoWorkspaceEmbeddedToolProps, "mode" | "selectMode" | "fileOpsMode">;
+  rawCopy?: { draft: BridgeRawCopyDraft; onComplete: () => void };
 };
 
 export function OliviaBridgeOverlayLayer({
@@ -104,7 +106,7 @@ export function OliviaBridgeOverlayLayer({
       windowId={`tool-${toolWindow.tool.key}`}
       variant="tool"
       title={toolWindow.tool.label}
-      subtitle={toolWindow.tool.key === "local-file-match" ? "Local File Match" : `${toolWindow.activeFolderName} · 선택 JPG ${toolWindow.selectedCount}장`}
+      subtitle={`${toolWindow.activeFolderName} · 선택 JPG ${toolWindow.selectedCount}장`}
       ariaLabel={`${toolWindow.tool.label} 도구`}
       containerRef={containerRef}
       rect={toolWindow.rect}
@@ -112,12 +114,12 @@ export function OliviaBridgeOverlayLayer({
       onClose={toolWindow.onClose}
     >
       <div className={styles.toolBody}>
-        <EmbeddedPhotoTool
+        {toolWindow.rawCopy ? <OliviaBridgeRawCopy {...toolWindow.rawCopy} /> : <EmbeddedPhotoTool
           mode={toolWindow.tool.mode}
           selectMode={toolWindow.tool.selectMode}
           fileOpsMode={toolWindow.tool.fileOpsMode}
           {...toolWindow.embeddedTool}
-        />
+        />}
       </div>
     </BridgeFloatingWindow> : null}
 

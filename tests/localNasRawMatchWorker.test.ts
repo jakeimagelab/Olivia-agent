@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseCaptureTime } from "@/lib/selectMatch/captureTime";
 import * as fileAttributes from "@/lib/selectMatch/node/rawMatchFileAttributes";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
+import { executeBridgeRawCopy } from "@/lib/selectMatch/node/bridgeRawCopy";
+import type { BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 const execFileAsync = promisify(execFile);
 const temporaryRoots: string[] = [];
@@ -154,6 +156,83 @@ describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워
       }
     } finally {
       snapshots.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
+  it.each(["local", "nas"] as const)("상위와 하위 폴더에서 촬영시각을 확인하고 RAW와 XMP를 보존한다 (%s)", async (sourceKind) => {
+    const root = await realpath(await temporaryRoot());
+    const shoot = path.join(root, "1116_촬영");
+    const jpgRoot = path.join(shoot, "JPG전체");
+    const output = path.join(shoot, "Selected_RAW");
+    const rawData = Buffer.from(makeTiff());
+    const timestamp = parseCaptureTime(makeTiff())?.timestampMs ?? null;
+    await Promise.all(["JPG전체/카메라", "RAW/카드", "다른 카드", "Selected_RAW"].map((folder) => mkdir(path.join(shoot, folder), { recursive: true })));
+    const files = ["R5K05250", "R5K05499", "DSC00909", ...Array.from({ length: 14 }, (_, i) => `IMG_${i}`)];
+    await Promise.all(files.flatMap((name) => [
+      writeFile(path.join(jpgRoot, `${name}.JPG`), rawData),
+      writeFile(path.join(shoot, name === "R5K05250" ? `${name}.cr3` : `RAW/카드/${name}.ARW`), rawData),
+    ]));
+    const direct = path.join(shoot, "R5K05250.cr3");
+    const sidecar = path.join(shoot, "R5K05250.xmp");
+    await writeFile(sidecar, "Adobe XMP fixture");
+    await utimes(direct, 1_750_000_000, 1_750_000_000);
+    await execFileAsync("/usr/bin/xattr", ["-w", "com.olivia.rawCopyFixture", "attribute", direct]);
+    await writeFile(path.join(shoot, "다른 카드/R5K05250.ARW"), Buffer.from(makeTiff("2026:11:16 12:20:06")));
+    vi.stubEnv("SOURCE_ROOT", root);
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([root]));
+
+    const payload: BridgeRawCopyPayload = {
+      sourceKind,
+      jpgRoot: { kind: "raw", folderName: "JPG전체", projectKey: "fixture", relativePath: `${sourceKind === "nas" ? "root-0/" : ""}1116_촬영/JPG전체` },
+      selectedJpgs: files.map((name) => ({ name: `${name}.JPG`, relativePath: `${name}.JPG`, size: rawData.length, captureTimeMs: timestamp })),
+    };
+    try {
+      const result = await executeBridgeRawCopy(payload);
+      expect(result).toMatchObject({ selected: 17, copied: 17, alreadyCopied: 0, missing: 0, duplicates: 0, failed: 0, outputDir: output });
+      expect(await readFile(path.join(output, "R5K05250.cr3"))).toEqual(await readFile(direct));
+      expect(await readFile(path.join(output, "R5K05250.xmp"))).toEqual(await readFile(sidecar));
+      const [source, copied] = await Promise.all([fileAttributes.readFileAttributeSnapshot(direct), fileAttributes.readFileAttributeSnapshot(path.join(output, "R5K05250.cr3"))]);
+      expect(copied).toEqual(source);
+      expect(await readFile(path.join(jpgRoot, "R5K05250.JPG"))).toEqual(rawData);
+      expect(await executeBridgeRawCopy(payload)).toMatchObject({ copied: 0, alreadyCopied: 17, failed: 0 });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("중복과 시간 불일치, 미발견을 구분하고 기존 파일과 원본을 보호한다", async () => {
+    const root = await realpath(await temporaryRoot());
+    const shoot = path.join(root, "1116_촬영");
+    const jpgRoot = path.join(shoot, "JPG전체");
+    const output = path.join(shoot, "Selected_RAW");
+    const data = Buffer.from(makeTiff());
+    await Promise.all(["JPG전체/카메라", "RAW", "다른 카드", "Selected_RAW"].map((folder) => mkdir(path.join(shoot, folder), { recursive: true })));
+    const names = ["dup", "mismatch", "missing", "conflict", "same", "정규화"];
+    await Promise.all(names.map((name) => writeFile(path.join(jpgRoot, "카메라", `${name}.jpg`), data)));
+    for (const file of ["RAW/dup.CR2", "다른 카드/dup.NEF", "RAW/conflict.RAF", "RAW/same.DNG", `RAW/${"정규화".normalize("NFD")}.Cr3`]) {
+      await writeFile(path.join(shoot, file), data);
+    }
+    await writeFile(path.join(shoot, "RAW/mismatch.CR3"), Buffer.from(makeTiff("2026:11:16 12:20:06")));
+    await writeFile(path.join(output, "conflict.RAF"), "different existing file");
+    await writeFile(path.join(output, "missing.CR3"), data);
+    await execFileAsync("/usr/bin/ditto", [path.join(shoot, "RAW/same.DNG"), path.join(output, "same.DNG")]);
+    vi.stubEnv("SOURCE_ROOT", root);
+    try {
+      const result = await executeBridgeRawCopy({
+        sourceKind: "nas",
+        jpgRoot: { kind: "raw", folderName: "JPG전체", projectKey: "fixture", relativePath: "1116_촬영/JPG전체" },
+        selectedJpgs: names.map((name) => ({ name: `${name}.jpg`, relativePath: `카메라/${name}.jpg`, size: data.length, captureTimeMs: null })),
+      });
+      expect(result).toMatchObject({ selected: 6, copied: 1, alreadyCopied: 1, missing: 2, duplicates: 1, failed: 1, outputDir: output });
+      expect(result.issues.map(({ kind, fileName }) => [kind, fileName])).toEqual([
+        ["duplicate", "dup.jpg"], ["missing", "mismatch.jpg"], ["missing", "missing.jpg"], ["error", "conflict.jpg"],
+      ]);
+      expect(await readFile(path.join(output, "conflict.RAF"), "utf8")).toBe("different existing file");
+      expect((await readdir(output)).map((name) => name.normalize("NFC")).sort()).toEqual(["conflict.RAF", "missing.CR3", "same.DNG", "정규화.Cr3"].sort());
+    } finally {
       vi.unstubAllEnvs();
     }
   });
