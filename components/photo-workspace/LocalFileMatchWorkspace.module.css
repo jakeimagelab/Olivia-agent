@@ -72,6 +72,7 @@
 }
 
 .button:hover:not(:disabled) { border-color: #4FD8B8; }
+.button[aria-pressed="true"] { border-color: #4FD8B8; background: rgba(79,216,184,.12); color: #4FD8B8; }
 .button[data-primary="true"]:not(:disabled) { border-color: #37C39D; background: #37C39D; color: #103E36; }
 .button:disabled { cursor: default; border-color: rgba(255,255,255,.10); color: rgba(255,255,255,.40); }
 .button:focus-visible, .createForm input:focus-visible { outline: 2px solid #4FD8B8; outline-offset: 2px; }

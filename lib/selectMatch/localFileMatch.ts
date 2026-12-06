@@ -1,11 +1,12 @@
 import { CAMERA_JPG_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
 import { DEFAULT_RAW_MATCH_CRITERIA } from "@/lib/photo-bridge/rawMatchDelivery";
-import { readRatingFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
+import { readBridgeMarkFromJpegHeader, readRatingFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
 import { normalizeRawBasename } from "@/lib/selectMatch/rawIndexRules";
 import type { RawIndex, RawIndexEntry } from "@/lib/selectMatch/rawIndexTypes";
 
 export const LOCAL_FILE_MATCH_OUTPUT_NAME = "Selected_RAW";
 export const LOCAL_FILE_MATCH_MIN_RATING = DEFAULT_RAW_MATCH_CRITERIA.minRating;
+export type LocalFileMatchSelectionMode = "auto" | "rated" | "folder";
 
 type PermissionMode = "read" | "readwrite";
 type PermissionDirectory = FileSystemDirectoryHandle & {
@@ -36,6 +37,7 @@ export type LocalFileMatchPlan = {
   counts: Record<MatchStatus, number>;
   jpgCount: number;
   usesSidecarRatings: boolean;
+  selectionMode: LocalFileMatchSelectionMode;
   transferCount: number;
   expectedBytes: number;
 };
@@ -137,7 +139,7 @@ async function indexRawFiles(
   signal: AbortSignal,
 ) {
   const index: RawIndex = new Map();
-  const sidecars: SidecarIndex = new Map();
+  const sidecars = newSidecarIndex();
   if (!stems.size) return { index, sidecars };
   for await (const raw of filesIn(rawFolder, outputFolder, signal, true)) {
     const parts = photoParts(raw.fileHandle.name);
@@ -150,27 +152,54 @@ async function indexRawFiles(
   return { index, sidecars };
 }
 
-type SidecarIndex = Map<string, FileSystemFileHandle[]>;
+type SidecarIndex = {
+  byPath: Map<string, FileSystemFileHandle[]>;
+  byStem: Map<string, FileSystemFileHandle[]>;
+};
+
+function newSidecarIndex(): SidecarIndex {
+  return { byPath: new Map(), byStem: new Map() };
+}
 
 function fileDirectory(entry: RawIndexEntry) {
   return entry.relativePath.slice(0, entry.relativePath.lastIndexOf("/") + 1);
 }
 
 function indexSidecar(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
-  const key = fileDirectory(entry) + stem;
-  const handles = index.get(key);
-  if (handles) handles.push(entry.fileHandle);
-  else index.set(key, [entry.fileHandle]);
+  const qualified = photoParts(stem);
+  const unqualified = qualified && (
+    CAMERA_JPG_EXTENSIONS.has(qualified.extension) || RAW_PHOTO_EXTENSIONS.has(qualified.extension)
+  ) ? qualified.stem : stem;
+  for (const [entries, key] of [[index.byPath, fileDirectory(entry) + stem], [index.byStem, unqualified]] as const) {
+    const handles = entries.get(key);
+    if (handles) handles.push(entry.fileHandle);
+    else entries.set(key, [entry.fileHandle]);
+  }
 }
 
 function sidecarsFor(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
   const directory = fileDirectory(entry);
-  return index.get(directory + normalizeRawBasename(entry.fileHandle.name)) ?? index.get(directory + stem) ?? [];
+  return index.byPath.get(directory + normalizeRawBasename(entry.fileHandle.name)) ?? index.byPath.get(directory + stem) ?? [];
 }
 
-async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal) {
+async function readAdobeSidecarRating(handle: FileSystemFileHandle): Promise<number | null> {
+  const file = await handle.getFile();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe || bytes[0] === 0x3c && bytes[1] === 0
+    ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff || bytes[0] === 0 && bytes[1] === 0x3c
+      ? "utf-16be" : "utf-8";
+  let xml = new TextDecoder(encoding).decode(bytes);
+  for (const [, prefix] of xml.matchAll(/xmlns:([\w.-]+)\s*=\s*["']http:\/\/ns\.adobe\.com\/xap\/1\.0\/["']/gu)) {
+    if (prefix !== "xmp") xml = xml.replaceAll(`${prefix}:Rating`, "xmp:Rating");
+  }
+  return readRatingFromXmpText(xml) ?? (
+    /xmp:Rating(?:\s*=\s*["'](?:0|-1)["']|[^>]*>\s*(?:0|-1)\s*<)/iu.test(xml) ? 0 : null
+  );
+}
+
+async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal, mode: LocalFileMatchSelectionMode) {
   const jpgs: { entry: RawIndexEntry; stem: string }[] = [];
-  const jpgSidecars: SidecarIndex = new Map();
+  const jpgSidecars = newSidecarIndex();
   for await (const jpg of filesIn(folders.jpgFolder, folders.outputFolder, signal, false)) {
     const parts = photoParts(jpg.fileHandle.name);
     if (!parts) continue;
@@ -178,13 +207,16 @@ async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal) {
     if (CAMERA_JPG_EXTENSIONS.has(parts.extension)) jpgs.push({ entry: jpg, stem: parts.stem });
   }
   const raw = await indexRawFiles(folders, new Set(jpgs.map(({ stem }) => stem)), signal);
+  if (mode === "folder") return { jpgs, rawIndex: raw.index, jpgCount: jpgs.length, usesSidecarRatings: false };
+  const jpgCounts = new Map<string, number>();
+  for (const { stem } of jpgs) jpgCounts.set(stem, (jpgCounts.get(stem) ?? 0) + 1);
   const selected: typeof jpgs = [];
   let usesSidecarRatings = false;
   const cachedRatings = new Map<FileSystemFileHandle, Promise<number | null>>();
   const readRating = (handle: FileSystemFileHandle) => {
     const cached = cachedRatings.get(handle);
     if (cached) return cached;
-    const rating = handle.getFile().then((file) => file.text()).then(readRatingFromXmpText);
+    const rating = readAdobeSidecarRating(handle);
     cachedRatings.set(handle, rating);
     return rating;
   };
@@ -192,20 +224,33 @@ async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal) {
   for (const jpg of jpgs) {
     signal.throwIfAborted();
     const localSidecars = sidecarsFor(jpgSidecars, jpg.entry, jpg.stem);
-    // A sidecar next to the JPG is authoritative. Otherwise use one next to a matching RAW.
+    const rawCandidates = raw.index.get(jpg.stem) ?? [];
     const sidecarGroups = localSidecars.length ? [localSidecars]
-      : (raw.index.get(jpg.stem) ?? []).map((entry) => sidecarsFor(raw.sidecars, entry, jpg.stem));
+      : rawCandidates.map((entry) => sidecarsFor(raw.sidecars, entry, jpg.stem)).filter((handles) => handles.length > 0);
+    if (mode === "rated" && !sidecarGroups.length && jpgCounts.get(jpg.stem) === 1 && rawCandidates.length <= 1) {
+      // Adobe sidecars can be collected in a separate subfolder. Only use an unambiguous filename.
+      const nearby = jpgSidecars.byStem.get(jpg.stem) ?? raw.sidecars.byStem.get(jpg.stem);
+      if (nearby?.length === 1) sidecarGroups.push(nearby);
+    }
+    let foundRating = false;
+    let rated = false;
     for (const sidecars of sidecarGroups) {
       if (!sidecars.length) continue;
       usesSidecarRatings = true;
       const ratings = await Promise.all(sidecars.map(readRating));
+      foundRating ||= ratings.some((rating) => rating !== null);
       if (ratings.every((rating) => (rating ?? 0) >= LOCAL_FILE_MATCH_MIN_RATING)) {
-        selected.push(jpg);
+        rated = true;
         break;
       }
     }
+    if (mode === "rated" && !foundRating) {
+      const { rating } = await readBridgeMarkFromJpegHeader(await jpg.entry.fileHandle.getFile());
+      rated = (rating ?? 0) >= LOCAL_FILE_MATCH_MIN_RATING;
+    }
+    if (rated) selected.push(jpg);
   }
-  return { jpgs: usesSidecarRatings ? selected : jpgs, rawIndex: raw.index, jpgCount: jpgs.length, usesSidecarRatings };
+  return { jpgs: mode === "rated" || usesSidecarRatings ? selected : jpgs, rawIndex: raw.index, jpgCount: jpgs.length, usesSidecarRatings };
 }
 
 type DestinationIndex = Map<string, FileSystemHandle[]>;
@@ -248,10 +293,14 @@ function sameSnapshot(left: MatchFile["source"], right: MatchFile["source"]) {
   return left.size === right.size && left.lastModified === right.lastModified;
 }
 
-export async function verifyLocalFileMatch(folders: Folders, signal: AbortSignal): Promise<LocalFileMatchPlan> {
+export async function verifyLocalFileMatch(
+  folders: Folders,
+  signal: AbortSignal,
+  selectionMode: LocalFileMatchSelectionMode = "auto",
+): Promise<LocalFileMatchPlan> {
   await assertLocalFileMatchOutput(folders);
   const [{ jpgs, rawIndex, jpgCount, usesSidecarRatings }, destinations] = await Promise.all([
-    scanLocalMatchSelection(folders, signal),
+    scanLocalMatchSelection(folders, signal, selectionMode),
     folders.outputFolder ? indexDestination(folders.outputFolder, signal) : new Map(),
   ]);
   const outcomes = new Map<string, Omit<MatchRow, "jpgPath">>();
@@ -295,7 +344,7 @@ export async function verifyLocalFileMatch(folders: Folders, signal: AbortSignal
       counts[outcome.status] += 1;
       return { jpgPath: entry.relativePath, ...outcome };
     });
-  return { folders, rows, files, counts, jpgCount, usesSidecarRatings, transferCount, expectedBytes };
+  return { folders, rows, files, counts, jpgCount, usesSidecarRatings, selectionMode, transferCount, expectedBytes };
 }
 
 async function findFile(folder: FileSystemDirectoryHandle, name: string) {
@@ -399,9 +448,9 @@ export async function executeLocalFileMatch(
     report(0, "검증한 파일 다시 확인 중");
     const [destinations, selection] = await Promise.all([
       indexDestination(output, signal),
-      scanLocalMatchSelection(plan.folders, signal),
+      scanLocalMatchSelection(plan.folders, signal, plan.selectionMode),
     ]);
-    if (plan.usesSidecarRatings && !selection.usesSidecarRatings) {
+    if (plan.selectionMode === "auto" && plan.usesSidecarRatings && !selection.usesSidecarRatings) {
       throw new Error("검증할 때 사용한 사이드카를 찾을 수 없습니다. 다시 검증해 주세요.");
     }
     const stillSelected = new Set(selection.jpgs.map((jpg) => jpg.stem));

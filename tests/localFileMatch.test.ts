@@ -201,6 +201,34 @@ describe("local file matching", () => {
     expect(plan).toMatchObject({ jpgCount: 1, usesSidecarRatings: true, transferCount: 0, rows: [] });
   });
 
+  it("reads Adobe UTF-16 sidecars collected in a different subfolder of a selected directory", async () => {
+    const { raw, folders, signal, pair } = fixture();
+    pair();
+    pair("DSC00909");
+    const xml = '<rdf:Description xmlns:camera="http://ns.adobe.com/xap/1.0/" camera:Rating="5" />';
+    const bytes = new Uint8Array(2 + xml.length * 2);
+    bytes.set([0xff, 0xfe]);
+    for (let index = 0; index < xml.length; index += 1) bytes[2 + index * 2] = xml.charCodeAt(index);
+    raw.folder("Adobe Sidecars").file("R5K05250.ARW.XMP", bytes);
+    const plan = await verifyLocalFileMatch(folders, signal, "rated");
+    expect(plan.rows.map((row) => row.jpgPath)).toEqual(["R5K05250.JPG"]);
+  });
+
+  it("reads a JPEG APP1 XMP rating and never falls back to the entire folder in Adobe mode", async () => {
+    const { jpg, folders, signal, pair } = fixture();
+    pair();
+    pair("DSC00909");
+    expect((await verifyLocalFileMatch(folders, signal, "rated")).rows).toEqual([]);
+    const packet = new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0<rdf:Description xmp:Rating="4" />');
+    const jpgBytes = new Uint8Array(8 + packet.length);
+    jpgBytes.set([0xff, 0xd8, 0xff, 0xe1, 0, packet.length + 2]);
+    jpgBytes.set(packet, 6);
+    jpgBytes.set([0xff, 0xd9], 6 + packet.length);
+    jpg.file("R5K05250.JPG", jpgBytes);
+    expect((await verifyLocalFileMatch(folders, signal, "rated")).rows.map(({ jpgPath }) => jpgPath)).toEqual(["R5K05250.JPG"]);
+    expect((await verifyLocalFileMatch(folders, signal, "folder")).rows).toHaveLength(2);
+  });
+
   it("does not copy if the sidecar rating changes or the sidecar is removed after preview", async () => {
     const { jpg, output, verify, signal, pair } = fixture();
     pair();

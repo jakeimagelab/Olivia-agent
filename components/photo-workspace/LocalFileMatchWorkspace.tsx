@@ -17,6 +17,7 @@ import {
   type LocalFileMatchPlan,
   type LocalFileMatchProgress,
   type LocalFileMatchResult,
+  type LocalFileMatchSelectionMode,
 } from "@/lib/selectMatch/localFileMatch";
 import workspaceStyles from "./PhotoWorkspace.module.css";
 import styles from "./LocalFileMatchWorkspace.module.css";
@@ -82,9 +83,9 @@ function FolderDropCard({ input, folder, canDrop, busy, onPick, onDrop }: {
   );
 }
 
-function ResultTable({ rows, usesSidecarRatings }: Pick<LocalFileMatchPlan, "rows" | "usesSidecarRatings">) {
+function ResultTable({ rows, filtered }: { rows: LocalFileMatchPlan["rows"]; filtered: boolean }) {
   const [page, setPage] = useState(0);
-  if (!rows.length) return <p className={styles.help}>{usesSidecarRatings
+  if (!rows.length) return <p className={styles.help}>{filtered
     ? "별점 기준에 맞는 JPG가 없습니다."
     : "셀렉 완료 폴더에 JPG 또는 JPEG 파일이 없습니다."}</p>;
   const pages = Math.ceil(rows.length / rowsPerPage);
@@ -125,6 +126,7 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
   const picker = usePhotoFolderPicker();
   const [jpgFolder, setJpgFolder] = useState<FileSystemDirectoryHandle>();
   const [rawFolder, setRawFolder] = useState<FileSystemDirectoryHandle>();
+  const [selectionMode, setSelectionMode] = useState<Exclude<LocalFileMatchSelectionMode, "auto">>("rated");
   const [outputFolder, setOutputFolder] = useState<FileSystemDirectoryHandle | null>(null);
   const [newFolderName, setNewFolderName] = useState(LOCAL_FILE_MATCH_OUTPUT_NAME);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -205,7 +207,7 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
       ensureLocalFolderPermission(jpgFolder, "read", prompt),
       ensureLocalFolderPermission(rawFolder, "read", prompt),
     ]);
-    const next = await verifyLocalFileMatch({ jpgFolder, rawFolder, outputFolder: destination }, signal);
+    const next = await verifyLocalFileMatch({ jpgFolder, rawFolder, outputFolder: destination }, signal, selectionMode);
     if (!signal.aborted) setPlan(next);
   }
 
@@ -254,6 +256,14 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
             <FolderDropCard input="raw" folder={rawFolder} canDrop={canDrop} busy={busy} onPick={() => pickInput("raw")} onDrop={(event) => dropInput("raw", event)} />
           </div>
           <div className={styles.verify}>
+            <div className={styles.actions} role="group" aria-label="매칭 대상">
+              {([["rated", "Adobe 별점 파일"], ["folder", "폴더 전체 JPG"]] as const).map(([mode, name]) => (
+                <button key={mode} type="button" className={styles.button} aria-pressed={selectionMode === mode} disabled={busy}
+                  onClick={() => { setSelectionMode(mode); setPlan(null); setResult(null); }}>
+                  {name}
+                </button>
+              ))}
+            </div>
             <button type="button" className={styles.button} data-primary={!ready} disabled={busy || !jpgFolder || !rawFolder} onClick={() => void run((signal) => verify(outputFolder, signal, true))}>
               <Search size={16} aria-hidden="true" /> 검증 및 찾기
             </button>
@@ -271,10 +281,10 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
                 <div><dt>기존 파일 충돌</dt><dd>{number.format(plan.counts.conflict)}</dd></div>
                 <div><dt>예상 용량</dt><dd>{byteLabel(plan.expectedBytes)}</dd></div>
               </dl>
-              {plan.jpgCount > 0 ? <p className={styles.help}>{plan.usesSidecarRatings
-                ? `사이드카 별점 ${LOCAL_FILE_MATCH_MIN_RATING}개 이상 · JPG ${number.format(plan.rows.length)} / ${number.format(plan.jpgCount)}장`
+              {plan.jpgCount > 0 ? <p className={styles.help}>{plan.selectionMode === "rated"
+                ? `Adobe 별점 ${LOCAL_FILE_MATCH_MIN_RATING}개 이상 · JPG ${number.format(plan.rows.length)} / ${number.format(plan.jpgCount)}장`
                 : `폴더의 JPG 전체 ${number.format(plan.jpgCount)}장`}</p> : null}
-              <ResultTable rows={plan.rows} usesSidecarRatings={plan.usesSidecarRatings} />
+              <ResultTable rows={plan.rows} filtered={plan.selectionMode === "rated"} />
             </section>
           ) : null}
 
