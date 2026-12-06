@@ -166,6 +166,55 @@ describe("local file matching", () => {
     expect([...output.files.keys()]).toEqual([rawName]);
   });
 
+  it("uses XMP ratings beside the JPGs and copies only rated matches", async () => {
+    const { jpg, raw, output, verify, signal, pair } = fixture();
+    jpg.folder("셀렉").file("유동균.JPEG", "jpg");
+    jpg.folder("셀렉").file("유동균.jpeg.XmP".normalize("NFD"), '<rdf:Description xmp:Rating="5" />');
+    raw.folder("촬영").file("유동균.NEF");
+    pair("R5K05499");
+    const plan = await verify();
+    expect(plan).toMatchObject({ jpgCount: 2, usesSidecarRatings: true, transferCount: 1 });
+    expect(plan.rows).toEqual([{ jpgPath: "셀렉/유동균.JPEG", rawPaths: ["촬영/유동균.NEF"], status: "matched" }]);
+    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ completed: 1, failures: [] });
+    expect([...output.files.keys()]).toEqual(["유동균.NEF"]);
+  });
+
+  it("uses RAW sidecars as a fallback and respects an explicit unrated JPG sidecar", async () => {
+    const { jpg, raw, verify, pair } = fixture();
+    pair();
+    pair("R5K05499");
+    pair("DSC00909");
+    raw.file("R5K05250.ARW.XMP", "<xmp:Rating>1</xmp:Rating>");
+    raw.file("R5K05499.xmp", '<rdf:Description xmp:Rating="5" />');
+    jpg.file("R5K05499.JPG.xmp", '<rdf:Description xmp:Rating="0" />');
+    raw.folder("다른 촬영 폴더").file("DSC00909.xmp", '<rdf:Description xmp:Rating="5" />');
+    const plan = await verify();
+    expect(plan).toMatchObject({ jpgCount: 3, usesSidecarRatings: true });
+    expect(plan.rows.map(({ jpgPath }) => jpgPath)).toEqual(["R5K05250.JPG"]);
+  });
+
+  it("selects no JPGs when paired sidecars are unrated", async () => {
+    const { jpg, verify, pair } = fixture();
+    pair();
+    jpg.file("R5K05250.xmp", '<rdf:Description xmp:Rating="0" />');
+    const plan = await verify();
+    expect(plan).toMatchObject({ jpgCount: 1, usesSidecarRatings: true, transferCount: 0, rows: [] });
+  });
+
+  it("does not copy if the sidecar rating changes or the sidecar is removed after preview", async () => {
+    const { jpg, output, verify, signal, pair } = fixture();
+    pair();
+    jpg.file("R5K05250.xmp", '<rdf:Description xmp:Rating="5" />');
+    const plan = await verify();
+    jpg.file("R5K05250.xmp", '<rdf:Description xmp:Rating="0" />');
+    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({
+      completed: 0, failures: [{ message: expect.stringContaining("별점 또는 셀렉 JPG가 바뀌었습니다") }],
+    });
+    jpg.files.delete("R5K05250.xmp");
+    await expect(executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).rejects.toThrow("사이드카를 찾을 수 없습니다");
+    expect(output.files.size).toBe(0);
+  });
+
   it("leaves duplicate and missing RAWs out of execution, including case-only names on a case-sensitive disk", async () => {
     const { jpg, raw, output, verify, signal, pair } = fixture();
     pair();

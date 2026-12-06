@@ -15,6 +15,10 @@ const UNSUPPORTED_DROP = "이 브라우저는 끌어다 놓기를 지원하지 �
 type DropFileSystemItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
 type IterableDirectory = FileSystemDirectoryHandle & { values: () => AsyncIterableIterator<FileSystemHandle> };
 
+function isLocalFileMatchTarget(target: EventTarget | null) {
+  return target instanceof Element && target.closest('[data-bridge-floating-window="tool-local-file-match"]') !== null;
+}
+
 export function useOliviaBridgeLocalOpen({
   loadDirectory,
   loadDroppedFiles,
@@ -100,12 +104,17 @@ export function useOliviaBridgeLocalOpen({
   const acceptsFiles = (event: DragEvent<HTMLDivElement>) => event.dataTransfer.types.includes("Files");
   const onDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
     if (!acceptsFiles(event)) return;
+    if (isLocalFileMatchTarget(event.target)) {
+      dragDepth.current = 0;
+      setDragging(false);
+      return;
+    }
     event.preventDefault();
     dragDepth.current += 1;
     setDragging(true);
   }, []);
   const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
-    if (!acceptsFiles(event)) return;
+    if (!acceptsFiles(event) || isLocalFileMatchTarget(event.target)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   }, []);
@@ -121,6 +130,8 @@ export function useOliviaBridgeLocalOpen({
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
+    // The matching window owns its input folders independently of the active Bridge folder.
+    if (isLocalFileMatchTarget(event.target)) return;
     setRecentOpen(false);
     const attempt = ++openAttempt.current;
     const generation = getFolderLoadGeneration();

@@ -8,6 +8,7 @@ import {
   assertLocalFileMatchOutput,
   ensureLocalFolderPermission,
   executeLocalFileMatch,
+  LOCAL_FILE_MATCH_MIN_RATING,
   LOCAL_FILE_MATCH_OUTPUT_NAME,
   openLocalMatchOutputFolder,
   supportsLocalFileMatchMove,
@@ -81,9 +82,11 @@ function FolderDropCard({ input, folder, canDrop, busy, onPick, onDrop }: {
   );
 }
 
-function ResultTable({ rows }: Pick<LocalFileMatchPlan, "rows">) {
+function ResultTable({ rows, usesSidecarRatings }: Pick<LocalFileMatchPlan, "rows" | "usesSidecarRatings">) {
   const [page, setPage] = useState(0);
-  if (!rows.length) return <p className={styles.help}>셀렉 완료 폴더에 JPG 또는 JPEG 파일이 없습니다.</p>;
+  if (!rows.length) return <p className={styles.help}>{usesSidecarRatings
+    ? "별점 기준에 맞는 JPG가 없습니다."
+    : "셀렉 완료 폴더에 JPG 또는 JPEG 파일이 없습니다."}</p>;
   const pages = Math.ceil(rows.length / rowsPerPage);
   const first = page * rowsPerPage;
   return (
@@ -268,7 +271,10 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
                 <div><dt>기존 파일 충돌</dt><dd>{number.format(plan.counts.conflict)}</dd></div>
                 <div><dt>예상 용량</dt><dd>{byteLabel(plan.expectedBytes)}</dd></div>
               </dl>
-              <ResultTable rows={plan.rows} />
+              {plan.jpgCount > 0 ? <p className={styles.help}>{plan.usesSidecarRatings
+                ? `사이드카 별점 ${LOCAL_FILE_MATCH_MIN_RATING}개 이상 · JPG ${number.format(plan.rows.length)} / ${number.format(plan.jpgCount)}장`
+                : `폴더의 JPG 전체 ${number.format(plan.jpgCount)}장`}</p> : null}
+              <ResultTable rows={plan.rows} usesSidecarRatings={plan.usesSidecarRatings} />
             </section>
           ) : null}
 

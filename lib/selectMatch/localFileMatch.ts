@@ -1,8 +1,11 @@
 import { CAMERA_JPG_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
+import { DEFAULT_RAW_MATCH_CRITERIA } from "@/lib/photo-bridge/rawMatchDelivery";
+import { readRatingFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
 import { normalizeRawBasename } from "@/lib/selectMatch/rawIndexRules";
 import type { RawIndex, RawIndexEntry } from "@/lib/selectMatch/rawIndexTypes";
 
 export const LOCAL_FILE_MATCH_OUTPUT_NAME = "Selected_RAW";
+export const LOCAL_FILE_MATCH_MIN_RATING = DEFAULT_RAW_MATCH_CRITERIA.minRating;
 
 type PermissionMode = "read" | "readwrite";
 type PermissionDirectory = FileSystemDirectoryHandle & {
@@ -31,6 +34,8 @@ export type LocalFileMatchPlan = {
   rows: MatchRow[];
   files: MatchFile[];
   counts: Record<MatchStatus, number>;
+  jpgCount: number;
+  usesSidecarRatings: boolean;
   transferCount: number;
   expectedBytes: number;
 };
@@ -130,17 +135,77 @@ async function indexRawFiles(
   { rawFolder, outputFolder }: Folders,
   stems: ReadonlySet<string>,
   signal: AbortSignal,
-): Promise<RawIndex> {
+) {
   const index: RawIndex = new Map();
-  if (!stems.size) return index;
+  const sidecars: SidecarIndex = new Map();
+  if (!stems.size) return { index, sidecars };
   for await (const raw of filesIn(rawFolder, outputFolder, signal, true)) {
     const parts = photoParts(raw.fileHandle.name);
+    if (parts?.extension === "xmp") indexSidecar(sidecars, raw, parts.stem);
     if (!parts || !RAW_PHOTO_EXTENSIONS.has(parts.extension) || !stems.has(parts.stem)) continue;
     const entries = index.get(parts.stem);
     if (entries) entries.push(raw);
     else index.set(parts.stem, [raw]);
   }
-  return index;
+  return { index, sidecars };
+}
+
+type SidecarIndex = Map<string, FileSystemFileHandle[]>;
+
+function fileDirectory(entry: RawIndexEntry) {
+  return entry.relativePath.slice(0, entry.relativePath.lastIndexOf("/") + 1);
+}
+
+function indexSidecar(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
+  const key = fileDirectory(entry) + stem;
+  const handles = index.get(key);
+  if (handles) handles.push(entry.fileHandle);
+  else index.set(key, [entry.fileHandle]);
+}
+
+function sidecarsFor(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
+  const directory = fileDirectory(entry);
+  return index.get(directory + normalizeRawBasename(entry.fileHandle.name)) ?? index.get(directory + stem) ?? [];
+}
+
+async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal) {
+  const jpgs: { entry: RawIndexEntry; stem: string }[] = [];
+  const jpgSidecars: SidecarIndex = new Map();
+  for await (const jpg of filesIn(folders.jpgFolder, folders.outputFolder, signal, false)) {
+    const parts = photoParts(jpg.fileHandle.name);
+    if (!parts) continue;
+    if (parts.extension === "xmp") indexSidecar(jpgSidecars, jpg, parts.stem);
+    if (CAMERA_JPG_EXTENSIONS.has(parts.extension)) jpgs.push({ entry: jpg, stem: parts.stem });
+  }
+  const raw = await indexRawFiles(folders, new Set(jpgs.map(({ stem }) => stem)), signal);
+  const selected: typeof jpgs = [];
+  let usesSidecarRatings = false;
+  const cachedRatings = new Map<FileSystemFileHandle, Promise<number | null>>();
+  const readRating = (handle: FileSystemFileHandle) => {
+    const cached = cachedRatings.get(handle);
+    if (cached) return cached;
+    const rating = handle.getFile().then((file) => file.text()).then(readRatingFromXmpText);
+    cachedRatings.set(handle, rating);
+    return rating;
+  };
+
+  for (const jpg of jpgs) {
+    signal.throwIfAborted();
+    const localSidecars = sidecarsFor(jpgSidecars, jpg.entry, jpg.stem);
+    // A sidecar next to the JPG is authoritative. Otherwise use one next to a matching RAW.
+    const sidecarGroups = localSidecars.length ? [localSidecars]
+      : (raw.index.get(jpg.stem) ?? []).map((entry) => sidecarsFor(raw.sidecars, entry, jpg.stem));
+    for (const sidecars of sidecarGroups) {
+      if (!sidecars.length) continue;
+      usesSidecarRatings = true;
+      const ratings = await Promise.all(sidecars.map(readRating));
+      if (ratings.every((rating) => (rating ?? 0) >= LOCAL_FILE_MATCH_MIN_RATING)) {
+        selected.push(jpg);
+        break;
+      }
+    }
+  }
+  return { jpgs: usesSidecarRatings ? selected : jpgs, rawIndex: raw.index, jpgCount: jpgs.length, usesSidecarRatings };
 }
 
 type DestinationIndex = Map<string, FileSystemHandle[]>;
@@ -185,16 +250,8 @@ function sameSnapshot(left: MatchFile["source"], right: MatchFile["source"]) {
 
 export async function verifyLocalFileMatch(folders: Folders, signal: AbortSignal): Promise<LocalFileMatchPlan> {
   await assertLocalFileMatchOutput(folders);
-  const jpgs: { path: string; stem: string }[] = [];
-  const stems = new Set<string>();
-  for await (const jpg of filesIn(folders.jpgFolder, folders.outputFolder, signal, false)) {
-    const parts = photoParts(jpg.fileHandle.name);
-    if (!parts || !CAMERA_JPG_EXTENSIONS.has(parts.extension)) continue;
-    jpgs.push({ path: jpg.relativePath, stem: parts.stem });
-    stems.add(parts.stem);
-  }
-  const [rawIndex, destinations] = await Promise.all([
-    indexRawFiles(folders, stems, signal),
+  const [{ jpgs, rawIndex, jpgCount, usesSidecarRatings }, destinations] = await Promise.all([
+    scanLocalMatchSelection(folders, signal),
     folders.outputFolder ? indexDestination(folders.outputFolder, signal) : new Map(),
   ]);
   const outcomes = new Map<string, Omit<MatchRow, "jpgPath">>();
@@ -202,7 +259,7 @@ export async function verifyLocalFileMatch(folders: Folders, signal: AbortSignal
   let expectedBytes = 0;
   let transferCount = 0;
 
-  for (const stem of stems) {
+  for (const stem of new Set(jpgs.map((jpg) => jpg.stem))) {
     signal.throwIfAborted();
     const raws = rawIndex.get(stem) ?? [];
     const rawPaths = raws.map((entry) => entry.relativePath);
@@ -232,12 +289,13 @@ export async function verifyLocalFileMatch(folders: Folders, signal: AbortSignal
   }
 
   const counts = { matched: 0, missing: 0, duplicate: 0, conflict: 0, existing: 0 };
-  const rows = jpgs.sort((a, b) => nameSorter.compare(a.path, b.path)).map(({ path, stem }) => {
-    const outcome = outcomes.get(stem)!;
-    counts[outcome.status] += 1;
-    return { jpgPath: path, ...outcome };
-  });
-  return { folders, rows, files, counts, transferCount, expectedBytes };
+  const rows = jpgs.sort((a, b) => nameSorter.compare(a.entry.relativePath, b.entry.relativePath))
+    .map(({ entry, stem }) => {
+      const outcome = outcomes.get(stem)!;
+      counts[outcome.status] += 1;
+      return { jpgPath: entry.relativePath, ...outcome };
+    });
+  return { folders, rows, files, counts, jpgCount, usesSidecarRatings, transferCount, expectedBytes };
 }
 
 async function findFile(folder: FileSystemDirectoryHandle, name: string) {
@@ -339,16 +397,22 @@ export async function executeLocalFileMatch(
       processed, completed: result.completed + result.skipped, total, currentFile, errors: result.failures.length,
     });
     report(0, "검증한 파일 다시 확인 중");
-    const [destinations, rawIndex] = await Promise.all([
+    const [destinations, selection] = await Promise.all([
       indexDestination(output, signal),
-      indexRawFiles(plan.folders, new Set(plan.files.map(({ raw }) => photoParts(raw.fileHandle.name)!.stem)), signal),
+      scanLocalMatchSelection(plan.folders, signal),
     ]);
+    if (plan.usesSidecarRatings && !selection.usesSidecarRatings) {
+      throw new Error("검증할 때 사용한 사이드카를 찾을 수 없습니다. 다시 검증해 주세요.");
+    }
+    const stillSelected = new Set(selection.jpgs.map((jpg) => jpg.stem));
     for (const [index, file] of plan.files.entries()) {
       signal.throwIfAborted();
       const { raw } = file;
       report(index, raw.fileHandle.name);
       try {
-        const current = rawIndex.get(photoParts(raw.fileHandle.name)!.stem);
+        const stem = photoParts(raw.fileHandle.name)!.stem;
+        if (!stillSelected.has(stem)) throw new Error("별점 또는 셀렉 JPG가 바뀌었습니다. 다시 검증해 주세요.");
+        const current = selection.rawIndex.get(stem);
         if (current?.length !== 1 || current[0].relativePath !== raw.relativePath ||
           !await current[0].fileHandle.isSameEntry(raw.fileHandle)) {
           throw new Error("RAW 검색 결과가 바뀌었습니다. 다시 검증해 주세요.");
