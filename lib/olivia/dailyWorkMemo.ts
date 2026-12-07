@@ -32,6 +32,30 @@ export type DailyWorkMemoView = {
   previousCalendarChecks: DailyWorkMemo["calendarChecks"];
 };
 
+export type DailyWorkTaskList = "todayTasks" | "done" | "todo";
+
+export function moveDailyWorkTask(memo: DailyWorkMemo, from: DailyWorkTaskList, taskId: string): DailyWorkMemo {
+  if (from === "todo") {
+    const task = memo.todo.find(item => item.id === taskId);
+    if (!task || memo.todayTasks.some(item => item.id === taskId) || memo.done.some(item => item.id === taskId)) return memo;
+    const { completed, ...work } = task;
+    const destination = completed ? "done" : "todayTasks";
+    return {
+      ...memo,
+      todo: memo.todo.filter(item => item.id !== taskId),
+      [destination]: [...memo[destination], work],
+    };
+  }
+
+  const task = memo[from].find(item => item.id === taskId);
+  if (!task || memo.todo.some(item => item.id === taskId)) return memo;
+  return {
+    ...memo,
+    [from]: memo[from].filter(item => item.id !== taskId),
+    todo: [...memo.todo, { ...task, completed: from === "done", carriedOver: task.carriedOver ?? false }],
+  };
+}
+
 export function isDailyWorkCalendarTaskDone(
   task: DailyWorkCalendarTask,
   memo: DailyWorkMemo,

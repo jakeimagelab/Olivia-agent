@@ -110,6 +110,12 @@
 
 .column { min-width: 0; padding: 18px var(--memo-inset) 20px; }
 .column + .column { border-left: 1px solid var(--ui-border); }
+.column[data-drop-target="true"] { background: var(--ui-surface); }
+.column[data-drop-active="true"] {
+  background: var(--ui-green-soft);
+  outline: 2px solid var(--ui-brand-green);
+  outline-offset: -2px;
+}
 
 .column h3,
 .completed h4 {
@@ -147,6 +153,8 @@
   border-bottom: 1px dashed var(--ui-border);
 }
 
+.line[data-dragging="true"] { opacity: .45; }
+
 .card :is(.editLine, .addLine input)[type="text"] {
   flex: 1;
   width: auto;
@@ -164,6 +172,7 @@
 .line[data-completed="true"] .editLine:not(:focus) { color: var(--ui-text-secondary); text-decoration: line-through; }
 
 .deleteLine,
+.dragHandle,
 .addLine button {
   display: inline-grid;
   flex: 0 0 28px;
@@ -177,6 +186,35 @@
   color: var(--ui-text-secondary);
   cursor: pointer;
 }
+
+.dragHandle {
+  flex-basis: 22px;
+  width: 22px;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.dragHandle:hover, .dragHandle:focus-visible {
+  background: var(--ui-green-soft);
+  color: var(--ui-brand-green);
+}
+.dragHandle:active { cursor: grabbing; }
+
+.dragOverlay { pointer-events: none; }
+.dragPreview {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--ui-brand-green);
+  border-radius: 6px;
+  background: var(--ui-green-soft);
+  color: var(--ui-text);
+  font-size: var(--ui2-f3, 13px);
+}
+.dragPreview svg { flex-shrink: 0; }
+.dragPreview span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .deleteLine { opacity: 0; pointer-events: none; }
 .line:hover .deleteLine,
@@ -254,4 +292,5 @@
 
 @media (hover: none) {
   .deleteLine { opacity: 1; pointer-events: auto; }
+  .dragHandle { flex-basis: 28px; width: 28px; height: 32px; }
 }

@@ -1,16 +1,23 @@
 "use client";
 
-import { useId, useRef, type KeyboardEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import {
+  DndContext, DragOverlay, PointerSensor, pointerWithin, useDndContext,
+  useDraggable, useDroppable, useSensor, useSensors, type DndContextProps, type DragEndEvent,
+} from "@dnd-kit/core";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { GripVertical, Plus, Trash2 } from "lucide-react";
 import {
   DAILY_WORK_ITEM_LENGTH,
   DAILY_WORK_NOTES_LENGTH,
   dailyWorkCalendarTime,
   formatDailyWorkDate,
   isDailyWorkCalendarTaskDone,
+  moveDailyWorkTask,
   shiftDailyWorkDate,
   type DailyWorkCalendarTask,
   type DailyWorkItem,
+  type DailyWorkTaskList,
 } from "@/lib/olivia/dailyWorkMemo";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import desktopStyles from "./OliviaDesktop.module.css";
@@ -47,6 +54,84 @@ function workItem(text: string) {
   return { id: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`, text };
 }
 
+type WorkDay = "today" | "tomorrow";
+type WorkDragTask = { id: string; text: string; list: DailyWorkTaskList; date: string };
+
+function otherWorkDay(list: DailyWorkTaskList): WorkDay {
+  return list === "todo" ? "today" : "tomorrow";
+}
+
+function WorkTaskRow({ item, list, date, completed, onMove, children }: {
+  item: DailyWorkItem;
+  list: DailyWorkTaskList;
+  date: string;
+  completed: boolean;
+  onMove: () => void;
+  children: ReactNode;
+}) {
+  const workTask: WorkDragTask = { id: item.id, text: item.text, list, date };
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: `${list}:${item.id}`,
+    data: { workTask },
+  });
+  const destination = otherWorkDay(list) === "today" ? "오늘" : "내일";
+
+  return (
+    <li ref={setNodeRef} className={styles.line} data-completed={completed} data-dragging={isDragging || undefined}>
+      <button
+        {...attributes}
+        {...listeners}
+        ref={setActivatorNodeRef}
+        className={styles.dragHandle}
+        type="button"
+        aria-label={`${item.text} ${destination}로 이동`}
+        aria-roledescription="업무 이동 손잡이"
+        title={`끌어서 이동하거나 눌러서 ${destination}로 옮기기`}
+        onClick={onMove}
+      ><GripVertical size={14} aria-hidden="true" /></button>
+      {children}
+    </li>
+  );
+}
+
+function WorkDayColumn({ day, headingId, children }: { day: WorkDay; headingId: string; children: ReactNode }) {
+  const { setNodeRef, active, isOver } = useDroppable({ id: day });
+  const task = active?.data.current?.workTask as WorkDragTask | undefined;
+  const isTarget = task && otherWorkDay(task.list) === day;
+  return (
+    <section ref={setNodeRef} className={styles.column} aria-labelledby={headingId}
+      data-drop-target={isTarget || undefined} data-drop-active={(isTarget && isOver) || undefined}>
+      {children}
+    </section>
+  );
+}
+
+function WorkTaskDragPreview() {
+  const { active } = useDndContext();
+  const task = active?.data.current?.workTask as WorkDragTask | undefined;
+  if (!task) return null;
+  return createPortal(
+    <DragOverlay dropAnimation={null} className={styles.dragOverlay}>
+      <div className={styles.dragPreview} aria-hidden="true"><GripVertical size={14} /><span>{task.text}</span></div>
+    </DragOverlay>,
+    document.body,
+  );
+}
+
+const workDragAccessibility: DndContextProps["accessibility"] = {
+  screenReaderInstructions: { draggable: "업무를 끌거나 손잡이 버튼을 눌러 오늘과 내일 사이로 옮길 수 있어요." },
+  announcements: {
+    onDragStart: () => "옮길 업무를 선택했어요.",
+    onDragOver: () => undefined,
+    onDragEnd({ active, over }) {
+      const task = active.data.current?.workTask as WorkDragTask | undefined;
+      if (!task || over?.id !== otherWorkDay(task.list)) return "업무 이동을 취소했어요.";
+      return otherWorkDay(task.list) === "today" ? "오늘로 옮겼어요." : "내일로 옮겼어요.";
+    },
+    onDragCancel: () => "업무 이동을 취소했어요.",
+  },
+};
+
 export function DailyWorkMemoCard() {
   const {
     today, date, memo, calendar, tomorrowCalendar, previousCalendarChecks,
@@ -55,6 +140,7 @@ export function DailyWorkMemoCard() {
   } = useDailyWorkMemo();
   const id = useId();
   const movedCheckbox = useRef<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const savedAt = memo?.savedAt ? buildOliviaRuntimeContext(new Date(memo.savedAt)).localTime : "—";
   const calendarTasks = memo ? (calendar?.tasks ?? []).map(task => ({
     task,
@@ -64,6 +150,19 @@ export function DailyWorkMemoCard() {
   const pendingCalendar = calendarTasks.filter(entry => !entry.completed);
   const completedCalendar = calendarTasks.filter(entry => entry.completed);
   const tomorrowCalendarTasks = tomorrowCalendar?.tasks ?? [];
+
+  function moveTask(list: DailyWorkTaskList, taskId: string, focusMovedTask = false) {
+    edit(current => {
+      const updated = moveDailyWorkTask(current, list, taskId);
+      if (focusMovedTask && updated !== current) movedCheckbox.current = taskId;
+      return updated;
+    });
+  }
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    const task = active.data.current?.workTask as WorkDragTask | undefined;
+    if (task?.date === date && over?.id === otherWorkDay(task.list)) moveTask(task.list, task.id);
+  }
 
   function renderTaskCheckbox(key: string, text: string, completed: boolean, toggle: () => void) {
     return (
@@ -109,7 +208,8 @@ export function DailyWorkMemoCard() {
     const completed = list === "done";
     const nextList = completed ? "todayTasks" : "done";
     return (
-      <li key={item.id} className={styles.line} data-completed={completed}>
+      <WorkTaskRow key={item.id} item={item} list={list} date={date} completed={completed}
+        onMove={() => moveTask(list, item.id, true)}>
         {renderTaskCheckbox(item.id, item.text, completed, () => edit(current => {
           const task = current[list].find(row => row.id === item.id);
           return task ? {
@@ -144,7 +244,7 @@ export function DailyWorkMemoCard() {
         <button type="button" className={styles.deleteLine} aria-label={`${item.text} 삭제`} onClick={() => edit(current => ({
           ...current, [list]: current[list].filter(row => row.id !== item.id),
         }))}><Trash2 size={14} /></button>
-      </li>
+      </WorkTaskRow>
     );
   }
 
@@ -152,7 +252,7 @@ export function DailyWorkMemoCard() {
     <section className={styles.card} aria-labelledby={`${id}-title`}>
       <header className={styles.header}>
         <div className={styles.title}>
-          <h2 id={`${id}-title`}>하루 일과</h2>
+          <h2 id={`${id}-title`}>업무</h2>
           <time dateTime={date}>{formatDailyWorkDate(date)}</time>
         </div>
         <div className={styles.controls}>
@@ -188,78 +288,80 @@ export function DailyWorkMemoCard() {
       </div>
 
       {memo ? (
-        <fieldset className={styles.columns} disabled={switching}>
-          <section className={styles.column} aria-labelledby={`${id}-today`}>
-            <h3 id={`${id}-today`}>오늘 할 일 <span className={styles.count}>{memo.todayTasks.length + pendingCalendar.length}</span></h3>
-            <p className={styles.help}>직접 추가한 미완료 할 일은 다음 날로 자동 이월돼요.</p>
-            <ul className={styles.items}>
-              {memo.todayTasks.map(item => renderTodayTask(item, "todayTasks"))}
-            </ul>
-            <AddWorkLine label="오늘 할 일 추가" onAdd={text => edit(current => ({
-              ...current, todayTasks: [...current.todayTasks, workItem(text)],
-            }))} />
-            {pendingCalendar.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="캘린더 일정">
-              {pendingCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
-            </ul> : null}
-            {calendar?.error ? <p className={styles.help} role="status">캘린더 일정을 불러오지 못했어요.</p> : null}
-            {memo.done.length + completedCalendar.length ? <section className={styles.completed} aria-labelledby={`${id}-done`}>
-              <h4 id={`${id}-done`}>오늘 한 일 <span className={styles.count}>{memo.done.length + completedCalendar.length}</span></h4>
+        <DndContext id={`${id}-move`} sensors={sensors} collisionDetection={pointerWithin}
+          accessibility={workDragAccessibility} onDragEnd={handleDragEnd}>
+          <fieldset className={styles.columns} disabled={switching}>
+            <WorkDayColumn day="today" headingId={`${id}-today`}>
+              <h3 id={`${id}-today`}>오늘 할 일 <span className={styles.count}>{memo.todayTasks.length + pendingCalendar.length}</span></h3>
+              <p className={styles.help}>직접 추가한 미완료 할 일은 다음 날로 자동 이월돼요.</p>
               <ul className={styles.items}>
-                {memo.done.map(item => renderTodayTask(item, "done"))}
-                {completedCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
+                {memo.todayTasks.map(item => renderTodayTask(item, "todayTasks"))}
               </ul>
-            </section> : null}
-          </section>
+              <AddWorkLine label="오늘 할 일 추가" onAdd={text => edit(current => ({
+                ...current, todayTasks: [...current.todayTasks, workItem(text)],
+              }))} />
+              {pendingCalendar.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="캘린더 일정">
+                {pendingCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
+              </ul> : null}
+              {calendar?.error ? <p className={styles.help} role="status">캘린더 일정을 불러오지 못했어요.</p> : null}
+              {memo.done.length + completedCalendar.length ? <section className={styles.completed} aria-labelledby={`${id}-done`}>
+                <h4 id={`${id}-done`}>오늘 한 일 <span className={styles.count}>{memo.done.length + completedCalendar.length}</span></h4>
+                <ul className={styles.items}>
+                  {memo.done.map(item => renderTodayTask(item, "done"))}
+                  {completedCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
+                </ul>
+              </section> : null}
+            </WorkDayColumn>
 
-          <section className={styles.column} aria-labelledby={`${id}-todo`}>
-            <h3 id={`${id}-todo`}>내일 할 일 <span className={styles.count}>{memo.todo.length + tomorrowCalendarTasks.length}</span></h3>
-            <p className={styles.help}>못 끝낸 항목은 다음 날로 자동 이월</p>
-            <ul className={styles.items}>
-              {memo.todo.map(item => (
-                <li key={item.id} className={styles.line}>
-                  <label className={styles.todo}>
-                    <input type="checkbox" checked={item.completed} onChange={event => {
-                      const completed = event.currentTarget.checked;
-                      edit(current => ({
-                        ...current, todo: current.todo.map(row => row.id === item.id ? { ...row, completed } : row),
-                      }));
-                    }} />
-                    <span>{item.text}</span>
-                  </label>
-                  {item.carriedOver ? <span className={styles.rollover}>어제에서 이월</span> : null}
-                </li>
-              ))}
-            </ul>
-            <AddWorkLine label="할 일 추가" onAdd={text => edit(current => ({
-              ...current, todo: [...current.todo, { ...workItem(text), completed: false, carriedOver: false }],
-            }))} />
-            {tomorrowCalendarTasks.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="내일 캘린더 일정">
-              {tomorrowCalendarTasks.map(task => renderCalendarTask(task, isDailyWorkCalendarTaskDone(task, memo)))}
-            </ul> : null}
-            {tomorrowCalendar?.error ? <p className={styles.help} role="status">내일 캘린더 일정을 불러오지 못했어요.</p> : null}
-          </section>
+            <WorkDayColumn day="tomorrow" headingId={`${id}-todo`}>
+              <h3 id={`${id}-todo`}>내일 할 일 <span className={styles.count}>{memo.todo.length + tomorrowCalendarTasks.length}</span></h3>
+              <p className={styles.help}>못 끝낸 항목은 다음 날로 자동 이월</p>
+              <ul className={styles.items}>
+                {memo.todo.map(item => (
+                  <WorkTaskRow key={item.id} item={item} list="todo" date={date} completed={item.completed}
+                    onMove={() => moveTask("todo", item.id, true)}>
+                    <label className={styles.todo}>
+                      {renderTaskCheckbox(item.id, item.text, item.completed, () => edit(current => ({
+                        ...current, todo: current.todo.map(row => row.id === item.id ? { ...row, completed: !row.completed } : row),
+                      })))}
+                      <span>{item.text}</span>
+                    </label>
+                    {item.carriedOver ? <span className={styles.rollover}>어제에서 이월</span> : null}
+                  </WorkTaskRow>
+                ))}
+              </ul>
+              <AddWorkLine label="할 일 추가" onAdd={text => edit(current => ({
+                ...current, todo: [...current.todo, { ...workItem(text), completed: false, carriedOver: false }],
+              }))} />
+              {tomorrowCalendarTasks.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="내일 캘린더 일정">
+                {tomorrowCalendarTasks.map(task => renderCalendarTask(task, isDailyWorkCalendarTaskDone(task, memo)))}
+              </ul> : null}
+              {tomorrowCalendar?.error ? <p className={styles.help} role="status">내일 캘린더 일정을 불러오지 못했어요.</p> : null}
+            </WorkDayColumn>
 
-          <section className={styles.column} aria-labelledby={`${id}-notes`}>
-            <h3 id={`${id}-notes`}>메모 · 이슈</h3>
-            <p className={styles.help} id={`${id}-notes-help`}>연락, 장비, 기타 자유 메모</p>
-            <textarea
-              className={styles.notes}
-              aria-labelledby={`${id}-notes`}
-              aria-describedby={`${id}-notes-help`}
-              maxLength={DAILY_WORK_NOTES_LENGTH}
-              value={memo.notes}
-              onChange={event => {
-                const notes = event.currentTarget.value;
-                edit(current => ({ ...current, notes }));
-              }}
-            />
-          </section>
-        </fieldset>
+            <section className={styles.column} aria-labelledby={`${id}-notes`}>
+              <h3 id={`${id}-notes`}>메모 · 이슈</h3>
+              <p className={styles.help} id={`${id}-notes-help`}>연락, 장비, 기타 자유 메모</p>
+              <textarea
+                className={styles.notes}
+                aria-labelledby={`${id}-notes`}
+                aria-describedby={`${id}-notes-help`}
+                maxLength={DAILY_WORK_NOTES_LENGTH}
+                value={memo.notes}
+                onChange={event => {
+                  const notes = event.currentTarget.value;
+                  edit(current => ({ ...current, notes }));
+                }}
+              />
+            </section>
+          </fieldset>
+          <WorkTaskDragPreview />
+        </DndContext>
       ) : (
         <div className={styles.message}>
           {loadingError ? (
             <><span role="alert">{loadingError}</span><button type="button" onClick={reload}>다시 불러오기</button></>
-          ) : <span role="status">하루 일과를 불러오는 중이에요.</span>}
+          ) : <span role="status">업무를 불러오는 중이에요.</span>}
         </div>
       )}
 

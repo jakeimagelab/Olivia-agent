@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as getMenuBarTodos } from "@/app/api/daily-memo/todos.txt/route";
 import { GET, PUT } from "@/app/api/olivia/daily-work-memo/route";
-import { createDailyWorkMemo, type DailyWorkCalendarTask, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
+import { createDailyWorkMemo, moveDailyWorkTask, type DailyWorkCalendarTask, type DailyWorkMemo } from "@/lib/olivia/dailyWorkMemo";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
 
 vi.mock("@/lib/supabase", () => ({ getSupabaseAdmin: () => db }));
@@ -89,6 +89,31 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("하루 일과", () => {
+  it("moves a task to the end of the other day's list and saves both changes together", async () => {
+    const task = { id: "review", text: "사진 확인", carriedOver: true };
+    const nextTask = { id: "deliver", text: "사진 전달", completed: false, carriedOver: false };
+    const memo = { ...createDailyWorkMemo(date), todayTasks: [task], todo: [nextTask] };
+    const moved = moveDailyWorkTask(memo, "todayTasks", task.id);
+    expect(moved.todayTasks).toEqual([]);
+    expect(moved.todo).toEqual([nextTask, { ...task, completed: false }]);
+    expect((await put(moved)).ok).toBe(true);
+
+    const { memo: stored } = await (await get()).json() as { memo: DailyWorkMemo };
+    const returned = moveDailyWorkTask(stored, "todo", task.id);
+    expect(returned.todayTasks).toEqual([task]);
+    expect(returned.todo).toEqual([nextTask]);
+    expect(moveDailyWorkTask(returned, "todo", task.id)).toBe(returned);
+  });
+
+  it("keeps a moved completed task checked on either day", () => {
+    const task = { id: "done", text: "앨범 전달", carriedOver: false };
+    const memo = { ...createDailyWorkMemo(date), done: [task] };
+    const moved = moveDailyWorkTask(memo, "done", task.id);
+    expect(moved.done).toEqual([]);
+    expect(moved.todo).toEqual([{ ...task, completed: true }]);
+    expect(moveDailyWorkTask(moved, "todo", task.id)).toEqual(memo);
+  });
+
   it("stores one memo per calendar date and lists saved past dates", async () => {
     expect((await put(yesterdayDraft())).status).toBe(200);
     expect((await put({ ...createDailyWorkMemo(date), notes: "첫 번째 저장" })).ok).toBe(true);

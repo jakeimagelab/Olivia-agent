@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[daily-work-memo] read failed", error);
-    return memoError("하루 일과를 불러오지 못했어요.", 500);
+    return memoError("업무를 불러오지 못했어요.", 500);
   }
 }
 
@@ -49,6 +49,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ memo });
   } catch (error) {
     console.error("[daily-work-memo] save failed", error);
-    return memoError("하루 일과를 저장하지 못했어요.", 500);
+    return memoError("업무를 저장하지 못했어요.", 500);
   }
 }

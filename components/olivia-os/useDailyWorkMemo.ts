@@ -14,7 +14,7 @@ type CalendarState = { date: string; tasks: DailyWorkCalendarTask[]; error?: boo
 async function requestMemo<T>(query: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${MEMO_API}${query}`, { cache: "no-store", ...options });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(data?.error || "하루 일과 요청을 처리하지 못했어요.");
+  if (!response.ok || !data) throw new Error(data?.error || "업무 요청을 처리하지 못했어요.");
   return data;
 }
 
@@ -48,7 +48,7 @@ export function useDailyWorkMemo() {
       const hasCarryover = !memo.savedAt && (memo.todayTasks.length > 0 || memo.todo.length > 0);
       replaceEditor({ memo, previousCalendarChecks, change: hasCarryover ? "rollover" : "clean" });
     }).catch(() => {
-      if (!controller.signal.aborted) setLoadingError("하루 일과를 불러오지 못했어요.");
+      if (!controller.signal.aborted) setLoadingError("업무를 불러오지 못했어요.");
     });
     return () => controller.abort();
   }, [date, reloadCount, replaceEditor]);
@@ -108,7 +108,7 @@ export function useDailyWorkMemo() {
         }
         return true;
       } catch (error) {
-        setSaveError(error instanceof Error ? error.message : "하루 일과를 저장하지 못했어요.");
+        setSaveError(error instanceof Error ? error.message : "업무를 저장하지 못했어요.");
         return false;
       } finally {
         setSaving(false);
@@ -136,7 +136,8 @@ export function useDailyWorkMemo() {
   function edit(update: (current: DailyWorkMemo) => DailyWorkMemo) {
     const active = latest.current;
     if (active && !navigating.current) {
-      replaceEditor({ ...active, memo: update(active.memo), change: "edited" });
+      const memo = update(active.memo);
+      if (memo !== active.memo) replaceEditor({ ...active, memo, change: "edited" });
     }
   }
 
