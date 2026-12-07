@@ -35,7 +35,6 @@ export function useOliviaBridgeRemoteFolderLoading(
     setRemoteLoadProgress,
     setAwaitingFolderScan,
     setScanStatus,
-    setScanError,
     setToolKey,
     setSceneReviewOpen,
     resetSelectionState,
@@ -70,7 +69,6 @@ export function useOliviaBridgeRemoteFolderLoading(
     setAwaitingFolderScan(true);
     setRemoteLoadProgress(null);
     setScanStatus("loading");
-    setScanError(undefined);
     setToolKey(undefined);
     setSceneReviewOpen(false);
     const root = rootRef.current;
@@ -147,11 +145,10 @@ export function useOliviaBridgeRemoteFolderLoading(
       finish(snapshot.jpgs);
     } catch (error) {
       if (!current()) return;
-      console.error("[olivia-bridge] Failed to read remote folder", error);
+      console.error("[olivia-bridge] Failed to read remote folder", { path: selection.path, error });
       setAwaitingFolderScan(false);
       setScanStatus("error");
       setRemoteLoadProgress(null);
-      setScanError(error instanceof Error ? error.message : "원격 썸네일을 읽지 못했습니다.");
     }
   }, [
     abortRef,
@@ -179,7 +176,6 @@ export function useOliviaBridgeRemoteFolderLoading(
     setRestoreTrail,
     setRestoreMessage,
     setScan,
-    setScanError,
     setScanStatus,
     setSceneReviewOpen,
     setToolKey,

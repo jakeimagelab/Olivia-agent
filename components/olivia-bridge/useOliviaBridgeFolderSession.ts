@@ -46,7 +46,6 @@ export function useOliviaBridgeFolderSession() {
     received: number;
     total: number;
   } | null>(null);
-  const [scanError, setScanError] = useState<string>();
   const [includeNestedJpgs, setIncludeNestedJpgs] = useState(false);
   const [restoreTrail, setRestoreTrail] = useState<BridgeFolderTrailItem[]>([]);
   const [restoreMessage, setRestoreMessage] = useState("");
@@ -80,8 +79,6 @@ export function useOliviaBridgeFolderSession() {
     setScanStatus,
     remoteLoadProgress,
     setRemoteLoadProgress,
-    scanError,
-    setScanError,
     includeNestedJpgs,
     setIncludeNestedJpgs,
     restoreTrail,

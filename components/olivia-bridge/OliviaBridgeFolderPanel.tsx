@@ -5,10 +5,11 @@ import { memo } from "react";
 import type { RefObject } from "react";
 
 import PhotoQualityJobProgressView from "@/components/photo-quality/PhotoQualityJobProgress";
-import { OliviaBridgeFolderTree, type FolderTreeProps } from "@/components/olivia-bridge/OliviaBridgeFolderTree";
+import { BridgeFolderReadFailure, OliviaBridgeFolderTree, type FolderTreeProps } from "@/components/olivia-bridge/OliviaBridgeFolderTree";
 import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeSelectionView } from "@/lib/photo-bridge/labels";
 import type { PhotoQualityFlag } from "@/lib/photo-quality/types";
+import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import type { CustomerSelectionComparisonFilter } from "@/lib/select-gallery/customerBridge";
 import { useOliviaBridgeNavigator } from "./useOliviaBridgeNavigator";
 import styles from "./OliviaBridgeWorkspace.module.css";
@@ -26,7 +27,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   tree,
   onPickLocal,
   onPickNas,
-  nasOnline,
+  retryFolderRead,
   fileFilters,
   selectionFilters,
   fileFilter,
@@ -54,7 +55,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   tree: Omit<FolderTreeProps, "isFavorite" | "onToggleFavorite">;
   onPickLocal: () => void;
   onPickNas: () => void;
-  nasOnline: boolean;
+  retryFolderRead?: () => void;
   fileFilters: FilterItem[];
   selectionFilters: FilterItem[];
   fileFilter: BridgeWorkspaceFileFilter;
@@ -96,6 +97,8 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   const rootCount = tree.folderTotals[rootKey];
 
   const navigator = useOliviaBridgeNavigator(root);
+  const { nasTone } = useSharedPhotoWorkerStatus();
+  const nasOnline = nasTone === "ok";
   const visibleFilters = ["all", "starred", "raw"].flatMap((key) => {
     const item = [...fileFilters, ...selectionFilters].find((filter) => filter.key === key);
     return item ? [item] : [];
@@ -112,7 +115,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
         <div className={styles.filterList}>
           <small>위치</small>
           <button type="button" onClick={onPickLocal}><span><HardDrive size={13} /> MacBook / 외장 드라이브</span></button>
-          <button type="button" disabled={!nasOnline} onClick={onPickNas}><span><HardDrive size={13} /> NAS</span>{nasOnline ? null : <b>미연결</b>}</button>
+          <button type="button" data-nas-tone={nasTone} disabled={!nasOnline} onClick={onPickNas}><span><HardDrive size={13} /> NAS</span><b>{nasOnline ? "연결" : "미연결"}</b></button>
           {navigator.locations.map(({ entry, disconnected }) => (
             <button key={bridgeFolderDisplayPath(entry)} type="button" disabled={disconnected || (entry.kind === "remote" && !nasOnline)} onClick={() => tree.onOpenFolder(entry)}>
               <span>{entry.name}</span>{disconnected || (entry.kind === "remote" && !nasOnline) ? <b>미연결</b> : null}
@@ -133,6 +136,7 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
           </div> : null}
         </div>
         {root ? <OliviaBridgeFolderTree key={rootKey} root={root} {...tree} isFavorite={navigator.isFavorite} onToggleFavorite={navigator.toggleFavorite} /> : null}
+        {retryFolderRead ? <div className={styles.folderTreeStatus}><BridgeFolderReadFailure onRetry={retryFolderRead} /></div> : null}
         <div className={styles.filterList}>
           <small>보기</small>
           {visibleFilters.map((filter) => <button key={filter.key} type="button" className={!hasLabelFilters && fileFilter === filter.key ? styles.activeFilter : ""} onClick={() => onChooseFileFilter(filter.key)}>

@@ -168,7 +168,9 @@ export function useOliviaBridgeLocalOpen({
       } else if (files.length) await loadDroppedFiles(files);
       else setDropMessage("놓은 파일 또는 폴더를 읽지 못했습니다. 다시 끌어다 놓거나 [폴더 열기]를 사용하세요.");
     }).catch((error: unknown) => {
-      if (attempt === openAttempt.current) setDropMessage(error instanceof Error ? error.message : "놓은 폴더를 읽지 못했습니다.");
+      if (attempt !== openAttempt.current) return;
+      console.warn("[olivia-bridge] Failed to open dropped folder", error);
+      setDropMessage("놓은 폴더를 읽지 못했습니다. 연결을 확인하고 다시 시도해 주세요.");
     });
   }, [getFolderLoadGeneration, loadDirectory, loadDroppedFiles]);
 

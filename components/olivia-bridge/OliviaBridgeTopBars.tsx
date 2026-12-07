@@ -19,7 +19,6 @@ type AdobeMarkStatus = {
   colored: number;
   failed: number;
   failedFileNames: string[];
-  firstError?: string | null;
 };
 
 const openedAtFormat = new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -114,7 +113,7 @@ export function OliviaBridgeTopBars({
 }) {
   return (
     <>
-      <div className={styles.pathBar}>
+      <div className={styles.pathBar} data-bridge-toolbar>
         <button
           type="button"
           className={styles.folderPickerButton}
@@ -142,7 +141,7 @@ export function OliviaBridgeTopBars({
             </button>
           ))}
         </div>
-        <div className={styles.adobeMarkStatus} title={adobeMarkStatus.firstError ?? undefined}>
+        <div className={styles.adobeMarkStatus} title={adobeMarkStatus.failed ? "어도비 별점을 읽지 못했습니다. 다시 읽기를 눌러 주세요." : undefined}>
           <span>★{ratingCount.toLocaleString("ko-KR")} · 컬러 {colorCount.toLocaleString("ko-KR")}</span>
           <button type="button" disabled={!hasActiveFolder || adobeSelectionLoading || localStatus?.reading} onClick={onRefreshAdobeMarks}>다시 읽기</button>
         </div>

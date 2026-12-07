@@ -293,11 +293,6 @@ function StatusPanelButtonContent() {
       >
         <UserRoundCheck size={15} />
         <span>내 차례 {data?.myTurn.length ?? 0}</span>
-        {effectiveBadge.tone !== "none" ? (
-          <span className={`${styles.statusPanelBadge} ${styles[`statusPanelBadge_${effectiveBadge.tone}`]}`}>
-            {effectiveBadge.count > 9 ? "9+" : effectiveBadge.count}
-          </span>
-        ) : null}
       </button>
 
       <div className={styles.statusPanel} role="dialog" aria-label="상태 및 알림" hidden={!open}>

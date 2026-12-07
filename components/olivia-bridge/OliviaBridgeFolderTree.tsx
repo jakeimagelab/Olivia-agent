@@ -21,6 +21,13 @@ export type FolderTreeProps = {
   onToggleFavorite: (entry: BridgeFolderTreeEntry) => void;
 };
 
+export function BridgeFolderReadFailure({ onRetry }: { onRetry: () => void }) {
+  return <div className={styles.folderReadFailure} role="alert">
+    <span>폴더를 읽지 못했습니다. 연결을 확인하고 다시 시도해 주세요.</span>
+    <button type="button" onClick={onRetry}>다시 시도</button>
+  </div>;
+}
+
 function FolderChildren({ parent, depth, ...tree }: FolderTreeProps & {
   parent: BridgeFolderTreeEntry;
   depth: number;
@@ -47,8 +54,7 @@ function FolderChildren({ parent, depth, ...tree }: FolderTreeProps & {
       />)}
     </ul> : !result?.error ? <p className={styles.folderTreeStatus} style={{ paddingInlineStart }}>하위 폴더가 없습니다.</p> : null}
     {result?.error ? <div className={styles.folderTreeStatus} style={{ paddingInlineStart }}>
-      <p role="alert">{result.error}</p>
-      <button type="button" onClick={() => loadChildren(parent, true)}>다시 시도</button>
+      <BridgeFolderReadFailure onRetry={() => loadChildren(parent, true)} />
     </div> : null}
   </>;
 }

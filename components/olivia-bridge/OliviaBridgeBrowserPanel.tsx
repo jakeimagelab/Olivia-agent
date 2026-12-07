@@ -1,9 +1,10 @@
 "use client";
 
 import { memo, useEffect, useLayoutEffect, useRef, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, Images, LoaderCircle, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Folder, FolderOpen, Images, LoaderCircle, X } from "lucide-react";
 
 import { BridgePhotoCard, PlainFileCard } from "@/components/olivia-bridge/OliviaBridgeMedia";
+import { BridgeFolderReadFailure } from "@/components/olivia-bridge/OliviaBridgeFolderTree";
 import { useOliviaBridgeVirtualGrid } from "@/components/olivia-bridge/useOliviaBridgeVirtualGrid";
 import type { useOliviaBridgeFolderNavigation } from "@/components/olivia-bridge/useOliviaBridgeFolderNavigation";
 import type { BridgeFolderScan, BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
@@ -30,7 +31,7 @@ type OliviaBridgeBrowserPanelProps = {
   centerFileCount: number;
   scan: BridgeFolderScan;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
-  scanError?: string;
+  showFolderReadFailure: boolean;
   awaitingFolderScan: boolean;
   displayedFolderKey: string | null;
   navigation: Pick<ReturnType<typeof useOliviaBridgeFolderNavigation>,
@@ -87,7 +88,7 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   centerFileCount,
   scan,
   scanStatus,
-  scanError,
+  showFolderReadFailure,
   awaitingFolderScan,
   displayedFolderKey,
   navigation,
@@ -236,6 +237,7 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
         {scanStatus === "idle" ? <div className={styles.emptyState}><FolderOpen size={34} /><strong>{restoreTrailAvailable ? "지난 작업 폴더를 다시 열까요?" : "촬영 폴더를 선택해 주세요"}</strong><p>{restoreMessage || "JPG는 썸네일로, RAW와 사이드카는 파일 정보로 표시합니다."}</p>{restoreTrailAvailable ? <div className={styles.restoreActions}><button type="button" onClick={onRestoreLastFolder}>지난 폴더 다시 열기</button></div> : null}</div> : null}
         {scanStatus === "restoring" ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>지난 작업 폴더를 확인하는 중입니다</strong><p>권한이 유지되어 있으면 마지막 폴더를 그대로 엽니다.</p></div> : null}
         {initialLoad ? <div className={styles.emptyState}><LoaderCircle className={styles.spin} size={30} /><strong>폴더를 읽는 중입니다</strong><p>화면에 필요한 JPG부터 썸네일을 만듭니다.</p></div> : null}
+        {showFolderReadFailure && !showParentHelp ? <div className={styles.emptyState}><BridgeFolderReadFailure onRetry={onRetryFolderLoad} /></div> : null}
         {children.length ? <div className={`${styles.thumbnailGrid} ${styles.childFolderGrid}`} style={{
           gridTemplateColumns: `repeat(auto-fill, minmax(min(${thumbnailSize}px, 100%), 1fr))`,
         }}>
@@ -301,7 +303,6 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
       </div>
       {showParentHelp ? <div className={`${styles.incrementalLoading} ${styles.browserLoadAction}`} role="status"><span>브라우저 보안상 열린 폴더 위로는 이동할 수 없습니다. 상위 폴더를 다시 선택해 주세요.</span><button type="button" onClick={onPickParentFolder}>상위 폴더 선택</button></div> : null}
       {scanStatus === "loading" && !initialLoad && !showParentHelp ? <div className={styles.incrementalLoading} role="status"><LoaderCircle className={styles.spin} size={13} />{loadProgress ? `NAS 사진을 불러오는 중 · ${loadProgress.received.toLocaleString("ko-KR")}/${loadProgress.total.toLocaleString("ko-KR")}장` : "폴더를 읽는 중…"}</div> : null}
-      {scanStatus === "error" && !showParentHelp ? <div className={`${styles.incrementalLoading} ${styles.browserLoadAction}`} role="alert"><CircleAlert size={14} /><span>{scanError || "폴더를 읽지 못했습니다."}</span><button type="button" onClick={onRetryFolderLoad}>다시 시도</button></div> : null}
     </div>
   </section>;
 });

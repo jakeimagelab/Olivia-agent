@@ -33,7 +33,6 @@ export type OliviaBridgeFolderLoadingBindings = {
   setAwaitingFolderScan: Dispatch<SetStateAction<boolean>>;
   setExecutionMode: (mode: ExecutionMode) => void;
   setScanStatus: Dispatch<SetStateAction<BridgeScanStatus>>;
-  setScanError: Dispatch<SetStateAction<string | undefined>>;
   setToolKey: Dispatch<SetStateAction<BridgeToolKey | undefined>>;
   setSceneReviewOpen: Dispatch<SetStateAction<boolean>>;
   resetSelectionState: (source: BridgeSelectionSource) => void;

@@ -132,7 +132,7 @@ export function BridgeThumbnail({
           setFailure({ id, attempt, message });
           onFailure?.(message);
         }} />
-        : error ? <span className={styles.thumbnailReadError} title={error}><CircleAlert size={16} />{error}</span> : <LoaderCircle className={styles.spin} size={18} aria-label="썸네일 불러오는 중" />}
+        : error ? <span className={styles.thumbnailReadError}><CircleAlert size={16} />썸네일을 읽지 못했습니다.</span> : <LoaderCircle className={styles.spin} size={18} aria-label="썸네일 불러오는 중" />}
     </div>
   );
 }
@@ -199,7 +199,7 @@ export const BridgePhotoCard = memo(function BridgePhotoCard({
   if (thumbnailPriority === undefined) return card;
   return <div className={styles.thumbnailCell}>
     {card}
-    {thumbnailError ? <button type="button" className={styles.thumbnailRetry} data-bridge-thumb-retry title={thumbnailError} aria-label={`${photo.name} 썸네일 다시 시도`} onClick={(event) => {
+    {thumbnailError ? <button type="button" className={styles.thumbnailRetry} data-bridge-thumb-retry title="썸네일 다시 시도" aria-label={`${photo.name} 썸네일 다시 시도`} onClick={(event) => {
       event.stopPropagation();
       setThumbnailError(undefined);
       setAttempt((value) => value + 1);
@@ -216,7 +216,7 @@ export function BridgePreviewImage({
   onSize?: (size: { width: number; height: number }) => void;
   allowRetry?: boolean;
 }) {
-  const [result, setResult] = useState<{ id: string; url?: string; error?: string }>();
+  const [result, setResult] = useState<{ id: string; url?: string; failed?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   const photoRef = useRef(photo);
   const { id, thumbnailUrl } = photo;
@@ -229,8 +229,8 @@ export function BridgePreviewImage({
       if (!active) return;
       url = URL.createObjectURL(file);
       setResult({ id, url });
-    }, (error: unknown) => {
-      if (active) setResult({ id, error: error instanceof Error ? error.message : "사진을 읽지 못했습니다." });
+    }, () => {
+      if (active) setResult({ id, failed: true });
     });
     return () => {
       active = false;
@@ -238,7 +238,7 @@ export function BridgePreviewImage({
     };
   }, [attempt, id, thumbnailUrl]);
   const url = thumbnailUrl ?? (result?.id === id ? result.url : undefined);
-  if (result?.id === id && result.error) return <span className={styles.previewReadError}>{result.error} {allowRetry ? <button type="button" onClick={() => {
+  if (result?.id === id && result.failed) return <span className={styles.previewReadError}>사진을 읽지 못했습니다. 연결을 확인하고 다시 시도해 주세요. {allowRetry ? <button type="button" onClick={() => {
     setResult(undefined);
     setAttempt((value) => value + 1);
   }}>다시 시도</button> : null}</span>;

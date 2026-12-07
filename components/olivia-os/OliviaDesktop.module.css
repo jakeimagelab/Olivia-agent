@@ -3464,13 +3464,12 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .desktop .topBar[data-common-header] .topBarLocation { gap: 6px; }
 .desktop .topBar[data-common-header] .topBarLocation svg { flex: none; color: var(--ui2-dim); }
 .desktop .topBar[data-common-header] .topBarLocation span { max-width: 25vw; min-width: 0; }
-.desktop .topBar[data-common-header] .topBarRight { gap: 7px; }
+.desktop .topBar[data-common-header] .topBarRight { position: static; gap: 7px; }
 .headerWorkspaceStatus, .headerWorkspaceStatus span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .headerWorkspaceStatus { gap: 9px; color: var(--ui2-dim); font-size: var(--ui2-f2); }
 .headerWorkspaceStatus i { width: 7px; height: 7px; border-radius: 50%; background: #89968e; }
 .headerWorkspaceStatus i[data-tone="ok"] { background: var(--ui2-ok); }
 .headerWorkspaceStatus i[data-tone="error"] { background: #d25a33; }
-.headerTaskMenu { position: relative; }
 .headerTaskMenu > summary, .desktop .topBar[data-common-header] .caseContextActions button {
   display: inline-flex;
   align-items: center;
@@ -3486,14 +3485,35 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
   font-size: var(--ui2-f2);
   cursor: pointer;
 }
+.headerTaskMenu > summary { position: relative; }
 .headerTaskMenu > summary::-webkit-details-marker { display: none; }
+.headerTaskBadge {
+  position: absolute;
+  inset: -5px -5px auto auto;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding-inline: 3px;
+  border: 2px solid var(--ui2-card);
+  border-radius: 999px;
+  background: var(--ui2-run);
+  color: white;
+  font-size: var(--ui2-f1);
+  font-weight: 600;
+  line-height: 1;
+}
 .headerTaskPopover {
   position: absolute;
   z-index: 20;
-  top: calc(100% + 7px);
-  right: 0;
-  width: min(360px, 55vw);
+  top: calc(100% + var(--header-task-gap, 6px));
+  right: clamp(8px, 1.5vw, 24px);
+  width: min(360px, calc(100vw - 24px));
+  max-height: var(--header-task-height, calc(100dvh - 80px));
   display: grid;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   gap: 7px;
   padding: 10px;
   border: 1px solid var(--ui2-line);
@@ -3501,6 +3521,11 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
   background: var(--ui-surface);
   box-shadow: var(--ui-shadow-panel);
 }
+.headerTaskMenu:not([open]) .headerTaskPopover { display: none; }
+.headerTaskPopover .statusPanelGroup { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.headerTaskPopover .statusPanelActiveGroup { min-width: 0; max-width: 100%; }
+.headerTaskPopover .statusPanelActiveChip { min-width: 0; }
+.headerTaskPopover .statusPanel { position: static; width: 100%; max-height: none; box-shadow: none; }
 .headerTaskPopover > p { margin: 4px; color: var(--ui2-dim); font-size: var(--ui2-f2); }
 .headerTaskJobs { display: grid; gap: 5px; max-height: min(65vh, 550px); overflow-y: auto; }
 .desktop .topBar[data-common-header] .caseContextActions button[data-active="true"] { background: var(--ui2-green-soft); }

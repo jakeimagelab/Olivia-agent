@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Square, TriangleAlert } from "lucide-react";
 import { cancelRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
+import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { useRemotePhotoJobStore } from "@/lib/store/useRemotePhotoJobStore";
 import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhotoProgressDetails";
 import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
 import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
 import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { StatusPanelButton } from "./StatusPanelButton";
+import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import styles from "./OliviaDesktop.module.css";
 const DISMISSED_JOB_STORAGE_KEY = "olivia.photo-task.dismissed-job-ids.v1";
 const MAX_DISMISSED_JOB_IDS = 500;
@@ -71,8 +73,15 @@ function persistDismissedJobIds(jobIds: string[]): void {
 }
 
 /** 데스크톱 상태 패널과 별개의 실행 표시줄. 실패는 사용자가 닫을 때까지 남긴다. */
-export function PhotoTaskStatusBar() {
+export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) {
   const { jobs, updateJob } = usePhotoTaskJobs();
+  const { data: runtimeStatus } = useOliviaRuntimeStatus();
+  const backgroundJobs = useBackgroundJobsStore((state) => state.jobs);
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const popoverId = useId();
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [dismissedJobIds, setDismissedJobIds] = useState<string[]>(() => typeof window === "undefined" ? [] : readDismissedJobIds());
 
@@ -84,18 +93,66 @@ export function PhotoTaskStatusBar() {
     return () => window.removeEventListener("storage", syncDismissedJobs);
   }, []);
 
+  useLayoutEffect(() => {
+    if (!open || !menu.current || !popover.current) return;
+    const details = menu.current;
+    const panel = popover.current;
+    const header = details.closest("header");
+    if (!header) return;
+    const toolbar = bridgeActive ? document.querySelector<HTMLElement>("[data-bridge-toolbar]") : null;
+    const place = () => {
+      const headerBottom = header.getBoundingClientRect().bottom;
+      const toolbarBottom = toolbar?.getBoundingClientRect().bottom ?? headerBottom;
+      const top = Math.max(headerBottom, toolbarBottom) + 6;
+      panel.style.setProperty("--header-task-gap", `${top - headerBottom}px`);
+      panel.style.setProperty("--header-task-height", `${Math.max(0, window.innerHeight - top - 12)}px`);
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !details.contains(event.target)) details.open = false;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      details.open = false;
+      trigger.current?.focus({ preventScroll: true });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(header);
+    if (toolbar) observer.observe(toolbar);
+    window.addEventListener("resize", place);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [bridgeActive, open]);
+
   const visible = useMemo(
     () => jobs.filter((job) => !dismissedJobIds.includes(job.id)),
     [dismissedJobIds, jobs],
   );
-  const activeCount = jobs.filter((job) => job.status === "QUEUED" || job.status === "RUNNING").length;
+  const workIds = new Set(visible.filter(({ status }) => status === "QUEUED" || status === "RUNNING" || status === "FAILED").map(({ id }) => id));
+  for (const { id, status } of Object.values(backgroundJobs)) {
+    if ((status === "running" || status === "error") && !dismissedJobIds.includes(id)) workIds.add(id);
+  }
+  for (const entry of [...(runtimeStatus?.progress ?? []), ...(runtimeStatus?.myTurn ?? [])]) {
+    const id = entry.remoteJob?.id ?? entry.id;
+    if (!dismissedJobIds.includes(id)) workIds.add(id);
+  }
+  const workCount = workIds.size;
 
   return (
-    <details className={styles.headerTaskMenu}>
-      <summary>작업 <b>{activeCount}</b><ChevronDown size={13} aria-hidden="true" /></summary>
-      <div className={styles.headerTaskPopover} aria-label="작업 진행 상태">
+    <details ref={menu} className={styles.headerTaskMenu} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary ref={trigger} aria-controls={popoverId}>작업 <ChevronDown size={13} aria-hidden="true" />
+        {workCount > 0 ? <b className={styles.headerTaskBadge} aria-label={`확인할 작업 ${workCount}건`}>{workCount > 9 ? "9+" : workCount}</b> : null}
+      </summary>
+      <div ref={popover} id={popoverId} className={styles.headerTaskPopover} role="region" aria-label="작업 진행 상태">
         <StatusPanelButton />
-        {!visible.length ? <p>진행하거나 확인할 작업이 없습니다.</p> : null}
+        {workCount === 0 && !visible.length ? <p>진행하거나 확인할 작업이 없습니다.</p> : null}
         {visible.length ? <div className={styles.headerTaskJobs}>
       {visible.map((job) => {
         const failed = job.status === "FAILED";

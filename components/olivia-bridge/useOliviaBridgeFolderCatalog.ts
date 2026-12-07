@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { bridgeFolderKey, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { bridgeFolderDisplayPath, bridgeFolderKey, listBridgeFolderChildren, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 
 const FOLDER_LIST_TTL = 30_000;
 
@@ -10,7 +10,7 @@ export type BridgeFolderCatalog = {
   listings: Record<string, {
     folders?: BridgeFolderTreeEntry[];
     displayPath?: string;
-    error?: string;
+    error?: true;
   }>;
   loadChildren: (folder: BridgeFolderTreeEntry, retry?: boolean) => void;
 };
@@ -50,9 +50,10 @@ export function useOliviaBridgeFolderCatalog(): BridgeFolderCatalog {
       });
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
+      console.warn("[olivia-bridge] Failed to read folder tree", { path: folder.path, displayPath: bridgeFolderDisplayPath(folder), error });
       setListings((current) => ({
         ...current,
-        [key]: { ...current[key], error: error instanceof Error ? error.message : "폴더를 읽지 못했습니다." },
+        [key]: { ...current[key], error: true },
       }));
     }).finally(() => {
       if (controller.signal.aborted) return;

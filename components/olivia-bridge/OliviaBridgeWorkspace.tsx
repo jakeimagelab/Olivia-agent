@@ -122,8 +122,6 @@ export default function OliviaBridgeWorkspace({
     setScanStatus,
     remoteLoadProgress,
     setRemoteLoadProgress,
-    scanError,
-    setScanError,
     includeNestedJpgs,
     setIncludeNestedJpgs,
     restoreTrail,
@@ -511,7 +509,6 @@ export default function OliviaBridgeWorkspace({
     setRemoteLoadProgress,
     setExecutionMode,
     setScanStatus,
-    setScanError,
     setToolKey,
     setSceneReviewOpen,
     resetSelectionState,
@@ -646,7 +643,7 @@ export default function OliviaBridgeWorkspace({
   }, [rememberPublishedRatings, restoreAdobeMarks, restoreSelectionState, scan.jpgs, setColorLabels,
     setExcludedIds, setFileFilter, setJpgRatingsByName, setLabelFilters, setRatingEdits, setRatings, sharedPaths]);
   const selectionMarksReady = selectionSource === "olivia" || (localView ? localMarksReady : remoteMarksReady);
-  const { selection: sharedSelection, saveSelectionNow } = useOliviaBridgeSharedSelection({
+  const { selection: sharedSelection, saveSelectionNow, saveStatus } = useOliviaBridgeSharedSelection({
     draft: selectionDraft, paths: sharedPaths, canWrite: selectionMarksReady, localAlias: localSelectionKey, onRestore: restoreSharedSelection,
     folderSession: remoteFolder ? selectionFolderKey : localView?.id,
   });
@@ -931,12 +928,12 @@ export default function OliviaBridgeWorkspace({
   const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
   const headerLocation = remoteFolder?.displayPath ?? activeFolderName;
   const headerSource = remoteFolder ? "nas" : activeFolder || localView ? "local" : null;
-  const headerLinked = Boolean(nasLink?.status === "linked" && workerPresence.nasConnected);
+  const showReadFailureInNavigator = scanStatus === "error" && Boolean(folderTreeRoot || scan.jpgs.length || scan.raws.length || scan.sidecars.length);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("olivia-bridge-header", { detail: {
-      folder: headerLocation, source: headerSource, linked: headerLinked, error: scanStatus === "error",
+      folder: headerLocation, source: headerSource, error: scanStatus === "error",
     } }));
-  }, [headerLocation, headerSource, headerLinked, scanStatus]);
+  }, [headerLocation, headerSource, scanStatus]);
   useEffect(() => () => {
     window.dispatchEvent(new CustomEvent("olivia-bridge-header", { detail: null }));
   }, []);
@@ -1037,7 +1034,7 @@ export default function OliviaBridgeWorkspace({
           onControlQuality={controlLinkedQualityAnalysis}
           onPickLocal={pickLocalFolder}
           onPickNas={pickNasFolder}
-          nasOnline={workerPresence.online === true && workerPresence.nasConnected !== false}
+          retryFolderRead={showReadFailureInNavigator ? retryFolderLoad : undefined}
         />
 
         <BridgePaneDivider
@@ -1056,7 +1053,7 @@ export default function OliviaBridgeWorkspace({
           scan={scan}
           scanStatus={scanStatus}
           loadProgress={remoteLoadProgress}
-          scanError={scanError}
+          showFolderReadFailure={scanStatus === "error" && !showReadFailureInNavigator}
           awaitingFolderScan={awaitingFolderScan}
           displayedFolderKey={displayedFolderKey}
           navigation={folderNavigation}
@@ -1156,6 +1153,9 @@ export default function OliviaBridgeWorkspace({
       <OliviaBridgeActionBar
         onSend={sendToTool}
         disabledReasonFor={disabledReasonFor}
+        selectedCount={selectionDraft?.selected_files.length ?? 0}
+        selectionSource={selectionSource}
+        saveStatus={saveStatus}
         unreadableFolderCount={localView ? 0 : scan.unreadableFolderCount}
         ignoredCount={scan.ignoredCount}
       />

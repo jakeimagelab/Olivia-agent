@@ -38,8 +38,10 @@ function readLocal(key: string): Cached | null {
 function writeLocal(snapshot: BridgeSelectionSnapshot, pendingWrite: boolean) {
   try {
     localStorage.setItem(CACHE_PREFIX + snapshot.folder_key, JSON.stringify({ snapshot, pending: pendingWrite }));
+    return true;
   } catch {
     // The existing per-folder marks cache is independent of this snapshot.
+    return false;
   }
 }
 
@@ -102,6 +104,7 @@ export function useOliviaBridgeSharedSelection({
   const session = useRef<Session | null>(null);
   const [hydrated, setHydrated] = useState<Session>();
   const [saved, setSaved] = useState<BridgeSelectionRow | null>(null);
+  const [lastWrite, setLastWrite] = useState<{ key: string; updatedAt: string; cached: boolean }>();
   const key = draft?.folder_key;
 
   const accept = useCallback((row: BridgeSelectionRow) => {
@@ -142,6 +145,7 @@ export function useOliviaBridgeSharedSelection({
       const useLocal = cached && (!server || Date.parse(cached.snapshot.updated_at) > Date.parse(server.updated_at));
       const chosen = useLocal ? cached.snapshot : server;
       active.previous = chosen;
+      setLastWrite(chosen ? { key, updatedAt: chosen.updated_at, cached: Boolean(useLocal) } : undefined);
       active.baseline = !reachable && !chosen ? JSON.stringify(latest) : null;
       if (chosen && manualVersion(latest) === initialVersion) current.current.onRestore(chosen);
       if (useLocal && cached.pending) {
@@ -170,7 +174,8 @@ export function useOliviaBridgeSharedSelection({
     const snapshot = { ...merged, updated_at: new Date(Math.max(Date.now(), lastTime + 1)).toISOString() };
     active.baseline = signature;
     active.previous = snapshot;
-    writeLocal(snapshot, true);
+    const cached = writeLocal(snapshot, true);
+    setLastWrite({ key: active.key, updatedAt: snapshot.updated_at, cached });
     scheduleUpload(snapshot, accept);
     return snapshot;
   }, [accept]);
@@ -232,7 +237,14 @@ export function useOliviaBridgeSharedSelection({
     return row;
   }, [accept, persist]);
 
-  return { selection: saved?.folder_key === key ? saved : null, saveSelectionNow };
+  const selection = saved?.folder_key === key ? saved : null;
+  const latestWrite = lastWrite?.key === key ? lastWrite : undefined;
+  const savedOnServer = selection && (!latestWrite || Date.parse(selection.updated_at) >= Date.parse(latestWrite.updatedAt));
+  const saveStatus = !key ? undefined
+    : savedOnServer ? "자동 저장됨"
+    : latestWrite?.cached ? "이 기기에 자동 저장됨" : "자동 저장 대기";
+
+  return { selection, saveStatus, saveSelectionNow };
 }
 
 function initialLocation({ folder_key, nas_path, local_label, client_id, workflow_run_id }: Draft) {

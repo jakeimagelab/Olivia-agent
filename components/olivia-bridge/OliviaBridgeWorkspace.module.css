@@ -385,6 +385,8 @@
 .folderTree .folderTreeFolder:is([aria-current="location"], [data-selected="true"]) { color: #dffff6; background: rgba(79, 216, 184, .11); }
 .folderTreeStatus { margin: 4px 8px 6px; color: inherit; overflow-wrap: anywhere; }
 .folderTreeStatus button { display: inline-block; width: auto; min-height: 28px; }
+.folderReadFailure { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: var(--ui2-f1); line-height: 1.45; }
+.folderReadFailure > button { min-height: 24px; padding: 3px 5px; text-decoration: underline; }
 
 .filterList { padding: 12px 11px; border-top: 1px solid var(--bridge-line); }
 .filterList button { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; border: 0; border-radius: 7px; color: rgba(255, 255, 255, .55); background: transparent; font: 500 10px/1 inherit; cursor: pointer; }
@@ -940,11 +942,13 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .compactInspectorEntry { display: none; }
 .compactFilterClose,
 .compactFilterBackdrop { display: none; }
-.actionBar { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 18px; border-top: 1px solid var(--bridge-line); background: var(--ui2-card); }
+.actionBar { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 18px; border-top: 1px solid var(--bridge-line); background: var(--ui2-card); }
+.selectionSaveSummary { min-width: 0; margin: 0; color: var(--ui2-dim); font-size: var(--ui2-f2); }
+.selectionSaveSummary strong { color: var(--ui2-text); font-weight: 600; }
 .actionTools { min-width: 0; flex: 1; display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 2px; }
 .workflowStep { min-width: max-content; display: flex; align-items: center; gap: 4px; }
 .workflowSeparator { color: var(--ui2-faint); flex: none; }
-.actionTools button, .workflowExtra summary {
+.actionTools button, .bridgeSendButton {
   min-height: 32px;
   display: inline-flex;
   align-items: center;
@@ -973,18 +977,17 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
   font-weight: 700;
 }
 .actionTools button small { grid-column: 1 / -1; font-size: 10px; font-weight: 500; line-height: 1.1; }
-.actionTools button:hover:not(:disabled), .workflowExtra summary:hover { border-color: #1f4e46; }
-.actionTools button:focus-visible, .workflowExtra summary:focus-visible { outline: 2px solid var(--ui2-run); outline-offset: -2px; }
+.actionTools button:hover:not(:disabled) { border-color: #1f4e46; }
+.actionTools button:focus-visible, .bridgeSendButton:focus-visible, .workflowExtraMenu button:focus-visible { outline: 2px solid var(--ui2-green); outline-offset: 2px; }
 .actionTools button:disabled { color: var(--ui2-faint); background: transparent; cursor: not-allowed; }
 .actionTools button:disabled small { display: none; }
-.workflowExtra { position: relative; flex: none; }
-.workflowExtra summary { cursor: pointer; list-style: none; }
-.workflowExtra summary.bridgeSendButton { background: color-mix(in srgb, #d25a33 14%, var(--ui2-card)); border-color: color-mix(in srgb, #d25a33 32%, var(--ui2-line)); }
-.workflowExtra summary::-webkit-details-marker { display: none; }
-.workflowExtraMenu { position: absolute; z-index: 12; right: 0; bottom: calc(100% + 6px); min-width: 155px; display: grid; gap: 2px; padding: 5px; border: 1px solid var(--ui2-line); border-radius: 8px; color: var(--ui2-text); background: var(--ui2-card); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
-.workflowExtraMenu button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: var(--ui2-f2); text-align: left; }
+.bridgeSendButton { flex: none; margin-inline-start: auto; border-color: #d25a33; background: #d25a33; color: #fff; font-weight: 600; cursor: pointer; }
+.bridgeSendButton:hover { filter: brightness(.94); }
+.workflowExtraMenu { position: fixed; z-index: 10000; display: grid; gap: 2px; padding: 5px; overflow: auto; overscroll-behavior: contain; box-sizing: border-box; border: 1px solid var(--ui2-line); border-radius: 8px; color: var(--ui2-text); background: var(--ui2-card); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
+.workflowExtraMenu button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: var(--ui2-f2); text-align: left; cursor: pointer; }
+.workflowExtraMenu button svg { flex: none; }
 .workflowExtraMenu button:hover:not(:disabled) { background: var(--ui2-sunk); }
-.workflowExtraMenu button:disabled { color: var(--ui2-faint); }
+.workflowExtraMenu button:disabled { color: var(--ui2-faint); cursor: not-allowed; }
 .folderThumbnailGauge { display: grid; gap: 4px; padding: 7px 14px 8px; border-top: 1px solid var(--bridge-line); color: var(--ui2-dim); font-size: var(--ui2-f1); }
 .folderThumbnailGauge input { width: 100%; accent-color: var(--ui2-green); }
 .folderThumbnailGauge small { color: var(--ui2-faint); font-size: var(--ui2-f1); }
@@ -1291,6 +1294,8 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .folderNavigator .folderTreeRow { grid-template-columns: 24px minmax(0, 1fr) 24px; }
 .folderNavigator .filterList > button > span { display: flex; align-items: center; min-width: 0; gap: 5px; }
 .bridge .folderNavigator .filterList button b { color: var(--ui2-dim); }
+.bridge .folderNavigator .filterList button[data-nas-tone="ok"] b { color: var(--ui2-ok); }
+.bridge .folderNavigator .filterList button[data-nas-tone="error"] b { color: var(--ui2-run); }
 .navigatorFavorite { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .navigatorFavorite > button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .navigatorStar, .navigatorFavorite > .navigatorStar { display: grid; flex: 0 0 24px; width: 24px; place-items: center; border: 0; background: none; cursor: pointer; color: #1f4e46; }

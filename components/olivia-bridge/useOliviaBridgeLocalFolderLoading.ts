@@ -26,7 +26,7 @@ export function useOliviaBridgeLocalFolderLoading(
 ) {
   const {
     includeNestedJpgs, setIncludeNestedJpgs, localRoot, selectionSourceRef, rootRef, setRemoteLoadProgress, setAwaitingFolderScan, setExecutionMode, setScanStatus,
-    setScanError, setToolKey, setSceneReviewOpen, resetSelectionState, setRatings, setRatingEdits, setColorLabels,
+    setToolKey, setSceneReviewOpen, resetSelectionState, setRatings, setRatingEdits, setColorLabels,
     setExcludedIds, setScan, setRemoteFolder, setBreadcrumbs, setRestoreTrail, setRestoreMessage, resetAdobeMarks,
     setAnchorId, setFocusedId, setPreviewSize, setFileFilter, setCurrentLocalFolder, setRawMatchFolderPath,
     setRawMatchDefaultFolder, setRawMatchFolderCandidates, setJpgRatingsByName, setJpgColorLabelsByName,
@@ -65,20 +65,18 @@ export function useOliviaBridgeLocalFolderLoading(
     setAwaitingFolderScan(true);
     setRemoteLoadProgress(null);
     setScanStatus("loading");
-    setScanError(undefined);
     setToolKey(undefined);
     setSceneReviewOpen(false);
     const root = rootRef.current;
     if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return { signal: controller.signal, current: () => !controller.signal.aborted && generation === loadGenerationRef.current };
-  }, [abortRef, loadGenerationRef, rootRef, setAwaitingFolderScan, setRemoteLoadProgress, setScanError, setScanStatus, setSceneReviewOpen, setToolKey]);
+  }, [abortRef, loadGenerationRef, rootRef, setAwaitingFolderScan, setRemoteLoadProgress, setScanStatus, setSceneReviewOpen, setToolKey]);
 
-  const failure = useCallback((error: unknown) => {
-    console.error("[olivia-bridge] Failed to read local folder", error);
+  const failure = useCallback((error: unknown, path: string) => {
+    console.error("[olivia-bridge] Failed to read local folder", { path, error });
     setAwaitingFolderScan(false);
     setScanStatus("error");
-    setScanError(error instanceof Error ? error.message : "폴더를 읽지 못했습니다.");
-  }, [setAwaitingFolderScan, setScanError, setScanStatus]);
+  }, [setAwaitingFolderScan, setScanStatus]);
 
   const loadDirectory = useCallback(async function load(
     directory: FileSystemDirectoryHandle,
@@ -93,8 +91,8 @@ export function useOliviaBridgeLocalFolderLoading(
     const { signal, current } = begin();
     retryRef.current = () => load(directory, trail, nestedJpgs);
 
+    const folderPath = trail.map((item) => item.name).join(" / ");
     try {
-      const folderPath = trail.map((item) => item.name).join(" / ");
       const selectionSource = readBridgeFolderSelectionSource(
         localStorage,
         trail.map((item) => item.name).join("/"),
@@ -171,7 +169,7 @@ export function useOliviaBridgeLocalFolderLoading(
       setScanStatus("ready");
       void saveBridgeFolderTrail(trail).catch((error) => console.warn("[olivia-bridge] Failed to remember folder", error));
     } catch (error) {
-      if (current()) failure(error);
+      if (current()) failure(error, folderPath);
     }
   }, [
     activate, begin, failure, includeNestedJpgs, localRoot, rememberPublishedRatings, resetSelectionState, retryRef, selectionSourceRef, setColorLabels, setExcludedIds,
@@ -204,7 +202,7 @@ export function useOliviaBridgeLocalFolderLoading(
       diagnostics.listComplete();
       setScanStatus("ready");
     } catch (error) {
-      if (current()) failure(error);
+      if (current()) failure(error, "dropped-files");
     }
   }, [
     activate, begin, failure, resetSelectionState, retryRef, setColorLabels, setExcludedIds, setFocusedId,

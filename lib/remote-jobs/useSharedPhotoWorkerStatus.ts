@@ -14,9 +14,10 @@ type WorkerRow = {
 type Snapshot = {
   workers: readonly RemoteWorkerPresence[];
   state: "idle" | "connected" | "reconnecting";
+  nasTone: "ok" | "offline" | "error";
 };
 
-const initial: Snapshot = { workers: [], state: "idle" };
+const initial: Snapshot = { workers: [], state: "idle", nasTone: "offline" };
 let snapshot = initial;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let inFlight: Promise<void> | undefined;
@@ -30,7 +31,9 @@ export function refreshSharedPhotoWorkerStatus() {
       workerId: row.id, online: row.online, lastSeenAt: row.last_seen_at,
       nasConnected: row.nas_connected, workerStatus: row.worker_status,
     }));
-    snapshot = { workers, state: body.stale ? "reconnecting" : "connected" };
+    const worker = workers[0];
+    const nasTone = worker?.online !== true ? "offline" : worker.nasConnected === false ? "error" : "ok";
+    snapshot = { workers, state: body.stale ? "reconnecting" : "connected", nasTone };
   }).catch(() => {
     snapshot = { ...snapshot, state: "reconnecting" };
   }).finally(() => {
