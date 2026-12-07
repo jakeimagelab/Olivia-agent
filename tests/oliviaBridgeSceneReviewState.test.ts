@@ -55,7 +55,9 @@ describe("Olivia Bridge Scene 검토 상태", () => {
 
     expect(workspace).toContain("jpgs: sceneAnalysisJpgs");
     expect(workspace).toContain("enabled: sceneReviewOpen");
-    expect(workspace).toContain("onOpenTool={openTool}");
+    expect(workspace).toContain("onSend={sendToTool}");
+    expect(workspace).toContain('if (key === "classification")');
+    expect(workspace).toContain('openStandalone("classification"');
     expect(toolLaunch).toMatch(/key === "classification"[\s\S]*setSceneReviewOpen\(true\)/);
     expect(analysisHook).toContain("if (!enabled || !hasActiveFolder || scanStatus !== \"ready\") return");
     expect(toolLaunch).not.toContain("void syncAdobeBridgeSelection()");

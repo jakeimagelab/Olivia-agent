@@ -979,6 +979,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .actionTools button:disabled small { display: none; }
 .workflowExtra { position: relative; flex: none; }
 .workflowExtra summary { cursor: pointer; list-style: none; }
+.workflowExtra summary.bridgeSendButton { background: color-mix(in srgb, #d25a33 14%, var(--ui2-card)); border-color: color-mix(in srgb, #d25a33 32%, var(--ui2-line)); }
 .workflowExtra summary::-webkit-details-marker { display: none; }
 .workflowExtraMenu { position: absolute; z-index: 12; right: 0; bottom: calc(100% + 6px); min-width: 155px; display: grid; gap: 2px; padding: 5px; border: 1px solid var(--ui2-line); border-radius: 8px; color: var(--ui2-text); background: var(--ui2-card); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
 .workflowExtraMenu button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: var(--ui2-f2); text-align: left; }

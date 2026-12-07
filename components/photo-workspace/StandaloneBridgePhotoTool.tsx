@@ -9,7 +9,7 @@ import { readBridgeFolderHandle, requestBridgeFolderTrailPermission } from "@/li
 import { normalizeBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { prepareStandaloneRawCopy } from "@/lib/photo-bridge/standaloneRawCopy";
 import { takeStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
-import { resolveBridgeStandaloneTool, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
+import { resolveBridgeStandaloneTool, type BridgePhotoToolTarget, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import styles from "./PhotoWorkspace.module.css";
 
@@ -17,20 +17,15 @@ const JpgPrep = dynamic(() => import("./PhotoJpgPrepWorkspace"), { ssr: false })
 const Resize = dynamic(() => import("./PhotoResizeWorkspace"), { ssr: false });
 const Rename = dynamic(() => import("./PhotoRenameWorkspace"), { ssr: false });
 const Tcut = dynamic(() => import("./PhotoTcutWorkspace"), { ssr: false });
+const Retouch = dynamic(() => import("./StandaloneBridgeRetouch"), { ssr: false });
+const GallerySend = dynamic(() => import("./StandaloneBridgeGallerySend"), { ssr: false });
+const CustomerImport = dynamic(() => import("./StandaloneBridgeCustomerImport"), { ssr: false });
 const Sorting = dynamic(() => import("@/components/photo-classifier/PhotoSortingWorkspace"), { ssr: false });
 
 const toolTitles: Record<BridgeStandaloneTool, string> = {
   "jpg-prep": "JPG 정리", "raw-match": "RAW 매칭", resize: "리사이즈", rename: "이름변경",
   tcut: "T컷 정리", classification: "사진 분류", retouch: "사진 보정",
   "gallery-send": "고객 셀렉 갤러리로 보내기", "customer-import": "고객 선택 불러오기",
-};
-
-type Target = {
-  folderKey: string;
-  row: BridgeSelectionRow | null;
-  root: FileSystemDirectoryHandle | null;
-  localPath?: string;
-  nasPath?: string;
 };
 
 const noAction = () => undefined;
@@ -48,7 +43,7 @@ export function StandaloneBridgePhotoTool({ href }: { href: string }) {
 
 function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }) {
   const { setCurrentLocalFolder, setRawMatchFolderPath, setSelectedJpgNames, setExecutionMode, stageBridgeClassificationPlan } = usePhotoStudioExecution();
-  const [target, setTarget] = useState<Target | null>(null);
+  const [target, setTarget] = useState<BridgePhotoToolTarget | null>(null);
   const [error, setError] = useState("");
   const folder = route.searchParams.get("folder");
   const id = route.searchParams.get("selection");
@@ -98,7 +93,8 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
   const remote = target?.nasPath && !target.localPath ? {
     path: target.nasPath, displayPath: target.row?.local_label ?? target.nasPath, rootName: REMOTE_NAS_ROOT_NAME,
   } : undefined;
-  const usesLocalHandle = tool !== "raw-match" && (Boolean(target?.localPath) || tool === "resize" || tool === "rename" || tool === "tcut");
+  const usesLocalHandle = tool === "resize" || tool === "rename" || tool === "tcut"
+    || (tool === "jpg-prep" || tool === "classification") && Boolean(target?.localPath);
   const selectedPaths = whole ? undefined : target?.row?.selected_files;
   const showScope = tool === "resize" || tool === "rename" || tool === "tcut";
 
@@ -116,6 +112,9 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
         bridgeEmbedded initialRemoteSelection={remote} previewOnOpen={route.searchParams.get("run") === "1"}
         onOpenPhotoSelect={() => { window.location.assign("/olivia-bridge"); }}
       /> : null}
+      {tool === "retouch" ? <Retouch target={target} whole={whole} /> : null}
+      {tool === "gallery-send" ? <GallerySend target={target} whole={whole} /> : null}
+      {tool === "customer-import" ? <CustomerImport target={target} whole={whole} /> : null}
       {tool === "classification" ? <Sorting mode="embedded" initialRemoteSelection={remote}
         clientId={target.row?.client_id ?? undefined} workflowRunId={target.row?.workflow_run_id ?? undefined} /> : null}
       {showScope && !whole && !selectedPaths?.length ? <div className={styles.workspaceLoading} role="status">고른 사진이 없습니다. Bridge에서 작업할 사진을 골라 주세요.</div> : null}
@@ -129,7 +128,7 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
   </WorkPanel>;
 }
 
-function StandaloneRawCopy({ target, whole, localKey }: { target: Target; whole: boolean; localKey: string | null }) {
+function StandaloneRawCopy({ target, whole, localKey }: { target: BridgePhotoToolTarget; whole: boolean; localKey: string | null }) {
   const path = target.localPath || target.nasPath;
   const count = whole ? target.row?.selection_state.fileCount : target.row?.selected_files.length;
   if (!path || (!whole && !count)) return <div className={styles.workspaceLoading} role="status">Bridge에서 별점·컬러로 RAW 매칭할 사진을 골라 주세요.</div>;

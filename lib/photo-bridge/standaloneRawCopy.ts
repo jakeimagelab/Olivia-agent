@@ -1,8 +1,6 @@
-import { collectRenameSourceFiles } from "@/lib/photoRename/renamePlan";
 import { buildSavedBridgeRawCopy } from "@/lib/photo-bridge/rawCopyPayload";
-import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
+import { listStandaloneLocalJpgs, listStandaloneNasJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
-import { remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 import type { BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 export async function prepareStandaloneRawCopy({
@@ -22,25 +20,13 @@ export async function prepareStandaloneRawCopy({
   const selectedJpgs: BridgeRawCopyPayload["selectedJpgs"] = [];
   if (localPath) {
     if (!root) throw new Error("이 브라우저에서 원본 폴더 접근 권한을 다시 연결해 주세요.");
-    const sources = await collectRenameSourceFiles(root, true);
-    for (const { path, name, handle } of sources) {
-      if (!/\.jpe?g$/iu.test(name) || skipDirectoryPath(path)) continue;
+    for (const { path, name, handle } of await listStandaloneLocalJpgs(root)) {
       const file = await handle.getFile();
       selectedJpgs.push({ name, relativePath: path, size: file.size, captureTimeMs: null });
     }
   } else {
-    const pending = [nasPath!];
-    while (pending.length) {
-      const folder = await remoteWorkerNasDataSource.listFolder(pending.pop()!);
-      for (const entry of folder.entries) {
-        const relativePath = entry.path.slice(directory.length + 1);
-        if (!entry.path.startsWith(`${directory}/`) || skipDirectoryPath(relativePath)) continue;
-        if (entry.kind === "directory") {
-          if (!isExcludedDirectory(entry.name)) pending.push(entry.path);
-        } else if (/\.jpe?g$/iu.test(entry.name) && entry.sizeBytes !== null) {
-          selectedJpgs.push({ name: entry.name, relativePath, size: entry.sizeBytes, captureTimeMs: null });
-        }
-      }
+    for (const { path, name, size } of await listStandaloneNasJpgs(directory)) {
+      selectedJpgs.push({ name, relativePath: path, size, captureTimeMs: null });
     }
   }
   if (!selectedJpgs.length) throw new Error("RAW 매칭에 사용할 JPG를 찾지 못했습니다.");
@@ -50,12 +36,4 @@ export async function prepareStandaloneRawCopy({
     jpgRoot: { kind: "raw", projectKey: selection?.folder_key ?? directory, folderName, relativePath: directory },
     selectedJpgs,
   };
-}
-
-function isExcludedDirectory(name: string) {
-  return name.toLowerCase() === "selected_raw" || isDeliveredRoundFolder(name.normalize("NFC"));
-}
-
-function skipDirectoryPath(path: string) {
-  return path.split("/").slice(0, -1).some(isExcludedDirectory);
 }

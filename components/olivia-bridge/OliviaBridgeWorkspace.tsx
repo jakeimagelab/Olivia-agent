@@ -69,14 +69,12 @@ import { bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, type 
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
-import { BRIDGE_NAS_LOCAL_NOTICE, BRIDGE_NAS_RETOUCH_LIMIT } from "@/lib/photo-bridge/nasFolderLink";
 import {
   normalizePhotoToolFileKey,
 } from "@/lib/photo-bridge/toolLinkage";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
 import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
-import { storePhotoRetouchHandoff } from "@/lib/photo-retouch/handoff";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
@@ -172,9 +170,8 @@ export default function OliviaBridgeWorkspace({
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
   const [thumbnailSize, setThumbnailSize] = useState(THUMBNAIL_SIZE_DEFAULT);
   const [localView, setLocalView] = useState<BridgeLocalFolderView | null>(null);
-  const [toolFailure, setToolFailure] = useState<{ key: ToolKey; folderId: string | undefined; reason: string } | null>(null);
+  const [toolFailure, setToolFailure] = useState<{ key: ToolKey | BridgeStandaloneTool; folderId: string | undefined; reason: string } | null>(null);
   const launchRequest = useRef(0);
-  const nasToolRequestRef = useRef(0);
   const sceneHandoff = useRef<Promise<string> | null>(null);
   const [jpgSortMode, setJpgSortMode] = useState<BridgeJpgSortMode>("filename");
   const [focusedPlainId, setFocusedPlainId] = useState<string | null>(null);
@@ -252,7 +249,6 @@ export default function OliviaBridgeWorkspace({
     personSelectError,
     personSelectResult,
     loadPersonSelectEvents,
-    openPersonSelectImport,
     closePersonSelectImport,
     importPersonSelectEvent,
     chooseAnotherPersonSelect,
@@ -281,7 +277,6 @@ export default function OliviaBridgeWorkspace({
     qualityJob,
     qualityMessage,
     loadSelectGalleries,
-    openGallerySelectImport,
     closeGallerySelectImport,
     chooseAnotherGallerySelection,
     importGalleryCustomerSelection,
@@ -593,7 +588,6 @@ export default function OliviaBridgeWorkspace({
   const {
     link: nasLink,
     selection: linkedNasFolder,
-    verify: verifyLinkedNasPhotos,
     select: selectLinkedNasFolder,
     candidates: nasLinkCandidates,
     dismissCandidates: dismissNasLinkCandidates,
@@ -805,7 +799,7 @@ export default function OliviaBridgeWorkspace({
   }, [closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
   const closeSceneReview = useCallback(() => setSceneReviewOpen(false), []);
   const closeTool = useCallback(() => setToolKey(undefined), []);
-  const disabledReasonFor = useCallback((key: ToolKey) => {
+  const disabledReasonFor = useCallback((key: ToolKey | BridgeStandaloneTool) => {
     if (!selectionDraft) return "사진 폴더를 먼저 선택해 주세요.";
     if (key === "select" && !scan.jpgs.length) return "현재 화면에 선택할 JPG가 없습니다.";
     if (key !== "jpg-prep" && key !== "classification" && key !== "select" && selectionSource !== "olivia"
@@ -827,13 +821,21 @@ export default function OliviaBridgeWorkspace({
     else window.location.assign(href);
   }, [clientId, desktopWindowMode, getFolderLoadGeneration, launchApp, localSelectionKey, remoteFolder, saveSelectionNow, workflowRunId]);
 
-  const openTool = useCallback((key: ToolKey) => {
+  const sendToTool = useCallback((key: BridgeStandaloneTool) => {
     const reason = disabledReasonFor(key);
     if (reason) {
       setToolFailure({ key, folderId: localView?.id, reason });
       return;
     }
     setToolFailure(null);
+    const whole = key === "jpg-prep" || !selectionDraft?.selected_files.length;
+    if (whole && key !== "jpg-prep" && !window.confirm("고른 사진이 없습니다. 폴더 전체로 진행할까요?")) return;
+    void openStandalone(key, whole).catch((error: unknown) => {
+      setToolFailure({ key, folderId: localView?.id, reason: error instanceof Error ? error.message : "사진 도구를 열지 못했습니다." });
+    });
+  }, [disabledReasonFor, localView?.id, openStandalone, selectionDraft?.selected_files.length]);
+
+  const openTool = useCallback((key: ToolKey) => {
     if (key === "select") {
       openSelectionReview();
       return;
@@ -842,12 +844,8 @@ export default function OliviaBridgeWorkspace({
       setSceneReviewOpen(true);
       return;
     }
-    const whole = key === "jpg-prep" || !selectionDraft?.selected_files.length;
-    if (whole && key !== "jpg-prep" && !window.confirm("고른 사진이 없습니다. 폴더 전체로 진행할까요?")) return;
-    void openStandalone(key, whole).catch((error: unknown) => {
-      setToolFailure({ key, folderId: localView?.id, reason: error instanceof Error ? error.message : "사진 도구를 열지 못했습니다." });
-    });
-  }, [disabledReasonFor, localView?.id, openSelectionReview, openStandalone, selectionDraft?.selected_files.length]);
+    sendToTool(key);
+  }, [openSelectionReview, sendToTool]);
 
   const stageScenePlan = useCallback((plan: BridgeClassificationPlan) => {
     sceneHandoff.current = stageStandaloneBridgePlan(plan);
@@ -858,46 +856,6 @@ export default function OliviaBridgeWorkspace({
     void (plan ?? Promise.resolve(undefined)).then((id) => openStandalone("classification", false, id))
       .catch((error: unknown) => showTopNotice(error instanceof Error ? error.message : "사진 분류 작업을 열지 못했습니다."));
   }, [openStandalone, showTopNotice]);
-
-  const retouchDisabledReason = awaitingFolderScan || scanStatus !== "ready"
-    ? "사진 폴더를 먼저 선택해 주세요."
-    : !remoteFolder && !linkedNasFolder
-      ? nasLink?.status === "searching" ? "NAS에서 같은 폴더를 찾고 있습니다." : BRIDGE_NAS_LOCAL_NOTICE
-      : !scan.jpgs.length
-        ? "현재 폴더에 보정할 JPG가 없습니다."
-        : linkedNasFolder && workerPresence.online === false ? "Mac Studio가 꺼져 있어요."
-        : undefined;
-  const openPhotoRetouching = useCallback(async () => {
-    if (retouchDisabledReason || typeof window === "undefined") {
-      if (retouchDisabledReason) showTopNotice(retouchDisabledReason, 5_000);
-      return;
-    }
-    const generation = getFolderLoadGeneration();
-    const request = ++nasToolRequestRef.current;
-    try {
-      const paths = selectedPhotos.map((photo) => photo.relativePath);
-      const targetPaths = paths.length ? paths : scan.jpgs.map((photo) => photo.relativePath);
-      if (!remoteFolder && targetPaths.length > BRIDGE_NAS_RETOUCH_LIMIT) {
-        throw new Error(`사진 보정은 한 번에 ${BRIDGE_NAS_RETOUCH_LIMIT.toLocaleString("ko-KR")}장까지 선택할 수 있습니다.`);
-      }
-      if (!remoteFolder) showTopNotice(`사진 ${targetPaths.length.toLocaleString("ko-KR")}장의 NAS 경로를 확인 중입니다.`, 15_000);
-      const matched = remoteFolder ? null : await verifyLinkedNasPhotos(targetPaths, nasPathsRelativeToParent);
-      if (generation !== getFolderLoadGeneration() || request !== nasToolRequestRef.current) return;
-      const sourcePath = matched?.selection.path ?? remoteFolder?.path;
-      if (!sourcePath) return;
-      showTopNotice("");
-      const handoffId = storePhotoRetouchHandoff(window.sessionStorage, {
-        sourcePath,
-        selectedFileNames: matched?.photoPaths ?? paths,
-        ...(matched ? { exactSelection: true } : {}),
-      });
-      const href = `/photo-retouching?tab=match&handoff=${encodeURIComponent(handoffId)}`;
-      if (desktopWindowMode) launchApp(href, "사진 보정");
-      else window.location.assign(href);
-    } catch (error) {
-      if (generation === getFolderLoadGeneration() && request === nasToolRequestRef.current) showTopNotice(error instanceof Error ? error.message : "사진 보정에 사용할 NAS 경로를 확인하지 못했습니다.", 5_000);
-    }
-  }, [desktopWindowMode, getFolderLoadGeneration, launchApp, nasPathsRelativeToParent, remoteFolder, retouchDisabledReason, scan.jpgs, selectedPhotos, showTopNotice, verifyLinkedNasPhotos]);
 
   const handleKeyboard = useOliviaBridgeKeyboard({
     compactFiltersOpen,
@@ -1018,7 +976,7 @@ export default function OliviaBridgeWorkspace({
         recentFolders={recentFolders}
         dropMessage={dropMessage}
         toolFailure={toolFailure && toolFailure.folderId === localView?.id
-          ? { reason: toolFailure.reason, retry: () => openTool(toolFailure.key) }
+          ? { reason: toolFailure.reason, retry: () => { if (toolFailure.key !== "select") sendToTool(toolFailure.key); } }
           : undefined}
         localStatus={localView ? {
           id: localView.id, reading: scanStatus === "loading", verifying: localView.verifying && scanStatus === "loading", failed: scanStatus === "error",
@@ -1196,21 +1154,8 @@ export default function OliviaBridgeWorkspace({
       </main>
 
       <OliviaBridgeActionBar
-        rawSelectionCount={selectionDraft?.selected_files.length ?? 0}
-        jpgPrepared={Boolean(scan.classificationScope) || folderPathSegments.some((name) => name.normalize("NFC").toUpperCase() === "JPG전체")}
-        rawCompleted={false}
-        activeToolKey={toolKey}
-        sceneReviewOpen={sceneReviewOpen}
+        onSend={sendToTool}
         disabledReasonFor={disabledReasonFor}
-        onOpenTool={openTool}
-        hasActiveFolder={hasActiveFolder}
-        scanReady={scanStatus === "ready"}
-        onOpenGallerySelection={openGallerySelectImport}
-        onOpenPersonSelection={openPersonSelectImport}
-        onOpenRetouch={openPhotoRetouching}
-        retouchDisabledReason={retouchDisabledReason}
-        activeRatingFilterName={activeRatingFilterName}
-        activeColorFilterName={activeColorFilterName}
         unreadableFolderCount={localView ? 0 : scan.unreadableFolderCount}
         ignoredCount={scan.ignoredCount}
       />

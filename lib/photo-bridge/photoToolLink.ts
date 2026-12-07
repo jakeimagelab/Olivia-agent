@@ -23,3 +23,13 @@ export function bridgePhotoToolHref(
   if (target.run) query.set("run", "1");
   return `/photo-tools/${tool}?${query}`;
 }
+
+export type BridgePhotoToolTarget = {
+  folderKey: string;
+  row: import("@/lib/photo-bridge/sharedSelection").BridgeSelectionRow | null;
+  root: FileSystemDirectoryHandle | null;
+  localPath?: string;
+  nasPath?: string;
+};
+
+export const IMPORTED_BRIDGE_SELECTION = "olivia-bridge:imported-selection";

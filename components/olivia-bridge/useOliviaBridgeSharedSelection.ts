@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IMPORTED_BRIDGE_SELECTION } from "@/lib/photo-bridge/photoToolLink";
 import {
   mergeBridgeSelectionScope,
   type BridgeSelectionRow,
@@ -184,6 +185,21 @@ export function useOliviaBridgeSharedSelection({
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
   }, [accept, key]);
+
+  useEffect(() => {
+    const importSelection = (event: Event) => {
+      const row = (event as CustomEvent<BridgeSelectionRow>).detail;
+      const active = session.current;
+      if (!row || active?.key !== row.folder_key) return;
+      if (active.previous && Date.parse(active.previous.updated_at) > Date.parse(row.updated_at)) return;
+      active.previous = row;
+      writeLocal(row, false);
+      current.current.onRestore(row);
+      accept(row);
+    };
+    window.addEventListener(IMPORTED_BRIDGE_SELECTION, importSelection);
+    return () => window.removeEventListener(IMPORTED_BRIDGE_SELECTION, importSelection);
+  }, [accept]);
 
   const saveSelectionNow = useCallback(async () => {
     const active = session.current;
