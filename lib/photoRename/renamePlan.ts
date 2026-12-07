@@ -1,3 +1,4 @@
+import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles";
 import { METADATA_SELECT_JPG_EXTENSIONS } from "@/lib/metadataSelect/matcher";
 import {
   buildCustomPrefixFilename,
@@ -140,13 +141,14 @@ function planFilename(source: RenameSourceFile, settings: RenameSettings, sequen
 export async function buildRenamePlan({
   root,
   destination,
-  settings,
+  settings, selectedPaths,
 }: {
   root: FileSystemDirectoryHandle;
   destination: FileSystemDirectoryHandle | null;
   settings: RenameSettings;
+  selectedPaths?: readonly string[];
 }): Promise<RenamePlan> {
-  const sourceFiles = await collectRenameSourceFiles(root, settings.includeSubdirectories);
+  const sourceFiles = selectedPaths ? await resolveBridgeLocalJpgs(root, selectedPaths) : await collectRenameSourceFiles(root, settings.includeSubdirectories);
   const rows = sourceFiles.map((source, sequenceIndex): RenamePlanRow => {
     const filename = planFilename(source, settings, sequenceIndex);
     return {

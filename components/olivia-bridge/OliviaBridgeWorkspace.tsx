@@ -12,7 +12,6 @@ import {
 
 import { BridgePaneDivider } from "@/components/olivia-bridge/OliviaBridgePaneDivider";
 import {
-  BRIDGE_TOOL_ITEMS,
   OliviaBridgeActionBar,
   type BridgeToolKey as ToolKey,
 } from "@/components/olivia-bridge/OliviaBridgeActionBar";
@@ -40,7 +39,6 @@ import { useOliviaBridgeFolderLoading } from "@/components/olivia-bridge/useOliv
 import { useOliviaBridgeLocalOpen } from "@/components/olivia-bridge/useOliviaBridgeLocalOpen";
 import { rememberBridgeRecentNasFolder, useOliviaBridgeNasLink } from "@/components/olivia-bridge/useOliviaBridgeNasLink";
 import { useOliviaBridgeFolderActions } from "@/components/olivia-bridge/useOliviaBridgeFolderActions";
-import { useOliviaBridgeToolLaunch } from "@/components/olivia-bridge/useOliviaBridgeToolLaunch";
 import { useOliviaBridgeSharedSelection } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
 import {
   bridgeSelectionPaths, localBridgeSelectionKey, nasBridgeSelectionKey,
@@ -60,19 +58,21 @@ import {
   useOliviaBridgeEffectiveMarks,
   useOliviaBridgeRatingPublisher,
 } from "@/components/olivia-bridge/useOliviaBridgeMarkSync";
-import { OliviaBridgeOverlayLayer } from "@/components/olivia-bridge/OliviaBridgeOverlayLayer";
-import type { BridgeRawCopyDraft } from "@/components/olivia-bridge/OliviaBridgeRawCopy";
+import { OliviaBridgeViewLayer } from "@/components/olivia-bridge/OliviaBridgeViewLayer";
+import { bridgePhotoToolHref, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
+import { stageStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
+import type { BridgeClassificationPlan } from "@/lib/photo-bridge/classificationPlan";
+import { parentRemoteNasPath } from "@/lib/remote-nas/path";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
-import type { BridgeJpgFile, BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
 import { bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { EMPTY_BRIDGE_LABEL_FILTERS, hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
-import { BRIDGE_NAS_LOCAL_NOTICE, BRIDGE_NAS_RETOUCH_LIMIT, type BridgeNasToolSource } from "@/lib/photo-bridge/nasFolderLink";
+import { BRIDGE_NAS_LOCAL_NOTICE, BRIDGE_NAS_RETOUCH_LIMIT } from "@/lib/photo-bridge/nasFolderLink";
 import {
   normalizePhotoToolFileKey,
 } from "@/lib/photo-bridge/toolLinkage";
-import type { BridgeRawMatchTargetMode } from "@/lib/photo-bridge/rawMatchDelivery";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
 import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
@@ -98,7 +98,6 @@ export default function OliviaBridgeWorkspace({
   const { routeHref } = useDesktopWindowRoute();
   const {
     workerPresence,
-    currentLocalFolder,
     setCurrentLocalFolder,
     setRawMatchDefaultFolder,
     setRawMatchFolderCandidates,
@@ -110,7 +109,6 @@ export default function OliviaBridgeWorkspace({
     setJpgColorLabelsByName,
     setRawMatchFolderPath,
     setExecutionMode,
-    stageBridgeClassificationPlan,
     photoDepartmentResolution,
     setPhotoDepartmentResolution,
   } = usePhotoStudioExecution();
@@ -139,7 +137,6 @@ export default function OliviaBridgeWorkspace({
     folderSelectionSourceKey,
     activeFolderName,
     hasActiveFolder,
-    remoteProjectSelection,
   } = useOliviaBridgeFolderSession();
   const [remoteRoot, setRemoteRoot] = useState<RemoteNasSelection | null>(null);
   const remoteTreeRoot = remoteFolder ? (remoteRoot ?? remoteFolder) : null;
@@ -153,7 +150,6 @@ export default function OliviaBridgeWorkspace({
   const folderCatalog = useOliviaBridgeFolderCatalog();
   const {
     selectedIds,
-    selectedIdsRef,
     manualSelectedIdsRef,
     manualRemovedIdsRef,
     adobeSelectedIdsRef,
@@ -173,21 +169,13 @@ export default function OliviaBridgeWorkspace({
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [toolKey, setToolKey] = useState<ToolKey>();
-  const [rawCopyDraft, setRawCopyDraft] = useState<(BridgeRawCopyDraft & { signature: string; folderKey: string | null }) | null>(null);
-  const [completedRawCopy, setCompletedRawCopy] = useState<string | null>(null);
-  const [rawMatchTargetMode, setRawMatchTargetMode] = useState<BridgeRawMatchTargetMode>("criteria");
-  const [linkedTool, setLinkedTool] = useState<{
-    key: "raw-match" | "classification";
-    folderId: string;
-    source: BridgeNasToolSource;
-    jpgs: BridgeJpgFile[];
-  } | null>(null);
-  const nasToolRequestRef = useRef(0);
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
   const [thumbnailSize, setThumbnailSize] = useState(THUMBNAIL_SIZE_DEFAULT);
   const [localView, setLocalView] = useState<BridgeLocalFolderView | null>(null);
-  const [waitingTool, setWaitingTool] = useState<{ key: ToolKey; folderId: string } | null>(null);
-  const [toolFailure, setToolFailure] = useState<{ key: ToolKey; folderId: string; reason: string } | null>(null);
+  const [toolFailure, setToolFailure] = useState<{ key: ToolKey; folderId: string | undefined; reason: string } | null>(null);
+  const launchRequest = useRef(0);
+  const nasToolRequestRef = useRef(0);
+  const sceneHandoff = useRef<Promise<string> | null>(null);
   const [jpgSortMode, setJpgSortMode] = useState<BridgeJpgSortMode>("filename");
   const [focusedPlainId, setFocusedPlainId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -471,16 +459,6 @@ export default function OliviaBridgeWorkspace({
     focusedId,
     focusedPlainId,
   });
-  const activeTool = BRIDGE_TOOL_ITEMS.find((item) => item.key === toolKey);
-  const rawCopyPhotos = useMemo(() => visibleJpgs.filter((photo) => {
-    if (excludedIds.has(photo.id)) return false;
-    return (effectiveRatings[photo.id] ?? 0) > 0 || Boolean(effectiveColorLabels[photo.id]);
-  }), [effectiveColorLabels, effectiveRatings, excludedIds, visibleJpgs]);
-  const rawCopySignature = useMemo(() => JSON.stringify([displayedFolderKey, rawCopyPhotos.map(({ id }) => id).sort()]), [displayedFolderKey, rawCopyPhotos]);
-  const noteRawCopyComplete = useCallback(() => {
-    if (rawCopyDraft) setCompletedRawCopy(rawCopyDraft.signature);
-  }, [rawCopyDraft]);
-
   const commitMarqueeSelection = useCallback((selection: Set<string>, focusedPhotoId: string | null) => {
     setSelectedIds(selection);
     setFocusedId(focusedPhotoId);
@@ -625,9 +603,13 @@ export default function OliviaBridgeWorkspace({
     openPicker: openNasLinkPicker,
     closePicker: closeNasLinkPicker,
   } = useOliviaBridgeNasLink({ trail: breadcrumbs, folderId: !remoteFolder ? localView?.id : undefined, workerOnline: workerPresence.online });
-  const localSelectionKey = localView?.cacheIdentity && folderPathSegments.length
-    ? localBridgeSelectionKey(localView.cacheIdentity, folderPathSegments) : undefined;
-  const selectionNasPath = remoteFolder?.path || linkedNasFolder?.path;
+  const nasPathsRelativeToParent = Boolean(scan.classificationScope && scan.classificationScope.outputDirectory === breadcrumbs.at(-2)?.handle);
+  const scopeSegments = useMemo(() => nasPathsRelativeToParent ? folderPathSegments.slice(0, -1) : folderPathSegments, [folderPathSegments, nasPathsRelativeToParent]);
+  const localSelectionKey = localView?.cacheIdentity && scopeSegments.length
+    ? localBridgeSelectionKey(localView.cacheIdentity, scopeSegments) : undefined;
+  const selectionNasPath = remoteFolder?.path || (linkedNasFolder ? (
+    nasPathsRelativeToParent ? parentRemoteNasPath(linkedNasFolder.path) : linkedNasFolder.path
+  ) : undefined);
   const selectionFolderKey = selectionNasPath ? nasBridgeSelectionKey(selectionNasPath) : localSelectionKey;
   const sharedPaths = useMemo(() => bridgeSelectionPaths(scan.jpgs), [scan.jpgs]);
   const selectionSizes = useMemo(() => Object.fromEntries(scan.jpgs.map(({ id, size }) => [id, size])), [scan.jpgs]);
@@ -637,7 +619,7 @@ export default function OliviaBridgeWorkspace({
     if (scanStatus !== "ready" || !selectionFolderKey || !folderPath) return null;
     return projectBridgeSelectionSnapshot({
       folder: {
-        folder_key: selectionFolderKey, nas_path: selectionNasPath ?? null, local_label: folderPath,
+        folder_key: selectionFolderKey, nas_path: selectionNasPath ?? null, local_label: localSelectionKey ? scopeSegments.join(" / ") : folderPath,
         client_id: clientId ?? null, workflow_run_id: workflowRunId ?? null,
       },
       paths: sharedPaths,
@@ -656,8 +638,8 @@ export default function OliviaBridgeWorkspace({
       criteria: { ...labelFilters, view: fileFilter === "starred" || fileFilter === "colored" ? fileFilter : "all" },
     });
   }, [adobeColorLabels, adobeRatings, clientId, colorLabels, effectiveColorLabels, effectiveRatings, excludedIds,
-    fileFilter, folderPath, labelFilters, manualSelection, ratingEdits, ratings, removedSelection, scanStatus,
-    selectionFolderKey, selectionNasPath, selectionSizes, selectionSource, sharedPaths, workflowRunId]);
+    fileFilter, folderPath, labelFilters, localSelectionKey, manualSelection, ratingEdits, ratings, removedSelection, scanStatus,
+    scopeSegments, selectionFolderKey, selectionNasPath, selectionSizes, selectionSource, sharedPaths, workflowRunId]);
   const restoreSharedSelection = useCallback((snapshot: BridgeSelectionSnapshot) => {
     const restored = restoreBridgeSelectionSnapshot(snapshot, sharedPaths);
     setRatings(restored.ratings);
@@ -673,18 +655,18 @@ export default function OliviaBridgeWorkspace({
     setJpgRatingsByName(projectBridgeRatingsByName(scan.jpgs, restored.effectiveRatings), { overwrite: true });
   }, [rememberPublishedRatings, restoreAdobeMarks, restoreSelectionState, scan.jpgs, setColorLabels,
     setExcludedIds, setFileFilter, setJpgRatingsByName, setLabelFilters, setRatingEdits, setRatings, sharedPaths]);
-  const { selection: sharedSelection } = useOliviaBridgeSharedSelection({
+  const { selection: sharedSelection, saveSelectionNow } = useOliviaBridgeSharedSelection({
     draft: selectionDraft, paths: sharedPaths, localAlias: localSelectionKey, onRestore: restoreSharedSelection,
     folderSession: remoteFolder ? selectionFolderKey : localView?.id,
   });
   const bridgeContext = useMemo(() => selectionFolderKey ? {
     folderKey: selectionFolderKey,
-    localPath: localSelectionKey ? folderPathSegments.join("/") : undefined,
+    localPath: localSelectionKey ? scopeSegments.join("/") : undefined,
     nasPath: selectionNasPath,
     selectionId: sharedSelection?.id,
     source: selectionSource,
     selectedCount: selectionDraft?.selected_files.length ?? 0,
-  } : undefined, [folderPathSegments, localSelectionKey, selectionDraft?.selected_files.length,
+  } : undefined, [scopeSegments, localSelectionKey, selectionDraft?.selected_files.length,
     selectionFolderKey, selectionNasPath, selectionSource, sharedSelection?.id]);
   useOliviaBridgeWorkspaceSync({
     focusedIndex,
@@ -712,7 +694,7 @@ export default function OliviaBridgeWorkspace({
   useEffect(() => {
     if (remoteFolder) rememberBridgeRecentNasFolder(remoteFolder);
   }, [remoteFolder]);
-  const visibleNasLinkCandidates = awaitingFolderScan || folderSourceOpen || nasPickerOpen || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen || activeTool || sceneReviewOpen
+  const visibleNasLinkCandidates = awaitingFolderScan || folderSourceOpen || nasPickerOpen || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen || sceneReviewOpen
     ? null : nasLinkCandidates;
 
   const remoteFolderQuery = useMemo(() => {
@@ -822,151 +804,61 @@ export default function OliviaBridgeWorkspace({
     rootRef.current?.focus();
   }, [closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
   const closeSceneReview = useCallback(() => setSceneReviewOpen(false), []);
-  const closeTool = useCallback(() => {
-    nasToolRequestRef.current += 1;
-    setToolKey(undefined);
-    setLinkedTool(null);
-    setRawCopyDraft(null);
-  }, []);
+  const closeTool = useCallback(() => setToolKey(undefined), []);
+  const disabledReasonFor = useCallback((key: ToolKey) => {
+    if (!selectionDraft) return "사진 폴더를 먼저 선택해 주세요.";
+    if (key === "select" && !scan.jpgs.length) return "현재 화면에 선택할 JPG가 없습니다.";
+    if (key !== "jpg-prep" && key !== "classification" && key !== "select" && selectionSource !== "olivia"
+      && (adobeSelectionLoading || (localView && !localMarksReady))) return "Adobe 별점을 확인하는 중입니다.";
+    return undefined;
+  }, [adobeSelectionLoading, localMarksReady, localView, scan.jpgs.length, selectionDraft, selectionSource]);
 
-  const nasPathsRelativeToParent = Boolean(scan.classificationScope && scan.classificationScope.outputDirectory === breadcrumbs.at(-2)?.handle);
-  const openLinkedNasTool = useCallback(async (key: "raw-match" | "classification", photos: BridgeJpgFile[]) => {
-    if (!localView || !photos.length) return;
+  const openStandalone = useCallback(async (tool: BridgeStandaloneTool, wholeFolder = false, handoff?: string) => {
+    const request = ++launchRequest.current;
     const generation = getFolderLoadGeneration();
-    const request = ++nasToolRequestRef.current;
-    showTopNotice(`선택한 사진 ${photos.length.toLocaleString("ko-KR")}장의 NAS 경로를 확인 중입니다.`, 15_000);
-    const source = await verifyLinkedNasPhotos(photos.map((photo) => photo.relativePath), nasPathsRelativeToParent);
-    if (generation !== getFolderLoadGeneration() || request !== nasToolRequestRef.current) return;
-    showTopNotice("");
-    setSceneReviewOpen(false);
-    setLinkedTool({
-      key, folderId: localView.id, source,
-      jpgs: photos.map((photo, index) => ({
-        ...photo,
-        relativePath: source.photoPaths[index],
-        name: source.photoPaths[index].split("/").at(-1) ?? photo.name,
-      })),
+    const row = await saveSelectionNow();
+    if (request !== launchRequest.current || generation !== getFolderLoadGeneration()) return;
+    if (!row) throw new Error("셀렉 저장을 확인하지 못했습니다. 다시 시도해 주세요.");
+    const href = bridgePhotoToolHref(tool, {
+      folderKey: row.folder_key, selectionId: row.id, localKey: remoteFolder ? undefined : localSelectionKey,
+      wholeFolder, handoff,
     });
-    setToolKey(key);
-  }, [getFolderLoadGeneration, localView, nasPathsRelativeToParent, showTopNotice, verifyLinkedNasPhotos]);
-
-  const openLinkedRawFromSelect = useCallback((relativePaths: string[]) => {
-    if (awaitingFolderScan || !linkedNasFolder) return;
-    const prefix = nasPathsRelativeToParent ? `${breadcrumbs.at(-1)?.name.normalize("NFC") ?? ""}/` : "";
-    const photoByPath = new Map(scan.jpgs.map((photo) => [photo.relativePath.normalize("NFC"), photo]));
-    const photos = relativePaths.flatMap((file) => {
-      const photo = photoByPath.get(`${prefix}${file.normalize("NFC")}`);
-      return photo ? [photo] : [];
-    });
-    if (photos.length !== relativePaths.length) {
-      showTopNotice(`현재 브릿지 폴더에서 선택한 사진 ${(relativePaths.length - photos.length).toLocaleString("ko-KR")}장의 상대경로를 찾지 못했습니다.`, 5_000);
-      return;
-    }
-    const generation = getFolderLoadGeneration();
-    setRawMatchTargetMode("active-selection");
-    void openLinkedNasTool("raw-match", photos).catch((error: unknown) => {
-      if (generation === getFolderLoadGeneration()) showTopNotice(error instanceof Error ? error.message : "RAW 매칭에 필요한 NAS 경로를 확인하지 못했습니다.", 5_000);
-    });
-  }, [awaitingFolderScan, breadcrumbs, getFolderLoadGeneration, linkedNasFolder, nasPathsRelativeToParent, openLinkedNasTool, scan.jpgs, showTopNotice]);
-
-  const { openTool: launchTool, toolDisabledReason } = useOliviaBridgeToolLaunch({
-    currentLocalFolder,
-    remoteFolder,
-    linkedNasFolder,
-    allJpgs: scan.jpgs,
-    onOpenLinkedTool: openLinkedNasTool,
-    scanStatus,
-    workerOnline: workerPresence.online,
-    selectedIds,
-    selectedIdsRef,
-    visibleJpgs,
-    setSelectedIds,
-    setSelectedJpgFiles,
-    setSceneReviewOpen,
-    setRawMatchTargetMode,
-    setToolKey,
-  });
-  const rawCopyDisabledReason = scanStatus !== "ready" ? "사진 폴더를 먼저 선택해 주세요."
-    : remoteFolder && !remoteFolder.path ? "NAS에서 촬영 폴더를 먼저 열어 주세요."
-      : selectionSource !== "olivia" && !localView && adobeSelectionLoading ? "Adobe 별점을 확인하는 중입니다."
-        : !rawCopyPhotos.length && (!localView || localMarksReady || selectionSource === "olivia")
-          ? "별점이나 컬러로 매칭할 사진을 골라 주세요." : undefined;
-  const disabledReasonFor = useCallback((key: ToolKey) => key === "raw-match"
-    ? rawCopyDisabledReason : toolDisabledReason(key), [rawCopyDisabledReason, toolDisabledReason]);
-  const startRawCopy = useCallback(() => {
-    if (!rawCopyPhotos.length || (rawCopyDraft && toolKey === "raw-match" && rawCopyDraft.folderKey === displayedFolderKey)) return;
-    const localTrail = (nasPathsRelativeToParent ? breadcrumbs.slice(0, -1) : breadcrumbs).map(({ name }) => name);
-    const folderName = remoteFolder ? activeFolderName : localTrail.at(-1) || activeFolderName;
-    if (!folderName) return;
-    setLinkedTool(null);
-    setRawCopyDraft({
-      source: {
-        kind: remoteFolder ? "nas" : "local",
-        folderName,
-        path: remoteFolder?.path ?? localTrail.join("/"),
-        displayPath: remoteFolder?.displayPath ?? (localTrail.join(" / ") || folderName),
-      },
-      photos: rawCopyPhotos,
-      signature: rawCopySignature,
-      folderKey: displayedFolderKey,
-    });
-    setSceneReviewOpen(false);
-    setToolKey("raw-match");
-  }, [activeFolderName, breadcrumbs, displayedFolderKey, nasPathsRelativeToParent, rawCopyDraft, rawCopyPhotos, rawCopySignature, remoteFolder, toolKey]);
-  const launchLocalTool = useCallback(async (key: ToolKey, folderId: string) => {
-    const reason = disabledReasonFor(key);
-    if (reason) {
-      setToolFailure({ key, folderId, reason });
-      return;
-    }
-    const generation = getFolderLoadGeneration();
-    try {
-      if (key === "raw-match") startRawCopy();
-      else await launchTool(key);
-    } catch (error) {
-      if (generation === getFolderLoadGeneration()) setToolFailure({ key, folderId, reason: error instanceof Error ? error.message : "선택한 도구를 열지 못했습니다." });
-    }
-  }, [disabledReasonFor, getFolderLoadGeneration, launchTool, startRawCopy]);
+    if (desktopWindowMode) launchApp(href, undefined, { clientId, workflowRunId });
+    else window.location.assign(href);
+  }, [clientId, desktopWindowMode, getFolderLoadGeneration, launchApp, localSelectionKey, remoteFolder, saveSelectionNow, workflowRunId]);
 
   const openTool = useCallback((key: ToolKey) => {
-    if (awaitingFolderScan) return;
-    nasToolRequestRef.current += 1;
-    if (linkedTool && linkedTool.folderId !== localView?.id) setLinkedTool(null);
-    setWaitingTool(null);
+    const reason = disabledReasonFor(key);
+    if (reason) {
+      setToolFailure({ key, folderId: localView?.id, reason });
+      return;
+    }
     setToolFailure(null);
-    if (!localView) {
-      if (key === "raw-match") {
-        if (!rawCopyDisabledReason) startRawCopy();
-      } else void launchTool(key);
+    if (key === "select") {
+      openSelectionReview();
       return;
     }
-    if ((key === "raw-match" || key === "select") && selectionSource !== "olivia" && !localMarksReady) {
-      const reason = disabledReasonFor(key);
-      if (reason) {
-        setToolFailure({ key, folderId: localView.id, reason });
-        return;
-      }
-      setWaitingTool({ key, folderId: localView.id });
-      prioritizeLocalMarks();
-      showTopNotice(adobeMarkStatus.failed && !adobeSelectionLoading
-        ? "별점을 읽지 못한 사진이 있습니다. 별점 확인에서 다시 시도해 주세요."
-        : "별점을 모두 확인한 뒤 선택한 도구를 엽니다.");
+    if (key === "classification") {
+      setSceneReviewOpen(true);
       return;
     }
-    void launchLocalTool(key, localView.id);
-  }, [adobeMarkStatus.failed, adobeSelectionLoading, awaitingFolderScan, disabledReasonFor, launchLocalTool, launchTool, linkedTool, localMarksReady, localView, prioritizeLocalMarks, rawCopyDisabledReason, selectionSource, showTopNotice, startRawCopy]);
+    const whole = key === "jpg-prep" || !selectionDraft?.selected_files.length;
+    if (whole && key !== "jpg-prep" && !window.confirm("고른 사진이 없습니다. 폴더 전체로 진행할까요?")) return;
+    void openStandalone(key, whole).catch((error: unknown) => {
+      setToolFailure({ key, folderId: localView?.id, reason: error instanceof Error ? error.message : "사진 도구를 열지 못했습니다." });
+    });
+  }, [disabledReasonFor, localView?.id, openSelectionReview, openStandalone, selectionDraft?.selected_files.length]);
 
-  useEffect(() => {
-    if (!waitingTool) return;
-    if (waitingTool.folderId !== localView?.id || selectionSource === "olivia") {
-      setWaitingTool(null);
-      return;
-    }
-    if (localMarksReady) {
-      setWaitingTool(null);
-      void launchLocalTool(waitingTool.key, waitingTool.folderId);
-    }
-  }, [launchLocalTool, localMarksReady, localView?.id, selectionSource, waitingTool]);
+  const stageScenePlan = useCallback((plan: BridgeClassificationPlan) => {
+    sceneHandoff.current = stageStandaloneBridgePlan(plan);
+  }, []);
+  const openClassificationPlan = useCallback(() => {
+    const plan = sceneHandoff.current;
+    sceneHandoff.current = null;
+    void (plan ?? Promise.resolve(undefined)).then((id) => openStandalone("classification", false, id))
+      .catch((error: unknown) => showTopNotice(error instanceof Error ? error.message : "사진 분류 작업을 열지 못했습니다."));
+  }, [openStandalone, showTopNotice]);
+
   const retouchDisabledReason = awaitingFolderScan || scanStatus !== "ready"
     ? "사진 폴더를 먼저 선택해 주세요."
     : !remoteFolder && !linkedNasFolder
@@ -1060,9 +952,9 @@ export default function OliviaBridgeWorkspace({
     activeFolder: scan.classificationScope?.outputDirectory ?? activeFolder,
     folderPath,
     folderPathSegments,
-    stageBridgeClassificationPlan,
+    stageBridgeClassificationPlan: stageScenePlan,
     setSceneReviewOpen,
-    setToolKey,
+    setToolKey: openClassificationPlan,
     reportScenePlanError,
   });
 
@@ -1081,7 +973,6 @@ export default function OliviaBridgeWorkspace({
     syncAdobeBridgeSelection,
   });
   const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
-  const linkedToolSource = linkedTool?.key === toolKey && linkedTool?.folderId === localView?.id ? linkedTool : null;
   const headerLocation = remoteFolder?.displayPath ?? activeFolderName;
   const headerSource = remoteFolder ? "nas" : activeFolder || localView ? "local" : null;
   const headerLinked = Boolean(nasLink?.status === "linked" && workerPresence.nasConnected);
@@ -1305,9 +1196,9 @@ export default function OliviaBridgeWorkspace({
       </main>
 
       <OliviaBridgeActionBar
-        rawSelectionCount={rawCopyPhotos.length}
+        rawSelectionCount={selectionDraft?.selected_files.length ?? 0}
         jpgPrepared={Boolean(scan.classificationScope) || folderPathSegments.some((name) => name.normalize("NFC").toUpperCase() === "JPG전체")}
-        rawCompleted={completedRawCopy === rawCopySignature}
+        rawCompleted={false}
         activeToolKey={toolKey}
         sceneReviewOpen={sceneReviewOpen}
         disabledReasonFor={disabledReasonFor}
@@ -1324,7 +1215,7 @@ export default function OliviaBridgeWorkspace({
         ignoredCount={scan.ignoredCount}
       />
 
-      <OliviaBridgeOverlayLayer
+      <OliviaBridgeViewLayer
         containerRef={rootRef}
         sceneReview={sceneReviewOpen ? {
           subtitle: adobeSelectionLoading ? "Adobe Bridge 선택 동기화 중" : sceneState.stage,
@@ -1347,27 +1238,6 @@ export default function OliviaBridgeWorkspace({
             onOpenDepartmentPicker: openDepartmentPicker,
             onChooseDepartment: chooseDepartment,
             onApplyScenePlan: applyScenePlan,
-          },
-        } : null}
-        toolWindow={activeTool && (linkedTool?.key !== toolKey || linkedToolSource) ? {
-          tool: activeTool,
-          activeFolderName,
-          selectedCount: (toolKey === "raw-match" && rawCopyDraft?.folderKey === displayedFolderKey ? rawCopyDraft.photos.length : undefined)
-            ?? linkedToolSource?.jpgs.length ?? selectedNames.length,
-          rawCopy: toolKey === "raw-match" && rawCopyDraft?.folderKey === displayedFolderKey
-            ? { draft: rawCopyDraft, onComplete: noteRawCopyComplete } : undefined,
-          rect: floatingWindowRectsRef.current[`tool-${activeTool.key}`],
-          onRectChange: (rect) => updateFloatingWindowRect(`tool-${activeTool.key}`, rect),
-          onClose: closeTool,
-          embeddedTool: {
-            clientId,
-            workflowRunId,
-            initialRemoteSelection: linkedToolSource?.source.selection ?? remoteProjectSelection,
-            initialRemoteJpgs: linkedToolSource?.jpgs ?? selectedPhotos,
-            bridgeJpgRoot: scan.classificationScope?.outputDirectory,
-            linkedNasSource: linkedToolSource?.source,
-            onStartLinkedRawMatch: linkedNasFolder && workerPresence.online === true ? openLinkedRawFromSelect : undefined,
-            rawMatchTargetMode,
           },
         } : null}
         selectionReview={selectionReviewOpen ? {

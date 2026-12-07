@@ -68,9 +68,11 @@ const resultGroups = [
   { key: "error", label: "오류" },
 ] as const;
 
-export function OliviaBridgeRawCopy({ draft, onComplete }: {
+export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount }: {
   draft: BridgeRawCopyDraft;
   onComplete: () => void;
+  prepare?: () => Promise<BridgeRawCopyPayload>;
+  selectedCount?: number;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const [localOnline, setLocalOnline] = useState<boolean | null>(null);
@@ -81,7 +83,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete }: {
   const activeJobId = job && (job.status === "QUEUED" || job.status === "RUNNING") ? job.id : undefined;
   const running = starting || Boolean(activeJobId);
   const result = job?.status === "COMPLETED" ? job.result : undefined;
-  const canStart = !running && (local ? localOnline === true : workerPresence.online === true) && draft.photos.length > 0;
+  const canStart = !running && (local ? localOnline === true : workerPresence.online === true) && (Boolean(prepare) || draft.photos.length > 0);
 
   useEffect(() => {
     if (!local) return;
@@ -130,7 +132,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete }: {
     setJob(null);
     setError("");
     try {
-      const payload = await buildPayload(draft);
+      const payload = await (prepare ? prepare() : buildPayload(draft));
       const next = await readJob(await fetch("/api/remote-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -146,9 +148,9 @@ export function OliviaBridgeRawCopy({ draft, onComplete }: {
   };
 
   const progress = job?.progress;
-  const total = progress?.total ?? draft.photos.length;
+  const total = progress?.total ?? selectedCount ?? draft.photos.length;
   const current = progress?.current ?? 0;
-  const selectionCount = draft.photos.length.toLocaleString("ko-KR");
+  const selectionCount = (selectedCount ?? draft.photos.length).toLocaleString("ko-KR");
 
   return <section className={styles.rawCopyPanel}>
     <div className={styles.rawCopyCard}>

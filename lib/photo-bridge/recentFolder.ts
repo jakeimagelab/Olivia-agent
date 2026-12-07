@@ -291,6 +291,22 @@ export async function readBridgeLocalFolderSnapshot(directory: FileSystemDirecto
   return null;
 }
 
+export async function rememberBridgeToolHandoff<T>(id: string, value: T): Promise<void> {
+  await transact("readwrite", (store) => store.put({ value, expiresAt: Date.now() + 60_000 }, `photo-tool:${id}`));
+}
+
+export async function takeBridgeToolHandoff<T>(id: string): Promise<T | undefined> {
+  const key = `photo-tool:${id}`;
+  const entry = await transact<{ value: T; expiresAt: number } | undefined>("readonly", (store) => store.get(key));
+  await transact("readwrite", (store) => store.delete(key));
+  return entry && entry.expiresAt >= Date.now() ? entry.value : undefined;
+}
+
+export async function readBridgeFolderHandle(id: string): Promise<FileSystemDirectoryHandle | null> {
+  const snapshot = await transact<BridgeLocalFolderSnapshot | undefined>("readonly", (store) => store.get(id), SNAPSHOT_STORE);
+  return snapshot?.scan.classificationScope?.outputDirectory ?? snapshot?.directory ?? null;
+}
+
 export async function saveBridgeLocalFolderSnapshot(record: BridgeLocalFolderSnapshot): Promise<void> {
   const { scan } = record;
   const jpgs = scan.jpgs.map((photo) => {

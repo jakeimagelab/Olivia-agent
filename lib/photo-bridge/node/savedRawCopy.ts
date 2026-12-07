@@ -1,33 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeBridgeRawCopyRequestPayload } from "@/lib/remote-jobs/bridgeRawMatchRequestPayload";
 import { getConfiguredWorkerId, isKnownWorkerId } from "@/lib/remoteWorkerAuth";
-import { BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { BRIDGE_LOCAL_WORKER_ID, buildSavedBridgeRawCopy } from "@/lib/photo-bridge/rawCopyPayload";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 
-export const BRIDGE_LOCAL_WORKER_ID = "jake-macbookpro-01";
-
-export function buildSavedBridgeRawCopy(selection: BridgeSelectionRow, preferLocal = false): BridgeRawCopyPayload {
-  const nasPath = preferLocal ? null : selection.nas_path;
-  const localHint = selection.local_label.split(" / ").join("/");
-  const directory = nasPath || localHint;
-  const folderName = directory.split("/").at(-1);
-  if (!folderName || !selection.selected_files.length) throw new Error("RAW 매칭할 셀렉이 없습니다.");
-
-  const sizes = selection.selection_state.selectedSizes ?? {};
-  const selectedJpgs = selection.selected_files.map((relativePath) => {
-    const size = sizes[relativePath];
-    if (!Number.isSafeInteger(size) || size <= 0) throw new Error("선택한 JPG 크기를 확인할 수 없습니다. 셀렉을 다시 저장해 주세요.");
-    return { relativePath, size, name: relativePath.split("/").at(-1)!, captureTimeMs: null };
-  });
-  return {
-    sourceKind: nasPath ? "nas" : "local",
-    jpgRoot: { kind: "raw", projectKey: selection.folder_key, relativePath: directory, folderName },
-    selectedJpgs,
-  };
-}
-
-export async function enqueueSavedBridgeRawCopy(db: SupabaseClient, selection: BridgeSelectionRow, preferLocal = false) {
-  const raw = buildSavedBridgeRawCopy(selection, preferLocal);
+export async function enqueueSavedBridgeRawCopy(db: SupabaseClient, selection: BridgeSelectionRow, localPath?: string) {
+  const raw = buildSavedBridgeRawCopy(selection, localPath);
   const payload = normalizeBridgeRawCopyRequestPayload(raw);
   const targetWorker = raw.sourceKind === "local" ? BRIDGE_LOCAL_WORKER_ID : getConfiguredWorkerId();
   if (!isKnownWorkerId(targetWorker)) throw new Error("이 Mac의 로컬 사진 Worker가 등록되어 있지 않습니다.");

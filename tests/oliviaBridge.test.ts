@@ -219,14 +219,15 @@ describe("Olivia Bridge", () => {
   it("Bridge 폴더 선택은 로컬과 NAS를 고르고 원격 링크도 NAS 폴더를 직접 연다", () => {
     const layout = readFileSync("app/(photo-studio)/layout.tsx", "utf8");
     const workspace = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.tsx", "utf8");
-    const overlayLayer = readFileSync("components/olivia-bridge/OliviaBridgeOverlayLayer.tsx", "utf8");
+    const bridgeView = readFileSync("components/olivia-bridge/OliviaBridgeViewLayer.tsx", "utf8");
+    const standaloneTools = readFileSync("components/photo-workspace/StandaloneBridgePhotoTool.tsx", "utf8");
     const topBars = readFileSync("components/olivia-bridge/OliviaBridgeTopBars.tsx", "utf8");
     const folderLoading = readFileSync("components/olivia-bridge/useOliviaBridgeFolderLoading.ts", "utf8");
     const localFolderLoading = readFileSync("components/olivia-bridge/useOliviaBridgeLocalFolderLoading.ts", "utf8");
     const remoteFolderLoading = readFileSync("components/olivia-bridge/useOliviaBridgeRemoteFolderLoading.ts", "utf8");
     const folderActions = readFileSync("components/olivia-bridge/useOliviaBridgeFolderActions.ts", "utf8");
     const toolLaunch = readFileSync("components/olivia-bridge/useOliviaBridgeToolLaunch.ts", "utf8");
-    const workspaceUi = `${workspace}\n${overlayLayer}\n${topBars}`;
+    const workspaceUi = `${workspace}\n${bridgeView}\n${topBars}`;
     const workspaceRuntime = `${workspace}\n${folderLoading}\n${localFolderLoading}\n${remoteFolderLoading}\n${folderActions}\n${toolLaunch}`;
     const dialogs = readFileSync("components/olivia-bridge/OliviaBridgeDialogs.tsx", "utf8");
     const folderRestore = readFileSync("components/olivia-bridge/useOliviaBridgeFolderRestore.ts", "utf8");
@@ -253,7 +254,9 @@ describe("Olivia Bridge", () => {
     expect(folderRestore).toContain("normalizeRemoteNasRelativePath(remoteFolderQuery)");
     expect(folderRestore).toContain("toRemoteNasDisplayPath(path)");
     expect(workspaceRuntime).toContain('key === "classification"');
-    expect(workspaceUi).toContain("initialRemoteSelection");
+    expect(standaloneTools).toContain("initialRemoteSelection={remote}");
+    expect(workspace).toContain("bridgePhotoToolHref(tool");
+    expect(workspace).not.toContain("OliviaBridgeOverlayLayer");
     expect(workspace).toContain("remoteFolder?.displayPath ?? activeFolderName");
     expect(workspace).toContain('new CustomEvent("olivia-bridge-header"');
     expect(workspaceUi).toContain('sourceScope="person-select"');

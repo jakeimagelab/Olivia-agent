@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bridgePhotoIntent, confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
 import { planBridgePhotoOperation } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
-import { buildSavedBridgeRawCopy } from "@/lib/photo-bridge/node/savedRawCopy";
+import { buildSavedBridgeRawCopy } from "@/lib/photo-bridge/rawCopyPayload";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 
 const selection: BridgeSelectionRow = {

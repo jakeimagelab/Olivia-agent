@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, EyeOff, FolderOpen, Loader2, MoveRight, ScanSearch, Sparkles, Undo2, X } from "lucide-react";
+import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles";
 import { METADATA_SELECT_JPG_EXTENSIONS } from "@/lib/metadataSelect/matcher";
 import { transferFilesSafely, type MetadataFileTransfer } from "@/lib/metadataSelect/fileOperations";
 import {
@@ -22,6 +23,7 @@ type Phase = "idle" | "scanning" | "ready" | "moving" | "done" | "failed";
 type TcutPhoto = {
   name: string;
   handle: FileSystemFileHandle;
+  parent: FileSystemDirectoryHandle;
   thumbnail: string;
   thumbnailBlob: Blob;
   blurScore: number;
@@ -85,17 +87,19 @@ async function makePreview(file: File): Promise<{ thumbnail: string; thumbnailBl
   }
 }
 
-async function readPhotos(root: FileSystemDirectoryHandle, onThumbnail: (url: string) => void): Promise<TcutPhoto[]> {
-  const entries: Array<[string, FileSystemFileHandle]> = [];
-  for await (const [name, handle] of (root as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
-    if (handle.kind === "file" && isPhoto(name)) entries.push([name, handle as FileSystemFileHandle]);
+async function readPhotos(root: FileSystemDirectoryHandle, onThumbnail: (url: string) => void, selectedPaths?: readonly string[]): Promise<TcutPhoto[]> {
+  const entries = selectedPaths ? (await resolveBridgeLocalJpgs(root, selectedPaths)).map(({ path, handle, parent }) => ({ name: path, handle, parent })) : [];
+  if (!selectedPaths) {
+    for await (const [name, handle] of (root as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
+      if (handle.kind === "file" && isPhoto(name)) entries.push({ name, handle: handle as FileSystemFileHandle, parent: root });
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name, "ko-KR", { numeric: true, sensitivity: "base" }));
   }
-  entries.sort(([left], [right]) => left.localeCompare(right, "ko-KR", { numeric: true, sensitivity: "base" }));
   const photos: TcutPhoto[] = [];
-  for (const [index, [name, handle]] of entries.entries()) {
+  for (const [index, { name, handle, parent }] of entries.entries()) {
     const preview = await makePreview(await handle.getFile());
     onThumbnail(preview.thumbnail);
-    photos.push({ name, handle, ...preview, assessment: null, reasons: [], selected: false });
+    photos.push({ name, handle, parent, ...preview, assessment: null, reasons: [], selected: false });
     if ((index + 1) % 20 === 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
   }
   return photos;
@@ -153,7 +157,7 @@ function checkLabel(check: keyof TcutChecks): string {
   return "조명 미발광 / 얼굴 식별 불가";
 }
 
-export default function PhotoTcutWorkspace({ rootDir }: { rootDir: FileSystemDirectoryHandle | null }) {
+export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[] }) {
   const { pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
   // T컷에서 바꾼 폴더는 이 작업 안에서만 사용한다. 이름변경 등 다른 작업의
   // 현재 폴더를 바꾸지 않는다.
@@ -207,7 +211,7 @@ export default function PhotoTcutWorkspace({ rootDir }: { rootDir: FileSystemDir
     releasePhotoThumbnails();
     setPhotos([]);
     try {
-      const source = await readPhotos(activeRoot, (url) => thumbnailUrlsRef.current.add(url));
+      const source = await readPhotos(activeRoot, (url) => thumbnailUrlsRef.current.add(url), selectedPaths);
       if (tab === "manual") {
         setPhotos(source);
         setPhase("ready");
@@ -251,8 +255,8 @@ export default function PhotoTcutWorkspace({ rootDir }: { rootDir: FileSystemDir
       await ensureWritePermission(activeRoot);
       const trash = await (activeRoot as any).getDirectoryHandle("Trash_JPG", { create: true }) as FileSystemDirectoryHandle;
       const transfers: MetadataFileTransfer[] = selected.map((photo) => ({
-        name: photo.name,
-        sourceDirectory: activeRoot,
+        name: photo.handle.name,
+        sourceDirectory: photo.parent,
         sourceHandle: photo.handle,
       }));
       await transferFilesSafely({
@@ -298,7 +302,7 @@ export default function PhotoTcutWorkspace({ rootDir }: { rootDir: FileSystemDir
       <header className={styles.header}>
         <span className={styles.headerIcon}><EyeOff size={21} /></span>
         <div><h2>T컷 정리</h2><p>촬영 실패컷을 확인한 뒤 Trash_JPG로 정리합니다.</p></div>
-        <span className={styles.folder}><FolderOpen size={14} />현재 작업 폴더: <strong>{activeRoot?.name ?? "선택 안 됨"}</strong><button type="button" onClick={() => void chooseFolder()} disabled={phase === "scanning" || phase === "moving"}>{activeRoot ? "폴더 변경" : "폴더 선택"}</button></span>
+        <span className={styles.folder}><FolderOpen size={14} />현재 작업 폴더: <strong>{activeRoot?.name ?? "선택 안 됨"}</strong><button type="button" onClick={() => void chooseFolder()} disabled={Boolean(selectedPaths) || phase === "scanning" || phase === "moving"}>{activeRoot ? "폴더 변경" : "폴더 선택"}</button></span>
       </header>
 
       <nav className={styles.tabs} role="tablist" aria-label="T컷 정리 방식">

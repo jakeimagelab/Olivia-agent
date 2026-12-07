@@ -203,6 +203,34 @@ describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
     }
   });
 
+  it("uses the parent before searching the shoot folder above it", async () => {
+    const root = await temporaryRoot();
+    const shoot = path.join(root, "촬영");
+    const jpgDir = path.join(shoot, "카드", "JPG");
+    const data = Buffer.from(makeTiff());
+    await mkdir(jpgDir, { recursive: true });
+    await mkdir(path.join(shoot, "원본"), { recursive: true });
+    await Promise.all([
+      writeFile(path.join(jpgDir, "DSC00909.JPG"), data),
+      writeFile(path.join(jpgDir, "DSC01219.JPG"), data),
+      writeFile(path.join(shoot, "카드", "DSC00909.ARW"), data),
+      writeFile(path.join(shoot, "원본", "DSC00909.CR3"), data),
+      writeFile(path.join(shoot, "원본", "DSC01219.CR3"), data),
+    ]);
+    vi.stubEnv("SOURCE_ROOT", root);
+    try {
+      const result = await executeBridgeRawCopy({
+        sourceKind: "nas",
+        jpgRoot: { kind: "raw", folderName: "JPG", projectKey: "test", relativePath: "촬영/카드/JPG" },
+        selectedJpgs: ["DSC00909.JPG", "DSC01219.JPG"].map((name) => ({ name, relativePath: name, size: data.length, captureTimeMs: null })),
+      });
+      expect(result).toMatchObject({ copied: 2, duplicates: 0 });
+      expect((await readdir(path.join(shoot, "Selected_RAW"))).sort()).toEqual(["DSC00909.ARW", "DSC01219.CR3"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("중복과 시간 불일치, 미발견을 구분하고 기존 파일과 원본을 보호한다", async () => {
     const root = await realpath(await temporaryRoot());
     const shoot = path.join(root, "1116_촬영");

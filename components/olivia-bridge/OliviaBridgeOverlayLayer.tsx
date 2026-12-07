@@ -56,6 +56,7 @@ type ToolWindow = {
   rawCopy?: { draft: BridgeRawCopyDraft; onComplete: () => void };
 };
 
+// Legacy tool overlay retained for compatibility. Bridge opens tools in the desktop launcher.
 export function OliviaBridgeOverlayLayer({
   containerRef,
   sceneReview,

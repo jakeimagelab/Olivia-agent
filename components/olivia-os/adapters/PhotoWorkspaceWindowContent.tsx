@@ -16,9 +16,19 @@ const PhotoWorkspace = dynamic(() => import("@/components/photo-workspace/PhotoW
   loading: () => <div style={{ padding: 24, fontSize: 12, color: "#5A7470" }}>사진작업실을 준비하는 중...</div>,
 });
 
+const StandaloneBridgePhotoTool = dynamic(
+  () => import("@/components/photo-workspace/StandaloneBridgePhotoTool").then((module) => module.StandaloneBridgePhotoTool),
+  { ssr: false },
+);
+
 export function PhotoWorkspaceWindowContent({ context }: { context?: WindowContext }) {
   const routeHref = context?.routeHref;
   const route = routeHref ? new URL(routeHref, "https://olivia.local") : null;
+  if (route?.pathname.startsWith("/photo-tools/") && routeHref) {
+    return <DesktopWindowProvider value={true}>
+      <div style={{ height: "100%", overflow: "auto" }}><StandaloneBridgePhotoTool href={routeHref} /></div>
+    </DesktopWindowProvider>;
+  }
   const standaloneRetouching = route?.pathname === "/photo-retouching";
   const initialTool = route?.searchParams.get("tool") ?? undefined;
   const modeParam = route?.searchParams.get("mode");

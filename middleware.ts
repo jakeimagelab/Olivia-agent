@@ -243,6 +243,9 @@ export async function middleware(req: NextRequest) {
   if ((pathname === "/voice-recorder" || pathname.startsWith("/voice-recorder/")) && !isAdminSession) {
     return NextResponse.redirect(new URL("/", req.url));
   }
+  if (pathname.startsWith("/photo-tools/") && !isAdminSession) {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
   if ((pathname === "/remote-files" || pathname.startsWith("/remote-files/")) && !isAdminSession) {
     return NextResponse.redirect(new URL("/", req.url));
   }
@@ -301,6 +304,7 @@ export const config = {
     "/image-generator", "/image-generator/:path*",
     "/website-builder", "/website-builder/:path*",
     "/seo-delivery", "/seo-delivery/:path*",
+    "/photo-tools/:path*",
     "/photo-sorting", "/photo-sorting/:path*",
     "/broll-prompt", "/broll-prompt/:path*",
     "/youtube-editing-conti", "/youtube-editing-conti/:path*",

@@ -38,12 +38,17 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "sk
   );
 }
 
-export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false }: { onOpenPhotoSelect: () => void; bridgeEmbedded?: boolean }) {
+export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen }: {
+  onOpenPhotoSelect: () => void;
+  bridgeEmbedded?: boolean;
+  initialRemoteSelection?: RemoteNasSelection;
+  previewOnOpen?: boolean;
+}) {
   const { executionMode, currentLocalFolder, setCurrentLocalFolder } = usePhotoStudioExecution();
   const remote = executionMode === "REMOTE_WORKER";
   const { supported, pick, error: pickerError } = usePhotoFolderPicker();
   const [root, setRoot] = useState<FileSystemDirectoryHandle | null>(currentLocalFolder);
-  const [remoteSelection, setRemoteSelection] = useState<RemoteNasSelection | null>(null);
+  const [remoteSelection, setRemoteSelection] = useState<RemoteNasSelection | null>(initialRemoteSelection ?? null);
   const [remotePickerOpen, setRemotePickerOpen] = useState(false);
   const [includeSubdirectories, setIncludeSubdirectories] = useState(true);
   const [preserveStructure, setPreserveStructure] = useState(false);
@@ -127,6 +132,13 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setMessage(error instanceof Error ? error.message : "폴더를 확인하지 못했습니다.");
     }
   }, [includeSubdirectories, preserveStructure, remote, remoteSelection, root]);
+
+  const previewStarted = useRef(false);
+  useEffect(() => {
+    if (!previewOnOpen || previewStarted.current || (!root && !remoteSelection)) return;
+    previewStarted.current = true;
+    void preview();
+  }, [preview, previewOnOpen, remoteSelection, root]);
 
   const run = useCallback(async () => {
     if (remote) {

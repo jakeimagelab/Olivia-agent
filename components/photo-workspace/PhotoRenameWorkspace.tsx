@@ -61,7 +61,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: "rea
   return <div className={`${styles.stat} ${styles[`stat${tone[0].toUpperCase()}${tone.slice(1)}`]}`}><small>{label}</small><strong>{value.toLocaleString("ko-KR")}</strong></div>;
 }
 
-export default function PhotoRenameWorkspace({ rootDir }: { rootDir: FileSystemDirectoryHandle | null }) {
+export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[] }) {
   // 이름변경은 항상 현재 작업 폴더 안에서만 안전하게 처리한다. T컷에서 임시로
   // 고른 폴더를 이 화면의 대상 폴더로 전파하지 않는다.
   const transferMode: RenameTransferMode = "same-folder";
@@ -107,7 +107,7 @@ export default function PhotoRenameWorkspace({ rootDir }: { rootDir: FileSystemD
     setPhase("previewing");
     setMessage("");
     try {
-      const nextPlan = await buildRenamePlan({ root: rootDir, destination: null, settings });
+      const nextPlan = await buildRenamePlan({ root: rootDir, destination: null, settings, selectedPaths });
       setPlan(nextPlan);
       setPhase("ready");
       if (nextPlan.blocked) setMessage("중복 또는 오류가 있어 실행할 수 없습니다. 목록을 확인해주세요.");

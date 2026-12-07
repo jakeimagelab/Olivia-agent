@@ -85,9 +85,10 @@ function StatBox({ label, value, tone }: { label: string; value: number; tone: "
   );
 }
 
-export default function PhotoResizeWorkspace() {
+export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?: readonly string[] } = {}) {
   const { pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
   const { currentLocalFolder: rootDir, setCurrentLocalFolder } = usePhotoStudioExecution();
+  const scope = selectedPaths;
   const [longEdge, setLongEdge] = useState<number>(4000);
   const [quality, setQuality] = useState<number>(95);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -108,6 +109,7 @@ export default function PhotoResizeWorkspace() {
   }, [folderPickerError]);
 
   const selectFolder = async () => {
+    if (scope) return;
     const handle = await pickPhotoFolder("readwrite");
     if (!handle) return;
     setCurrentLocalFolder(handle);
@@ -124,13 +126,13 @@ export default function PhotoResizeWorkspace() {
     setPreview(null);
     setPhase("counting");
     try {
-      const count = await countSourcePhotos(rootDir, resultFolderName({ longEdge, quality }), () => stopFlagRef.current);
+      const count = scope?.length ?? await countSourcePhotos(rootDir, resultFolderName({ longEdge, quality }), () => stopFlagRef.current);
       if (stopFlagRef.current) { setPhase("completed"); return; }
       setTotal(count);
       setPhase("running");
       const result = await runPhotoResize(rootDir, { longEdge, quality }, () => stopFlagRef.current, {
         onProgress: (path, nextStats) => { setCurrentPath(path); setStats(nextStats); },
-      });
+      }, scope);
       setStats(result);
     } catch {
       setNotice("리사이즈 작업 중 오류가 발생했어요. 폴더 접근 권한을 확인해주세요.");
@@ -173,7 +175,7 @@ export default function PhotoResizeWorkspace() {
   const header = (
     <header className={surfaceStyles.header}>
       <span className={surfaceStyles.headerIcon}><Scaling size={21} aria-hidden="true" /></span>
-      <div><h2>사진 리사이즈</h2><p>해상도와 품질을 정해 폴더 전체 사진을 일괄 변환합니다.</p></div>
+      <div><h2>사진 리사이즈</h2><p>{scope ? `선택 JPG ${scope.length.toLocaleString("ko-KR")}장의 해상도와 품질을 지정합니다.` : "해상도와 품질을 정해 폴더 전체 사진을 일괄 변환합니다."}</p></div>
       <span className={surfaceStyles.folder}><FolderOpen size={14} aria-hidden="true" />현재 작업 폴더: <strong>{rootDir?.name ?? "선택 안 됨"}</strong></span>
     </header>
   );
@@ -331,7 +333,7 @@ export default function PhotoResizeWorkspace() {
             <h3>1. 폴더 선택</h3>
             <div className={styles.folderRow}>
               <span className={styles.folderState}><FolderOpen size={19} aria-hidden="true" />{rootDir?.name || "폴더가 선택되지 않았습니다."}</span>
-              <button type="button" className={styles.secondaryButton} onClick={selectFolder}>폴더 선택</button>
+              <button type="button" className={styles.secondaryButton} onClick={selectFolder} disabled={Boolean(scope)}>폴더 선택</button>
             </div>
             {notice ? <p className={styles.inlineNotice} role="status">{notice}</p> : null}
           </section>

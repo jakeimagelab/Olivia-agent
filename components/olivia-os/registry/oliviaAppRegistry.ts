@@ -1,3 +1,4 @@
+import { resolveBridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import type { IconName } from "@/components/Icon";
 import { AppIcon } from "@/components/AppIcon";
@@ -418,6 +419,10 @@ export function resolveOliviaAppRoute(href: string): OliviaResolvedAppRoute | un
     for (const key of ["tab", "tool", "mode", "selectMode", "fileOpsMode"]) sourceUrl.searchParams.delete(key);
     const suffix = sourceUrl.searchParams.toString();
     return { app, href: `/conti${suffix ? `?${suffix}` : ""}`, originalHref: href };
+  }
+  if (pathname.startsWith("/photo-tools/") && resolveBridgeStandaloneTool(pathname.slice(13))) {
+    const app = appForPathname("/photo-sorting");
+    if (app) return { app, href, originalHref: href };
   }
   const exact = appForPathname(pathname);
   if (exact) return { app: exact, href, originalHref: href };

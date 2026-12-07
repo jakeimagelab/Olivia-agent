@@ -41,11 +41,13 @@ function commonDirectory(left: string, right: string) {
   return left;
 }
 
-function shootFolder(searchParent: string, boundary: string) {
-  for (let dir = searchParent; inside(boundary, dir) && dir !== boundary; dir = path.dirname(dir)) {
+function shootFolder(jpgDirectory: string, searchParent: string, boundary: string) {
+  for (let dir = jpgDirectory; inside(boundary, dir) && dir !== boundary; dir = path.dirname(dir)) {
     if (normalized(path.basename(dir)) === "jpg전체") return path.dirname(dir);
+    if (dir !== jpgDirectory && /^\d{4,8}(?:[_ -]|$)/u.test(path.basename(dir))) return dir;
   }
-  return searchParent;
+  const nextParent = path.dirname(searchParent);
+  return inside(boundary, nextParent) && nextParent !== boundary ? nextParent : searchParent;
 }
 
 async function resolveScope(payload: BridgeRawCopyPayload) {
@@ -130,9 +132,10 @@ export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, option
         throw new Error("선택한 JPG와 원본 파일명이 일치하지 않습니다.");
       }
       if ((await stat(source)).size !== jpg.size) throw new Error("선택한 JPG의 파일 크기가 달라졌습니다.");
-      const parent = path.dirname(path.dirname(source));
+      const jpgDirectory = path.dirname(source);
+      const parent = path.dirname(jpgDirectory);
       const searchRoot = inside(boundary, parent) ? parent : boundary;
-      const shoot = shootFolder(searchRoot, boundary);
+      const shoot = shootFolder(jpgDirectory, searchRoot, boundary);
       sources.push({ jpg, source, parent: searchRoot, shoot });
     } catch (error) {
       report(jpg, "error", error instanceof Error ? error.message : "JPG를 확인하지 못했습니다.");

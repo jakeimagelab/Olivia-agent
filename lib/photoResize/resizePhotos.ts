@@ -2,6 +2,7 @@
 // 직접 호출하지만, 나중에 Olivia 채팅 도구가 같은 기능을 필요로 하면 이 함수를 그대로
 // import해서 쓸 수 있도록 UI 상태와 완전히 분리해뒀다(요청서의 "PhotoResizeService" 구조).
 
+import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles";
 import { preserveJpegMetadata } from "./jpegMetadata";
 
 export type PhotoResizeOptions = {
@@ -78,10 +79,50 @@ export async function runPhotoResize(
   options: PhotoResizeOptions,
   shouldStop: () => boolean,
   callbacks: PhotoResizeCallbacks = {},
+  selectedPaths?: readonly string[],
 ): Promise<PhotoResizeStats> {
   const stats: PhotoResizeStats = { completed: 0, skipped: 0, failed: 0, failures: [] };
   const outputName = resultFolderName(options);
   const resultDir = await rootDir.getDirectoryHandle(outputName, { create: true });
+
+  async function resize(handle: FileSystemFileHandle, outDir: FileSystemDirectoryHandle, name: string, path: string) {
+  try {
+    if (await fileExists(outDir, name)) {
+      stats.skipped += 1;
+      callbacks.onProgress?.(path, { ...stats, failures: [...stats.failures] });
+      return;
+    }
+    const file = await handle.getFile();
+    const blob = await resizeImageFile(file, options);
+    const outHandle = await outDir.getFileHandle(name, { create: true });
+    const writable = await outHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    stats.completed += 1;
+  } catch (error) {
+    stats.failed += 1;
+    const reason = error instanceof Error ? error.message : "알 수 없는 오류";
+    stats.failures.push({ path, reason });
+  }
+  callbacks.onProgress?.(path, { ...stats, failures: [...stats.failures] });
+  }
+
+  if (selectedPaths) {
+    const sources = await resolveBridgeLocalJpgs(rootDir, selectedPaths);
+    for (const { path, name, handle } of sources) {
+      if (shouldStop()) break;
+      let outDir = resultDir;
+      const directories = path.split("/").slice(0, -1);
+      if (directories.some((folder) => OUTPUT_FOLDER_PATTERN.test(folder))) {
+        stats.skipped += 1;
+        callbacks.onProgress?.(path, { ...stats });
+        continue;
+      }
+      for (const directory of directories) outDir = await outDir.getDirectoryHandle(directory, { create: true });
+      await resize(handle, outDir, name, path);
+    }
+    return stats;
+  }
 
   async function walk(dir: FileSystemDirectoryHandle, outDir: FileSystemDirectoryHandle, relPath: string, isRoot: boolean) {
     for await (const [name, handle] of (dir as any).entries() as AsyncIterable<[string, FileSystemHandle]>) {
@@ -94,26 +135,7 @@ export async function runPhotoResize(
         continue;
       }
       if (!IMAGE_EXT.test(name)) continue;
-      const path = `${relPath}${name}`;
-      try {
-        if (await fileExists(outDir, name)) {
-          stats.skipped += 1;
-          callbacks.onProgress?.(path, { ...stats, failures: [...stats.failures] });
-          continue;
-        }
-        const file = await (handle as FileSystemFileHandle).getFile();
-        const blob = await resizeImageFile(file, options);
-        const outHandle = await outDir.getFileHandle(name, { create: true });
-        const writable = await outHandle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        stats.completed += 1;
-      } catch (error) {
-        stats.failed += 1;
-        const reason = error instanceof Error ? error.message : "알 수 없는 오류";
-        stats.failures.push({ path, reason });
-      }
-      callbacks.onProgress?.(path, { ...stats, failures: [...stats.failures] });
+      await resize(handle as FileSystemFileHandle, outDir, name, `${relPath}${name}`);
     }
   }
 
