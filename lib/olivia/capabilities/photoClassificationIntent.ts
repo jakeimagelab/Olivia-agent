@@ -17,3 +17,7 @@ export function isPhotoClassificationRunIntent(message: string): boolean {
   if (!trimmed || OPEN_QUALIFIER.test(trimmed)) return false;
   return TRIGGER_PATTERN.test(trimmed);
 }
+
+export function isBridgeJpgPreparationIntent(message: string): boolean {
+  return /^(?:(?:지금|현재|이|마지막)\s*폴더\s*(?:의\s*)?)?jpg\s*(?:분류|정리)(?:\s*(?:해\s*줘|해\s*주세요|해|하자))?[.!]*$/iu.test(message.trim());
+}

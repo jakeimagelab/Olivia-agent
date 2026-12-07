@@ -3,6 +3,7 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 
 import { formatBytes } from "@/components/olivia-bridge/OliviaBridgeMedia";
+import type { OliviaBridgeSelectionContext } from "@/lib/photo-bridge/sharedSelection";
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import { saveBridgeLocalFolderMarks } from "@/lib/photo-bridge/folderSession";
 import type { BridgeColorLabels, BridgeRatingEdits } from "@/lib/photo-bridge/labels";
@@ -26,6 +27,7 @@ export function useOliviaBridgeWorkspaceSync({
   localScan,
   scanReady,
   selectedJpgCount,
+  bridgeContext,
   clientId,
   workflowRunId,
   ratings,
@@ -46,6 +48,7 @@ export function useOliviaBridgeWorkspaceSync({
   localScan: BridgeFolderScan | null;
   scanReady: boolean;
   selectedJpgCount: number;
+  bridgeContext?: OliviaBridgeSelectionContext;
   clientId?: string;
   workflowRunId?: string;
   ratings: Readonly<Record<string, number>>;
@@ -80,17 +83,26 @@ export function useOliviaBridgeWorkspaceSync({
   }, [focusedPhoto, focusedPlainFile, folderPath]);
 
   useEffect(() => {
+    if (!bridgeContext) return;
+    useOliviaContextStore.getState().setBridgeSelection(bridgeContext);
+    return () => {
+      const state = useOliviaContextStore.getState();
+      if (state.bridgeSelection === bridgeContext) state.setBridgeSelection(undefined);
+    };
+  }, [bridgeContext]);
+
+  useEffect(() => {
     const focused = focusedPhoto ?? focusedPlainFile;
-    if (!focused) {
+    if (!focused && !bridgeContext) {
       emitShellSelection({ clear: true, sourceAppId: "olivia-bridge", sourceWindowId: "olivia-bridge" });
       return;
     }
     emitShellSelection({
       sourceAppId: "olivia-bridge",
       sourceWindowId: "olivia-bridge",
-      itemId: focused.id,
-      title: focused.name,
-      subtitle: `${focused.extension} · ${formatBytes(focused.size)} · 선택 JPG ${selectedJpgCount}장`,
+      itemId: focused?.id ?? bridgeContext!.folderKey,
+      title: focused?.name ?? folderPath,
+      subtitle: focused ? `${focused.extension} · ${formatBytes(focused.size)} · 선택 JPG ${selectedJpgCount}장` : undefined,
       next: focusedPhoto ? "미리보기와 별점, 선택 상태를 확인합니다." : "RAW와 사이드카 파일 정보를 확인합니다.",
       appId: "olivia-bridge",
       context: {
@@ -99,11 +111,12 @@ export function useOliviaBridgeWorkspaceSync({
         projectId: workflowRunId,
         resourceId: folderPath || undefined,
         resourceType: "photo-folder",
-        featureItemId: focused.id,
+        featureItemId: focused?.id,
+        bridgeSelection: bridgeContext,
       },
-      featureItemId: focused.id,
+      featureItemId: focused?.id,
     });
-  }, [clientId, focusedPhoto, focusedPlainFile, folderPath, selectedJpgCount, workflowRunId]);
+  }, [bridgeContext, clientId, focusedPhoto, focusedPlainFile, folderPath, selectedJpgCount, workflowRunId]);
 
   useEffect(() => {
     if (!folderPath || !scanReady) return;

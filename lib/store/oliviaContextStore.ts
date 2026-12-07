@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { OliviaBridgeSelectionContext } from "@/lib/photo-bridge/sharedSelection";
 import { deriveAlias } from "@/lib/olivia/intelligence/aliasResolver";
 import { useWorkspaceStore } from "@/lib/store/workspaceStore";
 
@@ -71,6 +72,7 @@ export type OliviaContextState = {
   activeProjectId?: string;
   activeProjectName?: string;
   activeWorkspace?: string;
+  bridgeSelection?: OliviaBridgeSelectionContext;
   activeResourceId?: string;
   selectedEntityId?: string;
   selectedEntityType?: string;
@@ -110,6 +112,7 @@ export type OliviaContextState = {
   setProject: (id?: string, name?: string) => void;
   setWorkspace: (workspace?: string, resourceId?: string) => void;
   setResource: (resourceId?: string) => void;
+  setBridgeSelection: (selection?: OliviaBridgeSelectionContext) => void;
   setSelection: (type?: string, id?: string) => void;
   setSelectedEntity: (id?: string, type?: string) => void;
   setSelectedSchedule: (id?: string) => void;
@@ -205,6 +208,7 @@ export const useOliviaContextStore = create<OliviaContextState>((set) => ({
         : state.recentEntities,
     };
   }),
+  setBridgeSelection: (bridgeSelection) => set({ bridgeSelection }),
   setResource: (resourceId) => set((state) => {
     const resourceChanged = resourceId !== state.activeResourceId;
     if (!resourceChanged) return state;
@@ -474,6 +478,7 @@ export function getOliviaContextSnapshot(pathname?: string) {
     activeProjectId: state.activeProjectId,
     activeProjectName: state.activeProjectName,
     activeWorkspace: state.activeWorkspace,
+    bridgeSelection: state.bridgeSelection,
     activeResourceId: state.activeResourceId,
     selectedEntityType: state.selectedEntityType,
     selectedEntityId: state.selectedEntityId,

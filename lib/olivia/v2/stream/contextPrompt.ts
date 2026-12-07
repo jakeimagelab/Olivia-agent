@@ -1,3 +1,4 @@
+import { folderKeySchema } from "@/lib/photo-bridge/node/sharedSelectionStorage";
 import type { ResponseInputItem } from "openai/resources/responses/responses";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
@@ -50,6 +51,9 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
     const name = optionalString(row.name);
     if (type && id && name) aliases[alias] = { type, id, name };
   }
+  const bridge = input.bridgeSelection as Partial<NonNullable<OliviaContextSnapshot["bridgeSelection"]>> | undefined;
+  const key = folderKeySchema.safeParse(bridge?.folderKey);
+  const source = (["olivia", "adobe", "both"] as const).find((value) => value === bridge?.source);
   return {
     pathname: optionalString(input.pathname),
     activeClientId: optionalString(input.activeClientId),
@@ -59,6 +63,13 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
     activeProjectId: optionalString(input.activeProjectId),
     activeProjectName: optionalString(input.activeProjectName),
     activeWorkspace: optionalString(input.activeWorkspace),
+    bridgeSelection: key.success && source ? {
+      folderKey: key.data, source,
+      localPath: optionalString(bridge?.localPath), nasPath: optionalString(bridge?.nasPath),
+      selectionId: optionalString(bridge?.selectionId),
+      selectedCount: Math.max(0, Number(bridge?.selectedCount) || 0),
+      syncPending: bridge?.syncPending === true,
+    } : undefined,
     activeResourceId: optionalString(input.activeResourceId),
     selectedEntityType: optionalString(input.selectedEntityType),
     selectedEntityId: optionalString(input.selectedEntityId),

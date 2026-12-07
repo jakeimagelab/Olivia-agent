@@ -48,7 +48,8 @@ function manualVersion(draft: Draft) {
 }
 
 async function upload(snapshot: BridgeSelectionSnapshot): Promise<BridgeSelectionRow | null> {
-  const { folder_key: key, ...body } = snapshot;
+  const { folder_key: key, ...body } = snapshot as BridgeSelectionSnapshot & { id?: string };
+  delete body.id;
   const queued = pending.get(key);
   if (queued?.snapshot.updated_at === snapshot.updated_at) {
     clearTimeout(queued.timer);
@@ -69,6 +70,11 @@ async function upload(snapshot: BridgeSelectionSnapshot): Promise<BridgeSelectio
   } catch {
     return null;
   }
+}
+
+export async function flushBridgeSelectionWrites(folderKey: string) {
+  const local = readLocal(folderKey);
+  return local?.pending ? Boolean(await upload(local.snapshot)) : true;
 }
 
 function scheduleUpload(snapshot: BridgeSelectionSnapshot, onSaved: (row: BridgeSelectionRow) => void) {

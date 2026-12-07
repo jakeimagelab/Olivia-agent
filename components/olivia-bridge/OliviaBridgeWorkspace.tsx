@@ -533,28 +533,6 @@ export default function OliviaBridgeWorkspace({
     showAdobeSelectionNotice,
   });
 
-  useOliviaBridgeWorkspaceSync({
-    focusedIndex,
-    visibleJpgs,
-    focusedPhoto,
-    visiblePlainFiles,
-    focusedPlainFile,
-    folderPath,
-    localScan: activeFolder ? scan : null,
-    scanReady: scanStatus === "ready",
-    selectedJpgCount: selectedNames.length,
-    clientId,
-    workflowRunId,
-    ratings,
-    ratingEdits,
-    colorLabels,
-    excludedIds,
-    setFocusedId,
-    setAnchorId,
-    setFocusedPlainId,
-    setPreviewSize,
-  });
-
   const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryFolderLoad, getFolderLoadGeneration, awaitingFolderScan } = useOliviaBridgeFolderLoading({
     includeNestedJpgs,
     localRoot: localRoot?.handle ?? null,
@@ -652,6 +630,7 @@ export default function OliviaBridgeWorkspace({
   const selectionNasPath = remoteFolder?.path || linkedNasFolder?.path;
   const selectionFolderKey = selectionNasPath ? nasBridgeSelectionKey(selectionNasPath) : localSelectionKey;
   const sharedPaths = useMemo(() => bridgeSelectionPaths(scan.jpgs), [scan.jpgs]);
+  const selectionSizes = useMemo(() => Object.fromEntries(scan.jpgs.map(({ id, size }) => [id, size])), [scan.jpgs]);
   const manualSelection = manualSelectedIdsRef.current;
   const removedSelection = manualRemovedIdsRef.current;
   const selectionDraft = useMemo(() => {
@@ -662,6 +641,7 @@ export default function OliviaBridgeWorkspace({
         client_id: clientId ?? null, workflow_run_id: workflowRunId ?? null,
       },
       paths: sharedPaths,
+      sizes: selectionSizes,
       source: selectionSource,
       manual: manualSelection,
       removed: removedSelection,
@@ -677,7 +657,7 @@ export default function OliviaBridgeWorkspace({
     });
   }, [adobeColorLabels, adobeRatings, clientId, colorLabels, effectiveColorLabels, effectiveRatings, excludedIds,
     fileFilter, folderPath, labelFilters, manualSelection, ratingEdits, ratings, removedSelection, scanStatus,
-    selectionFolderKey, selectionNasPath, selectionSource, sharedPaths, workflowRunId]);
+    selectionFolderKey, selectionNasPath, selectionSizes, selectionSource, sharedPaths, workflowRunId]);
   const restoreSharedSelection = useCallback((snapshot: BridgeSelectionSnapshot) => {
     const restored = restoreBridgeSelectionSnapshot(snapshot, sharedPaths);
     setRatings(restored.ratings);
@@ -693,10 +673,42 @@ export default function OliviaBridgeWorkspace({
     setJpgRatingsByName(projectBridgeRatingsByName(scan.jpgs, restored.effectiveRatings), { overwrite: true });
   }, [rememberPublishedRatings, restoreAdobeMarks, restoreSelectionState, scan.jpgs, setColorLabels,
     setExcludedIds, setFileFilter, setJpgRatingsByName, setLabelFilters, setRatingEdits, setRatings, sharedPaths]);
-  useOliviaBridgeSharedSelection({
+  const { selection: sharedSelection } = useOliviaBridgeSharedSelection({
     draft: selectionDraft, paths: sharedPaths, localAlias: localSelectionKey, onRestore: restoreSharedSelection,
     folderSession: remoteFolder ? selectionFolderKey : localView?.id,
   });
+  const bridgeContext = useMemo(() => selectionFolderKey ? {
+    folderKey: selectionFolderKey,
+    localPath: localSelectionKey ? folderPathSegments.join("/") : undefined,
+    nasPath: selectionNasPath,
+    selectionId: sharedSelection?.id,
+    source: selectionSource,
+    selectedCount: selectionDraft?.selected_files.length ?? 0,
+  } : undefined, [folderPathSegments, localSelectionKey, selectionDraft?.selected_files.length,
+    selectionFolderKey, selectionNasPath, selectionSource, sharedSelection?.id]);
+  useOliviaBridgeWorkspaceSync({
+    focusedIndex,
+    visibleJpgs,
+    focusedPhoto,
+    visiblePlainFiles,
+    focusedPlainFile,
+    folderPath,
+    localScan: activeFolder ? scan : null,
+    scanReady: scanStatus === "ready",
+    selectedJpgCount: selectedNames.length,
+    bridgeContext,
+    clientId,
+    workflowRunId,
+    ratings,
+    ratingEdits,
+    colorLabels,
+    excludedIds,
+    setFocusedId,
+    setAnchorId,
+    setFocusedPlainId,
+    setPreviewSize,
+  });
+
   useEffect(() => {
     if (remoteFolder) rememberBridgeRecentNasFolder(remoteFolder);
   }, [remoteFolder]);

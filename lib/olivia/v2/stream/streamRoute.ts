@@ -1,3 +1,7 @@
+import { bridgePhotoIntent, confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
+import {
+  getWholeBridgeFolderConfirmation, planBridgePhotoOperation, resolveBridgePhotoTarget,
+} from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
 import { NextRequest } from "next/server";
 import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import {
@@ -105,6 +109,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const rawMessage = String(body.message || "").trim();
   if (!rawMessage) return Response.json({ ok: false, error: "메시지를 입력해주세요." }, { status: 400 });
   const configuredAgentEngine = getOliviaAgentEngine();
+  const requestedBridgeIntent = bridgePhotoIntent(rawMessage);
   const messageChannel: AssistantChannel = internalRequest && body.channel === "telegram" ? "telegram" : "web";
   const persistedUserMessageId = internalRequest ? optionalString(body.persistedUserMessageId) : undefined;
   const assistantExternalMessageId = internalRequest
@@ -181,7 +186,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
     uiExecutionIntent: isUiExecutionIntent(message),
   });
   const useHermes = engineRoute.useHermes;
-  if (!systemStatusChatRequest && !removedFeatureNotice && !directQuoteCandidate && !statementCommand && !statementQuoteNumberReply(rawMessage) && !useHermes && !deterministic && !databaseFastPath && !persistentAgentRun && (!process.env.OPENAI_API_KEY || !model)) {
+  if (!requestedBridgeIntent && !confirmsWholeBridgeFolder(rawMessage) && !systemStatusChatRequest && !removedFeatureNotice && !directQuoteCandidate && !statementCommand && !statementQuoteNumberReply(rawMessage) && !useHermes && !deterministic && !databaseFastPath && !persistentAgentRun && (!process.env.OPENAI_API_KEY || !model)) {
     return Response.json({ ok: false, error: "Olivia GPT 환경변수 설정을 확인해주세요." }, { status: 503 });
   }
 
@@ -720,6 +725,51 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         });
         pendingAction = pendingResult.pendingAction;
         if (pendingResult.handled) return;
+
+        const wholeBridgeFolder = getWholeBridgeFolderConfirmation(conversationMetadata.pendingBridgePhotoOperation, rawMessage);
+        const bridgeIntent = wholeBridgeFolder?.intent ?? requestedBridgeIntent;
+        if (messageChannel === "web" && bridgeIntent) {
+          const bridgeScope = effectiveContext.bridgeSelection;
+          // An unqualified rename must not intercept an active document rename.
+          const documentRename = bridgeIntent === "rename" && Boolean(effectiveContext.currentDocumentId)
+            && !/사진|파일/u.test(rawMessage) && !wholeBridgeFolder;
+          if (!documentRename) {
+            const target = await resolveBridgePhotoTarget(db, effectiveContext, wholeBridgeFolder).catch((error: unknown) => {
+              console.error("[bridge-photo] selection lookup failed", error);
+              return null;
+            });
+            if (target || bridgeScope || wholeBridgeFolder) {
+              const unavailable = "Bridge 셀렉이 최신 상태인지 확인할 수 없습니다. 폴더를 다시 열고 셀렉을 저장해 주세요.";
+              const plan = target ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder)) : { message: unavailable };
+              await mergeAssistantConversationMetadata(db, {
+                ownerId: owner.id, conversationId: conversation.id,
+                metadata: { pendingBridgePhotoOperation: plan.confirmation ?? null },
+              });
+              send({ type: "text_delta", messageId, delta: plan.message });
+              let summary = plan.message;
+              if (plan.execute) {
+                try {
+                  if (bridgeScope && bridgeIntent !== "jpg-prep" && target?.selected_files.length !== bridgeScope.selectedCount) {
+                    throw new Error("Bridge의 최근 선택이 저장되지 않았습니다. 셀렉 동기화 후 다시 요청해 주세요.");
+                  }
+                  const result = await plan.execute(db);
+                  if (result) {
+                    summary += `\n${result.summary}`;
+                    send({ type: "text_delta", messageId, delta: `\n${result.summary}` });
+                  } else if (plan.href) {
+                    send({ type: "ui_action", action: { type: "OPEN_FEATURE", href: plan.href } });
+                  }
+                } catch (error) {
+                  const detail = error instanceof Error ? error.message : "사진 작업을 시작하지 못했습니다.";
+                  summary += `\n${detail}`;
+                  send({ type: "text_delta", messageId, delta: `\n${detail}` });
+                }
+              }
+              await saveTurnAssistant(summary, { blocks: [{ type: "text", text: summary }], routeDecision: "BRIDGE_PHOTO_OPERATION" });
+              return;
+            }
+          }
+        }
 
         // 사진 명령은 기존 결정론적 오케스트레이터를 Hermes보다 먼저 실행한다. 복수 폴더,
         // 재시작 확인과 진료과 확인 상태를 그대로 보존하면서 최종 파일 작업은 여전히

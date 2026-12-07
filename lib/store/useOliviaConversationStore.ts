@@ -1,5 +1,7 @@
 "use client";
 
+import { bridgePhotoIntent } from "@/lib/olivia/capabilities/bridgePhotoIntent";
+import { flushBridgeSelectionWrites } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
 import { create } from "zustand";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
 import { buildOliviaPageContext, clearOliviaChatContextLink, getOliviaContextSnapshot, useOliviaContextStore } from "@/lib/store/oliviaContextStore";
@@ -473,6 +475,10 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
     try {
       const pathname = typeof location !== "undefined" ? location.pathname : undefined;
       const context = getOliviaContextSnapshot(pathname);
+      if (context.bridgeSelection && bridgePhotoIntent(content)) {
+        const synced = await flushBridgeSelectionWrites(context.bridgeSelection.folderKey);
+        context.bridgeSelection = { ...context.bridgeSelection, syncPending: !synced };
+      }
       const response = await fetch("/api/olivia/v2/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

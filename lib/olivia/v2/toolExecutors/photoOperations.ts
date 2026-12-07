@@ -12,6 +12,7 @@ import type { OliviaContextSnapshot, OliviaToolResult } from "@/lib/olivia/v2/ty
 import { text } from "./common";
 import { internalFetcher } from "./http";
 import { createVerification } from "./verification";
+import { planBridgePhotoOperation, resolveBridgePhotoTarget } from "./bridgePhotoOperations";
 
 export const PHOTO_OPERATION_TOOL_NAMES = [
   "start_photo_raw_match",
@@ -55,8 +56,21 @@ export async function executePhotoOperationTool(
   context: OliviaContextSnapshot,
   dependencies: Dependencies = {},
 ): Promise<OliviaToolResult> {
-  void context;
   const folderName = text(input, "folderName");
+  if (!folderName && context.bridgeSelection && name === "start_photo_raw_match" && !text(input, "galleryId")) {
+    const db = dependencies.db ?? getSupabaseAdmin();
+    const target = await resolveBridgePhotoTarget(db, context);
+    if (!target || target.selected_files.length !== context.bridgeSelection.selectedCount) {
+      throw new Error("현재 Bridge 셀렉을 저장한 후 RAW 매칭을 요청해 주세요.");
+    }
+    const plan = planBridgePhotoOperation("raw-match", target);
+    if (!plan.execute) throw new Error(plan.message);
+    const job = await plan.execute(db);
+    return {
+      tool: name, success: true, data: { ...job, selectedCount: target.selected_files.length, summary: `${plan.message} ${job?.summary ?? ""}` },
+      verification: createVerification({ executed: true, persisted: true }),
+    };
+  }
   if (!folderName) throw new Error("작업할 촬영 폴더 이름이 필요해요.");
   const candidate = await resolveSinglePhotoFolderCandidate(folderName, dependencies.dataSource ?? defaultDataSource);
   const db = dependencies.db ?? getSupabaseAdmin();

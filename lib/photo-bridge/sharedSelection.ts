@@ -18,6 +18,8 @@ export type BridgeSelectionState = {
   adobeRatings: Record<string, number>;
   adobeColors: BridgeColorLabels;
   criteria: BridgeSelectionCriteria;
+  fileCount?: number;
+  selectedSizes?: Record<string, number>;
 };
 export type BridgeSelectionFolder = {
   folder_key: string;
@@ -36,6 +38,16 @@ export type BridgeSelectionSnapshot = BridgeSelectionFolder & {
   updated_at: string;
 };
 export type BridgeSelectionRow = BridgeSelectionSnapshot & { id: string };
+
+export type OliviaBridgeSelectionContext = {
+  folderKey: string;
+  localPath?: string;
+  nasPath?: string;
+  selectionId?: string;
+  source: BridgeSelectionSource;
+  selectedCount: number;
+  syncPending?: boolean;
+};
 
 export function normalizeBridgeSelectionPath(value: string): string {
   const path = normalizeRemoteNasRelativePath(value);
@@ -74,7 +86,7 @@ export function bridgeSelectionPaths(jpgs: readonly BridgeJpgFile[]) {
 
 export function projectBridgeSelectionSnapshot({
   folder, paths, source, manual, removed, excluded, ratings, colors, ratingEdits,
-  oliviaRatings, oliviaColors, adobeRatings, adobeColors, criteria,
+  oliviaRatings, oliviaColors, adobeRatings, adobeColors, criteria, sizes,
 }: {
   folder: BridgeSelectionFolder;
   paths: ReturnType<typeof bridgeSelectionPaths>;
@@ -90,6 +102,7 @@ export function projectBridgeSelectionSnapshot({
   adobeRatings: Readonly<Record<string, number>>;
   adobeColors: Readonly<BridgeColorLabels>;
   criteria: BridgeSelectionCriteria;
+  sizes?: Readonly<Record<string, number>>;
 }): Omit<BridgeSelectionSnapshot, "updated_at"> {
   const ordered = [...paths].sort((left, right) => left.path.localeCompare(right.path));
   const projectSet = (ids: ReadonlySet<string>) => ordered.filter(({ id }) => ids.has(id)).map(({ path }) => path);
@@ -120,6 +133,8 @@ export function projectBridgeSelectionSnapshot({
       adobeRatings: projectRecord(adobeRatings),
       adobeColors: projectRecord(adobeColors),
       criteria,
+      fileCount: ordered.length,
+      selectedSizes: sizes ? Object.fromEntries(selected.flatMap(({ id, path }) => sizes[id] > 0 ? [[path, sizes[id]]] : [])) : {},
     },
   };
 }
@@ -175,6 +190,8 @@ export function mergeBridgeSelectionScope(
       adobeRatings: keepValues(state.adobeRatings, update.adobeRatings),
       adobeColors: keepValues(state.adobeColors, update.adobeColors),
       criteria: update.criteria,
+      fileCount: update.fileCount,
+      selectedSizes: update.selectedSizes,
     },
   };
 }

@@ -23,3 +23,7 @@ export function isSelectMatchRunIntent(message: string): boolean {
   // 넘긴다 — select-match로 확실히 좁혀진 경우만 결정론적으로 가로챈다.
   return resolution.kind === "match" && SELECT_MATCH_HREFS.has(resolution.tool.href);
 }
+
+export function isBridgeRawMatchIntent(message: string): boolean {
+  return /^(?:(?:고른\s*(?:거|사진)|선택한\s*사진)(?:을|를)?\s*)?(?:raw|로우|원본)\s*매칭(?:\s*(?:해\s*줘|해\s*주세요|해|하자))?[.!]*$/iu.test(message.trim());
+}

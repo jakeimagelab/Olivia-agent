@@ -35,6 +35,7 @@ export type WindowContext = {
   routeHref?: string;
   /** Feature-owned selected row, scene, file, schedule, or app card. */
   featureItemId?: string;
+  bridgeSelection?: import("@/lib/photo-bridge/sharedSelection").OliviaBridgeSelectionContext;
 };
 
 export type OliviaWindowState = {

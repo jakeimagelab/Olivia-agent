@@ -43,6 +43,8 @@ export const bridgeSelectionWriteSchema = z.strictObject({
     oliviaColors: colors,
     adobeRatings: ratings,
     adobeColors: colors,
+    fileCount: z.int().min(0).optional(),
+    selectedSizes: z.record(filePath, z.int().positive()).optional(),
     criteria: z.strictObject({
       rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).nullable(),
       color: color.nullable(),
