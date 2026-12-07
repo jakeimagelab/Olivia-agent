@@ -10,6 +10,8 @@ import { resolveSnapBounds } from "@/components/olivia-os/window/snapZones";
 import { contextFromHref } from "@/lib/olivia/desktop/windowContext";
 import { attachOliviaChatToDocumentWindow, closeOliviaDesktopWindow, isChatLinkedDocumentWindow } from "@/lib/olivia/desktop/windowLifecycle";
 
+import { authorizeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
+
 const HOME_PREFIX = "/admin/dashboard/home";
 
 // OLIVIA OS Chat → Desktop Window Routing Fix(P0) — OS의 canonical route에서는 채팅 명령이
@@ -241,6 +243,7 @@ export function executeOliviaAction(action: OliviaUiAction) {
     case "REFINE_PHOTO_CLASSIFICATION":
       return;
     case "OPEN_FEATURE": {
+      if (action.authorizeLocalJpgPrep) authorizeChatJpgPreparation(action.href);
       context.recordAction(`feature:open:${action.href}`);
       // OLIVIA OS(P0): href → appId 매핑이 있으면 AppWindow로, 없으면 Desktop을 유지한 채
       // 아무 것도 하지 않는다(legacy route로 절대 보내지 않는다) — legacy route에서만

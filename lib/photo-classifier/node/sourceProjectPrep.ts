@@ -9,6 +9,7 @@ import {
 import path from "node:path";
 import { JPG_PHOTO_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo-classifier/constants";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
+import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { getStorageRoots } from "./storageConfig";
 import { JPG_INTEGRATED_DIRECTORY } from "./storageLayout";
 import type { RunnerProgress, RunnerRoots } from "./types";
@@ -284,10 +285,10 @@ async function collectIntegratedJpgs(directory: string): Promise<Map<string, Sou
 
 /** 승인 후 JPG/JPEG만 같은 프로젝트의 JPG전체로 rename한다. */
 export async function preparePrimaryPhotoProject(projectPath: string, options: SourceProjectPrepOptions = {}): Promise<SourceProjectPrepResult> {
-  const roots = options.roots ?? getStorageRoots();
   const relativeProject = normalizeProjectPath(projectPath);
-  const sourceRoot = await requireDirectory(roots.sourceRoot, "SOURCE_ROOT", true);
-  const projectCandidate = path.resolve(sourceRoot, relativeProject);
+  const remote = !options.roots && /^root-\d+(?:\/|$)/u.test(projectPath) ? await resolvePhotoWorkPath(projectPath) : undefined;
+  const sourceRoot = await requireDirectory(remote?.rootPath ?? (options.roots ?? getStorageRoots()).sourceRoot, "SOURCE_ROOT", true);
+  const projectCandidate = remote?.canonicalPath ?? path.resolve(sourceRoot, relativeProject);
   assertWithin(sourceRoot, projectCandidate, "프로젝트");
   const projectRoot = await requireDirectory(projectCandidate, "프로젝트", true);
   assertWithin(sourceRoot, projectRoot, "프로젝트");

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { WorkPanel } from "@/components/workspace-shell/WorkPanel";
 import { OliviaBridgeRawCopy } from "@/components/olivia-bridge/OliviaBridgeRawCopy";
 import { PhotoStudioExecutionProvider, usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
-import { readBridgeFolderHandle, requestBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
+import { queryBridgeFolderTrailPermission, readBridgeFolderHandle, requestBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
+import { takeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
 import { normalizeBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { prepareStandaloneRawCopy } from "@/lib/photo-bridge/standaloneRawCopy";
 import { takeStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
@@ -45,6 +46,7 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
   const { setCurrentLocalFolder, setRawMatchFolderPath, setSelectedJpgNames, setExecutionMode, stageBridgeClassificationPlan } = usePhotoStudioExecution();
   const [target, setTarget] = useState<BridgePhotoToolTarget | null>(null);
   const [error, setError] = useState("");
+  const [jpgPrepAccess, setJpgPrepAccess] = useState<"manual" | "required" | "authorized">("manual");
   const folder = route.searchParams.get("folder");
   const id = route.searchParams.get("selection");
   const local = route.searchParams.get("local");
@@ -67,8 +69,14 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
       const root = localMatch && tool !== "raw-match" ? await readBridgeFolderHandle(localMatch[1]).catch(() => null) : null;
       const nasPath = row?.nas_path ?? (folderKey.startsWith("nas:") ? folderKey.slice(4) : undefined);
       const localPath = localMatch?.[2];
-      if (abort.signal.aborted) return;
       const plan = handoff ? await takeStandaloneBridgePlan(handoff) : undefined;
+      const writeAccess = tool === "jpg-prep" && root && route.searchParams.has("run")
+        ? await queryBridgeFolderTrailPermission([{ name: root.name, handle: root }]).catch(() => "denied")
+        : null;
+      if (abort.signal.aborted) return;
+      if (writeAccess && takeChatJpgPreparation(route)) {
+        setJpgPrepAccess(writeAccess === "granted" ? "authorized" : "required");
+      }
       const directory = plan?.directory ?? root;
       setCurrentLocalFolder(directory);
       setRawMatchFolderPath(localPath || nasPath || folderKey);
@@ -81,13 +89,15 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
       if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : "사진 도구를 준비하지 못했습니다.");
     });
     return () => abort.abort();
-  }, [folder, handoff, id, local, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
+  }, [folder, handoff, id, local, route, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
 
   const confirmFolderAccess = async () => {
     if (!target?.root) return;
     const access = await requestBridgeFolderTrailPermission([{ name: target.root.name, handle: target.root }], "readwrite").catch(() => "denied");
-    if (access === "granted") setError("");
-    else setError("폴더에 읽기·쓰기 접근을 허용해 주세요.");
+    if (access === "granted") {
+      if (jpgPrepAccess === "required") setJpgPrepAccess("authorized");
+      setError("");
+    } else setError("폴더에 읽기·쓰기 접근을 허용해 주세요.");
   };
 
   const remote = target?.nasPath && !target.localPath ? {
@@ -108,10 +118,15 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
     {target && usesLocalHandle && !target.root ? <div className={styles.workspaceLoading} role="status">이 작업은 로컬 파일 접근이 필요합니다. 이 Mac에서 폴더에 접근할 수 있게 한 뒤 Bridge에서 다시 열어 주세요.</div> : null}
     {target && (!usesLocalHandle || target.root) ? <>
       {tool === "raw-match" ? <StandaloneRawCopy target={target} whole={whole} localKey={local} /> : null}
-      {tool === "jpg-prep" ? <JpgPrep
-        bridgeEmbedded initialRemoteSelection={remote} previewOnOpen={route.searchParams.get("run") === "1"}
-        onOpenPhotoSelect={() => { window.location.assign("/olivia-bridge"); }}
-      /> : null}
+      {tool === "jpg-prep" ? <>
+        {jpgPrepAccess === "required" ? <button type="button" className={styles.secondaryButton} onClick={() => void confirmFolderAccess()}>JPG 정리 폴더 접근 허용</button> : null}
+        <JpgPrep
+          bridgeEmbedded initialRemoteSelection={remote}
+          previewOnOpen={jpgPrepAccess !== "required" && route.searchParams.has("run")}
+          autoRunFolderKey={jpgPrepAccess === "authorized" ? target.folderKey : undefined}
+          onOpenPhotoSelect={() => { window.location.assign("/olivia-bridge"); }}
+        />
+      </> : null}
       {tool === "retouch" ? <Retouch target={target} whole={whole} /> : null}
       {tool === "gallery-send" ? <GallerySend target={target} whole={whole} /> : null}
       {tool === "customer-import" ? <CustomerImport target={target} whole={whole} /> : null}

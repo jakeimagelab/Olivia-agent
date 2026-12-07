@@ -38,11 +38,12 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "sk
   );
 }
 
-export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen }: {
+export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey }: {
   onOpenPhotoSelect: () => void;
   bridgeEmbedded?: boolean;
   initialRemoteSelection?: RemoteNasSelection;
   previewOnOpen?: boolean;
+  autoRunFolderKey?: string;
 }) {
   const { executionMode, currentLocalFolder, setCurrentLocalFolder } = usePhotoStudioExecution();
   const remote = executionMode === "REMOTE_WORKER";
@@ -249,6 +250,20 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setMessage(error instanceof Error ? error.message : "JPG정리를 완료하지 못했습니다.");
     }
   }, [plan, remote, remoteSelection, root, setCurrentLocalFolder]);
+
+  const autoRunStarted = useRef(false);
+  useEffect(() => {
+    if (!autoRunFolderKey || autoRunStarted.current || phase !== "ready" || !plan) return;
+    autoRunStarted.current = true;
+    if (!navigator.locks) {
+      void run();
+      return;
+    }
+    void navigator.locks.request(`bridge-jpg-prep:${autoRunFolderKey}`, { ifAvailable: true }, async (lock) => {
+      if (lock) await run();
+      else setMessage("같은 폴더의 JPG 정리가 진행 중입니다.");
+    }).catch(() => { setMessage("JPG 정리를 자동 실행하지 못했습니다. 아래 버튼에서 다시 실행해 주세요."); });
+  }, [autoRunFolderKey, phase, plan, run]);
 
   return (
     <section className={styles.surface}>

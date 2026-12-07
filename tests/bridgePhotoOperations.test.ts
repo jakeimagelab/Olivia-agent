@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { bridgePhotoIntent, confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
 import { planBridgePhotoOperation, resolveBridgePhotoTarget } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
 import { buildSavedBridgeRawCopy } from "@/lib/photo-bridge/rawCopyPayload";
+import { authorizeChatJpgPreparation, takeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 
 const selection: BridgeSelectionRow = {
@@ -81,5 +82,33 @@ describe("Olivia Bridge commands", () => {
     expect(planBridgePhotoOperation("resize", empty).confirmation).toMatchObject({ intent: "resize", id: selection.id });
     expect(planBridgePhotoOperation("rename", empty, true).href).toContain("whole=1");
     expect(planBridgePhotoOperation("jpg-prep", empty).message).toContain("목록 JPG 52장");
+  });
+
+  it("authorizes local JPG preparation once for the exact folder and job, only from chat", () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => items.set(key, value),
+      removeItem: (key: string) => items.delete(key),
+    });
+    try {
+      const local = { ...selection, nas_path: null, folder_key: "local:42bef5d1-259e-4185-955f-a2e3482cd470/촬영" };
+      const chat = planBridgePhotoOperation("jpg-prep", local);
+      expect(chat.authorizeLocalJpgPrep).toBe(true);
+      const route = new URL(chat.href!, "https://olivia.local");
+      expect(takeChatJpgPreparation(route)).toBe(false);
+      authorizeChatJpgPreparation(chat.href!);
+      const changed = new URL(route);
+      changed.searchParams.set("selection", "different");
+      expect(takeChatJpgPreparation(changed)).toBe(false);
+      changed.searchParams.set("selection", local.id);
+      changed.searchParams.set("local", local.folder_key);
+      expect(takeChatJpgPreparation(changed)).toBe(false);
+      expect(takeChatJpgPreparation(route)).toBe(true);
+      expect(takeChatJpgPreparation(route)).toBe(false);
+      expect(planBridgePhotoOperation("jpg-prep", selection).authorizeLocalJpgPrep).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

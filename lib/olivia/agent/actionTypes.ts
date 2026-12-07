@@ -60,7 +60,7 @@ export type OliviaUiAction =
   // REFINE은 자연어를 화이트리스트 override로 파싱해 기존 결과를 다시 반영한다.
   | { type: "START_AI_PHOTO_CLASSIFICATION" }
   | { type: "REFINE_PHOTO_CLASSIFICATION"; message: string }
-  | { type: "OPEN_FEATURE"; href: string }
+  | { type: "OPEN_FEATURE"; href: string; authorizeLocalJpgPrep?: true }
   | {
       type: "REQUEST_APPROVAL";
       approvalId: string;

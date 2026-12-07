@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -19,10 +19,29 @@ async function testRoots(): Promise<{ base: string; roots: RunnerRoots }> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
 describe("SSD1 primary JPG preparation", () => {
+  it("uses the selected Bridge NAS root without picking a same-named folder on another root", async () => {
+    const { roots } = await testRoots();
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([roots.sourceRoot, roots.workRoot]));
+    const other = path.join(roots.sourceRoot, "촬영");
+    const selected = path.join(roots.workRoot, "촬영");
+    await Promise.all([mkdir(other), mkdir(selected)]);
+    await writeFile(path.join(other, "DSC00909.JPG"), "other shoot");
+    await writeFile(path.join(selected, "DSC00909.JPG"), "selected shoot");
+    await writeFile(path.join(selected, "DSC00909.ARW"), "original RAW");
+
+    await expect(preparePrimaryPhotoProject("root-1/촬영")).resolves.toMatchObject({
+      projectPath: "root-1/촬영", jpgMoved: 1, rawUntouched: 1, status: "JPG_MERGE_COMPLETED",
+    });
+    await expect(readFile(path.join(selected, "JPG전체", "DSC00909.JPG"), "utf8")).resolves.toBe("selected shoot");
+    await expect(readFile(path.join(selected, "DSC00909.ARW"), "utf8")).resolves.toBe("original RAW");
+    await expect(readFile(path.join(other, "DSC00909.JPG"), "utf8")).resolves.toBe("other shoot");
+  });
+
   it("moves JPG files (including nested folders) into JPG전체 and leaves RAW in place", async () => {
     const { roots } = await testRoots();
     const project = path.join(roots.sourceRoot, "0914_OO클리닉");

@@ -13,14 +13,14 @@ export type BridgeStandaloneTool = typeof BRIDGE_STANDALONE_TOOLS[number];
 
 export function bridgePhotoToolHref(
   tool: BridgeStandaloneTool,
-  target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: boolean; handoff?: string },
+  target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string },
 ) {
   const query = new URLSearchParams({ folder: target.folderKey });
   if (target.selectionId) query.set("selection", target.selectionId);
   if (target.localKey) query.set("local", target.localKey);
   if (target.handoff) query.set("handoff", target.handoff);
   if (target.wholeFolder) query.set("whole", "1");
-  if (target.run) query.set("run", "1");
+  if (target.run) query.set("run", target.run);
   return `/photo-tools/${tool}?${query}`;
 }
 

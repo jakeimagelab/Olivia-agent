@@ -60,9 +60,13 @@ export function planBridgePhotoOperation(
     }
   }
 
+  const localJpgRequest = intent === "jpg-prep" && row.folder_key.startsWith("local:") && !row.nas_path
+    ? crypto.randomUUID()
+    : undefined;
   return {
-    message: intent === "raw-match" || intent === "jpg-prep" ? `${heading}${intent === "jpg-prep" && !row.nas_path ? " 미리보기" : ""}를 시작합니다.` : `${heading} 작업을 엽니다.`,
-    href: bridgePhotoToolHref(intent, { folderKey: row.folder_key, selectionId: row.id, wholeFolder: all, run: intent === "jpg-prep" }),
+    message: intent === "raw-match" || intent === "jpg-prep" ? `${heading} 작업을 시작합니다.` : `${heading} 작업을 엽니다.`,
+    href: bridgePhotoToolHref(intent, { folderKey: row.folder_key, selectionId: row.id, wholeFolder: all, run: localJpgRequest }),
+    authorizeLocalJpgPrep: Boolean(localJpgRequest),
     execute: async (db: SupabaseClient) => {
       if (intent === "raw-match") {
         const job = await enqueueSavedBridgeRawCopy(db, row, liveLocalPath);

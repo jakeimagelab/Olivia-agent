@@ -757,7 +757,10 @@ export async function handleOliviaStreamPost(req: NextRequest) {
                     summary += `\n${result.summary}`;
                     send({ type: "text_delta", messageId, delta: `\n${result.summary}` });
                   } else if (plan.href) {
-                    send({ type: "ui_action", action: { type: "OPEN_FEATURE", href: plan.href } });
+                    send({ type: "ui_action", action: {
+                      type: "OPEN_FEATURE", href: plan.href,
+                      ...(plan.authorizeLocalJpgPrep ? { authorizeLocalJpgPrep: true } : {}),
+                    } });
                   }
                 } catch (error) {
                   const detail = error instanceof Error ? error.message : "사진 작업을 시작하지 못했습니다.";
