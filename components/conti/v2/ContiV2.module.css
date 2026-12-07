@@ -66,8 +66,8 @@
 .tableViewport { max-height: clamp(420px, 57cqh, 720px); overflow: auto; background: #fff; }
 .resultTable { width: 100%; min-width: 1380px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 10.5px; }
 .resultTable thead { position: sticky; z-index: 5; top: 0; }
-.resultTable th { height: 36px; border-right: 1px solid rgba(21,88,85,.07); border-bottom: 1px solid rgba(21,88,85,.1); padding: 0 9px; background: #f1f7f5; color: #155855; text-align: left; font-size: 9px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
-.resultTable td { height: 56px; border-right: 1px solid rgba(21,88,85,.055); border-bottom: 1px solid rgba(21,88,85,.075); padding: 0; background: #fff; vertical-align: middle; }
+.resultTable th { height: 36px; border-right: 1px solid rgba(21,88,85,.07); border-bottom: 1px solid rgba(21,88,85,.1); padding: 0 12px; background: #f1f7f5; color: #155855; text-align: left; font-size: 9px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.resultTable td { border-right: 1px solid rgba(21,88,85,.055); border-bottom: 1px solid rgba(21,88,85,.075); padding: 0; background: #fff; vertical-align: top; }
 .resultTable tbody tr:hover td { background: #f7fbfa; }
 .completedRow td { background: #fafcfa; }
 .dragColumn { width: 36px !important; text-align: center !important; }
@@ -75,36 +75,8 @@
 .detailColumn { min-width: 260px; }
 .dragHandle { display: grid; width: 34px; height: 48px; place-items: center; border: 0; background: transparent; color: #9cb0ab; cursor: grab; touch-action: none; }
 .dragHandle:active { cursor: grabbing; }
-.cellInput { width: 100%; min-height: 54px; border: 0; padding: 8px 9px; resize: none; background: transparent; color: #2d4742; font: inherit; line-height: 1.45; outline: none; }
-.cellInput:focus { position: relative; z-index: 1; background: #fff; box-shadow: inset 0 0 0 1.5px #155855, 0 0 0 3px rgba(21,88,85,.07); }
 .blankCell { background-image: repeating-linear-gradient(135deg, rgba(232,93,44,.045) 0 5px, transparent 5px 10px) !important; }
 .groupPill { display: inline-flex; max-width: calc(100% - 12px); min-height: 23px; align-items: center; overflow: hidden; border-radius: 99px; margin: 0 6px; padding: 0 8px; background: color-mix(in srgb, var(--group-color) 11%, white); color: var(--group-color); text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui2-f1); font-weight: 600; }
-.resultTable td.sceneCell {
-  padding: 6px 8px;
-  overflow: hidden;
-}
-.groupSelect {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 30px;
-  margin: 0 0 2px;
-  border: 1px solid color-mix(in srgb, var(--group-color) 28%, #d5dedb);
-  border-radius: 8px;
-  padding: 0 24px 0 8px;
-  background-color: color-mix(in srgb, var(--group-color) 7%, white);
-  color: #155855;
-  font-size: 11.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  outline: none;
-}
-.groupSelect:focus { border-color: #155855; background-color: #fff; box-shadow: 0 0 0 3px rgba(21,88,85,.08); }
 .shotTypeSelect { width: calc(100% - 12px); min-height: 27px; margin: 0 6px; border: 1px solid #d5dedb; border-radius: 7px; padding: 0 21px 0 7px; background: #fff; color: #5a7470; font-size: 9px; outline: none; }
 .shotTypeSelect:focus { border-color: #155855; box-shadow: 0 0 0 3px rgba(21,88,85,.08); }
 .statusToggle { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; border: 0; border-radius: 99px; padding: 0 8px; background: #f0f3f2; color: #7b8f8b; font-size: 9px; font-weight: 600; cursor: pointer; }
@@ -1016,16 +988,13 @@
 .hospitalEditedNotice button { min-height: 24px !important; padding: 0 4px !important; text-decoration: underline; }
 
 .repeatBand td { height: 34px !important; padding: 0 13px !important; background: #edf5f3 !important; color: #155855; font-size: 11.5px; }
-.sceneCodeCell { display: flex; min-width: 88px; align-items: center; gap: 2px; padding-right: 4px; }
-.sceneCodeCell .dragHandle { width: 24px; height: 38px; }
+.sceneCodeCell { display: flex; min-width: 88px; align-items: center; gap: 2px; padding: 4px 4px 4px 0; }
+.sceneCodeCell .dragHandle { width: 24px; height: 34px; }
 .sceneCodeCell > span { min-width: 23px; color: #155855; }
 .sceneCodeCell .rowActions { margin-left: auto; opacity: 0; }
 .resultTable tr:hover .sceneCodeCell .rowActions,
 .sceneCodeCell:focus-within .rowActions { opacity: 1; }
 .resultTable .numberColumn { width: 92px !important; }
-.mediaCell { padding: 0 9px !important; color: #5a7470; font-size: 11.5px; }
-.mediaCell select { width: 100%; min-height: 34px; border: 1px solid #d5dedb; border-radius: 8px; padding: 0 7px; background: #fff; color: #1b2a27; font-size: 11.5px; }
-
 .scheduleEditor { overflow: hidden; border: 1px solid #d5dedb; background: #fff; }
 .scheduleEditor > header { display: flex; min-height: 70px; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid #e4eae8; }
 .scheduleEditor > header span { color: #c94a1e; font-size: 11.5px; }.scheduleEditor > header h3 { margin: 4px 0 0; color: #1b2a27; font-size: 17px; }
@@ -1338,7 +1307,6 @@
   .appShell[data-conti-surface="workspace"] .segmentFields > input,
   .appShell[data-conti-surface="workspace"] .segmentFields label,
   .appShell[data-conti-surface="workspace"] .timelineTable > div > span > input,
-  .appShell[data-conti-surface="workspace"] .mediaCell select,
   .appShell[data-conti-surface="workspace"] .checklistAssignee {
     border-color: var(--ui2-line-strong) !important;
     color: var(--ui2-text) !important;
@@ -1613,8 +1581,43 @@
 
 .resultTable th { position: relative; }
 .contiColumnResize { position: absolute; inset: 0 0 0 auto; width: 7px; cursor: col-resize; touch-action: none; }
-.contiColumnResize:is(:hover, :focus-visible) { box-shadow: inset -2px 0 #155855; }
-.resultTable .contiGrowingCell { display: block; min-height: 32px; max-height: none; overflow: hidden; resize: none; box-sizing: border-box; }
+.contiColumnResize:is(:hover, :focus-visible) { outline: none; box-shadow: inset -2px 0 #155855; }
+.resultTable td.editableCell {
+  padding: 4px 6px;
+}
+.resultTable td.editableCell .cellInput {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+}
+.resultTable td.editableCell input.cellInput {
+  height: 34px;
+}
+.resultTable td.editableCell input[type="number"] {
+  appearance: textfield;
+}
+.resultTable td.editableCell input[type="number"]::-webkit-inner-spin-button,
+.resultTable td.editableCell input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.resultTable td.editableCell .cellInput:focus {
+  border-color: var(--ui-brand-green, #155855) !important;
+  background: var(--ui-surface, #fff) !important;
+  box-shadow: none !important;
+}
+.resultTable .contiGrowingCell { max-height: none; overflow: hidden; resize: none; }
+.cellError { display: block; padding: 0 5px 3px; color: #a7462c; font-size: 10px; overflow-wrap: anywhere; }
 .contiOriginDot, .contiOriginLegend i { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #5a7470; }
 .contiOriginLegend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; }
 .contiOriginLegend span { display: inline-flex; align-items: center; gap: 4px; }

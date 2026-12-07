@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Copy, GripVertical, Sparkles, Trash2 } from "lucide-react";
 import ContiSceneAddDialog from "@/components/conti/v2/ContiSceneAddDialog";
-import type { ContiEditableSceneField, ContiGroupRow, ContiMedia, ContiSceneRow } from "@/components/conti/v2/types";
+import type { ContiEditableSceneField, ContiSceneRow } from "@/components/conti/v2/types";
 import type { ContiStudioController } from "@/components/conti/v2/useContiStudio";
-import { CONTI_GROUP_COLORS } from "@/lib/conti/departmentTaxonomy";
+import { mediaLabel } from "@/lib/conti/exportModel";
+import { parseContiMediaText } from "@/lib/conti/mediaInput";
 import { sharedMinutesLabel } from "@/lib/conti/excelColumns";
 import { contiSceneStats } from "@/lib/conti/documentSummary";
 import styles from "@/components/conti/v2/ContiV2.module.css";
@@ -18,6 +19,7 @@ const COLUMNS = [
   ["사진/영상", 100], ["키워드", 140], ["설명", 300], ["장소", 145], ["인물", 185],
   ["환자 역할", 125], ["준비사항 (병원요청)", 240], ["촬영순서", 120], ["비고", 150],
 ] as const;
+type MoveFocus = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField | "media") => void;
 const ORIGIN_LABELS = { fixed: "고정", specialty: "진료과 기본", homepage: "홈페이지", excel: "엑셀" } as const;
 
 export default function ContiResultTable({ controller }: { controller: ContiStudioController }) {
@@ -26,7 +28,6 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
   const [widths, setWidths] = useState<number[]>(() => COLUMNS.map(([, width]) => width));
   const resizing = useRef<{ index: number; start: number; width: number } | null>(null);
   const document = controller.document;
-  const groups = useMemo(() => document?.groups ?? [], [document?.groups]);
   const scenes = useMemo(() => document?.scenes ?? [], [document?.scenes]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -38,7 +39,8 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
     if (event.over && event.active.id !== event.over.id) controller.reorderScenes(String(event.active.id), String(event.over.id));
   }
 
-  function moveFocus(event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField) {
+  const moveFocus: MoveFocus = (event, rowIndex, field) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Tab") {
       const cells = [...(tableRef.current?.querySelectorAll<HTMLElement>("[data-conti-cell='true']") ?? [])];
       const index = cells.indexOf(event.currentTarget);
@@ -48,9 +50,11 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
     }
     if (event.key === "Enter" && !event.shiftKey && event.currentTarget.tagName !== "TEXTAREA") {
       const target = tableRef.current?.querySelector<HTMLElement>(`[data-row='${rowIndex + 1}'][data-field='${field}']`);
-      if (target) { event.preventDefault(); target.focus(); }
+      event.preventDefault();
+      if (target) target.focus();
+      else event.currentTarget.blur();
     }
-  }
+  };
 
   if (!document) return null;
   const stats = contiSceneStats(scenes);
@@ -90,11 +94,9 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
                 <SortableSceneRow
                   key={scene.id}
                   scene={scene}
-                  groups={groups}
                   rowIndex={index}
                   onMoveFocus={moveFocus}
                   onUpdate={controller.updateSceneFields}
-                  onUpdateGroup={controller.updateSceneGroup}
                   onUpdateMedia={controller.updateSceneMedia}
                   onReviewHospitalEdit={controller.reviewHospitalEdit}
                   onDuplicate={controller.duplicateScene}
@@ -115,13 +117,11 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
   );
 }
 
-function SortableSceneRow({ scene, groups, rowIndex, onMoveFocus, onUpdate, onUpdateGroup, onUpdateMedia, onReviewHospitalEdit, onDuplicate, onDelete }: {
+function SortableSceneRow({ scene, rowIndex, onMoveFocus, onUpdate, onUpdateMedia, onReviewHospitalEdit, onDuplicate, onDelete }: {
   scene: ContiSceneRow;
-  groups: ContiGroupRow[];
   rowIndex: number;
-  onMoveFocus: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField) => void;
+  onMoveFocus: MoveFocus;
   onUpdate: (sceneId: string, fields: Partial<Record<ContiEditableSceneField, string | number | null>>) => void;
-  onUpdateGroup: (sceneId: string, groupId: string | null) => void;
   onUpdateMedia: ContiStudioController["updateSceneMedia"];
   onReviewHospitalEdit: ContiStudioController["reviewHospitalEdit"];
   onDuplicate: (sceneId: string) => Promise<boolean>;
@@ -129,9 +129,7 @@ function SortableSceneRow({ scene, groups, rowIndex, onMoveFocus, onUpdate, onUp
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: scene.id });
   const style: React.CSSProperties = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.58 : 1, position: "relative", zIndex: isDragging ? 3 : undefined };
-  const groupIndex = Math.max(0, groups.findIndex((group) => group.id === scene.group_id));
   const hospitalEdit = scene.hospital_edit;
-  const assignedGroup = groups.find((group) => group.id === scene.group_id);
   const origin = scene.field_sources?.origin ?? (scene.field_sources?.scene_code === "excel" ? "excel" : "");
   const originLabel = typeof origin === "string" && Object.hasOwn(ORIGIN_LABELS, origin) ? ORIGIN_LABELS[origin as keyof typeof ORIGIN_LABELS] : "";
 
@@ -155,21 +153,9 @@ function SortableSceneRow({ scene, groups, rowIndex, onMoveFocus, onUpdate, onUp
           {scene.delete_requested ? <span className={styles.hospitalEditBadge}>삭제 요청</span> : null}
         </div> : null}
       </td>
-      <EditableCell scene={scene} field="name" rowIndex={rowIndex} textarea className={styles.sceneCell} onMoveFocus={onMoveFocus} onUpdate={onUpdate}>
-        <select
-          className={styles.groupSelect}
-          style={{ "--group-color": assignedGroup?.color || CONTI_GROUP_COLORS[groupIndex % CONTI_GROUP_COLORS.length] } as React.CSSProperties}
-          value={scene.group_id ?? ""}
-          title={assignedGroup?.name}
-          aria-label={`${scene.name || "장면"} 구분`}
-          onChange={(event) => onUpdateGroup(scene.id, event.target.value || null)}
-        >
-          <option value="">미지정</option>
-          {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-        </select>
-      </EditableCell>
+      <EditableCell scene={scene} field="name" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
       <EditableCell scene={scene} field="minutes" rowIndex={rowIndex} numeric onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
-      <td className={styles.mediaCell}><select aria-label={`${scene.name || "장면"} 사진·영상`} value={scene.media ?? "photo"} onChange={(event) => onUpdateMedia(scene.id, event.target.value as ContiMedia)}><option value="photo">사진</option><option value="video">영상</option><option value="photo_video">사진 + 영상</option><option value="none">없음</option></select></td>
+      <MediaCell scene={scene} rowIndex={rowIndex} onMoveFocus={onMoveFocus} onUpdate={onUpdateMedia} />
       <EditableCell scene={scene} field="keyword" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
       <EditableCell scene={scene} field="description" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
       <EditableCell scene={scene} field="space_text" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
@@ -187,19 +173,17 @@ function SortableSceneRow({ scene, groups, rowIndex, onMoveFocus, onUpdate, onUp
   );
 }
 
-function EditableCell({ scene, field, rowIndex, textarea, numeric, className, children, onMoveFocus, onUpdate }: {
+function EditableCell({ scene, field, rowIndex, textarea, numeric, onMoveFocus, onUpdate }: {
   scene: ContiSceneRow;
   field: ContiEditableSceneField;
   rowIndex: number;
   textarea?: boolean;
   numeric?: boolean;
-  className?: string;
-  children?: ReactNode;
-  onMoveFocus: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField) => void;
+  onMoveFocus: MoveFocus;
   onUpdate: (sceneId: string, fields: Partial<Record<ContiEditableSceneField, string | number | null>>) => void;
 }) {
   const value = String(scene[field] ?? "");
-  const style = [className, scene.field_sources?.[field] === "blank" ? styles.blankCell : "", scene.hospital_edit?.fields.includes(field) ? styles.hospitalEditedCell : ""].filter(Boolean).join(" ");
+  const style = [styles.editableCell, scene.field_sources?.[field] === "blank" ? styles.blankCell : "", scene.hospital_edit?.fields.includes(field) ? styles.hospitalEditedCell : ""].filter(Boolean).join(" ");
   const shared = {
     value,
     "aria-label": `${scene.scene_code || `S${rowIndex + 1}`} ${PLACEHOLDERS[field]}`,
@@ -215,11 +199,73 @@ function EditableCell({ scene, field, rowIndex, textarea, numeric, className, ch
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => onMoveFocus(event, rowIndex, field),
     className: styles.cellInput,
   };
-  return <td className={style || undefined}>
-    {children}
+  return <td className={style}>
     {textarea ? <GrowingContiCell {...shared} />
-      : <input {...shared} type={numeric ? "number" : "text"} min={numeric ? 0 : undefined} step={numeric ? 1 : undefined} max={numeric ? 2147483647 : undefined} />}
+      : <input {...shared} type={numeric ? "number" : "text"} inputMode={numeric ? "numeric" : undefined} min={numeric ? 0 : undefined} step={numeric ? 1 : undefined} max={numeric ? 2147483647 : undefined} />}
     {field === "minutes" && scene.minutes == null && scene.field_sources?.minutes_with ? <small className={styles.sharedMinutes}>{sharedMinutesLabel(scene.field_sources.minutes_with)}</small> : null}
+  </td>;
+}
+
+function MediaCell({ scene, rowIndex, onMoveFocus, onUpdate }: {
+  scene: ContiSceneRow;
+  rowIndex: number;
+  onMoveFocus: MoveFocus;
+  onUpdate: ContiStudioController["updateSceneMedia"];
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const composing = useRef(false);
+  const errorId = useId();
+  const current = scene.media ?? "photo";
+  const label = current === "none" ? "없음" : mediaLabel(current);
+  const help = "사진, 영상, 사진+영상, 없음 중 하나를 적어 주세요.";
+
+  function saveText(text: string, commitBlank = false) {
+    const media = parseContiMediaText(text);
+    if (media && media !== current && (text.trim() || commitBlank)) onUpdate(scene.id, media);
+    return media !== null;
+  }
+
+  function editText(text: string) {
+    setDraft(text);
+    setInvalid(false);
+    if (!composing.current) saveText(text);
+  }
+
+  return <td className={styles.editableCell}>
+    <input
+      type="text"
+      className={styles.cellInput}
+      aria-label={`${scene.scene_code || `S${rowIndex + 1}`} 사진/영상`}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? errorId : undefined}
+      title={help}
+      value={draft ?? label}
+      data-conti-cell="true"
+      data-row={rowIndex}
+      data-field="media"
+      onChange={(event) => editText(event.currentTarget.value)}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={(event) => {
+        composing.current = false;
+        editText(event.currentTarget.value);
+      }}
+      onBlur={(event) => {
+        if (draft === null) return;
+        const valid = saveText(event.currentTarget.value, true);
+        setInvalid(!valid);
+        if (valid) setDraft(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !composing.current) {
+          setDraft(null);
+          setInvalid(false);
+        } else {
+          onMoveFocus(event, rowIndex, "media");
+        }
+      }}
+    />
+    {invalid ? <small className={styles.cellError} id={errorId} role="alert">{help}</small> : null}
   </td>;
 }
 

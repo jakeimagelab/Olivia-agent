@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseContiMediaText } from "@/lib/conti/mediaInput";
 import { getDesktopContentKey } from "@/lib/olivia/desktopContentKey";
 
 describe("conti creation UI", () => {
@@ -19,12 +20,16 @@ describe("conti creation UI", () => {
     expect(source).toContain('event.currentTarget.tagName !== "TEXTAREA"');
   });
 
-  it("lets the user change a scene group and queues it for autosave", () => {
-    const tableSource = readFileSync("components/conti/v2/ContiResultTable.tsx", "utf8");
+  it("parses typed media and queues the existing media field for autosave", () => {
     const studioSource = readFileSync("components/conti/v2/useContiStudio.ts", "utf8");
-    expect(tableSource).toContain("controller.updateSceneGroup");
-    expect(tableSource).toContain("<select");
-    expect(studioSource).toContain("queueScenePatch(sceneId, { group_id: groupId })");
+    expect(parseContiMediaText("사진")).toBe("photo");
+    expect(parseContiMediaText(" 영상 ")).toBe("video");
+    expect(parseContiMediaText("사진 ＋ 영상")).toBe("photo_video");
+    expect(parseContiMediaText("사진/영상")).toBe("photo_video");
+    expect(parseContiMediaText("없음")).toBe("none");
+    expect(parseContiMediaText("")).toBe("none");
+    expect(parseContiMediaText("사진메모")).toBeNull();
+    expect(studioSource).toContain("queueScenePatch(sceneId, { media })");
   });
 
   it("opens an accessible AI scene recommendation dialog with a close control", () => {

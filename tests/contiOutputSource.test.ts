@@ -14,14 +14,15 @@ describe("conti print and edit surfaces", () => {
     expect(print).toContain("당일 타임테이블");
   });
 
-  it("keeps date and time controls in the timeline and edits the scene and group in one column", () => {
+  it("keeps date and time controls in the timeline and uses direct entry in the scene table", () => {
     const table = source("components/conti/v2/ContiResultTable.tsx");
     const editor = source("components/conti/v2/ContiEditorWorkspace.tsx");
     expect(table).not.toContain('["구분",');
     expect(table).not.toContain('["촬영일",');
     expect(table).not.toContain('["촬영시간",');
     expect(table).not.toContain('field="fixed_time_text"');
-    expect(table).toMatch(/<EditableCell[^>]*field="name"[^>]*>\s*<select\b/);
+    expect(table).not.toContain("<select");
+    expect(table).toContain('data-field="media"');
     expect(table).toContain("onUpdate={controller.updateSceneFields}");
     expect(table).toContain("updateSceneMedia");
     expect(editor).toContain("updateTimelineOverride");
