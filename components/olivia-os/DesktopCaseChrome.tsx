@@ -309,7 +309,6 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
                   <div><dt>병원명</dt><dd>{contiSummary.hospitalName || "미지정"}</dd></div>
                   <div><dt>장면 수</dt><dd>{contiSummary.sceneCount}개</dd></div>
                   <div><dt>총 분</dt><dd>{contiSummary.minutes}분</dd></div>
-                  <div><dt>촬영일</dt><dd>{contiSummary.shootDays.length ? contiSummary.shootDays.map((day) => <div key={day}>{day}</div>) : "미정"}</dd></div>
                   <div><dt>공유 상태</dt><dd>{contiSummary.shareStatus}</dd></div>
                 </dl>
               </> : <p>콘티를 만들거나 이전 콘티를 열어 주세요.</p>}

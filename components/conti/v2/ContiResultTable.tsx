@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -9,14 +9,12 @@ import ContiSceneAddDialog from "@/components/conti/v2/ContiSceneAddDialog";
 import type { ContiEditableSceneField, ContiGroupRow, ContiMedia, ContiSceneRow } from "@/components/conti/v2/types";
 import type { ContiStudioController } from "@/components/conti/v2/useContiStudio";
 import { CONTI_GROUP_COLORS } from "@/lib/conti/departmentTaxonomy";
-import { sceneShootingTime } from "@/lib/conti/exportModel";
 import { sharedMinutesLabel } from "@/lib/conti/excelColumns";
-import { formatShootDay, type ContiShootDay } from "@/lib/conti/shootDays";
 import { contiSceneStats } from "@/lib/conti/documentSummary";
 import styles from "@/components/conti/v2/ContiV2.module.css";
 
 const COLUMNS = [
-  ["No", 102], ["구분", 142], ["장면", 170], ["촬영일", 170], ["촬영시간", 100], ["분", 66],
+  ["No", 102], ["장면", 218], ["분", 66],
   ["사진/영상", 100], ["키워드", 140], ["설명", 300], ["장소", 145], ["인물", 185],
   ["환자 역할", 125], ["준비사항 (병원요청)", 240], ["촬영순서", 120], ["비고", 150],
 ] as const;
@@ -93,14 +91,11 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
                   key={scene.id}
                   scene={scene}
                   groups={groups}
-                  shootDays={document.shootDays ?? []}
                   rowIndex={index}
-                  shootingTime={sceneShootingTime(document, controller.schedule, scene.id)}
                   onMoveFocus={moveFocus}
                   onUpdate={controller.updateSceneFields}
                   onUpdateGroup={controller.updateSceneGroup}
                   onUpdateMedia={controller.updateSceneMedia}
-                  onUpdateShootDay={controller.updateSceneShootDay}
                   onReviewHospitalEdit={controller.reviewHospitalEdit}
                   onDuplicate={controller.duplicateScene}
                   onDelete={async (sceneId) => { if (window.confirm("이 장면을 삭제할까요?")) await controller.deleteScene(sceneId); }}
@@ -120,17 +115,14 @@ export default function ContiResultTable({ controller }: { controller: ContiStud
   );
 }
 
-function SortableSceneRow({ scene, groups, shootDays, rowIndex, shootingTime, onMoveFocus, onUpdate, onUpdateGroup, onUpdateMedia, onUpdateShootDay, onReviewHospitalEdit, onDuplicate, onDelete }: {
+function SortableSceneRow({ scene, groups, rowIndex, onMoveFocus, onUpdate, onUpdateGroup, onUpdateMedia, onReviewHospitalEdit, onDuplicate, onDelete }: {
   scene: ContiSceneRow;
   groups: ContiGroupRow[];
-  shootDays: ContiShootDay[];
   rowIndex: number;
-  shootingTime: string;
   onMoveFocus: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField) => void;
   onUpdate: (sceneId: string, fields: Partial<Record<ContiEditableSceneField, string | number | null>>) => void;
   onUpdateGroup: (sceneId: string, groupId: string | null) => void;
   onUpdateMedia: ContiStudioController["updateSceneMedia"];
-  onUpdateShootDay: ContiStudioController["updateSceneShootDay"];
   onReviewHospitalEdit: ContiStudioController["reviewHospitalEdit"];
   onDuplicate: (sceneId: string) => Promise<boolean>;
   onDelete: (sceneId: string) => Promise<void>;
@@ -163,16 +155,19 @@ function SortableSceneRow({ scene, groups, shootDays, rowIndex, shootingTime, on
           {scene.delete_requested ? <span className={styles.hospitalEditBadge}>삭제 요청</span> : null}
         </div> : null}
       </td>
-      <td><div className={styles.groupAndShotType}><select className={styles.groupSelect} style={{ "--group-color": assignedGroup?.color || CONTI_GROUP_COLORS[groupIndex % CONTI_GROUP_COLORS.length] } as React.CSSProperties} value={scene.group_id ?? ""} aria-label={`${scene.name || "장면"} 구분`} onChange={(event) => onUpdateGroup(scene.id, event.target.value || null)}>
-        <option value="">미지정</option>
-        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-      </select></div></td>
-      <EditableCell scene={scene} field="name" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
-      <td><select className={styles.contiDaySelect} value={scene.shoot_day_id ?? ""} disabled={!shootDays.length} aria-label={`${scene.scene_code || `S${rowIndex + 1}`} 촬영일`} onChange={(event) => onUpdateShootDay(scene.id, event.target.value || null)}>
-        <option value="">미지정</option>
-        {shootDays.map((day) => <option key={day.id} value={day.id}>{formatShootDay(day)}</option>)}
-      </select></td>
-      <EditableCell scene={scene} field="fixed_time_text" displayValue={shootingTime} rowIndex={rowIndex} textarea className={styles.timeCell} onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
+      <EditableCell scene={scene} field="name" rowIndex={rowIndex} textarea className={styles.sceneCell} onMoveFocus={onMoveFocus} onUpdate={onUpdate}>
+        <select
+          className={styles.groupSelect}
+          style={{ "--group-color": assignedGroup?.color || CONTI_GROUP_COLORS[groupIndex % CONTI_GROUP_COLORS.length] } as React.CSSProperties}
+          value={scene.group_id ?? ""}
+          title={assignedGroup?.name}
+          aria-label={`${scene.name || "장면"} 구분`}
+          onChange={(event) => onUpdateGroup(scene.id, event.target.value || null)}
+        >
+          <option value="">미지정</option>
+          {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        </select>
+      </EditableCell>
       <EditableCell scene={scene} field="minutes" rowIndex={rowIndex} numeric onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
       <td className={styles.mediaCell}><select aria-label={`${scene.name || "장면"} 사진·영상`} value={scene.media ?? "photo"} onChange={(event) => onUpdateMedia(scene.id, event.target.value as ContiMedia)}><option value="photo">사진</option><option value="video">영상</option><option value="photo_video">사진 + 영상</option><option value="none">없음</option></select></td>
       <EditableCell scene={scene} field="keyword" rowIndex={rowIndex} textarea onMoveFocus={onMoveFocus} onUpdate={onUpdate} />
@@ -192,18 +187,18 @@ function SortableSceneRow({ scene, groups, shootDays, rowIndex, shootingTime, on
   );
 }
 
-function EditableCell({ scene, field, rowIndex, textarea, numeric, displayValue, className, onMoveFocus, onUpdate }: {
+function EditableCell({ scene, field, rowIndex, textarea, numeric, className, children, onMoveFocus, onUpdate }: {
   scene: ContiSceneRow;
   field: ContiEditableSceneField;
   rowIndex: number;
   textarea?: boolean;
   numeric?: boolean;
-  displayValue?: string;
   className?: string;
+  children?: ReactNode;
   onMoveFocus: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, rowIndex: number, field: ContiEditableSceneField) => void;
   onUpdate: (sceneId: string, fields: Partial<Record<ContiEditableSceneField, string | number | null>>) => void;
 }) {
-  const value = displayValue ?? String(scene[field] ?? "");
+  const value = String(scene[field] ?? "");
   const style = [className, scene.field_sources?.[field] === "blank" ? styles.blankCell : "", scene.hospital_edit?.fields.includes(field) ? styles.hospitalEditedCell : ""].filter(Boolean).join(" ");
   const shared = {
     value,
@@ -221,6 +216,7 @@ function EditableCell({ scene, field, rowIndex, textarea, numeric, displayValue,
     className: styles.cellInput,
   };
   return <td className={style || undefined}>
+    {children}
     {textarea ? <GrowingContiCell {...shared} />
       : <input {...shared} type={numeric ? "number" : "text"} min={numeric ? 0 : undefined} step={numeric ? 1 : undefined} max={numeric ? 2147483647 : undefined} />}
     {field === "minutes" && scene.minutes == null && scene.field_sources?.minutes_with ? <small className={styles.sharedMinutes}>{sharedMinutesLabel(scene.field_sources.minutes_with)}</small> : null}

@@ -103,8 +103,8 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
   const activeDocument = document;
 
   const linked = Boolean(activeDocument.run.hospital_id);
-  const { title, hospitalName, shootDays, minutes } = contiDocumentSummary(activeDocument, controller.sharing.active);
-  const summaryLine = [hospitalName, `${document.scenes.length}장면 · ${minutes}분`, shootDays.length ? shootDays.join(" / ") : "촬영일 미정"].filter(Boolean).join(" · ");
+  const { title, hospitalName, minutes } = contiDocumentSummary(activeDocument, controller.sharing.active);
+  const summaryLine = [hospitalName, `${document.scenes.length}장면 · ${minutes}분`].filter(Boolean).join(" · ");
   const exportModel = buildContiExportModel({ title, document: activeDocument, checklist: controller.checklist, schedule: controller.schedule });
 
   async function saveCanonical(chosenClientId?: string) {
