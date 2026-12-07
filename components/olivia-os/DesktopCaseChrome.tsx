@@ -112,8 +112,8 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
 
   // 같은 앱 안에서 일반 실행/다른 문서로 대상이 바뀌면 이전 행 선택과 설명을 즉시 폐기한다.
   useEffect(() => {
-    setSelection(null);
-  }, [context?.contextScope, context?.documentId, context?.launchRequestId, context?.resourceId, clientId, workflowRunId]);
+    if (appId !== "conti") setSelection(null);
+  }, [appId, context?.contextScope, context?.documentId, context?.launchRequestId, context?.resourceId, clientId, workflowRunId]);
 
   useEffect(() => {
     const updateSelection = (event: Event) => {
@@ -135,16 +135,14 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
   }, [appId, updateWindowContext]);
 
   useEffect(() => {
-    const matchesQuote = appId === "quote" && selectedEntityType === "quote-item";
-    const matchesConti = appId === "conti" && selectedEntityType === "conti-shot";
-    if (!selectedEntityId || (!matchesQuote && !matchesConti)) return;
+    if (appId !== "quote" || selectedEntityType !== "quote-item" || !selectedEntityId) return;
     setSelection({
       sourceAppId: appId,
       sourceWindowId: appId,
       itemId: selectedEntityId,
-      title: matchesQuote ? "선택한 견적 항목" : "선택한 콘티 장면",
+      title: "선택한 견적 항목",
       subtitle: selectedEntityId,
-      next: matchesQuote ? "선택 항목의 수량과 금액을 편집합니다." : "선택 장면의 촬영 내용을 편집합니다.",
+      next: "선택 항목의 수량과 금액을 편집합니다.",
       appId,
       context: { ...context, featureItemId: selectedEntityId },
       featureItemId: selectedEntityId,
@@ -233,10 +231,11 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
   const appLabel = getOliviaApp(appId)?.title ?? APP_LABELS[appId] ?? appId;
   const isGallery = appId === "person-select" && context?.resourceType === "person-select-gallery";
   const showSidePanel = panelOpen && !focusMode && !isGallery;
-  const contextTitle = appLabel;
+  const contextTitle = appId === "conti" ? "콘티" : appLabel;
+  const contiSummary = appId === "conti" ? selection?.contiSummary : undefined;
   const contextSubtitle = selection?.title
     ?? (verifiedTargetVisible ? context?.documentTitle ?? clientName ?? run?.project_name ?? context?.projectName : undefined)
-    ?? (appId === "home" ? todayLabel() : "목록");
+    ?? (appId === "home" ? todayLabel() : appId === "conti" ? "새 콘티" : "목록");
   const currentChildren = appId === "home"
     ? localTab === "recent" ? <div className={styles.recentWorkspace}><DesktopRecentNotice /></div> : <TodayWindowContent filter={homeFilter} />
     : children;
@@ -302,7 +301,20 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
             <button type="button" role="tab" aria-selected={panelTab === "info"} onClick={() => setPanelTab("info")}>작업 정보</button>
             <button type="button" role="tab" aria-selected={panelTab === "olivia"} onClick={() => setPanelTab("olivia")}>Olivia</button>
           </div>
-          {panelTab === "info" ? (
+          {panelTab === "info" ? appId === "conti" ? (
+            <div className={styles.casePanelInfo}>
+              {contiSummary ? <>
+                <section><strong>{contextSubtitle}</strong></section>
+                <dl>
+                  <div><dt>병원명</dt><dd>{contiSummary.hospitalName || "미지정"}</dd></div>
+                  <div><dt>장면 수</dt><dd>{contiSummary.sceneCount}개</dd></div>
+                  <div><dt>총 분</dt><dd>{contiSummary.minutes}분</dd></div>
+                  <div><dt>촬영일</dt><dd>{contiSummary.shootDays.length ? contiSummary.shootDays.map((day) => <div key={day}>{day}</div>) : "미정"}</dd></div>
+                  <div><dt>공유 상태</dt><dd>{contiSummary.shareStatus}</dd></div>
+                </dl>
+              </> : <p>콘티를 만들거나 이전 콘티를 열어 주세요.</p>}
+            </div>
+          ) : (
             <div className={styles.casePanelInfo}>
               <section>
                 <span>{appLabel}</span>

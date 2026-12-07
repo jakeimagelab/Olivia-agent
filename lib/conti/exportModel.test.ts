@@ -43,7 +43,7 @@ describe("conti output model", () => {
     const model = buildContiExportModel({ title: "테스트병원 촬영 콘티", document: fixture(), checklist: [], schedule: [] });
     const workbook = createContiExcelWorkbook(model);
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["콘티", "촬영 준비", "당일 타임테이블"]);
-    expect(workbook.getWorksheet("콘티")?.getRow(3).values).toEqual([undefined, "No", "구분", "장면", "촬영시간", "분", "사진/영상", "키워드", "설명", "장소", "인물", "환자 역할", "준비사항(병원요청)", "촬영순서"]);
+    expect(workbook.getWorksheet("콘티")?.getRow(3).values).toEqual([undefined, "No", "구분", "장면", "촬영일", "촬영시간", "분", "사진/영상", "키워드", "설명", "장소", "인물", "환자 역할", "준비사항(병원요청)", "촬영순서"]);
     expect(workbook.getWorksheet("콘티")?.getCell("A3").fill).toMatchObject({ type: "pattern", fgColor: { argb: "155855" } });
     expect(workbook.getWorksheet("당일 타임테이블")?.pageSetup.orientation).toBe("landscape");
   });

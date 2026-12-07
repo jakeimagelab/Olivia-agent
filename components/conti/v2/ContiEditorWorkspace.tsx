@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronDown, Clock3, Download, FileSpreadsheet, History, Plus, Redo2, Save, Share2, Tablet, Undo2, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronDown, Clock3, Download, FileSpreadsheet, History, Plus, Redo2, Share2, Undo2, Users, X } from "lucide-react";
 import ContiCompactChecklist from "@/components/conti/v2/ContiCompactChecklist";
 import ContiPreviousDrawer from "@/components/conti/v2/ContiPreviousDrawer";
 import ContiPrintDocument from "@/components/conti/v2/ContiPrintDocument";
@@ -13,7 +13,8 @@ import { notifyCoreSnapshotUpdated } from "@/lib/core/client/projectSnapshotEven
 import { isContiCoreCompleted } from "@/lib/core/readModels/projectViewState";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { useDesktopWindowMode } from "@/lib/desktopWindowContext";
-import { getDepartmentContiTitle } from "@/lib/conti/departmentTaxonomy";
+import { contiDocumentSummary } from "@/lib/conti/documentSummary";
+import { contiShootTypesForScenes } from "@/lib/conti/shotType";
 import { summarizeScheduleSegments } from "@/lib/conti/deriveSchedule";
 import { buildContiExportModel } from "@/lib/conti/exportModel";
 import { downloadContiExcel } from "@/lib/conti/excel";
@@ -43,11 +44,9 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
   const [completeState, setCompleteState] = useState<"idle" | "completing" | "done" | "error">("idle");
   const [completeError, setCompleteError] = useState("");
   const [editorTab, setEditorTab] = useState<"conti" | "checklist" | "schedule">("conti");
-  const [hospitalEditedAt, setHospitalEditedAt] = useState<string | null>(null);
   const document = controller.document;
   const activeWorkflowRunId = workflowRunId || document?.run.workflow_run_id || undefined;
   const activeContiId = document?.run.id;
-  const refreshSharedChanges = controller.refreshSharedChanges;
   const activeClientId = document?.run.hospital_id || clientId || undefined;
   const activeClientName = document?.run.hospital_name || undefined;
   const {
@@ -100,45 +99,12 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
     }).catch((error) => { console.error("[OLIVIA] Suppressed promise rejection", error); });
   }, [clients.length, linkOpen]);
 
-  useEffect(() => {
-    if (!activeContiId) return;
-    const abort = new AbortController();
-    let syncedAt: string | null = null;
-    let checking = false;
-
-    async function checkForHospitalChanges() {
-      if (checking || window.document.hidden || abort.signal.aborted) return;
-      checking = true;
-      try {
-        const response = await fetch(`/api/conti/runs/${activeContiId}/share`, { cache: "no-store", signal: abort.signal });
-        const body = await response.json();
-        if (!response.ok || !body.ok || abort.signal.aborted) return;
-        const editedAt = body.editedAt ?? null;
-        setHospitalEditedAt(editedAt);
-        if (editedAt !== syncedAt && await refreshSharedChanges()) syncedAt = editedAt;
-      } catch {
-        // The local draft stays open until the shared document can be fetched again.
-      } finally {
-        checking = false;
-      }
-    }
-
-    void checkForHospitalChanges();
-    const timer = window.setInterval(() => void checkForHospitalChanges(), 12000);
-    window.addEventListener("focus", checkForHospitalChanges);
-    return () => {
-      abort.abort();
-      window.clearInterval(timer);
-      window.removeEventListener("focus", checkForHospitalChanges);
-    };
-  }, [activeContiId, refreshSharedChanges]);
-
-  const totalMinutes = useMemo(() => controller.schedule.reduce((sum, row) => sum + row.minutes, 0), [controller.schedule]);
   if (!document) return null;
   const activeDocument = document;
 
   const linked = Boolean(activeDocument.run.hospital_id);
-  const title = activeDocument.run.hospital_name?.trim() || activeDocument.studioState.importTitle || getDepartmentContiTitle(activeDocument.run.specialty || "촬영");
+  const { title, hospitalName, shootDays, minutes } = contiDocumentSummary(activeDocument, controller.sharing.active);
+  const summaryLine = [hospitalName, `${document.scenes.length}장면 · ${minutes}분`, shootDays.length ? shootDays.join(" / ") : "촬영일 미정"].filter(Boolean).join(" · ");
   const exportModel = buildContiExportModel({ title, document: activeDocument, checklist: controller.checklist, schedule: controller.schedule });
 
   async function saveCanonical(chosenClientId?: string) {
@@ -160,6 +126,7 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
       const body = await response.json();
       if (!response.ok || !body.ok) throw new Error(body.error ?? "공유 링크 생성에 실패했습니다.");
       const url = `${window.location.origin}/conti/share/${body.token}`;
+      await controller.refreshShareStatus();
       await navigator.clipboard.writeText(url);
       setShareStatus(`${audience === "staff" ? "현장팀용" : audience === "hospital" ? "병원 작성용" : "고객용"} 링크 복사됨`);
     } catch (caught) { setShareStatus(caught instanceof Error ? caught.message : "공유 링크 생성에 실패했습니다."); }
@@ -211,26 +178,25 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
         {isDesktopWindow ? null : (
           <div className={styles.editorTitleBlock}>
             <button type="button" className={styles.iconButton} onClick={onBack} aria-label="입력 화면으로"><ArrowLeft size={17} /></button>
-            <div><span>{linked ? "고객관리 연결됨" : "DRAFT"}</span><h2>{title}</h2><small>{document.scenes.length} Scene · {formatMinutes(totalMinutes)}</small></div>
+            <div><h2>{title}</h2><small>{summaryLine}</small></div>
           </div>
         )}
         <div className={styles.editorActions}>
-          <SaveState status={controller.saveStatus} error={controller.error} lastSavedAt={controller.lastSavedAt} onRetry={() => void (controller.hasSceneConflict ? controller.reload() : controller.flushSave())} />
+          <SaveState status={controller.saveStatus} lastSavedAt={controller.lastSavedAt} />
           <button type="button" className={styles.secondaryAction} onClick={() => void downloadExcel()}><FileSpreadsheet size={14} />엑셀 내려받기</button>
           <button type="button" className={styles.secondaryAction} onClick={() => void printPdf()}><Download size={14} />PDF</button>
           <div className={styles.actionMenu}>
             <button type="button" className={styles.secondaryAction} onClick={() => setShareOpen((value) => !value)}><Share2 size={14} />공유<ChevronDown size={12} /></button>
             {shareOpen ? <div className={styles.actionPopover}><button type="button" onClick={() => void createShareLink("customer")}><Share2 size={13} />고객용 링크</button><button type="button" onClick={() => void createShareLink("staff")}><Users size={13} />현장팀용 링크</button><button type="button" onClick={() => void createShareLink("hospital")}><CalendarDays size={13} />병원 작성용 링크</button></div> : null}
           </div>
-          <button type="button" className={styles.secondaryAction} onClick={onOpenField}><Tablet size={14} />현장뷰</button>
-          <button type="button" className={styles.primarySaveAction} disabled={savingLink} onClick={() => void saveCanonical()}><Save size={14} />{savingLink ? "저장 중…" : "저장하기"}</button>
+          {!linked ? <button type="button" className={styles.secondaryAction} onClick={() => setLinkOpen(true)}>고객 연결</button> : null}
           {activeWorkflowRunId ? <button type="button" className={`${styles.secondaryAction} ${contiCoreCompleted || completeState === "done" ? styles.completeActionDone : ""}`} disabled={completeState === "completing" || contiCoreCompleted} onClick={() => void completeWorkflowStep()}><CheckCircle2 size={14} />{contiCoreCompleted ? "✓ 최종완료됨" : completeState === "completing" ? "완료 처리 중…" : completeState === "done" ? "✓ 최종완료됨" : completeState === "error" ? "다시 완료" : "최종완료"}</button> : null}
         </div>
       </header>
 
       <div className={styles.editorToolbar}>
         <div><button type="button" disabled={!controller.canUndo} onClick={controller.undo}><Undo2 size={15} />실행 취소</button><button type="button" disabled={!controller.canRedo} onClick={controller.redo}><Redo2 size={15} />다시 실행</button></div>
-        <div>{hospitalEditedAt ? <span className={styles.hospitalEditedNotice}>병원이 {relativeMinutes(hospitalEditedAt)} 전에 수정했습니다. <button type="button" onClick={() => void controller.reload()}>새로고침</button></span> : null}{documentOnly ? null : <button type="button" onClick={() => setPreviousOpen(true)}><History size={15} />이전 콘티</button>}{shareStatus ? <span role="status">{shareStatus}</span> : null}</div>
+        <div>{documentOnly ? null : <button type="button" onClick={() => setPreviousOpen(true)}><History size={15} />이전 콘티</button>}{shareStatus ? <span role="status">{shareStatus}</span> : null}</div>
       </div>
 
       <ShootSetupControls controller={controller} />
@@ -241,22 +207,27 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
       </nav>
 
       {notices.length ? <div className={styles.creationNotices} role="status">{notices.map((notice) => <p key={notice}>{notice}</p>)}</div> : null}
-      {controller.error || completeError ? <div className={styles.workspaceError} role="alert"><span>{completeError || controller.error}<small>{completeError ? "서버 메시지를 확인한 뒤 완료 조건을 고치고 다시 시도해주세요." : controller.hasSceneConflict ? null : "서버 메시지를 확인한 뒤 입력 내용을 고치고 다시 저장해주세요."}</small></span><button type="button" onClick={completeError ? () => void completeWorkflowStep() : controller.hasSceneConflict ? () => void controller.reload() : () => void controller.flushSave()}>{controller.hasSceneConflict && !completeError ? "새로고침" : "다시 시도"}</button></div> : null}
-      {editorTab === "conti" ? <ContiResultTable controller={controller} /> : null}
+      {controller.error || completeError ? <div className={styles.workspaceError} role="alert"><span>{completeError || controller.error}<small>{completeError ? "서버 메시지를 확인한 뒤 완료 조건을 고치고 다시 시도해주세요." : controller.hasSceneConflict ? null : "서버 메시지를 확인한 뒤 입력 내용을 고치고 다시 저장해주세요."}</small></span><button type="button" onClick={completeError ? () => void completeWorkflowStep() : controller.hasSceneConflict ? () => void controller.reload() : () => void controller.flushSave()}>{controller.hasSceneConflict && !completeError ? "새로고침" : completeError ? "다시 시도" : "다시 저장"}</button></div> : null}
+      {editorTab === "conti" ? <>
+        {isDesktopWindow ? <div className={styles.editorDocumentSummary}><h2>{title}</h2><small>{summaryLine}</small></div> : null}
+        <ContiResultTable controller={controller} />
+      </> : null}
       {editorTab === "checklist" ? <div className={styles.singleEditorPanel}><ContiCompactChecklist items={controller.checklist} onToggle={controller.toggleChecklistItem} onAdd={controller.addChecklistItem} assignees={document.studioState.checklistAssignees} onAssigneeChange={controller.setChecklistAssignee} /></div> : null}
       {editorTab === "schedule" ? <ScheduleEditor controller={controller} /> : null}
 
       <ContiPrintDocument model={exportModel} />
 
       {documentOnly ? null : <ContiPreviousDrawer open={previousOpen} onClose={() => setPreviousOpen(false)} onOpen={(runId) => { setPreviousOpen(false); onOpenRun(runId); }} />}
-      {linkOpen ? <div className={styles.linkDialogBackdrop}><section className={styles.linkDialog} role="dialog" aria-modal="true" aria-label="고객 연결"><header><div><span>CANONICAL SAVE</span><h3>고객과 연결하기</h3></div><button type="button" onClick={() => setLinkOpen(false)} aria-label="닫기"><X size={17} /></button></header><p>저장할 고객을 선택하면 현재 콘티가 고객관리에서 바로 열립니다.</p><select value={selectedClientId} onChange={(event) => setSelectedClientId(event.target.value)}><option value="">고객을 선택해 주세요</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select><button type="button" className={styles.primarySaveAction} disabled={!selectedClientId || savingLink} onClick={() => void saveCanonical(selectedClientId)}><Check size={14} />{savingLink ? "연결 중…" : "연결하고 저장"}</button></section></div> : null}
+      {linkOpen ? <div className={styles.linkDialogBackdrop}><section className={styles.linkDialog} role="dialog" aria-modal="true" aria-label="고객 연결"><header><div><h3>고객과 연결하기</h3></div><button type="button" onClick={() => setLinkOpen(false)} aria-label="닫기"><X size={17} /></button></header><p>저장할 고객을 선택하면 현재 콘티가 고객관리에서 바로 열립니다.</p><select value={selectedClientId} onChange={(event) => setSelectedClientId(event.target.value)}><option value="">고객을 선택해 주세요</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select><button type="button" className={styles.primarySaveAction} disabled={!selectedClientId || savingLink} onClick={() => void saveCanonical(selectedClientId)}><Check size={14} />{savingLink ? "연결 중…" : "연결하고 저장"}</button></section></div> : null}
     </div>
   );
 }
 
 function ShootSetupControls({ controller }: { controller: ContiStudioController }) {
-  const setup = controller.document?.studioState.shootSetup;
-  if (!setup) return null;
+  const document = controller.document;
+  if (!document) return null;
+  const setup = document.studioState.shootSetup;
+  const { shootTypes, automatic } = contiShootTypesForScenes(setup.shootTypes, document.scenes, document.groups);
   const choices: Array<[ShootType, string]> = [["scene", "연출"], ["group", "단체사진"], ["profile", "프로필"], ["interior", "인테리어"]];
   const toggle = (value: ShootType) => controller.updateStudioState((state) => ({
     ...state,
@@ -269,11 +240,11 @@ function ShootSetupControls({ controller }: { controller: ContiStudioController 
   }));
   const setVideo = (hasVideo: boolean) => controller.updateStudioState((state) => ({ ...state, shootSetup: { ...state.shootSetup, hasVideo } }));
   const setProfileStyle = (profileStyle: ProfileStyle) => controller.updateStudioState((state) => ({ ...state, shootSetup: { ...state.shootSetup, profileStyle } }));
-  const profileEnabled = setup.shootTypes.includes("profile");
+  const profileEnabled = shootTypes.includes("profile");
   return <section className={styles.shootSetupControls} aria-label="촬영 세팅">
-    <div><strong>촬영 종류</strong>{choices.map(([value, label]) => <button key={value} type="button" aria-pressed={setup.shootTypes.includes(value)} onClick={() => toggle(value)}>{label}</button>)}</div>
+    <div><strong>촬영 종류</strong>{choices.map(([value, label]) => <button key={value} type="button" aria-pressed={shootTypes.includes(value)} disabled={automatic.has(value)} title={automatic.has(value) ? "현재 콘티 장면에서 자동 선택" : undefined} onClick={() => toggle(value)}>{label}</button>)}</div>
     <div><strong>영상</strong><button type="button" aria-pressed={!setup.hasVideo} onClick={() => setVideo(false)}>사진만</button><button type="button" aria-pressed={setup.hasVideo} onClick={() => setVideo(true)}>사진 + 영상</button></div>
-    <div aria-disabled={!profileEnabled}><strong>프로필 형태</strong><button type="button" disabled={!profileEnabled} aria-pressed={setup.profileStyle === "studio"} onClick={() => setProfileStyle("studio")}>스튜디오</button><button type="button" disabled={!profileEnabled} aria-pressed={setup.profileStyle === "basic"} onClick={() => setProfileStyle("basic")}>기본</button></div>
+    {profileEnabled ? <div><strong>프로필 형태</strong><button type="button" aria-pressed={setup.profileStyle === "studio"} onClick={() => setProfileStyle("studio")}>스튜디오</button><button type="button" aria-pressed={setup.profileStyle === "basic"} onClick={() => setProfileStyle("basic")}>기본</button></div> : null}
   </section>;
 }
 
@@ -334,11 +305,10 @@ function ScheduleEditor({ controller }: { controller: ContiStudioController }) {
   </section>;
 }
 
-function SaveState({ status, error, lastSavedAt, onRetry }: { status: ContiStudioController["saveStatus"]; error: string; lastSavedAt: Date | null; onRetry: () => void }) {
-  const content = status === "saving" ? "저장 중…" : status === "dirty" ? "변경사항 저장 대기" : status === "failed" ? `저장 실패 — ${error || "서버가 사유를 보내지 않았습니다."}` : status === "saved" ? `자동저장됨${lastSavedAt ? " · 방금 전" : ""}` : "자동저장 준비됨";
-  return <button type="button" className={`${styles.saveState} ${status === "failed" ? styles.saveStateFailed : ""}`} onClick={status === "failed" ? onRetry : undefined}><span />{content}{status === "failed" ? <small>입력 내용을 고친 뒤 다시 저장</small> : null}</button>;
+function SaveState({ status, lastSavedAt }: { status: ContiStudioController["saveStatus"]; lastSavedAt: Date | null }) {
+  const time = lastSavedAt ? new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Seoul" }).format(lastSavedAt) : "";
+  const content = status === "saving" || status === "dirty" ? "저장 중…" : status === "failed" ? "저장 실패" : time ? `저장됨 ${time}` : "저장됨";
+  return <span role="status" className={`${styles.saveState} ${status === "failed" ? styles.saveStateFailed : ""}`}><span />{content}</span>;
 }
 
-function formatMinutes(minutes: number) { const hours = Math.floor(minutes / 60); const rest = minutes % 60; return hours ? `${hours}시간${rest ? ` ${rest}분` : ""}` : `${rest}분`; }
-function relativeMinutes(value: string) { return `${Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000))}분`; }
 function sanitizeFilename(value: string) { return value.replace(/[\\/:*?"<>|]/g, "-").trim() || "촬영 콘티"; }

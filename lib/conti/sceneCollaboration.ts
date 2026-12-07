@@ -91,7 +91,7 @@ export function parseContiSceneOrder(value: unknown): ContiSceneVersion[] {
 export function toHospitalScene(scene: ContiSceneRow): HospitalScene {
   return {
     id: scene.id, group_id: scene.group_id, scene_code: scene.scene_code, sort: scene.sort,
-    updated_at: scene.updated_at, repeat_scope: scene.repeat_scope, media: scene.media, completed: scene.completed,
+    updated_at: scene.updated_at, shoot_day_id: scene.shoot_day_id, repeat_scope: scene.repeat_scope, media: scene.media, completed: scene.completed,
     delete_requested: scene.delete_requested, name: scene.name, fixed_time_text: scene.fixed_time_text,
     minutes: scene.minutes, description: scene.description, space_text: scene.space_text,
     people_text: scene.people_text, patient_role_text: scene.patient_role_text,

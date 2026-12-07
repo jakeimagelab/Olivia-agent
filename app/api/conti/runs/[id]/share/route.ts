@@ -14,9 +14,13 @@ function makeToken(): string {
 export async function GET(_request: NextRequest, { params }: Params) {
   const { id } = await params;
   const db = getSupabaseAdmin();
-  const result = await db.from("conti_run_shares").select("edited_at,submitted_at").eq("run_id", id).eq("audience", "hospital").is("revoked_at", null).order("edited_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+  const [result, active] = await Promise.all([
+    db.from("conti_run_shares").select("edited_at,submitted_at").eq("run_id", id).eq("audience", "hospital").is("revoked_at", null).order("edited_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle(),
+    db.from("conti_run_shares").select("id").eq("run_id", id).is("revoked_at", null).limit(1).maybeSingle(),
+  ]);
+  if (active.error) return NextResponse.json({ ok: false, error: "공유 상태를 불러오지 못했습니다." }, { status: 500 });
   if (result.error) return NextResponse.json({ ok: false, error: result.error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, editedAt: result.data?.edited_at ?? null, submittedAt: result.data?.submitted_at ?? null });
+  return NextResponse.json({ ok: true, shared: Boolean(active.data), editedAt: result.data?.edited_at ?? null, submittedAt: result.data?.submitted_at ?? null });
 }
 
 // 같은 run + audience로 이미 발급된(취소 안 된) 토큰이 있으면 재사용한다 — 버튼을 여러 번

@@ -30,8 +30,8 @@ export default async function ContiShareView({ params }: { params: Promise<{ tok
   if (!run) notFound();
 
   const runRow = run as ContiRunRow;
-  let hospitalName = "";
-  if (runRow.hospital_id) {
+  let hospitalName = runRow.hospital_name?.trim() || "";
+  if (runRow.hospital_id && !hospitalName) {
     const client = await db.from("clients").select("hospital_name").eq("id", runRow.hospital_id).maybeSingle();
     if (!client.error) hospitalName = client.data?.hospital_name?.trim() ?? "";
   }

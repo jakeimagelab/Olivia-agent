@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { contiDocumentSummary } from "@/lib/conti/documentSummary";
+import { useDesktopWindowMode } from "@/lib/desktopWindowContext";
+import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import ContiCreateScreen from "@/components/conti/v2/ContiCreateScreen";
 import ContiEditorWorkspace from "@/components/conti/v2/ContiEditorWorkspace";
 import ContiFieldView from "@/components/conti/v2/ContiFieldView";
@@ -49,7 +52,20 @@ export default function ContiV2App({ surface = "default", embedded = false, docu
   const [legacyResourceId, setLegacyResourceId] = useState<string | undefined>(initialRunId ? undefined : resourceId);
   const [resolvingInitial, setResolvingInitial] = useState(Boolean(!retained && !initialRunId && (resourceId || workflowRunId)));
   const controller = useContiStudio(runId);
+  const isDesktopWindow = useDesktopWindowMode();
   const flushSave = controller.flushSave;
+  const currentDocument = controller.document;
+  const shared = controller.sharing.active;
+
+  useEffect(() => {
+    if (!isDesktopWindow) return;
+    if (!currentDocument || currentDocument.run.id !== runId) {
+      emitShellSelection({ sourceAppId: "conti", sourceWindowId: "conti", clear: true });
+      return;
+    }
+    const summary = contiDocumentSummary(currentDocument, shared);
+    emitShellSelection({ sourceAppId: "conti", sourceWindowId: "conti", itemId: currentDocument.run.id, title: summary.title, contiSummary: summary });
+  }, [currentDocument, isDesktopWindow, runId, shared]);
   const handledLaunchRequestRef = useRef(launchRequestId);
 
   useEffect(() => {
@@ -72,14 +88,14 @@ export default function ContiV2App({ surface = "default", embedded = false, docu
   useEffect(() => {
     if (!registerRequestClose || !onClose) return;
     registerRequestClose(() => {
-      void controller.flushSave().then((saved) => {
+      void flushSave().then((saved) => {
         if (!saved) return;
         if (canRetainWorkspace) retainedWorkspaces.delete(persistenceKey);
         onClose();
       });
     });
     return () => registerRequestClose(null);
-  }, [canRetainWorkspace, controller.flushSave, onClose, persistenceKey, registerRequestClose]);
+  }, [canRetainWorkspace, flushSave, onClose, persistenceKey, registerRequestClose]);
 
   useEffect(() => {
     if (canRetainWorkspace && runId) retainedWorkspaces.set(persistenceKey, { runId, view });

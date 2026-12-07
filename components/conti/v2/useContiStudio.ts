@@ -9,7 +9,7 @@ import type { ContiSceneRecommendation } from "@/lib/conti/sceneRecommendations"
 import type { ContiShotType } from "@/lib/conti/shotType";
 import { CONTI_SCENE_CONFLICT } from "@/lib/conti/hospitalSceneFields";
 
-type ScenePatch = { fields?: Partial<Record<ContiEditableSceneField, string | number | null>>; group_id?: string | null; completed?: boolean; media?: ContiMedia; shot_type?: ContiShotType | null };
+type ScenePatch = { shoot_day_id?: string | null; fields?: Partial<Record<ContiEditableSceneField, string | number | null>>; group_id?: string | null; completed?: boolean; media?: ContiMedia; shot_type?: ContiShotType | null };
 function mergeScenePatches(earlier: ScenePatch, later: ScenePatch): ScenePatch {
   return {
     ...earlier,
@@ -33,6 +33,7 @@ async function readDocument(runId: string): Promise<ContiStudioDocument> {
   return {
     run: { ...body.run, doctors: storedDoctors.length ? storedDoctors : Array.from({ length: legacyDoctorCount }, (_, index) => ({ id: `legacy-doctor-${index + 1}`, name: `의료진 ${index + 1}`, surgeries: [], note: "", day: null })) },
     groups: body.groups ?? [],
+    shootDays: body.shootDays ?? [],
     scenes: (body.scenes ?? []).map((scene: Record<string, unknown>) => ({ ...scene, completed: Boolean(scene.completed), preparation_text: scene.preparation_text ?? "" })),
     studioState: normalizeContiStudioState(body.run?.studio_state),
   };
@@ -45,6 +46,7 @@ export function useContiStudio(runId: string | null) {
   const [saveStatus, setSaveStatus] = useState<ContiSaveStatus>("idle");
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
+  const [sharing, setSharing] = useState<{ active: boolean; editedAt: string | null }>({ active: false, editedAt: null });
 
   const documentRef = useRef(document);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -75,6 +77,8 @@ export function useContiStudio(runId: string | null) {
       if (sequence !== loadSequence.current) return;
       sceneVersionsRef.current = new Map(next.scenes.flatMap(({ id, updated_at }) => updated_at ? [[id, updated_at]] : []));
       setDocument(next); documentRef.current = next;
+      const savedAt = [next.run.updated_at, ...next.scenes.map((scene) => scene.updated_at)].reduce((latest, value) => Math.max(latest, Date.parse(value ?? "") || 0), 0);
+      setLastSavedAt(savedAt ? new Date(savedAt) : null);
       undoRef.current = []; redoRef.current = []; setHistoryRevision((value) => value + 1);
     } catch (caught) {
       if (sequence === loadSequence.current) setError(caught instanceof Error ? caught.message : "콘티를 불러오지 못했습니다.");
@@ -103,7 +107,39 @@ export function useContiStudio(runId: string | null) {
     }
   }, [runId]);
 
+  const refreshShareStatus = useCallback(async (signal?: AbortSignal) => {
+    if (!runId) return null;
+    try {
+      const response = await fetch(`/api/conti/runs/${runId}/share`, { cache: "no-store", signal });
+      const data = await response.json();
+      if (!response.ok || !data.ok || signal?.aborted || documentRef.current?.run.id !== runId) return null;
+      const next = { active: Boolean(data.shared), editedAt: typeof data.editedAt === "string" ? data.editedAt : null };
+      setSharing((current) => current.active === next.active && current.editedAt === next.editedAt ? current : next);
+      return next;
+    } catch { return null; }
+  }, [runId]);
+
   useEffect(() => { void load(); }, [load]);
+  const documentId = document?.run.id;
+  useEffect(() => {
+    setSharing({ active: false, editedAt: null });
+    if (!runId || documentId !== runId) return;
+    const abort = new AbortController();
+    let syncedAt: string | null = null;
+    let checking = false;
+    async function checkSharing() {
+      if (checking || window.document.hidden || abort.signal.aborted) return;
+      checking = true;
+      try {
+        const next = await refreshShareStatus(abort.signal);
+        if (next && next.editedAt !== syncedAt && await refreshSharedChanges()) syncedAt = next.editedAt;
+      } finally { checking = false; }
+    }
+    void checkSharing();
+    const timer = window.setInterval(checkSharing, 12000);
+    window.addEventListener("focus", checkSharing);
+    return () => { abort.abort(); window.clearInterval(timer); window.removeEventListener("focus", checkSharing); };
+  }, [documentId, runId, refreshSharedChanges, refreshShareStatus]);
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   // Hermes(콘티 V2 tool: update_conti_scene_v2/add_conti_scene_v2/remove_conti_scene_v2 등)가
@@ -255,6 +291,17 @@ export function useContiStudio(runId: string | null) {
       return next;
     });
     queueScenePatch(sceneId, { group_id: groupId });
+    scheduleSave();
+  }, [pushHistory, queueScenePatch, scheduleSave]);
+
+  const updateSceneShootDay = useCallback((sceneId: string, dayId: string | null) => {
+    const current = documentRef.current;
+    const scene = current?.scenes.find((item) => item.id === sceneId);
+    if (!current || !scene || scene.shoot_day_id === dayId) return;
+    pushHistory();
+    const next = { ...current, scenes: current.scenes.map((item) => item.id === sceneId ? { ...item, shoot_day_id: dayId } : item) };
+    documentRef.current = next; setDocument(next);
+    queueScenePatch(sceneId, { shoot_day_id: dayId });
     scheduleSave();
   }, [pushHistory, queueScenePatch, scheduleSave]);
 
@@ -498,6 +545,7 @@ export function useContiStudio(runId: string | null) {
       oldById.delete(snapshot.id);
       const changedFields = Object.fromEntries(fields.filter((key) => old[key] !== snapshot[key]).map((key) => [key, snapshot[key] ?? null]));
       const patch: ScenePatch = {
+        ...(snapshot.shoot_day_id !== old.shoot_day_id ? { shoot_day_id: snapshot.shoot_day_id ?? null } : {}),
         ...(Object.keys(changedFields).length ? { fields: changedFields } : {}),
         ...(snapshot.group_id !== old.group_id ? { group_id: snapshot.group_id } : {}),
         ...(snapshot.completed !== old.completed ? { completed: snapshot.completed } : {}),
@@ -540,10 +588,10 @@ export function useContiStudio(runId: string | null) {
   const schedule = useMemo(() => document ? deriveContiSchedule(document.scenes, { doctors: document.run.doctors ?? [], studioState: document.studioState }) : [], [document]);
 
   return {
-    document, loading, error, saveStatus, lastSavedAt, checklist, schedule,
+    document, loading, error, saveStatus, lastSavedAt, checklist, schedule, sharing, refreshShareStatus,
     canUndo: historyRevision >= 0 && undoRef.current.length > 0,
     canRedo: historyRevision >= 0 && redoRef.current.length > 0,
-    reload: load, refreshSharedChanges, flushSave, updateSceneFields, updateSceneGroup, updateSceneMedia, updateSceneShotType, toggleSceneComplete, reorderScenes,
+    reload: load, refreshSharedChanges, flushSave, updateSceneFields, updateSceneGroup, updateSceneShootDay, updateSceneMedia, updateSceneShotType, toggleSceneComplete, reorderScenes,
     toggleChecklistItem, setChecklistAssignee, addChecklistItem, setScheduleStartTime, setFieldCardSize, setSceneCameraAngle,
     updateTimelineOverride, updateDoctors, toggleTimelineItem, reorderTimeline, updateStudioState,
     addScene, duplicateScene, deleteScene, reviewHospitalEdit, undo, redo, linkCanonicalConti,

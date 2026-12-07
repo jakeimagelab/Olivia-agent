@@ -65,9 +65,9 @@ export function createContiExcelWorkbook(model: ContiExportModel): ExcelJS.Workb
     {
       name: "콘티",
       headers: [...CONTI_EXCEL_COLUMNS.map((column) => column.label), ...extraHeaders],
-      widths: [8, 13, 20, 18, 13, 13, 20, 42, 17, 18, 15, 30, 24, ...extraHeaders.map(() => 23)],
+      widths: [8, 13, 20, 25, 18, 13, 13, 20, 42, 17, 18, 15, 30, 24, ...extraHeaders.map(() => 23)],
       rows: model.contiRows.map((row) => [
-        row.no, row.group, row.scene, row.shootingTime, row.minutesWith ? sharedMinutesLabel(row.minutesWith) : row.minutes,
+        row.no, row.group, row.scene, row.shootDay, row.shootingTime, row.minutesWith ? sharedMinutesLabel(row.minutesWith) : row.minutes,
         row.media, row.keyword, row.description, row.location, row.people, row.patientRole, row.preparation, row.note,
         ...extraHeaders.map((header) => Object.hasOwn(row.extra ?? {}, header) ? row.extra?.[header] ?? "" : ""),
       ]),
@@ -91,7 +91,7 @@ export function createContiExcelWorkbook(model: ContiExportModel): ExcelJS.Workb
   const contiSheet = workbook.getWorksheet("콘티");
   if (contiSheet) {
     const dataStart = 4;
-    const minutesColumn = 5;
+    const minutesColumn = 6;
     model.contiRows.forEach((row, index) => {
       if (row.groupColor && /^#[0-9a-f]{6}$/i.test(row.groupColor)) {
         const rgb = row.groupColor.slice(1).toUpperCase();
@@ -112,7 +112,7 @@ export function createContiExcelWorkbook(model: ContiExportModel): ExcelJS.Workb
     const total = contiSheet.getRow(lastRow + 1);
     total.getCell(4).value = "합계";
     total.getCell(minutesColumn).value = {
-      formula: model.contiRows.length ? `SUM(E${dataStart}:E${lastRow})` : "SUM(0)",
+      formula: model.contiRows.length ? `SUM(F${dataStart}:F${lastRow})` : "SUM(0)",
       result: model.contiRows.reduce((sum, row) => sum + (row.minutes || 0), 0),
     };
     total.height = 24;

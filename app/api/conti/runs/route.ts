@@ -14,6 +14,7 @@ import { createCanonicalConti } from "@/lib/conti/canonicalService";
 import { writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
 import { inferContiShotType } from "@/lib/conti/shotType";
 import { listPendingHospitalEdits } from "@/lib/conti/sceneCollaboration";
+import { contiIntakeSchema } from "@/lib/conti/homepageInput";
 import { normalizeContiStudioState } from "@/lib/conti/studioState";
 
 export const dynamic = "force-dynamic";
@@ -98,8 +99,12 @@ export async function POST(request: NextRequest) {
   if (process.env.OLIVIA_CONTI_SERVICE_ENGINE !== "legacy") {
     try {
       const serviceBody = await request.clone().json();
+      const intake = serviceBody?.intake !== undefined ? contiIntakeSchema.safeParse(serviceBody.intake) : undefined;
+      if (intake && !intake.success) return NextResponse.json({ ok: false, error: "홈페이지 정보와 촬영일 입력값을 확인해 주세요." }, { status: 400 });
       return NextResponse.json(await createCanonicalConti({
         hospitalId: serviceBody?.hospitalId,
+        hospitalName: typeof serviceBody?.hospitalName === "string" ? serviceBody.hospitalName.trim().slice(0, 160) : undefined,
+        intake: intake?.data,
         specialty: serviceBody?.specialty,
         doctorCount: serviceBody?.doctorCount,
         doctors: serviceBody?.doctors,

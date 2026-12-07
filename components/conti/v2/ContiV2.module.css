@@ -57,7 +57,8 @@
 .shootSetupControls strong { margin-right: 3px; color: #5a7470; font-size: 10px; font-weight: 600; }
 .shootSetupControls button { min-height: 32px; border: 1px solid rgba(21,88,85,.13); border-radius: 999px; padding: 0 10px; background: #fff; color: #5a7470; font-size: 10px; font-weight: 500; cursor: pointer; }
 .shootSetupControls button[aria-pressed="true"] { border-color: #155855; background: #edf5f3; color: #155855; }
-.shootSetupControls button:disabled { border-color: #e0e6e4; background: transparent; color: #a2afac; cursor: not-allowed; }
+.shootSetupControls button:disabled { cursor: not-allowed; }
+.shootSetupControls button:disabled:not([aria-pressed="true"]) { border-color: #e0e6e4; background: transparent; color: #a2afac; }
 .workspaceError { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #f1c8b8; border-left: 4px solid #c43c2a; padding: 9px 13px; background: #fff6f1; color: #a7462c; font-size: 10.5px; font-weight: 500; }.workspaceError span { display: grid; gap: 3px; }.workspaceError small { color: #8d5b50; font-size: 9px; font-weight: 500; }
 .workspaceError button { border: 0; border-radius: 8px; padding: 5px 9px; background: #e85d2c; color: #fff; font-size: 9.5px; font-weight: 600; cursor: pointer; }
 
@@ -1574,3 +1575,40 @@
 .resultTable th:nth-child(13) { width: 155px; }
 .resultTable th:nth-child(14) { width: 150px; }
 .workspaceCreateTools { flex-wrap: wrap; }
+
+.homepageReadRow, .intakePair { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.intakePair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.intakeHospitalRow, .intakeFacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.intakeHospitalRow label, .intakeLinkedHospital { display: grid; gap: 4px; color: #155855; font-weight: 500; font-size: 12px; }
+.intakeStack, .intakeDoctor { display: grid; gap: 8px; }
+.intakeDoctor { border-bottom: 1px solid rgba(21, 88, 85, .12); padding-bottom: 7px; }
+.intakeOutfits { display: grid; gap: 5px; }
+.intakeDetails { color: #375b54; font-size: 12px; }
+.intakeDetails summary { padding: 4px 0; cursor: pointer; }
+.intakeDetails textarea { min-height: 95px; resize: vertical; }
+.intakeDetails :is(textarea, input, .homepageReadRow) { margin-bottom: 5px; }
+.intakeFacts ul { margin: 0; padding-left: 16px; }
+.intakeFacts li { margin-bottom: 3px; }
+@container (max-width: 440px) {
+  .intakeHospitalRow, .intakeFacts { grid-template-columns: 1fr; }
+}
+
+.resultTable th { position: relative; }
+.resultTable .groupSelect { width: 100%; max-width: none; text-overflow: clip; }
+.contiColumnResize { position: absolute; inset: 0 0 0 auto; width: 7px; cursor: col-resize; touch-action: none; }
+.contiColumnResize:is(:hover, :focus-visible) { box-shadow: inset -2px 0 #155855; }
+.resultTable .contiGrowingCell { display: block; min-height: 32px; max-height: none; overflow: hidden; resize: none; box-sizing: border-box; }
+.contiDaySelect { width: calc(100% - 10px); margin: 0 5px; min-height: 31px; padding: 4px; color: #33534e; border: 1px solid rgba(21, 88, 85, .16); border-radius: 6px; background: #fff; }
+.contiOriginDot, .contiOriginLegend i { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #5a7470; }
+.contiOriginLegend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; }
+.contiOriginLegend span { display: inline-flex; align-items: center; gap: 4px; }
+:is(.contiOriginDot, .contiOriginLegend i)[data-origin="fixed"] { background: #5a7470; }
+:is(.contiOriginDot, .contiOriginLegend i)[data-origin="specialty"] { background: #155855; }
+:is(.contiOriginDot, .contiOriginLegend i)[data-origin="homepage"] { background: #c94a1e; }
+:is(.contiOriginDot, .contiOriginLegend i)[data-origin="excel"] { background: #8a5ec2; }
+
+.fieldShootDay { padding: 4px 6px; color: #155855; font-size: 12px; font-weight: 500; }
+.editorTitleBlock h2 { overflow-wrap: anywhere; }
+.editorDocumentSummary { display: flex; gap: 5px 12px; align-items: baseline; flex-wrap: wrap; padding: 8px 12px; }
+.editorDocumentSummary h2 { margin: 0; color: var(--ui-text, #2f3833); font-size: 16px; }
+.editorDocumentSummary small { color: var(--ui-muted, #58685d); }

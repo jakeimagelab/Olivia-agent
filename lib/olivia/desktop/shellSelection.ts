@@ -11,6 +11,7 @@ export type ShellSelection = {
   href?: string;
   context?: WindowContext;
   featureItemId?: string;
+  contiSummary?: { hospitalName: string; sceneCount: number; minutes: number; shootDays: string[]; shareStatus: string };
 };
 
 export type ShellSelectionEventDetail =

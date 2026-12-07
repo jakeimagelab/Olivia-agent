@@ -5,13 +5,14 @@ import { inferContiShotType, type ContiShotType } from "@/lib/conti/shotType";
 //
 // DB 접근은 호출자(API route)가 담당한다 — 이 파일은 순수 로직이라 테스트하기 쉽다.
 
-export type FieldSource = "template" | "hospital" | "ai" | "user" | "blank";
+export type FieldSource = "template" | "hospital" | "ai" | "user" | "blank" | "fixed" | "specialty" | "homepage";
 export type ContiRepeatScope = "once" | "per_doctor" | "per_doctor_pair";
 export type ContiMedia = "photo" | "photo_video" | "none";
 
 export interface ContiDoctorInput {
   id: string;
   name: string;
+  field?: string;
   surgeries: string[];
   note: string;
   day: string | null;
@@ -92,7 +93,7 @@ export interface DraftScene {
   fieldSources: Record<
     "name" | "space_text" | "minutes" | "keyword" | "description" | "people_text" | "patient_role_text" | "preparation_text" | "note",
     FieldSource
-  >;
+  > & { origin?: "fixed" | "specialty" | "homepage"; profile_minutes_total?: "fixed" };
 }
 
 export interface DraftGroup {

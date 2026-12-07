@@ -1,3 +1,4 @@
+import type { ContiShootDay } from "@/lib/conti/shootDays";
 import type { ContiStudioState } from "@/lib/conti/studioState";
 import type { ContiShotType } from "@/lib/conti/shotType";
 
@@ -30,6 +31,7 @@ export interface ContiFieldSources {
 export interface ContiDoctor {
   id: string;
   name: string;
+  field?: string;
   surgeries: string[];
   note: string;
   day: string | null;
@@ -62,6 +64,7 @@ export interface ContiSceneRow {
   template_id: string | null;
   field_sources: ContiFieldSources;
   fixed_time_text?: string | null;
+  shoot_day_id?: string | null;
   internal_note?: string | null;
   delete_requested?: boolean;
   updated_at?: string;
@@ -79,6 +82,7 @@ export interface ContiStudioDocument {
   groups: ContiGroupRow[];
   scenes: ContiSceneRow[];
   studioState: ContiStudioState;
+  shootDays?: ContiShootDay[];
 }
 
 export type ContiSaveStatus = "idle" | "dirty" | "saving" | "saved" | "failed";

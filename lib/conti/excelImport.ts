@@ -119,9 +119,22 @@ function parseMinutes(value: string): Pick<ContiExcelScene, "minutes" | "minutes
 const TOTAL_ROW = /^(?:(?:총)?합계|소계|총계|total|subtotal)(?:\s|[(:：]|$)/iu;
 const GUIDANCE_ROW = /^(?:[※*]|(?:안내(?:\s*문구|\s*사항)?|참고(?:\s*사항)?|유의\s*사항|작성\s*방법|촬영\s*안내)(?:\s|[:：]|$))/u;
 
-function readScenes(sheet: Sheet): Pick<ContiExcelImport, "conti" | "extraColumns"> {
+function readScenes(sheet: Sheet): Pick<ContiExcelImport, "conti" | "extraColumns" | "hospitalName"> {
   const header = findHeader(sheet.rows);
   const extra = extraHeaders(sheet.rows[header.row], new Set(header.columns.values()));
+  const { rows, merges } = sheet;
+  // These attributes apply to each scene within the vertical merge. The minutes
+  // column is handled separately because only its first scene owns the duration.
+  for (const field of ["shoot_day", "group", "space_text"] as const) {
+    const column = header.columns.get(field);
+    if (column === undefined) continue;
+    for (const { s, e } of merges) {
+      if (s.c !== column || e.c !== column || s.r <= header.row || s.r === e.r) continue;
+      const shared = rows[s.r]?.[column];
+      if (!shared) continue;
+      for (let index = s.r + 1; index <= Math.min(e.r, rows.length - 1); index++) rows[index][column] = shared;
+    }
+  }
   const value = (row: string[], key: ContiExcelColumnKey) => row[header.columns.get(key) ?? -1] ?? "";
   const conti: ContiExcelScene[] = [];
   const scenesByRow = new Map<number, ContiExcelScene>();
@@ -135,6 +148,7 @@ function readScenes(sheet: Sheet): Pick<ContiExcelImport, "conti" | "extraColumn
       scene_code: code || `S${conti.length + 1}`,
       group,
       name,
+      shoot_day: value(row, "shoot_day"),
       fixed_time_text: value(row, "fixed_time_text"),
       ...parseMinutes(value(row, "minutes")),
       media: readMedia(value(row, "media")),
@@ -161,7 +175,10 @@ function readScenes(sheet: Sheet): Pick<ContiExcelImport, "conti" | "extraColumn
     }
   }
   if (!conti.length) throw new Error("가져올 콘티 장면이 없습니다.");
-  return { conti, extraColumns: [...extra.values()] };
+  const titles = rows.slice(0, header.row).flat().filter(Boolean);
+  const hospitalName = titles.map((title) => title.match(/(?:병원명|기관명)\s*[:：]\s*(.+)$/)?.[1]
+    ?? title.match(/^(.+?(?:안과|의원|병원|치과|한의원|센터))(?=[\s_·-]*(?:촬영|콘티|$))/)?.[1]).find(Boolean);
+  return { conti, extraColumns: [...extra.values()], ...(hospitalName ? { hospitalName: hospitalName.trim() } : {}) };
 }
 
 function readChecklist(sheet: Sheet, sheetName: string, fromOlivia: boolean): ContiExcelChecklistItem[] {
@@ -210,5 +227,6 @@ export function parseContiExcel(bytes: Uint8Array, filename: string): ContiExcel
     if (fromOlivia && name === "당일 타임테이블" && sheet.rows.some((row) => row.includes("메이크업(병행)"))) return [];
     return readChecklist(sheet, name, fromOlivia);
   });
-  return { ...scenes, checklist };
+  const hospitalName = scenes.hospitalName ?? filename.match(/^(.+?(?:안과|의원|병원|치과|한의원|센터))(?=[\s_·-]*(?:촬영|콘티|\.))/)?.[1];
+  return { ...scenes, checklist, ...(hospitalName ? { hospitalName } : {}) };
 }

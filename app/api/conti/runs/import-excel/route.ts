@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
     }));
   } catch (error) {
     console.error("[conti] excel import failed", error);
-    return NextResponse.json({ ok: false, error: "엑셀 콘티를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
+    const message = error instanceof Error && error.message.endsWith("DB 마이그레이션이 필요합니다.")
+      ? error.message : "엑셀 콘티를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requestClaudeMessages } from "@/lib/ai/claudeMessages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,17 +71,7 @@ export async function POST(req: NextRequest) {
           source: { type: "base64", media_type: mimeType, data: base64 },
         };
 
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    };
-    if (isPdf) headers["anthropic-beta"] = "pdfs-2024-09-25";
-
-    const anthropicRes = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
+    const anthropicRes = await requestClaudeMessages({
         model: "claude-opus-4-8",
         max_tokens: 4096,
         system: systemPrompt,
@@ -96,8 +87,7 @@ export async function POST(req: NextRequest) {
             ],
           },
         ],
-      }),
-    });
+    }, { apiKey, beta: isPdf ? "pdfs-2024-09-25" : undefined });
 
     if (!anthropicRes.ok) {
       const err = await anthropicRes.text();

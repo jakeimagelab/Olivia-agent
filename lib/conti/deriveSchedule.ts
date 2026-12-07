@@ -1,10 +1,13 @@
-import type { ContiDoctor, ContiMedia, ContiRepeatScope } from "@/components/conti/v2/types";
+import type { ContiDoctor, ContiFieldSources, ContiMedia, ContiRepeatScope } from "@/components/conti/v2/types";
 import type { ContiScheduleBlock, ContiScheduleSegment, ContiStudioState } from "@/lib/conti/studioState";
 
 export interface ScheduleSceneInput {
   id: string;
   sort: number;
   scene_code?: string | null;
+  shoot_day_id?: string | null;
+  fixed_time_text?: string | null;
+  field_sources?: ContiFieldSources;
   name: string;
   space_text?: string | null;
   minutes?: number | null;
@@ -40,6 +43,7 @@ export interface DerivedContiScheduleRow {
   date?: string;
   segmentId?: string;
   dayLabel?: string;
+  fixedTimeText?: string;
   type: "scene" | "doctor" | "break";
   locked: boolean;
   media: ContiMedia;
@@ -85,6 +89,7 @@ function baseRow(scene: ScheduleSceneInput): DerivedContiScheduleRow {
     rowId: `${scene.id}:once`, sceneId: scene.id, sceneIds: [scene.id], order: 0,
     name: scene.name || "이름 없는 장면", location: scene.space_text?.trim() || "장소 미정",
     minutes: duration(scene), type: "scene", locked: false, media: scene.media ?? "photo",
+    segmentId: scene.shoot_day_id ?? undefined, fixedTimeText: scene.fixed_time_text || undefined,
     keyword: scene.keyword?.trim() || "", description: scene.description?.trim() || "",
     people: scene.people_text?.trim() || "", patientRole: scene.patient_role_text?.trim() || "",
     preparation: scene.preparation_text?.trim() || "", note: scene.note?.trim() || scene.internal_note?.trim() || "",
@@ -92,15 +97,18 @@ function baseRow(scene: ScheduleSceneInput): DerivedContiScheduleRow {
 }
 
 function doctorRows(scenes: ScheduleSceneInput[], doctors: ContiDoctor[]): DerivedContiScheduleRow[] {
-  const stageMinutes = scenes.reduce((sum, scene) => sum + duration(scene), 0);
+  const individualMinutes = (scene: ScheduleSceneInput) => scene.field_sources?.profile_minutes_total === "fixed" ? Math.round(duration(scene) / Math.max(doctors.length, 1)) : duration(scene);
+  const stageMinutes = scenes.reduce((sum, scene) => sum + individualMinutes(scene), 0);
+  const segmentId = scenes[0]?.shoot_day_id ?? undefined;
   return doctors.map((doctor, index) => {
     const name = doctor.name.trim() || `의료진 ${index + 1}`;
     const steps: DerivedContiScheduleStep[] = [
-      ...scenes.map((scene) => ({ id: `${scene.id}:${doctor.id}`, sceneId: scene.id, name: scene.name, minutes: duration(scene), media: scene.media ?? "photo" as ContiMedia })),
+      ...scenes.map((scene) => ({ id: `${scene.id}:${doctor.id}`, sceneId: scene.id, name: scene.name, minutes: individualMinutes(scene), media: scene.media ?? "photo" as ContiMedia })),
       { id: `cleanup:${doctor.id}`, name: "정리 · 이동", minutes: 10, media: "none" },
     ];
     return {
-      ...baseRow(scenes[0]), rowId: `doctor:${doctor.id}`, sceneIds: scenes.map((scene) => scene.id),
+      ...baseRow(scenes[0]), rowId: segmentId ? `doctor:${doctor.id}:${segmentId}` : `doctor:${doctor.id}`, sceneIds: scenes.map((scene) => scene.id),
+      preparation: [...new Set(scenes.map((scene) => scene.preparation_text?.trim()).filter(Boolean))].join("\n"),
       name, location: "의료진 촬영 동선", minutes: stageMinutes + 10, type: "doctor", media: "photo_video",
       people: name, doctorId: doctor.id, doctorName: name, surgeries: doctor.surgeries, steps,
     };
@@ -139,6 +147,7 @@ function collapseContinuousGroupPhotos(rows: DerivedContiScheduleRow[]): Derived
   const harmonyIndex = rows.findIndex((row) => row.name === "단체 하모니컷");
   if (firstIndex < 0 || harmonyIndex < 0) return rows;
   const first = rows[firstIndex]; const harmony = rows[harmonyIndex];
+  if (first.segmentId !== harmony.segmentId) return rows;
   const combined: DerivedContiScheduleRow = {
     ...first,
     rowId: `combined:${first.sceneId}:${harmony.sceneId}`,
@@ -170,16 +179,22 @@ export function deriveContiSchedule(scenes: ScheduleSceneInput[], startTimeOrOpt
   const segments = state?.scheduleSegments?.length ? state.scheduleSegments : [{ id: "day-1", label: "1일차", startTime: legacyStartTime, endTime: undefined }];
 
   const sorted = [...scenes].sort((left, right) => left.sort - right.sort);
-  const personal = sorted.filter((scene) => (scene.repeat_scope ?? "once") === "per_doctor");
+  const personal = new Map<string, ScheduleSceneInput[]>();
+  for (const scene of sorted) {
+    if (scene.repeat_scope !== "per_doctor") continue;
+    const key = scene.shoot_day_id ?? "";
+    personal.set(key, [...(personal.get(key) ?? []), scene]);
+  }
   const expanded: DerivedContiScheduleRow[] = [];
-  let insertedPersonal = false;
   for (const scene of sorted) {
     const scope = scene.repeat_scope ?? "once";
     if (scope === "per_doctor") {
-      if (!insertedPersonal) {
+      const key = scene.shoot_day_id ?? "";
+      const assigned = personal.get(key);
+      if (assigned) {
         const fallbackDoctor: ContiDoctor = { id: "doctor-1", name: "의료진 1", surgeries: [], note: "", day: null };
-        expanded.push(...doctorRows(personal, doctors.length ? doctors : [fallbackDoctor]));
-        insertedPersonal = true;
+        expanded.push(...doctorRows(assigned, doctors.length ? doctors : [fallbackDoctor]));
+        personal.delete(key);
       }
       continue;
     }

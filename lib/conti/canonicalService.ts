@@ -6,11 +6,14 @@ import { createDefaultContiStudioState, normalizeContiStudioState, type ContiStu
 import { writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
 import { removeUnsupportedContiSceneColumn } from "@/lib/conti/schemaCompatibility";
 import { MANDATORY_OPENING_NAMES, type ContiSceneRecommendation } from "@/lib/conti/sceneRecommendations";
-import { inferContiShotType, isContiShotType } from "@/lib/conti/shotType";
+import { automaticContiShotType, inferContiShotType, isContiShotType } from "@/lib/conti/shotType";
+import { generateContiIntakeDraft } from "@/lib/conti/intakeDraft";
+import { defaultContiShootDay, formatShootDay, parseExcelShootDay, type ContiShootDay, type ContiShootDayInput } from "@/lib/conti/shootDays";
+import type { ContiIntake } from "@/lib/conti/homepageInput";
 import { CONTI_EXCEL_COLUMNS, type ContiExcelImport } from "@/lib/conti/excelColumns";
 import { createChecklistItemId } from "@/lib/conti/deriveChecklist";
 import { CONTI_SCENE_CONFLICT } from "@/lib/conti/hospitalSceneFields";
-import { applyContiSceneChanges, ContiSceneRequestError, isContiTimestamp, listPendingHospitalEdits } from "@/lib/conti/sceneCollaboration";
+import { applyContiSceneChanges, ContiSceneRequestError, isContiTimestamp, isContiUuid, listPendingHospitalEdits } from "@/lib/conti/sceneCollaboration";
 
 export type CanonicalContiPayload = {
   ok: true;
@@ -19,6 +22,7 @@ export type CanonicalContiPayload = {
   scenes: Array<Record<string, unknown>>;
   spaceMatchStats?: unknown;
   warnings?: string[];
+  shootDays?: ContiShootDay[];
 };
 
 export type CreateCanonicalContiInput = {
@@ -35,6 +39,7 @@ export type CreateCanonicalContiInput = {
   extraItems?: string[];
   workflowRunId?: string | null;
   resourceId?: string | null;
+  intake?: ContiIntake;
 };
 
 export type ImportCanonicalContiInput = {
@@ -65,15 +70,38 @@ function isMissingV2Column(error: { code?: string; message?: string } | null): b
   return Boolean(error && (error.code === "PGRST204" || /schema cache|column .* does not exist/i.test(error.message ?? "")));
 }
 
+async function readContiShootDays(runId: string): Promise<ContiShootDay[]> {
+  const result = await getSupabaseAdmin().from("conti_shoot_days").select("*").eq("run_id", runId).order("sort").order("id");
+  if (result.error?.code === "PGRST205" || result.error?.code === "42P01") return [];
+  if (result.error) throw new Error("촬영일을 불러오지 못했습니다.");
+  return result.data as ContiShootDay[];
+}
+
+async function persistContiShootDays(runId: string, days: ContiShootDayInput[], state: ContiStudioState): Promise<ContiShootDay[]> {
+  if (!days.length) return [];
+  const result = await getSupabaseAdmin().from("conti_shoot_days").insert(days.map(({ label, date, place }, sort) => ({ run_id: runId, label, date, place, sort }))).select("*");
+  if (result.error) {
+    const missing = result.error.code === "PGRST205" || result.error.code === "42P01";
+    throw new Error(missing ? "촬영일 DB 마이그레이션이 필요합니다." : "촬영일을 저장하지 못했습니다.");
+  }
+  const saved = (result.data as ContiShootDay[]).sort((a, b) => a.sort - b.sort);
+  state.scheduleSegments = saved.map((day) => {
+    const existing = state.scheduleSegments.find((segment) => segment.id === day.id);
+    return { ...existing, id: day.id, label: formatShootDay(day), date: day.date ?? undefined, startTime: existing?.startTime ?? "09:00", endTime: existing?.endTime ?? "18:00" };
+  });
+  return saved;
+}
+
 export async function getCanonicalConti(runId: string): Promise<CanonicalContiPayload> {
   const db = getSupabaseAdmin();
   const { data: run, error: runError } = await db.from("conti_runs").select("*").eq("id", runId).maybeSingle();
   if (runError) throw new Error(runError.message);
   if (!run) throw new Error("run을 찾을 수 없습니다.");
   const pendingEdits = await listPendingHospitalEdits([runId]);
-  const [{ data: groups, error: groupsError }, { data: scenes, error: scenesError }] = await Promise.all([
+  const [{ data: groups, error: groupsError }, { data: scenes, error: scenesError }, shootDays] = await Promise.all([
     db.from("conti_groups").select("*").eq("run_id", runId).order("sort"),
     db.from("conti_scenes").select("*").eq("run_id", runId).order("sort").order("id"),
+    readContiShootDays(runId),
   ]);
   if (groupsError) throw new Error(groupsError.message);
   if (scenesError) throw new Error(scenesError.message);
@@ -101,12 +129,12 @@ export async function getCanonicalConti(runId: string): Promise<CanonicalContiPa
     const repairedById = new Map(repairedRows);
     normalizedScenes = normalizedScenes.map((scene) => ({ ...scene, ...repairedById.get(scene.id) }));
   }
-  let hospitalName = "";
-  if (run.hospital_id) {
+  let hospitalName = String(run.hospital_name || run.source_info?.hospitalName || "");
+  if (run.hospital_id && !hospitalName) {
     const client = await db.from("clients").select("hospital_name").eq("id", run.hospital_id).maybeSingle();
     if (!client.error) hospitalName = client.data?.hospital_name?.trim() ?? "";
   }
-  return { ok: true, run: { ...run, hospital_name: hospitalName }, groups: normalizedGroups, scenes: normalizedScenes };
+  return { ok: true, run: { ...run, hospital_name: hospitalName }, groups: normalizedGroups, scenes: normalizedScenes, shootDays };
 }
 
 export async function createCanonicalConti(source: CreateCanonicalContiInput): Promise<CanonicalContiPayload> {
@@ -140,19 +168,34 @@ export async function createCanonicalConti(source: CreateCanonicalContiInput): P
     checked: source.checked ?? {},
     extraItems: Array.isArray(source.extraItems) ? source.extraItems.filter((item): item is string => typeof item === "string") : [],
   };
-  const skeleton = generateContiDraft(input, { templates, hospitalSpaces, hospitalStaff });
-  const enrichment = await enrichContiScenesWithStatus(skeleton.scenes);
+  const context = { templates, hospitalSpaces, hospitalStaff };
+  const intake = source.intake;
+  const skeleton = intake ? generateContiIntakeDraft(input, context, intake) : generateContiDraft(input, context);
+  const enrichment = intake ? { scenes: skeleton.scenes } : await enrichContiScenesWithStatus(skeleton.scenes);
   if (enrichment.warning) warnings.push(enrichment.warning);
   const generated = { ...skeleton, scenes: enrichment.scenes };
   const baseRunFields = { hospital_id: source.hospitalId ?? null, specialty: source.specialty, doctor_count: input.doctorCount, staff_flags: input.staffFlags, harmony: input.harmony, checked: input.checked };
   const fullRunFields = { ...baseRunFields, doctors: input.doctors ?? [], legacy_save_id: source.resourceId ?? null, workflow_run_id: source.workflowRunId ?? null, other_staff_role: input.otherStaffRole, custom_items: input.extraItems };
-  let runResult = await db.from("conti_runs").insert(fullRunFields).select("*").single();
-  if (runResult.error && isMissingV2Column(runResult.error)) {
+  const intakeFields = intake ? { hospital_name: hospitalName, source_info: intake.sourceInfo ?? null, staff: intake.staff, profile_outfits: input.personalOptions?.profile ? intake.profileOutfits : [] } : {};
+  let runResult = await db.from("conti_runs").insert({ ...fullRunFields, ...intakeFields }).select("*").single();
+  if (!intake && runResult.error && isMissingV2Column(runResult.error)) {
     runResult = await db.from("conti_runs").insert(baseRunFields).select("*").single();
     warnings.push("DB 마이그레이션이 필요합니다. 의료진 명단은 이전 형식으로 저장되었습니다.");
   }
-  if (runResult.error || !runResult.data) throw new Error("콘티 저장 공간을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  if (runResult.error || !runResult.data) {
+    if (intake && isMissingV2Column(runResult.error)) throw new Error("홈페이지 콘티 DB 마이그레이션이 필요합니다.");
+    throw new Error("콘티 저장 공간을 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  }
   const run = runResult.data;
+  let shootDays: ContiShootDay[] = [];
+  try {
+    const studioState = createDefaultContiStudioState();
+    shootDays = await persistContiShootDays(run.id, intake?.shootDays ?? [], studioState);
+    if (shootDays.length) await updateCanonicalContiRun(run.id, { studioState });
+  } catch (error) {
+    await db.from("conti_runs").delete().eq("id", run.id);
+    throw error;
+  }
   const groupsResult = await db.from("conti_groups").insert(generated.groups.map((group) => ({ run_id: run.id, name: group.name, sort: group.sort }))).select("id, name, sort");
   if (groupsResult.error) {
     await db.from("conti_runs").delete().eq("id", run.id);
@@ -166,6 +209,7 @@ export async function createCanonicalConti(source: CreateCanonicalContiInput): P
     preparation_text: scene.preparationText, note: "", internal_note: scene.note,
     template_id: scene.templateId?.startsWith("code:") ? null : scene.templateId, field_sources: scene.fieldSources,
     repeat_scope: scene.repeatScope, media: scene.media, shot_type: scene.shotType,
+    ...(shootDays.length ? { shoot_day_id: defaultContiShootDay(shootDays, scene)?.id ?? null } : {}),
   }));
   let scenesResult = await db.from("conti_scenes").insert(sceneRows).select("*");
   if (isMissingV2Column(scenesResult.error) && /internal_note/.test(scenesResult.error?.message ?? "")) {
@@ -190,7 +234,7 @@ export async function createCanonicalConti(source: CreateCanonicalContiInput): P
     throw new Error("콘티 장면을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }
   if (source.workflowRunId) await writeWorkflowCheckSafely(db, { workflowRunId: source.workflowRunId, key: "conti_made", done: true, by: "auto" });
-  return { ok: true, run: { ...run, hospital_name: hospitalName }, groups: groupsResult.data ?? [], scenes: scenesResult.data ?? [], spaceMatchStats: generated.spaceMatchStats, warnings };
+  return { ok: true, run: { ...run, hospital_name: hospitalName }, groups: groupsResult.data ?? [], scenes: scenesResult.data ?? [], shootDays, spaceMatchStats: generated.spaceMatchStats, warnings };
 }
 
 const BLANK_FIELD_SOURCES = { name: "blank", space_text: "blank", minutes: "blank", keyword: "blank", description: "blank", people_text: "blank", patient_role_text: "blank", note: "blank", preparation_text: "blank" };
@@ -237,10 +281,10 @@ export async function addCanonicalContiScene(
   });
 }
 
-export async function updateCanonicalContiScene(sceneId: string, patch: { baseUpdatedAt?: unknown; fields?: Record<string, unknown>; sort?: number; group_id?: unknown; procedures?: unknown[]; completed?: boolean; media?: unknown; shot_type?: unknown }) {
+export async function updateCanonicalContiScene(sceneId: string, patch: { baseUpdatedAt?: unknown; fields?: Record<string, unknown>; sort?: number; group_id?: unknown; procedures?: unknown[]; completed?: boolean; media?: unknown; shot_type?: unknown; shoot_day_id?: unknown }) {
   const db = getSupabaseAdmin();
   if (patch.baseUpdatedAt !== undefined && !isContiTimestamp(patch.baseUpdatedAt)) throw new ContiSceneRequestError("마지막 수정 시각이 올바르지 않습니다.", 400);
-  const existing = await db.from("conti_scenes").select("field_sources,updated_at").eq("id", sceneId).maybeSingle();
+  const existing = await db.from("conti_scenes").select("field_sources,updated_at,run_id,name,group_id").eq("id", sceneId).maybeSingle();
   if (existing.error) throw new Error(existing.error.message);
   if (!existing.data) throw new Error("장면을 찾을 수 없습니다.");
   const update: Record<string, unknown> = {};
@@ -253,14 +297,41 @@ export async function updateCanonicalContiScene(sceneId: string, patch: { baseUp
     }
     update.field_sources = sources;
   }
+  if (patch.shoot_day_id !== undefined) {
+    if (patch.shoot_day_id !== null) {
+      if (!isContiUuid(patch.shoot_day_id)) throw new ContiSceneRequestError("올바른 촬영일을 선택해 주세요.", 400);
+      const day = await db.from("conti_shoot_days").select("id").eq("id", patch.shoot_day_id).eq("run_id", existing.data.run_id).maybeSingle();
+      if (day.error) throw new Error(day.error.message);
+      if (!day.data) throw new ContiSceneRequestError("이 콘티의 촬영일을 선택해 주세요.", 400);
+    }
+    update.shoot_day_id = patch.shoot_day_id;
+  }
   if (typeof patch.sort === "number") update.sort = patch.sort;
   if (patch.group_id !== undefined) update.group_id = patch.group_id;
   if (Array.isArray(patch.procedures)) update.procedures = patch.procedures;
   if (typeof patch.completed === "boolean") update.completed = patch.completed;
   if (["photo", "video", "photo_video", "none"].includes(String(patch.media))) update.media = patch.media;
   if (patch.shot_type === null || isContiShotType(patch.shot_type)) update.shot_type = patch.shot_type;
+  else if (typeof update.name === "string" || patch.group_id !== undefined) {
+    const groupId = patch.group_id !== undefined ? patch.group_id : existing.data.group_id;
+    let groupName: string | undefined;
+    if (groupId) {
+      if (!isContiUuid(groupId)) throw new ContiSceneRequestError("올바른 구분을 선택해 주세요.", 400);
+      const group = await db.from("conti_groups").select("name").eq("id", groupId).eq("run_id", existing.data.run_id).maybeSingle();
+      if (group.error) throw new Error(group.error.message);
+      if (!group.data) throw new ContiSceneRequestError("이 콘티에 속한 구분을 선택해 주세요.", 400);
+      groupName = group.data.name;
+    }
+    update.shot_type = automaticContiShotType({ name: typeof update.name === "string" ? update.name : existing.data.name, groupName });
+  }
   if (!Object.keys(update).length) throw new Error("수정할 내용이 없습니다.");
-  const result = await db.from("conti_scenes").update(update).eq("id", sceneId).eq("updated_at", patch.baseUpdatedAt ?? existing.data.updated_at).select("*").maybeSingle();
+  const baseUpdatedAt = patch.baseUpdatedAt ?? existing.data.updated_at;
+  const save = (values: Record<string, unknown>) => db.from("conti_scenes").update(values).eq("id", sceneId).eq("updated_at", baseUpdatedAt).select("*").maybeSingle();
+  let result = await save(update);
+  if (patch.shot_type === undefined && result.error && Object.hasOwn(update, "shot_type")) {
+    const compatible = removeUnsupportedContiSceneColumn(update, result.error);
+    if (compatible && !Object.hasOwn(compatible, "shot_type")) result = await save(compatible);
+  }
   if (result.error) throw new Error(result.error.message);
   if (!result.data) throw new ContiSceneRequestError(CONTI_SCENE_CONFLICT, 409);
   return result.data as Record<string, unknown>;
@@ -325,6 +396,7 @@ export async function duplicateCanonicalContiScene(sceneId: string) {
     preparation_text: source.preparation_text ?? "",
     note: source.note ?? "",
     ...(source.fixed_time_text != null ? { fixed_time_text: source.fixed_time_text } : {}),
+    ...(source.shoot_day_id != null ? { shoot_day_id: source.shoot_day_id } : {}),
     ...(source.internal_note ? { internal_note: source.internal_note } : {}),
     template_id: source.template_id ?? null,
     field_sources: source.field_sources ?? {},
@@ -371,6 +443,8 @@ export async function cloneCanonicalConti(runId: string): Promise<CanonicalConti
     other_staff_role: sourceRun.other_staff_role ?? "",
     custom_items: sourceRun.custom_items ?? [],
     studio_state: cloneStudioState,
+    ...(sourceRun.hospital_name ? { hospital_name: sourceRun.hospital_name } : {}),
+    ...Object.fromEntries(["source_info", "staff", "profile_outfits"].filter((key) => sourceRun[key] !== undefined).map((key) => [key, sourceRun[key]])),
   };
   const runResult = await db.from("conti_runs").insert(runFields).select("*").single();
   if (runResult.error || !runResult.data) {
@@ -380,6 +454,8 @@ export async function cloneCanonicalConti(runId: string): Promise<CanonicalConti
   const newRun = runResult.data as Record<string, unknown>;
 
   try {
+    const newDays = await persistContiShootDays(String(newRun.id), source.shootDays ?? [], cloneStudioState);
+    const newDayIds = new Map((source.shootDays ?? []).map((day, index) => [day.id, newDays[index]?.id]));
     const sortedGroups = [...source.groups].sort((left, right) => Number(left.sort ?? 0) - Number(right.sort ?? 0));
     const groupsResult = sortedGroups.length
       ? await db.from("conti_groups").insert(sortedGroups.map((group) => ({ run_id: newRun.id, name: group.name ?? "", color: group.color ?? "", sort: group.sort ?? 0 }))).select("*")
@@ -410,6 +486,7 @@ export async function cloneCanonicalConti(runId: string): Promise<CanonicalConti
       preparation_text: scene.preparation_text ?? "",
       note: scene.note ?? "",
       ...(scene.fixed_time_text != null ? { fixed_time_text: scene.fixed_time_text } : {}),
+      ...(scene.shoot_day_id != null ? { shoot_day_id: newDayIds.get(String(scene.shoot_day_id)) ?? null } : {}),
       ...(scene.internal_note ? { internal_note: scene.internal_note } : {}),
       template_id: scene.template_id ?? null,
       field_sources: scene.field_sources ?? {},
@@ -428,7 +505,7 @@ export async function cloneCanonicalConti(runId: string): Promise<CanonicalConti
       const newSceneId = sortedNewScenes[index]?.id;
       if (meta && newSceneId) cloneStudioState.sceneMeta[String(newSceneId)] = meta;
     });
-    if (Object.keys(cloneStudioState.sceneMeta).length) await updateCanonicalContiRun(String(newRun.id), { studioState: cloneStudioState });
+    if (newDays.length || Object.keys(cloneStudioState.sceneMeta).length) await updateCanonicalContiRun(String(newRun.id), { studioState: cloneStudioState });
 
     return getCanonicalConti(String(newRun.id));
   } catch (error) {
@@ -471,6 +548,7 @@ export async function importCanonicalConti(source: ImportCanonicalContiInput): P
   const runResult = await db.from("conti_runs").insert({
     hospital_id: source.hospitalId ?? null,
     specialty: "imported",
+    ...(!source.hospitalId && excel?.hospitalName ? { hospital_name: excel.hospitalName } : {}),
     doctor_count: 1,
     doctors: [],
     staff_flags: {},
@@ -487,6 +565,9 @@ export async function importCanonicalConti(source: ImportCanonicalContiInput): P
   }
   const run = runResult.data as Record<string, unknown>;
   try {
+    const dayLabels = [...new Set((excel?.conti ?? []).map((scene) => scene.shoot_day.trim()).filter(Boolean))];
+    const shootDays = await persistContiShootDays(String(run.id), dayLabels.map(parseExcelShootDay), studioState);
+    const dayByLabel = new Map(shootDays.map((day) => [day.label, day.id]));
     const groupNames = excel ? [...new Set(excel.conti.map((scene) => scene.group).filter(Boolean))] : ["가져온 콘티"];
     const groupResult = groupNames.length
       ? await db.from("conti_groups").insert(groupNames.map((name, sort) => ({
@@ -496,14 +577,16 @@ export async function importCanonicalConti(source: ImportCanonicalContiInput): P
     if (groupResult.error) throw new Error(groupResult.error.message);
     const groupIds = new Map((groupResult.data ?? []).map((group) => [group.name, group.id]));
     const baseScene = { run_id: run.id, procedures: [], template_id: null, completed: false, repeat_scope: "once" };
-    const sceneRows: Array<Record<string, unknown>> = excel ? excel.conti.map(({ group, extra, minutesWith, ...scene }, sort) => ({
+    const sceneRows: Array<Record<string, unknown>> = excel ? excel.conti.map(({ group, extra, minutesWith, shoot_day, ...scene }, sort) => ({
       ...baseScene,
       ...scene,
       group_id: groupIds.get(group) ?? null,
+      ...(shootDays.length ? { shoot_day_id: dayByLabel.get(shoot_day.trim()) ?? null } : {}),
       sort,
-      shot_type: scene.media === "video" ? "video" : inferContiShotType({ name: scene.name, groupName: group }),
+      shot_type: automaticContiShotType({ name: scene.name, groupName: group }),
       field_sources: {
-        ...Object.fromEntries(CONTI_EXCEL_COLUMNS.map(({ key }) => [key === "group" ? "group_id" : key, "excel"])),
+        ...Object.fromEntries(CONTI_EXCEL_COLUMNS.map(({ key }) => [key === "group" ? "group_id" : key === "shoot_day" ? "shoot_day_id" : key, "excel"])),
+        origin: "excel",
         shot_type: "excel",
         ...(Object.keys(extra).length ? { extra } : {}),
         ...(minutesWith ? { minutes_with: minutesWith } : {}),
@@ -539,7 +622,7 @@ export async function importCanonicalConti(source: ImportCanonicalContiInput): P
       const sceneId = scenes.find((scene) => Number(scene.sort) === index)?.id;
       if (angle && sceneId) studioState.sceneMeta[String(sceneId)] = { cameraAngle: angle };
     });
-    if (Object.keys(studioState.sceneMeta).length) await updateCanonicalContiRun(String(run.id), { studioState });
+    if (shootDays.length || Object.keys(studioState.sceneMeta).length) await updateCanonicalContiRun(String(run.id), { studioState });
     return getCanonicalConti(String(run.id));
   } catch (error) {
     await db.from("conti_runs").delete().eq("id", run.id);

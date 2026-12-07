@@ -13,10 +13,11 @@ import type { DerivedContiScheduleRow } from "@/lib/conti/deriveSchedule";
 import { parsePreparationText } from "@/lib/conti/deriveChecklist";
 import type { ContiFieldCardSize } from "@/lib/conti/studioState";
 import { mediaLabel } from "@/lib/conti/exportModel";
-import { CONTI_GROUP_COLORS, getDepartmentContiTitle, getSurgeryTypeLabel } from "@/lib/conti/departmentTaxonomy";
+import { CONTI_GROUP_COLORS, getSurgeryTypeLabel } from "@/lib/conti/departmentTaxonomy";
 import styles from "@/components/conti/v2/ContiV2.module.css";
 import { getSetups, setupSummary } from "@/lib/shootSetup/rules";
-import { resolveContiShotType } from "@/lib/conti/shotType";
+import { automaticContiShotType, contiShootTypesForScenes } from "@/lib/conti/shotType";
+import { contiDocumentSummary } from "@/lib/conti/documentSummary";
 
 type FieldTab = "cards" | "checklist" | "schedule";
 const CARD_SIZES: ContiFieldCardSize[] = ["compact", "normal", "large"];
@@ -32,14 +33,16 @@ export default function ContiFieldView({ controller, onBack }: { controller: Con
   );
   const groupById = useMemo(() => new Map((document?.groups ?? []).map((group, index) => [group.id, { name: group.name, color: CONTI_GROUP_COLORS[index % CONTI_GROUP_COLORS.length] }])), [document?.groups]);
   const shootSetup = document?.studioState.shootSetup ?? { shootTypes: ["scene", "group"] as const, hasVideo: false, profileStyle: "studio" as const };
-  const setups = getSetups({ ...shootSetup, shootTypes: [...shootSetup.shootTypes] });
+  const { shootTypes } = contiShootTypesForScenes([...shootSetup.shootTypes], document?.scenes ?? [], document?.groups ?? []);
+  const effectiveSetup = { ...shootSetup, shootTypes };
+  const setups = getSetups(effectiveSetup);
   if (!document) return null;
   const activeDocument = document;
   const completed = controller.schedule.filter((row) => row.steps?.length ? row.steps.every((step) => activeDocument.studioState.timelineCompleted[`${row.rowId}:${step.id}`]) : activeDocument.studioState.timelineCompleted[row.rowId]).length;
   const total = controller.schedule.length;
   const progress = total ? completed / total : 0;
   const cardSize = activeDocument.studioState.fieldCardSize;
-  const fieldTitle = activeDocument.run.hospital_name?.trim() || getDepartmentContiTitle(activeDocument.run.specialty || "촬영");
+  const fieldTitle = contiDocumentSummary(activeDocument, controller.sharing.active).title;
 
   function handleDragEnd(event: DragEndEvent) {
     if (event.over && event.active.id !== event.over.id) controller.reorderTimeline(String(event.active.id), String(event.over.id));
@@ -51,6 +54,7 @@ export default function ContiFieldView({ controller, onBack }: { controller: Con
       const response = await fetch(`/api/conti/runs/${activeDocument.run.id}/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audience: "staff" }) });
       const body = await response.json();
       if (!response.ok || !body.ok) throw new Error(body.error ?? "공유 링크 생성 실패");
+      await controller.refreshShareStatus();
       await navigator.clipboard.writeText(`${window.location.origin}/conti/share/${body.token}`);
       setShareStatus("현장팀 링크가 복사되었습니다.");
     } catch (caught) { setShareStatus(caught instanceof Error ? caught.message : "공유 링크 생성 실패"); }
@@ -65,7 +69,7 @@ export default function ContiFieldView({ controller, onBack }: { controller: Con
         <div className={styles.fieldHeaderActions}>{shareStatus ? <span role="status">{shareStatus}</span> : null}<Link href="/staff-guide" target="_blank"><BookOpen size={16} />스텝 가이드</Link><button type="button" onClick={() => void share()}><Share2 size={16} />공유</button></div>
       </header>
 
-      <ContiShootSetupPanels input={shootSetup} checked={activeDocument.studioState.equipmentChecked} onToggle={(name) => controller.updateStudioState((state) => ({ ...state, equipmentChecked: { ...state.equipmentChecked, [name]: !state.equipmentChecked[name] } }))} />
+      <ContiShootSetupPanels input={effectiveSetup} checked={activeDocument.studioState.equipmentChecked} onToggle={(name) => controller.updateStudioState((state) => ({ ...state, equipmentChecked: { ...state.equipmentChecked, [name]: !state.equipmentChecked[name] } }))} />
 
       <div className={styles.fieldControls}>
         <div className={styles.fieldTabs} role="tablist" aria-label="현장뷰 메뉴">
@@ -81,8 +85,8 @@ export default function ContiFieldView({ controller, onBack }: { controller: Con
               {controller.schedule.map((row) => {
                 const scene = document.scenes.find((item) => item.id === row.sceneId);
                 const group = scene?.group_id ? groupById.get(scene.group_id) : undefined;
-                const shotType = scene ? resolveContiShotType({ shotType: scene.shot_type, name: scene.name, groupName: group?.name }) : undefined;
-                return <SortableFieldCard key={row.rowId} row={row} specialty={document.run.specialty || ""} groupName={group?.name || (row.type === "break" ? "고정 일정" : "미지정")} groupColor={group?.color || "#155855"} setup={shotType ? setupSummary(setups[shotType]) : ""} completed={row.steps?.length ? row.steps.every((step) => document.studioState.timelineCompleted[`${row.rowId}:${step.id}`]) : Boolean(document.studioState.timelineCompleted[row.rowId])} completedMap={document.studioState.timelineCompleted} onComplete={(key) => {
+                const shotType = scene ? automaticContiShotType({ name: scene.name, groupName: group?.name }) : undefined;
+                return <SortableFieldCard key={row.rowId} row={row} showDay={Boolean(document.shootDays?.length)} specialty={document.run.specialty || ""} groupName={group?.name || (row.type === "break" ? "고정 일정" : "미지정")} groupColor={group?.color || "#155855"} setup={shotType ? setupSummary(setups[shotType]) : ""} completed={row.steps?.length ? row.steps.every((step) => document.studioState.timelineCompleted[`${row.rowId}:${step.id}`]) : Boolean(document.studioState.timelineCompleted[row.rowId])} completedMap={document.studioState.timelineCompleted} onComplete={(key) => {
                   if (key === row.rowId && row.steps?.length) {
                     const allDone = row.steps.every((step) => document.studioState.timelineCompleted[`${row.rowId}:${step.id}`]);
                     for (const step of row.steps) {
@@ -106,16 +110,17 @@ export default function ContiFieldView({ controller, onBack }: { controller: Con
   );
 }
 
-function SortableFieldCard({ row, specialty, groupName, groupColor, setup, completed, completedMap, onComplete }: { row: DerivedContiScheduleRow; specialty: string; groupName: string; groupColor: string; setup: string; completed: boolean; completedMap: Record<string, boolean>; onComplete: (rowId: string) => void }) {
+function SortableFieldCard({ row, showDay, specialty, groupName, groupColor, setup, completed, completedMap, onComplete }: { row: DerivedContiScheduleRow; showDay: boolean; specialty: string; groupName: string; groupColor: string; setup: string; completed: boolean; completedMap: Record<string, boolean>; onComplete: (rowId: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.rowId, disabled: row.locked });
   const surgeryText = row.surgeries?.map((value) => getSurgeryTypeLabel(specialty, value)).join(" · ");
   return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? .62 : undefined, zIndex: isDragging ? 4 : undefined }}>
+    {showDay && row.dayLabel ? <div className={styles.fieldShootDay}>{row.dayLabel}</div> : null}
     <ContiSceneCard
       index={row.order}
       category={row.type === "doctor" ? `${row.doctorName}${surgeryText ? ` · ${surgeryText}` : ""}` : row.name || "이름 없는 장면"}
-      duration={row.startTime && row.endTime ? `${row.startTime}–${row.endTime} · ${row.minutes}분` : `${row.minutes}분`}
+      duration={row.fixedTimeText || (row.startTime && row.endTime ? `${row.startTime}–${row.endTime} · ${row.minutes}분` : `${row.minutes}분`)}
       keyword={row.keyword || groupName}
-      description={row.type === "doctor" ? "메이크업 · 프로필 · 진료 연출 · 수술 연출 · 정리 이동" : row.description}
+      description={row.type === "doctor" ? row.steps?.map((step) => step.name).join(" · ") : row.description}
       location={row.location}
       personnel={row.people}
       patientRole={row.patientRole}

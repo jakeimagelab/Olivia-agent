@@ -39,7 +39,7 @@ describe("콘티 엑셀 가져오기", () => {
     expect(parsed.conti[1]).toMatchObject({ minutes: null, media: "video", fixed_time_text: "식사 시간" });
   });
 
-  it("자람 별칭과 병합된 소요시간을 보존하고 병합된 구분을 복제하지 않는다", async () => {
+  it("자람 별칭과 병합된 소요시간을 보존하며 구분을 각 장면에 채운다", async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("자람");
     sheet.addRows([
@@ -55,7 +55,7 @@ describe("콘티 엑셀 가져오기", () => {
     workbook.addWorksheet("별도 메모").addRows([["동의서"], ["가운", "여벌 준비"]]);
     const parsed = parseContiExcel(new Uint8Array(await workbook.xlsx.writeBuffer()), "자람.xlsx");
     expect(parsed.conti[0]).toMatchObject({ minutes: 30, group: "진료", note: "첫 순서\n장소 변경", extra: { "담당 코디": "조연출" } });
-    expect(parsed.conti[1]).toMatchObject({ minutes: null, minutesWith: "1", group: "", note: "바로 이어서" });
+    expect(parsed.conti[1]).toMatchObject({ minutes: null, minutesWith: "1", group: "진료", note: "바로 이어서" });
     expect(parsed.checklist).toEqual([{ item: "진료실 비우기", notes: "오전만" }, { item: "문진표 준비" }, { item: "동의서" }, { item: "가운 · 여벌 준비" }]);
   });
 
@@ -73,6 +73,26 @@ describe("콘티 엑셀 가져오기", () => {
     const parsed = parseContiExcel(csv, "더본.csv");
     expect(parsed.conti[0]).toMatchObject({ scene_code: "001", description: "처음\n마지막", extra: { 비고: "메모" } });
     expect(parsed.conti[1]).toMatchObject({ scene_code: "S2", extra: { 비고: "=1+1" } });
+  });
+
+  it("서울온안과의 D7:D13 촬영일, 병합 장소와 구분을 채우고 촬영시간과 비고를 구분한다", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("촬영 콘티");
+    sheet.addRows([
+      ["서울온안과 촬영 콘티"], [], ["No", "구분", "장면", "촬영일", "촬영시간", "분", "장소", "촬영순서"],
+      ["S1", "단체", "단체사진"],
+      ["S2", "단체", "인포데스크"],
+      ["S3", "의료진", "프로필"],
+      ["S4", "직원 연출", "장면 4", "2026.12.30 병원 촬영", "13:00", 20, "3층 진료실", "우선"],
+      ...Array.from({ length: 6 }, (_, index) => [`S${index + 5}`, null, `장면 ${index + 5}`]),
+    ]);
+    for (const range of ["B7:B13", "D7:D13", "F7:F13", "G7:G13"]) sheet.mergeCells(range);
+    const data = parseContiExcel(new Uint8Array(await workbook.xlsx.writeBuffer()), "서울온안과.xlsx");
+    expect(data.hospitalName).toBe("서울온안과");
+    expect(data.extraColumns).not.toContain("촬영일");
+    expect(data.conti.slice(3).map(({ shoot_day }) => shoot_day)).toEqual(Array(7).fill("2026.12.30 병원 촬영"));
+    expect(data.conti[3]).toMatchObject({ minutes: 20, fixed_time_text: "13:00", note: "우선" });
+    expect(data.conti[9]).toMatchObject({ minutes: null, minutesWith: "S4", group: "직원 연출", space_text: "3층 진료실", fixed_time_text: "", note: "" });
   });
 
   it("필수 열과 장면이 누락되면 한국어 이유를 알린다", () => {
@@ -106,9 +126,9 @@ describe("콘티 엑셀 가져오기", () => {
     const workbook = createContiExcelWorkbook(model);
     const sheet = workbook.getWorksheet("콘티")!;
     expect(sheet.getCell("B4").fill).toMatchObject({ fgColor: { argb: "FF155855" } });
-    expect(sheet.getCell("E5").master.address).toBe("E4");
-    expect(sheet.getCell("E7").value).toEqual({ formula: "SUM(E4:E6)", result: 30 });
-    expect(sheet.getCell("N4").value).toBe("=1+1");
+    expect(sheet.getCell("F5").master.address).toBe("F4");
+    expect(sheet.getCell("F7").value).toEqual({ formula: "SUM(F4:F6)", result: 30 });
+    expect(sheet.getCell("O4").value).toBe("=1+1");
     expect(workbook.worksheets[1].name).toBe("촬영 준비");
     const reimported = parseContiExcel(new Uint8Array(await workbook.xlsx.writeBuffer()), "다시.xlsx");
     expect(reimported.conti).toEqual(imported.conti);

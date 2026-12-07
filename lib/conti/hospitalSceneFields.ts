@@ -19,5 +19,5 @@ export type HospitalSceneFields = Partial<Pick<ContiSceneRow, HospitalSceneField
 export type ContiSceneVersion = { id: string; baseUpdatedAt: string };
 export type HospitalScene = Pick<ContiSceneRow,
   HospitalSceneField | "id" | "group_id" | "scene_code" | "sort" | "updated_at" |
-  "repeat_scope" | "media" | "completed" | "delete_requested"
+  "repeat_scope" | "media" | "completed" | "delete_requested" | "shoot_day_id"
 > & { minutesWith?: string };

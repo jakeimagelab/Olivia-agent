@@ -1,6 +1,7 @@
 import type { ContiStudioDocument } from "@/components/conti/v2/types";
 import { createChecklistItemId, type DerivedContiChecklistItem } from "@/lib/conti/deriveChecklist";
 import type { DerivedContiScheduleRow } from "@/lib/conti/deriveSchedule";
+import { formatShootDay } from "@/lib/conti/shootDays";
 import { CONTI_GROUP_COLORS } from "@/lib/conti/departmentTaxonomy";
 
 export interface ContiExportRow {
@@ -8,6 +9,7 @@ export interface ContiExportRow {
   group: string;
   groupColor?: string;
   scene: string;
+  shootDay: string;
   shootingTime: string;
   minutes: number | "";
   media: string;
@@ -93,11 +95,13 @@ export function buildContiExportModel(input: {
 }): ContiExportModel {
   const { title, document, checklist, schedule } = input;
   const groupById = new Map(document.groups.map((group, index) => [group.id, { name: group.name, color: group.color || CONTI_GROUP_COLORS[index % CONTI_GROUP_COLORS.length] }]));
+  const dayLabels = new Map((document.shootDays ?? []).map((day) => [day.id, formatShootDay(day)]));
   const contiRows = document.scenes.map((scene, index): ContiExportRow => ({
     no: scene.scene_code || `S${index + 1}`,
     group: groupById.get(scene.group_id ?? "")?.name || "",
     groupColor: groupById.get(scene.group_id ?? "")?.color,
     scene: scene.name,
+    shootDay: dayLabels.get(scene.shoot_day_id ?? "") ?? "",
     shootingTime: sceneShootingTime(document, schedule, scene.id),
     minutes: scene.minutes ?? "",
     media: scene.media === "none" && scene.field_sources?.media === "excel" ? "" : mediaLabel(scene.media),
