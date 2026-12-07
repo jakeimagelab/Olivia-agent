@@ -734,24 +734,24 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           const documentRename = bridgeIntent === "rename" && Boolean(effectiveContext.currentDocumentId)
             && !/사진|파일/u.test(rawMessage) && !wholeBridgeFolder;
           if (!documentRename) {
-            const target = await resolveBridgePhotoTarget(db, effectiveContext, wholeBridgeFolder).catch((error: unknown) => {
+            const target = await resolveBridgePhotoTarget(db, effectiveContext, wholeBridgeFolder, bridgeIntent === "jpg-prep").catch((error: unknown) => {
               console.error("[bridge-photo] selection lookup failed", error);
               return null;
             });
             if (target || bridgeScope || wholeBridgeFolder) {
               const unavailable = "Bridge 셀렉이 최신 상태인지 확인할 수 없습니다. 폴더를 다시 열고 셀렉을 저장해 주세요.";
-              const plan = target ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder)) : { message: unavailable };
+              const tooRecent = bridgeScope && bridgeIntent !== "jpg-prep" && target?.selected_files.length !== bridgeScope.selectedCount;
+              const plan = target && !tooRecent
+                ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder), bridgeScope)
+                : { message: unavailable };
               await mergeAssistantConversationMetadata(db, {
                 ownerId: owner.id, conversationId: conversation.id,
                 metadata: { pendingBridgePhotoOperation: plan.confirmation ?? null },
               });
-              send({ type: "text_delta", messageId, delta: plan.message });
               let summary = plan.message;
+              send({ type: "text_delta", messageId, delta: summary });
               if (plan.execute) {
                 try {
-                  if (bridgeScope && bridgeIntent !== "jpg-prep" && target?.selected_files.length !== bridgeScope.selectedCount) {
-                    throw new Error("Bridge의 최근 선택이 저장되지 않았습니다. 셀렉 동기화 후 다시 요청해 주세요.");
-                  }
                   const result = await plan.execute(db);
                   if (result) {
                     summary += `\n${result.summary}`;

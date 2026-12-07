@@ -48,11 +48,34 @@ describe("photo thumbs runner", () => {
     expect(result.thumbs).toHaveLength(1);
     expect(result.thumbs[0].name).toBe("IMG_0001.JPG");
     expect(result.thumbs[0].timestampSource).toBe("datetime_original");
-    expect(new Date(result.thumbs[0].captureTimestamp).getFullYear()).toBe(2026);
+    const captured = result.thumbs[0].captureTimestamp;
+    expect(typeof captured === "number" && new Date(captured).getFullYear()).toBe(2026);
     expect(result.thumbs[0].dataUrl).toMatch(/^data:image\/jpeg;base64,/);
     const output = Buffer.from(result.thumbs[0].dataUrl.split(",")[1], "base64");
     const metadata = await sharp(output).metadata();
     expect(Math.max(metadata.width ?? 0, metadata.height ?? 0)).toBe(320);
+  });
+
+  it("lists all JPGs without image or capture data, then reads only the requested thumbnail", async () => {
+    const { root, folder } = await fixture();
+    process.env.SOURCE_ROOT = root;
+    const data = await sharp({ create: { width: 50, height: 50, channels: 3, background: "#155855" } }).jpeg().toBuffer();
+    await Promise.all(["R5K05250.JPG", "DSC00909.JPG"].map((file) => writeFile(path.join(folder, file), data)));
+    await writeFile(path.join(folder, "R5K05250.xmp"), '<x:xmpmeta><rdf:Description xmp:Rating="5" /></x:xmpmeta>');
+    await writeFile(path.join(folder, "DSC00909.xmp"), '<x:xmpmeta><rdf:Description xmp:Rating="4" /></x:xmpmeta>');
+
+    const manifest = await createPhotoThumbPage({ remotePath: "shoot", bridgeMode: "manifest" });
+    expect(manifest.thumbs.map((item) => item.relativePath)).toEqual(["JPG전체/DSC00909.JPG", "JPG전체/R5K05250.JPG"]);
+    expect(manifest.thumbs.every((item) => item.dataUrl === "" && item.captureTimestamp === undefined)).toBe(true);
+    const photoPaths = ["JPG전체/R5K05250.JPG"];
+    const visible = await createPhotoThumbPage({ remotePath: "shoot", bridgeMode: "visible", photoPaths });
+    expect(visible.thumbs.map((item) => item.relativePath)).toEqual(photoPaths);
+    expect(visible.thumbs[0].dataUrl).toContain("data:image/jpeg;base64,");
+    expect(visible.thumbs[0].captureTimestamp).toBeUndefined();
+    const capture = await createPhotoThumbPage({ remotePath: "shoot", bridgeMode: "capture" });
+    expect(capture.thumbs.every((item) => item.dataUrl === "" && typeof item.captureTimestamp === "number")).toBe(true);
+    const ratings = await readPhotoXmpRatings({ remotePath: "shoot", photoPaths });
+    expect(ratings).toMatchObject({ scoped: true, scanned: 1, ratings: [{ relativePath: photoPaths[0], rating: 5 }] });
   });
 
   it("reads a virtual person-select root without SOURCE_ROOT", async () => {

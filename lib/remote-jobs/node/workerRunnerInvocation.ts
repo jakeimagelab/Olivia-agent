@@ -80,14 +80,21 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       }
       return runner(repoRoot, "remote-photo-sort-runner.ts", args);
     }
-    case "PHOTO_THUMBS":
+    case "PHOTO_THUMBS": {
       addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
       addNumber(args, "--max-count", workerNumberValue(payload, "max_count"));
       addNumber(args, "--offset", workerNumberValue(payload, "offset"));
-      return runner(repoRoot, "photo-thumbs-runner.ts", args);
-    case "PHOTO_XMP_RATINGS":
+      addString(args, "--bridge-mode", workerStringValue(payload, "bridge_mode"));
+      const paths = workerStringArrayValue(payload, "photo_paths");
+      if (paths) args.push("--photo-paths-stdin");
+      return { ...runner(repoRoot, "photo-thumbs-runner.ts", args), ...(paths ? { stdin: JSON.stringify(paths) } : {}) };
+    }
+    case "PHOTO_XMP_RATINGS": {
       addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
-      return runner(repoRoot, "photo-xmp-ratings-runner.ts", args);
+      const paths = workerStringArrayValue(payload, "photo_paths");
+      if (paths) args.push("--photo-paths-stdin");
+      return { ...runner(repoRoot, "photo-xmp-ratings-runner.ts", args), ...(paths ? { stdin: JSON.stringify(paths) } : {}) };
+    }
     case "PHOTO_XMP_RATING_WRITE": {
       addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
       const files = workerStringArrayValue(payload, "file_names");

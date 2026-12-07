@@ -5,7 +5,7 @@ import { useCallback, useRef, type MutableRefObject } from "react";
 import type { OliviaBridgeFolderLoadingBindings } from "@/components/olivia-bridge/oliviaBridgeFolderLoadingTypes";
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import { loadRemoteBridgeFolderSnapshot } from "@/lib/photo-bridge/folderLoader";
-import { readBridgeFolderSelectionSource } from "@/lib/photo-bridge/folderSession";
+import { readBridgeFolderMarks, readBridgeFolderSelectionSource } from "@/lib/photo-bridge/folderSession";
 import {
   projectBridgeColorLabelsByName,
   projectBridgeRatingsByName,
@@ -102,19 +102,24 @@ export function useOliviaBridgeRemoteFolderLoading(
           setAnchorId(null);
           setFocusedId(null);
           setPreviewSize(undefined);
-          setRatings({});
-          setRatingEdits({});
-          setColorLabels({});
-          setExcludedIds(new Set());
+          const stored = readBridgeFolderMarks(localStorage, selection.path);
+          setRatings(stored.ratings);
+          setRatingEdits(stored.ratingEdits);
+          setColorLabels(stored.colorLabels);
+          setExcludedIds(stored.excludedIds);
           setAwaitingFolderScan(false);
         }
-        setScan({ ...EMPTY_SCAN, jpgs });
+        setScan((previous) => {
+          const cachedImages = new Map(previous.jpgs.filter((photo) => photo.thumbnailUrl).map((photo) => [photo.id, photo.thumbnailUrl]));
+          return { ...EMPTY_SCAN, jpgs: jpgs.map((photo) => ({ ...photo, thumbnailUrl: cachedImages.get(photo.id) ?? photo.thumbnailUrl })) };
+        });
       };
       const finish = (jpgs: BridgeFolderScan["jpgs"]) => {
         showScan(jpgs);
-        rememberPublishedRatings({});
-        setJpgRatingsByName(projectBridgeRatingsByName(jpgs, {}), { overwrite: true });
-        setJpgColorLabelsByName(projectBridgeColorLabelsByName(jpgs, {}), { overwrite: true });
+        const stored = readBridgeFolderMarks(localStorage, selection.path);
+        rememberPublishedRatings(stored.ratings);
+        setJpgRatingsByName(projectBridgeRatingsByName(jpgs, stored.ratings), { overwrite: true });
+        setJpgColorLabelsByName(projectBridgeColorLabelsByName(jpgs, stored.colorLabels), { overwrite: true });
         setScanStatus("ready");
         setRemoteLoadProgress(null);
       };

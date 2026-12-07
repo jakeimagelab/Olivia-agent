@@ -34,6 +34,7 @@ export type RemoteBridgeThumbnailPage = RemoteBridgeThumbnailResult & {
 };
 
 export type RemoteThumbnailOptions = {
+  bridgeMode?: "manifest" | "capture";
   fetcher?: typeof fetch;
   signal?: AbortSignal;
   pollIntervalMs?: number;
@@ -60,7 +61,7 @@ function jobFromBody(value: unknown): JsonRecord {
   return value.job;
 }
 
-function parseThumb(value: unknown): RemoteBridgeThumbnail {
+function parseThumb(value: unknown, requiresImage = true): RemoteBridgeThumbnail {
   if (!isRecord(value)) throw new Error("원격 썸네일 항목이 올바르지 않습니다.");
   const relativePath = typeof value.relativePath === "string" ? value.relativePath : "";
   const name = typeof value.name === "string" ? value.name : "";
@@ -76,7 +77,7 @@ function parseThumb(value: unknown): RemoteBridgeThumbnail {
     ? value.timestampSource
     : undefined;
   const dataUrl = typeof value.dataUrl === "string" ? value.dataUrl : "";
-  if (!relativePath || !name || !Number.isFinite(size) || size < 0 || !Number.isFinite(lastModified) || !dataUrl.startsWith("data:image/jpeg;base64,")) {
+  if (!relativePath || !name || !Number.isFinite(size) || size < 0 || !Number.isFinite(lastModified) || (requiresImage && !dataUrl.startsWith("data:image/jpeg;base64,"))) {
     throw new Error("원격 썸네일 항목이 올바르지 않습니다.");
   }
   return { relativePath, name, size, lastModified, captureTimestamp, timestampSource, dataUrl };
@@ -106,6 +107,8 @@ async function fetchPage(
   offset: number,
   pageSize: number,
   options: Required<Pick<RemoteThumbnailOptions, "fetcher" | "pollIntervalMs" | "timeoutMs">> & Pick<RemoteThumbnailOptions, "signal">,
+  mode?: "manifest" | "capture" | "visible",
+  paths?: readonly string[],
 ) {
   if (options.signal?.aborted) throw abortError();
   const createdResponse = await options.fetcher("/api/remote-jobs", {
@@ -113,7 +116,11 @@ async function fetchPage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       action: "PHOTO_THUMBS",
-      payload: { remote_path: remotePath, max_count: pageSize, offset },
+      payload: {
+        remote_path: remotePath, max_count: pageSize, offset,
+        ...(mode ? { bridge_mode: mode } : {}),
+        ...(paths ? { photo_paths: paths } : {}),
+      },
     }),
     signal: options.signal,
   });
@@ -150,7 +157,8 @@ async function fetchPage(
       const total = typeof job.result.total === "number" ? job.result.total : Number.NaN;
       const folder = typeof job.result.folder === "string" ? job.result.folder : "";
       if (!Number.isInteger(total) || total < 0 || !folder) throw new Error("원격 썸네일 전체 장수가 올바르지 않습니다.");
-      return { folder, total, thumbs: job.result.thumbs.map(parseThumb) };
+      const requiresImage = mode === undefined || mode === "visible";
+      return { folder, total, thumbs: job.result.thumbs.map((item) => parseThumb(item, requiresImage)) };
     }
     await wait(options.pollIntervalMs, options.signal);
   }
@@ -171,7 +179,7 @@ export async function loadRemoteBridgeThumbnails(
   };
   const thumbs: RemoteBridgeThumbnail[] = [];
   const seenPaths = new Set<string>();
-  let pageSize = INITIAL_PAGE_SIZE;
+  let pageSize = options.bridgeMode ? 400 : INITIAL_PAGE_SIZE;
   let total: number | null = null;
   let folder = path;
 
@@ -179,7 +187,7 @@ export async function loadRemoteBridgeThumbnails(
     const offset = thumbs.length;
     let page: RemoteBridgeThumbnailResult;
     try {
-      page = await fetchPage(path, offset, pageSize, resolved);
+      page = await fetchPage(path, offset, pageSize, resolved, options.bridgeMode);
     } catch (error) {
       if (!(error instanceof RemoteThumbnailPageTooLargeError) || pageSize === 1) throw error;
       pageSize = Math.floor(pageSize / 2);
@@ -210,4 +218,19 @@ export async function loadRemoteBridgeThumbnails(
 
   if (thumbs.length !== total) throw new Error(`원격 썸네일 장수가 맞지 않습니다. ${thumbs.length}/${total}장입니다.`);
   return { folder, thumbs, total };
+}
+
+
+export async function loadRemoteBridgeVisibleThumbnails(
+  remotePath: string, paths: readonly string[], signal?: AbortSignal,
+) {
+  const path = normalizeRemoteNasRelativePath(remotePath);
+  if (!path || !paths.length) return [];
+  const batch = [...new Set(paths)].slice(0, 40);
+  const page = await fetchPage(path, 0, batch.length, {
+    fetcher: globalThis.fetch.bind(globalThis), pollIntervalMs: 650, timeoutMs: TIMEOUT_MS, signal,
+  }, "visible", batch);
+  if (normalizeRemoteNasRelativePath(page.folder) !== path) throw new Error("요청한 NAS 폴더와 썸네일 경로가 다릅니다.");
+  const requested = new Set(batch);
+  return page.thumbs.filter((image) => requested.has(image.relativePath));
 }

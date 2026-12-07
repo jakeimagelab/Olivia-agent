@@ -32,6 +32,7 @@ export type BridgeJpgFile = {
   thumbnailFolderKey?: string;
   /** null means the directory was checked and has no matching XMP. */
   xmpFile?: File | null;
+  xmpHandle?: FileSystemFileHandle | null;
   size: number;
   lastModified: number;
   captureTimestamp?: number;
@@ -70,6 +71,7 @@ export type BridgeFolderScanOptions = {
   onBatch?: (scan: BridgeFolderScan) => void;
   thumbnailFolderKey?: string;
   trackSidecars?: boolean;
+  deferSidecarReads?: boolean;
 };
 
 export type BridgeScene = {
@@ -327,6 +329,7 @@ export async function scanBridgeFolder(
           if (options.trackSidecars && entry.kind !== "sidecar") {
             const xmpHandle = localSidecars.get(xmpKey(entry.name));
             if (!xmpHandle) photo.xmpFile = null;
+            else if (options.deferSidecarReads) photo.xmpHandle = xmpHandle;
             else {
               const xmpRead = xmpReads.get(xmpHandle) ?? xmpHandle.getFile().catch(() => undefined);
               xmpReads.set(xmpHandle, xmpRead);

@@ -14,6 +14,7 @@ export type FolderTreeProps = {
   expanded: Readonly<Record<string, boolean>>;
   folderImageCounts: Record<string, Record<string, number>>;
   folderTotals: Record<string, number>;
+  countExpandedFolder: (folder: BridgeFolderTreeEntry) => void;
   onFolderExpanded: (path: string, open: boolean) => void;
   onOpenFolder: (entry: BridgeFolderTreeEntry) => void;
   isFavorite: (entry: BridgeFolderTreeEntry) => boolean;
@@ -81,7 +82,10 @@ function FolderBranch({ folder, depth, imageCount, ...tree }: FolderTreeProps & 
         className={styles.folderTreeToggle}
         aria-label={`${folder.name} 하위 폴더 ${open ? "접기" : "펼치기"}`}
         aria-expanded={open}
-        onClick={() => tree.onFolderExpanded(folder.path, !open)}
+        onClick={() => {
+          tree.onFolderExpanded(folder.path, !open);
+          if (!open && imageCount === undefined) tree.countExpandedFolder(folder);
+        }}
       >
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>

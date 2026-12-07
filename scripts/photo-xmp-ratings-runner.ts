@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 
 import { loadEnvConfig } from "@next/env";
+import { readFileSync } from "node:fs";
 import { lstat, open, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { JPG_INTEGRATED_DIRECTORY } from "@/lib/photo-classifier/node/storageLayout";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { readBridgeMarkFromXmpText } from "@/lib/selectMatch/bridgeRating";
+import { resolveSourceFile } from "@/lib/selectMatch/node/rawMatchPathResolution";
+import { normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 
 loadEnvConfig(process.cwd());
@@ -16,6 +19,7 @@ const PROGRESS_PREFIX = "OLIVIA_REMOTE_PROGRESS ";
 type Rating = {
   key: string;
   name: string;
+  relativePath?: string;
   rating: number | null;
   colorLabel: 6 | 7 | 8 | 9 | null;
   source: "sidecar" | "embedded";
@@ -78,6 +82,7 @@ async function readSidecarMark(directory: string, basename: string) {
 
 export async function readPhotoXmpRatings(input: {
   remotePath: string;
+  photoPaths?: string[];
   onProgress?: (current: number, total: number, message: string) => void;
 }) {
   const remotePath = normalizeRemoteNasRelativePath(input.remotePath);
@@ -95,37 +100,47 @@ export async function readPhotoXmpRatings(input: {
   const canonicalJpgFolder = await realpath(selectedFolder);
   if (!isInside(resolved.rootPath, canonicalJpgFolder)) throw new Error("선택한 폴더가 SOURCE_ROOT 밖을 가리킵니다.");
 
-  const jpgNames = (await readdir(canonicalJpgFolder, { withFileTypes: true }))
-    .filter((entry) => entry.isFile() && !entry.isSymbolicLink() && !entry.name.startsWith(".") && /\.(?:jpe?g|cr2|cr3|arw|nef|nrw|raf|rw2|orf|dng)$/i.test(entry.name))
-    .map((entry) => entry.name)
-    .sort(natural);
-  const files: Array<{ name: string; directory: string; absolutePath: string }> = jpgNames.map((name) => ({
-    name,
-    directory: canonicalJpgFolder,
-    absolutePath: path.join(canonicalJpgFolder, name),
-  }));
-  const rawRoot = path.basename(canonicalSelected).normalize("NFC") === JPG_INTEGRATED_DIRECTORY
-    ? path.dirname(canonicalSelected)
-    : canonicalSelected;
-  const seenPaths = new Set(files.map((file) => file.absolutePath));
-  const collectRaw = async (directory: string, depth: number): Promise<void> => {
-    if (depth > 5) return;
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
-      const absolutePath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        const normalized = entry.name.normalize("NFC").toLocaleLowerCase("ko-KR");
-        if (normalized === "selected_raw" || normalized === "jpg" || normalized === "jpg원본" || normalized === "jpg전체" || isDeliveredRoundFolder(entry.name)) continue;
-        await collectRaw(absolutePath, depth + 1);
-        continue;
-      }
-      if (!entry.isFile() || !/\.(?:cr2|cr3|arw|nef|nrw|raf|rw2|orf|dng)$/i.test(entry.name) || seenPaths.has(absolutePath)) continue;
-      seenPaths.add(absolutePath);
-      files.push({ name: entry.name, directory, absolutePath });
+  const files: Array<{ name: string; directory: string; absolutePath: string; relativePath?: string }> = [];
+  if (input.photoPaths) {
+    for (const relativePath of input.photoPaths) {
+      const absolutePath = await resolveSourceFile(canonicalSelected, relativePath, "Bridge JPG");
+      const name = path.basename(absolutePath);
+      if (!/\.jpe?g$/iu.test(name)) throw new Error("Bridge JPG 파일 경로가 올바르지 않습니다.");
+      files.push({ name, directory: path.dirname(absolutePath), absolutePath, relativePath });
     }
-  };
-  await collectRaw(rawRoot, 0);
-  files.sort((left, right) => natural(left.absolutePath, right.absolutePath));
+  } else {
+    const jpgNames = (await readdir(canonicalJpgFolder, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && !entry.isSymbolicLink() && !entry.name.startsWith(".") && /\.(?:jpe?g|cr2|cr3|arw|nef|nrw|raf|rw2|orf|dng)$/i.test(entry.name))
+      .map((entry) => entry.name)
+      .sort(natural);
+    files.push(...jpgNames.map((name) => ({
+      name,
+      directory: canonicalJpgFolder,
+      absolutePath: path.join(canonicalJpgFolder, name),
+    })));
+    const rawRoot = path.basename(canonicalSelected).normalize("NFC") === JPG_INTEGRATED_DIRECTORY
+      ? path.dirname(canonicalSelected)
+      : canonicalSelected;
+    const seenPaths = new Set(files.map((file) => file.absolutePath));
+    const collectRaw = async (directory: string, depth: number): Promise<void> => {
+      if (depth > 5) return;
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
+        const absolutePath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          const normalized = entry.name.normalize("NFC").toLocaleLowerCase("ko-KR");
+          if (normalized === "selected_raw" || normalized === "jpg" || normalized === "jpg원본" || normalized === "jpg전체" || isDeliveredRoundFolder(entry.name)) continue;
+          await collectRaw(absolutePath, depth + 1);
+          continue;
+        }
+        if (!entry.isFile() || !/\.(?:cr2|cr3|arw|nef|nrw|raf|rw2|orf|dng)$/i.test(entry.name) || seenPaths.has(absolutePath)) continue;
+        seenPaths.add(absolutePath);
+        files.push({ name: entry.name, directory, absolutePath });
+      }
+    };
+    await collectRaw(rawRoot, 0);
+    files.sort((left, right) => natural(left.absolutePath, right.absolutePath));
+  }
   const total = files.length;
   const found = new Array<Rating | null>(total).fill(null);
   let cursor = 0;
@@ -136,7 +151,7 @@ export async function readPhotoXmpRatings(input: {
     while (true) {
       const index = cursor++;
       if (index >= total) return;
-      const { name, directory, absolutePath } = files[index];
+      const { name, directory, absolutePath, relativePath } = files[index];
       const basename = name.replace(/\.[^.]+$/, "");
       try {
         const sidecar = await readSidecarMark(directory, basename);
@@ -147,6 +162,7 @@ export async function readPhotoXmpRatings(input: {
           found[index] = {
             key: toKey(name),
             name: name.normalize("NFC"),
+            ...(relativePath ? { relativePath } : {}),
             rating,
             colorLabel,
             source: sidecar.rating !== null || sidecar.colorLabel !== null ? "sidecar" : "embedded",
@@ -162,14 +178,15 @@ export async function readPhotoXmpRatings(input: {
   await Promise.all(workers);
 
   const ratings = found.filter((item): item is Rating => item !== null);
-  return { ok: true as const, folder: remotePath, ratings, scanned: total, rated: ratings.length };
+  return { ok: true as const, folder: remotePath, ratings, scanned: total, rated: ratings.length, ...(input.photoPaths ? { scoped: true } : {}) };
 }
 
 async function main() {
   const values = args();
   const remotePath = values["remote-path"];
   if (!remotePath) throw new Error("--remote-path가 필요합니다.");
-  const result = await readPhotoXmpRatings({ remotePath, onProgress: progress });
+  const photoPaths = values["photo-paths-stdin"] ? normalizeBridgeNasPhotoPaths(JSON.parse(readFileSync(0, "utf8")), 400) : undefined;
+  const result = await readPhotoXmpRatings({ remotePath, photoPaths, onProgress: progress });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 

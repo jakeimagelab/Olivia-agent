@@ -211,9 +211,12 @@ export async function collectLocalBridgeMarks(
       try {
         const original = options.refresh && photo.handle ? await photo.handle.getFile() : photo.file;
         const metadata = original ?? photo;
-        const xmp = (options.refresh || photo.xmpFile === undefined) && photo.parentHandle
+        const xmp = options.refresh && photo.parentHandle
           ? await findBridgeMarkSidecar(photo.parentHandle, (photo.sourceName ?? photo.name).replace(/\.[^.]+$/u, ""))
-          : photo.xmpFile ?? null;
+          : photo.xmpHandle ? await photo.xmpHandle.getFile()
+            : photo.xmpFile === undefined && photo.parentHandle
+              ? await findBridgeMarkSidecar(photo.parentHandle, (photo.sourceName ?? photo.name).replace(/\.[^.]+$/u, ""))
+              : photo.xmpFile ?? null;
         const version = localMarkVersion(metadata, xmp)!;
         const cached = options.cached[photo.id];
         if (cached?.version === version) {

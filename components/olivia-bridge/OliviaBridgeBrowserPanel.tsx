@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useLayoutEffect, useRef, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, type MouseEventHandler, type PointerEventHandler, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, Images, LoaderCircle, X } from "lucide-react";
 
 import { BridgePhotoCard, PlainFileCard } from "@/components/olivia-bridge/OliviaBridgeMedia";
@@ -41,6 +41,7 @@ type OliviaBridgeBrowserPanelProps = {
   localView: BridgeLocalFolderView | null;
   virtualLayoutRef: RefObject<BridgeVirtualLayout | null>;
   visibleMarkIds: RefObject<readonly string[]>;
+  onRemoteVisible: (paths: readonly string[]) => void;
   onRetryFolderLoad: () => void;
   loadProgress: { received: number; total: number } | null;
   restoreTrailAvailable: boolean;
@@ -96,6 +97,7 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   localView,
   virtualLayoutRef,
   visibleMarkIds,
+  onRemoteVisible,
   onRetryFolderLoad,
   loadProgress,
   restoreTrailAvailable,
@@ -146,6 +148,39 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
     visibleMarkIds,
     leadingFolderCount: children.length,
   });
+  const visiblePhotosRef = useRef(visibleJpgs);
+  useLayoutEffect(() => { visiblePhotosRef.current = visibleJpgs; }, [visibleJpgs]);
+  const remoteGridKey = localView ? "" : visibleJpgs.map(({ id }) => id).join("\n");
+  const remoteGridRef = grid.gridRef;
+  useEffect(() => {
+    if (!remoteGridKey || !remoteGridRef.current || !fileAreaRef.current) return;
+    const currentPhotos = visiblePhotosRef.current;
+    const photos = new Map(currentPhotos.map((photo) => [photo.id, photo.relativePath]));
+    const visible = new Set<string>();
+    const publish = () => {
+      visibleMarkIds.current = [...visible];
+      onRemoteVisible([...visible].flatMap((id) => {
+        const path = photos.get(id);
+        return path ? [path] : [];
+      }));
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      currentPhotos.slice(0, 36).forEach(({ id }) => visible.add(id));
+      publish();
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.bridgePhotoId;
+        if (!id) continue;
+        if (entry.isIntersecting) visible.add(id);
+        else visible.delete(id);
+      }
+      publish();
+    }, { root: fileAreaRef.current });
+    for (const photo of remoteGridRef.current.querySelectorAll("[data-bridge-photo-id]")) observer.observe(photo);
+    return () => { observer.disconnect(); visibleMarkIds.current = []; };
+  }, [fileAreaRef, onRemoteVisible, remoteGridKey, remoteGridRef, visibleMarkIds]);
   const remoteScrollPositions = useRef(new Map<string, number>());
   const remoteScrollKey = localView ? null : displayedFolderKey;
   useLayoutEffect(() => {

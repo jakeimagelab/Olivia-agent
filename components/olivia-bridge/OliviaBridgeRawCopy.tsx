@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 
 import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
-import { MACBOOK_PRO_WORKER_ID } from "@/components/video-studio/useVideoStudio";
+import { BRIDGE_LOCAL_WORKER_ID } from "@/lib/photo-bridge/rawCopyPayload";
+import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 import { rawMatchProgressPercent } from "@/lib/photo-bridge/rawMatchDelivery";
 import { mapWithConcurrency } from "@/lib/photo-classifier/browserProcessing";
@@ -75,7 +76,8 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
   selectedCount?: number;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
-  const [localOnline, setLocalOnline] = useState<boolean | null>(null);
+  const { workers } = useSharedPhotoWorkerStatus();
+  const localOnline = workers.find((worker) => worker.workerId === BRIDGE_LOCAL_WORKER_ID)?.online;
   const [job, setJob] = useState<Job | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
@@ -84,23 +86,6 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
   const running = starting || Boolean(activeJobId);
   const result = job?.status === "COMPLETED" ? job.result : undefined;
   const canStart = !running && (local ? localOnline === true : workerPresence.online === true) && (Boolean(prepare) || draft.photos.length > 0);
-
-  useEffect(() => {
-    if (!local) return;
-    const controller = new AbortController();
-    let timer: number | undefined;
-    const refresh = async () => {
-      const response = await fetch(`/api/remote-workers/status?worker=${encodeURIComponent(MACBOOK_PRO_WORKER_ID)}`, {
-        cache: "no-store", signal: controller.signal,
-      }).then((result) => result.json()).catch(() => null);
-      if (controller.signal.aborted) return;
-      const online = response?.worker?.online === true;
-      setLocalOnline(online);
-      timer = window.setTimeout(refresh, online ? 30_000 : 6_000);
-    };
-    void refresh();
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [local]);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -136,7 +121,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
       const next = await readJob(await fetch("/api/remote-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: BRIDGE_RAW_COPY_ACTION, payload, ...(local ? { target_worker: MACBOOK_PRO_WORKER_ID } : {}) }),
+        body: JSON.stringify({ action: BRIDGE_RAW_COPY_ACTION, payload, ...(local ? { target_worker: BRIDGE_LOCAL_WORKER_ID } : {}) }),
       }));
       setJob(next);
       window.dispatchEvent(new Event(PHOTO_TASK_JOBS_CHANGED));

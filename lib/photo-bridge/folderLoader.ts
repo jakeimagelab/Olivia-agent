@@ -11,7 +11,7 @@ import {
 } from "@/lib/photo-bridge/folderSession";
 import {
   loadRemoteBridgeThumbnails,
-  type RemoteBridgeThumbnailPage,
+  type RemoteThumbnailOptions,
   type RemoteBridgeThumbnailResult,
 } from "@/lib/photo-bridge/remoteThumbnails";
 import type { BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
@@ -29,7 +29,7 @@ type BridgeFolderScanner = (
 
 type RemoteThumbnailLoader = (
   folderPath: string,
-  options?: { signal?: AbortSignal; onPage?: (page: RemoteBridgeThumbnailPage) => void },
+  options?: RemoteThumbnailOptions,
 ) => Promise<RemoteBridgeThumbnailResult>;
 
 export type RemoteBridgeFolderProgress = {
@@ -99,6 +99,8 @@ export async function loadRemoteBridgeFolderSnapshot({
   const progressiveJpgs: BridgeFolderScan["jpgs"] = [];
   const result = await loadThumbnails(selection.path, {
     signal,
+    bridgeMode: "manifest",
+    pollIntervalMs: 400,
     onPage: (page) => {
       progressiveJpgs.push(...remoteBridgeThumbnailsToJpgs(selection.path, page.thumbs));
       onProgress?.({

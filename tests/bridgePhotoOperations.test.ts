@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
 import { bridgePhotoIntent, confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
-import { planBridgePhotoOperation } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
+import { planBridgePhotoOperation, resolveBridgePhotoTarget } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
 import { buildSavedBridgeRawCopy } from "@/lib/photo-bridge/rawCopyPayload";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 
@@ -35,6 +36,43 @@ describe("Olivia Bridge commands", () => {
     });
     expect(planBridgePhotoOperation("raw-match", selection).message).toContain("★5 1장 RAW 매칭");
     expect(() => buildSavedBridgeRawCopy({ ...selection, selected_files: ["other.JPG"] })).toThrow("크기");
+  });
+
+  it("plans and queues 52 exact Bridge JPG paths without resolving a folder by name", async () => {
+    const names = Array.from({ length: 52 }, (_, index) => `카드/R5K${String(5250 + index)}.JPG`);
+    const stored = {
+      ...selection, selected_files: names,
+      selection_state: { ...selection.selection_state, selectedSizes: Object.fromEntries(names.map((name) => [name, 4500])) },
+    };
+    const eq = vi.fn();
+    const insert = vi.fn(() => ({
+      select: () => ({ single: async () => ({ data: { id: "test-job", status: "QUEUED" }, error: null }) }),
+    }));
+    const db = {
+      from(table: string) {
+        if (table === "bridge_selections") return {
+          select: () => ({ eq: (...args: unknown[]) => {
+            eq(...args);
+            return { maybeSingle: async () => ({ data: stored, error: null }) };
+          } }),
+        };
+        expect(table).toBe("remote_jobs");
+        const query = {
+          eq: () => query, in: () => query, limit: () => query,
+          maybeSingle: async () => ({ data: null, error: null }),
+        };
+        return { select: () => query, insert };
+      },
+    } as unknown as SupabaseClient;
+    const scope = { folderKey: stored.folder_key, selectionId: stored.id, selectedCount: 52, source: stored.source };
+    const target = await resolveBridgePhotoTarget(db, { recentActions: [], revision: 0, bridgeSelection: scope });
+    expect(eq).toHaveBeenCalledWith("folder_key", scope.folderKey);
+    const plan = planBridgePhotoOperation("raw-match", target!);
+    expect(plan.message).toContain("★5 52장 RAW 매칭");
+    await expect(plan.execute?.(db)).resolves.toMatchObject({ jobId: "test-job" });
+    const submitted = insert.mock.calls[0] as unknown as [{ action: string; payload: { selectedJpgs: { relativePath: string }[] } }];
+    expect(submitted[0].action).toBe("PHOTO_BRIDGE_RAW_COPY");
+    expect(submitted[0].payload.selectedJpgs.map(({ relativePath }) => relativePath)).toEqual(names);
   });
 
   it("requires folder-wide confirmation for resize and rename, while RAW always requires a selection", () => {

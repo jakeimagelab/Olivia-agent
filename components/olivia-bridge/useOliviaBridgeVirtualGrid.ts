@@ -15,8 +15,7 @@ import {
 import type { BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
 import { bridgeRectanglesIntersect } from "@/lib/photo-bridge/marqueeSelection";
 import { saveBridgeScrollTop } from "@/lib/photo-bridge/recentFolder";
-import { subscribeBridgeThumbnail, type BridgeThumbnailPriority } from "@/lib/photo-bridge/thumbnailCache";
-import { hasBridgeThumbnailStorage } from "@/lib/photo-bridge/thumbnailStorage";
+import type { BridgeThumbnailPriority } from "@/lib/photo-bridge/thumbnailCache";
 
 export function useOliviaBridgeVirtualGrid({
   view,
@@ -43,7 +42,6 @@ export function useOliviaBridgeVirtualGrid({
   const [metrics, setMetrics] = useState<BridgeGridMetrics>();
   const [scroll, setScroll] = useState({ top: 0, height: 0, gridTop: 0 });
   const positionRef = useRef({ id: "", restored: false, top: 0 });
-  const warmedRef = useRef({ id: "", done: new Set<string>() });
   const id = view?.id;
   const cacheIdentity = view?.cacheIdentity;
   const hasGrid = Boolean(id && photos.length);
@@ -87,7 +85,6 @@ export function useOliviaBridgeVirtualGrid({
   const renderEnd = range ? range.renderEnd * columns : Math.min(48, photos.length);
   const visibleStart = (range?.firstVisible ?? 0) * columns;
   const visibleEnd = range ? range.lastVisible * columns : renderEnd;
-  const prefetchEnd = (range?.prefetchEnd ?? 0) * columns;
   const firstList = view?.diagnostics.firstList;
 
   useLayoutEffect(() => {
@@ -170,7 +167,8 @@ export function useOliviaBridgeVirtualGrid({
   }, [cardKinds, columns, fileAreaRef, id, layoutRef, metrics, photos, rows]);
 
   useLayoutEffect(() => {
-    visibleMarkIds.current = id ? photos.slice(visibleStart, visibleEnd).map((photo) => photo.id) : [];
+    if (!id) return;
+    visibleMarkIds.current = photos.slice(visibleStart, visibleEnd).map((photo) => photo.id);
     return () => { visibleMarkIds.current = []; };
   }, [id, photos, visibleEnd, visibleMarkIds, visibleStart]);
 
@@ -179,50 +177,6 @@ export function useOliviaBridgeVirtualGrid({
     const frame = requestAnimationFrame(firstList);
     return () => cancelAnimationFrame(frame);
   }, [firstList, hasGrid]);
-
-  useEffect(() => {
-    if (!id || prefetchEnd <= renderEnd) return;
-    const pending = photos.slice(renderEnd, prefetchEnd).map((photo) => subscribeBridgeThumbnail(photo, { priority: 1 }));
-    return () => { for (const item of pending) item.release(); };
-  }, [id, photos, prefetchEnd, renderEnd]);
-
-  useEffect(() => {
-    if (!id || !cacheIdentity || !scanReady || !prefetchEnd || !navigator.storage?.getDirectory) return;
-    if (warmedRef.current.id !== id) warmedRef.current = { id, done: new Set() };
-    const warmed = warmedRef.current.done;
-    let cursor = Math.max(prefetchEnd, renderEnd);
-    let disposed = false;
-    let timer = 0;
-    let task: ReturnType<typeof subscribeBridgeThumbnail> | undefined;
-    const idle = typeof window.requestIdleCallback === "function";
-    const schedule = () => {
-      timer = idle ? window.requestIdleCallback(warmNext) : window.setTimeout(warmNext, 100);
-    };
-    function warmNext() {
-      let photo = photos[cursor++];
-      while (photo && warmed.has(photo.id)) photo = photos[cursor++];
-      if (!photo || disposed) return;
-      const photoId = photo.id;
-      task = subscribeBridgeThumbnail(photo, {
-        priority: 2,
-        onSettled: () => {
-          warmed.add(photoId);
-          task?.release();
-          task = undefined;
-          if (!disposed) schedule();
-        },
-      });
-    }
-    void hasBridgeThumbnailStorage().then((available) => {
-      if (available && !disposed) schedule();
-    });
-    return () => {
-      disposed = true;
-      if (idle) window.cancelIdleCallback(timer);
-      else window.clearTimeout(timer);
-      task?.release();
-    };
-  }, [cacheIdentity, id, photos, prefetchEnd, renderEnd, scanReady]);
 
   const paddingTop = rows?.offsets[range?.renderStart ?? 0] ?? 0;
   const paddingBottom = rows && range && range.renderEnd < rows.heights.length
@@ -238,7 +192,7 @@ export function useOliviaBridgeVirtualGrid({
     priority(offset: number): BridgeThumbnailPriority {
       const index = renderStart + offset;
       if (index >= visibleStart && index < visibleEnd) return 0;
-      return index >= visibleEnd && index < prefetchEnd ? 1 : 2;
+      return 1;
     },
   };
 }

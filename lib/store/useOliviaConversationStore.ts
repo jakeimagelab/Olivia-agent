@@ -477,7 +477,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
       const context = getOliviaContextSnapshot(pathname);
       if (context.bridgeSelection && bridgePhotoIntent(content)) {
         const synced = await flushBridgeSelectionWrites(context.bridgeSelection.folderKey);
-        context.bridgeSelection = { ...context.bridgeSelection, syncPending: !synced };
+        context.bridgeSelection = { ...context.bridgeSelection, syncPending: context.bridgeSelection.syncPending || !synced };
       }
       const response = await fetch("/api/olivia/v2/stream", {
         method: "POST",

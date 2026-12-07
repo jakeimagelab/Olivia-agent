@@ -23,7 +23,7 @@ import {
   type ExecutionMode,
 } from "@/lib/photo-classifier/photoSource";
 import type { RemoteWorkerPresence } from "@/lib/remote-jobs/workerPresence";
-import { loadRemoteWorkerStatus } from "@/lib/remote-jobs/workerStatusClient";
+import { refreshSharedPhotoWorkerStatus, useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import { usePhotoSourceSurface } from "@/components/photo-classifier/usePhotoSourceSurface";
 import { useRemotePhotoJobStore, type RemotePhotoPollingState } from "@/lib/store/useRemotePhotoJobStore";
 import {
@@ -105,24 +105,6 @@ const EMPTY_WORKER: RemoteWorkerPresence = {
 
 const PhotoStudioExecutionContext = createContext<PhotoStudioExecutionValue | null>(null);
 
-type JsonRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseWorkerPresence(value: unknown): RemoteWorkerPresence {
-  if (!isRecord(value) || !isRecord(value.worker)) return EMPTY_WORKER;
-  const worker = value.worker;
-  return {
-    workerId: typeof worker.id === "string" ? worker.id : EMPTY_WORKER.workerId,
-    online: typeof worker.online === "boolean" ? worker.online : null,
-    lastSeenAt: typeof worker.last_seen_at === "string" ? worker.last_seen_at : null,
-    nasConnected: typeof worker.nas_connected === "boolean" ? worker.nas_connected : null,
-    workerStatus: typeof worker.worker_status === "string" ? worker.worker_status : null,
-  };
-}
-
 export function PhotoStudioExecutionProvider({ children }: { children: ReactNode }) {
   const surface = usePhotoSourceSurface();
   const availableModes = photoSourceModesForSurface(surface);
@@ -130,9 +112,8 @@ export function PhotoStudioExecutionProvider({ children }: { children: ReactNode
   const remoteJob = useRemotePhotoJobStore((state) => state.job);
   const remotePollingState = useRemotePhotoJobStore((state) => state.pollingState);
   const remotePollingMessage = useRemotePhotoJobStore((state) => state.pollingMessage);
-  const [workerPresence, setWorkerPresence] = useState<RemoteWorkerPresence>(EMPTY_WORKER);
-  const [workerPollingState, setWorkerPollingState] = useState<RemotePollingState>("idle");
-  const [workerRefreshKey, setWorkerRefreshKey] = useState(0);
+  const { workers, state: workerPollingState } = useSharedPhotoWorkerStatus();
+  const workerPresence = workers[0] ?? EMPTY_WORKER;
   const [currentLocalFolder, setCurrentLocalFolderState] = useState<FileSystemDirectoryHandle | null>(null);
   const currentLocalFolderRef = useRef<FileSystemDirectoryHandle | null>(null);
   const [rawMatchDefaultFolder, setRawMatchDefaultFolder] = useState<FileSystemDirectoryHandle | null>(null);
@@ -252,30 +233,6 @@ export function PhotoStudioExecutionProvider({ children }: { children: ReactNode
     useRemotePhotoJobStore.getState().setTrackedJob(updated);
   }, []);
 
-  useEffect(() => {
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const load = async () => {
-      try {
-        const body = await loadRemoteWorkerStatus();
-        if (disposed) return;
-        setWorkerPresence(parseWorkerPresence(body));
-        setWorkerPollingState("connected");
-      } catch {
-        if (!disposed) setWorkerPollingState("reconnecting");
-      } finally {
-        if (!disposed) timer = setTimeout(() => void load(), 30_000);
-      }
-    };
-
-    void load();
-    return () => {
-      disposed = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [workerRefreshKey]);
-
   const value = useMemo<PhotoStudioExecutionValue>(() => ({
     executionMode,
     availableModes,
@@ -289,7 +246,7 @@ export function PhotoStudioExecutionProvider({ children }: { children: ReactNode
     cancelRemoteJob,
     workerPresence,
     workerPollingState,
-    refreshWorkerPresence: () => setWorkerRefreshKey((key) => key + 1),
+    refreshWorkerPresence: refreshSharedPhotoWorkerStatus,
     currentLocalFolder,
     setCurrentLocalFolder,
     rawMatchDefaultFolder,

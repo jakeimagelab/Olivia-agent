@@ -88,16 +88,17 @@ function scheduleUpload(snapshot: BridgeSelectionSnapshot, onSaved: (row: Bridge
 }
 
 export function useOliviaBridgeSharedSelection({
-  draft, paths, folderSession, localAlias, onRestore,
+  draft, paths, folderSession, localAlias, onRestore, canWrite = true,
 }: {
   draft: Draft | null;
   paths: ReturnType<typeof bridgeSelectionPaths>;
   folderSession: string | undefined;
   localAlias: string | undefined;
+  canWrite?: boolean;
   onRestore: (snapshot: BridgeSelectionSnapshot) => void;
 }) {
-  const current = useRef({ draft, paths, localAlias, onRestore });
-  useEffect(() => { current.current = { draft, paths, localAlias, onRestore }; }, [draft, paths, localAlias, onRestore]);
+  const current = useRef({ draft, paths, localAlias, onRestore, canWrite });
+  useEffect(() => { current.current = { draft, paths, localAlias, onRestore, canWrite }; }, [draft, paths, localAlias, onRestore, canWrite]);
   const session = useRef<Session | null>(null);
   const [hydrated, setHydrated] = useState<Session>();
   const [saved, setSaved] = useState<BridgeSelectionRow | null>(null);
@@ -161,7 +162,7 @@ export function useOliviaBridgeSharedSelection({
   const persist = useCallback(() => {
     const active = session.current;
     const { draft: latest, paths: visible } = current.current;
-    if (!active || !latest || latest.folder_key !== active.key || !active.restored) return null;
+    if (!active || !latest || latest.folder_key !== active.key || !active.restored || !current.current.canWrite) return null;
     const signature = JSON.stringify(latest);
     if (signature === active.baseline) return active.previous;
     const merged = mergeBridgeSelectionScope(active.previous, latest, visible);
@@ -174,7 +175,7 @@ export function useOliviaBridgeSharedSelection({
     return snapshot;
   }, [accept]);
 
-  useEffect(() => { if (hydrated) persist(); }, [draft, hydrated, persist]);
+  useEffect(() => { if (hydrated) persist(); }, [canWrite, draft, hydrated, persist]);
 
   useEffect(() => {
     const retry = () => {
@@ -185,6 +186,24 @@ export function useOliviaBridgeSharedSelection({
     window.addEventListener("online", retry);
     return () => window.removeEventListener("online", retry);
   }, [accept, key]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (!key) return;
+      const pendingWrite = readLocal(key);
+      if (!pendingWrite?.pending) return;
+      const body: Partial<BridgeSelectionRow> = { ...pendingWrite.snapshot };
+      delete body.folder_key;
+      delete body.id;
+      const json = JSON.stringify(body);
+      if (new TextEncoder().encode(json).length >= 60_000) return;
+      void fetch(selectionUrl(key), {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: json, keepalive: true,
+      }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [key]);
 
   useEffect(() => {
     const importSelection = (event: Event) => {

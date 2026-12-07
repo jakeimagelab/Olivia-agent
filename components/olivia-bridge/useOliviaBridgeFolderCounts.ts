@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { bridgeFileKind } from "@/lib/photo-bridge/bridgeFiles";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 
-const FOLDER_COUNT_CONCURRENCY = 3;
+import { bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
+import { listStandaloneNasJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
 
 export async function countOliviaBridgeFolderJpgs(
   directory: FileSystemDirectoryHandle,
@@ -37,54 +38,40 @@ export async function countOliviaBridgeFolderJpgs(
 
 export function useOliviaBridgeFolderCounts(
   folderKey: string | null,
-  folders: readonly FileSystemDirectoryHandle[],
   total: number,
   knownCounts: Record<string, number> | undefined,
   ready: boolean,
 ) {
   const [counts, setCounts] = useState<Record<string, Record<string, number>>>({});
   const [totals, setTotals] = useState<Record<string, number>>({});
-  const checkedAt = useRef(new Map<string, number>());
+  const pending = useRef(new Map<string, AbortController>());
+  const checked = useRef(new Set<string>());
 
   useEffect(() => {
     if (!folderKey || !ready) return;
     setTotals((current) => current[folderKey] === total ? current : { ...current, [folderKey]: total });
-  }, [folderKey, ready, total]);
+    if (knownCounts) setCounts((current) => ({ ...current, [folderKey]: knownCounts }));
+  }, [folderKey, knownCounts, ready, total]);
+
+  const countExpandedFolder = useCallback((folder: BridgeFolderTreeEntry) => {
+    const key = bridgeFolderKey(folder);
+    if (checked.current.has(key) || pending.current.has(key)) return;
+    const controller = new AbortController();
+    pending.current.set(key, controller);
+    const count = folder.kind === "local"
+      ? countOliviaBridgeFolderJpgs(folder.trail.at(-1)!.handle, 0, controller.signal)
+      : listStandaloneNasJpgs(folder.selection.path, controller.signal).then((files) => files.length);
+    void count.then((total) => {
+      if (controller.signal.aborted) return;
+      checked.current.add(key);
+      setTotals((current) => ({ ...current, [key]: total }));
+    }).catch(() => undefined).finally(() => pending.current.delete(key));
+  }, []);
 
   useEffect(() => {
-    if (!folderKey || !ready) return;
-    if (knownCounts) {
-      setCounts((current) => ({ ...current, [folderKey]: knownCounts }));
-      return;
-    }
-    if (!folders.length || Date.now() - (checkedAt.current.get(folderKey) ?? 0) < 30_000) return;
+    const active = pending.current;
+    return () => { for (const request of active.values()) request.abort(); };
+  }, []);
 
-    const controller = new AbortController();
-    const { signal } = controller;
-    let cursor = 0;
-
-    const scanNext = async () => {
-      while (!signal.aborted) {
-        const index = cursor;
-        cursor += 1;
-        const folder = folders[index];
-        if (!folder) return;
-        const count = await countOliviaBridgeFolderJpgs(folder, 0, signal);
-        if (signal.aborted) return;
-        setCounts((current) => ({
-          ...current,
-          [folderKey]: { ...current[folderKey], [folder.name.normalize("NFC")]: count },
-        }));
-      }
-    };
-
-    const workerCount = Math.min(FOLDER_COUNT_CONCURRENCY, folders.length);
-    void Promise.all(Array.from({ length: workerCount }, scanNext)).then(() => {
-      if (!signal.aborted) checkedAt.current.set(folderKey, Date.now());
-    });
-
-    return () => controller.abort();
-  }, [folderKey, folders, knownCounts, ready]);
-
-  return { folderImageCounts: counts, folderTotals: totals };
+  return { folderImageCounts: counts, folderTotals: totals, countExpandedFolder };
 }

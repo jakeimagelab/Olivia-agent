@@ -54,10 +54,14 @@ function normalizePhotoThumbs(requested: RemoteJobPayload): RemoteJobPayload {
     typeof requested.remote_path === "string" ? requested.remote_path : "",
   );
   if (!remotePath) throw new Error("NAS 촬영 폴더를 선택해 주세요.");
+  const mode = requested.bridge_mode;
+  if (mode !== undefined && mode !== "manifest" && mode !== "visible" && mode !== "capture") throw new Error("Bridge 사진 조회 종류가 올바르지 않습니다.");
   return {
     remote_path: remotePath,
     max_count: finiteNumber(requested.max_count, "max_count", 1, 400, true) ?? 400,
     offset: finiteNumber(requested.offset, "offset", 0, 100_000, true) ?? 0,
+    ...(mode ? { bridge_mode: mode } : {}),
+    ...(mode === "visible" ? { photo_paths: normalizeBridgeNasPhotoPaths(requested.photo_paths, 80) } : {}),
   };
 }
 
@@ -66,7 +70,7 @@ function normalizePhotoXmpRatings(requested: RemoteJobPayload): RemoteJobPayload
     typeof requested.remote_path === "string" ? requested.remote_path : "",
   );
   if (!remotePath) throw new Error("NAS 촬영 폴더를 선택해 주세요.");
-  return { remote_path: remotePath };
+  return { remote_path: remotePath, ...(requested.photo_paths !== undefined ? { photo_paths: normalizeBridgeNasPhotoPaths(requested.photo_paths, 400) } : {}) };
 }
 
 /** Returns null for actions outside folder browsing and lightweight photo inspection. */

@@ -8,6 +8,7 @@ type JsonRecord = Record<string, unknown>;
 export type RemoteBridgeRating = {
   key: string;
   name: string;
+  relativePath?: string;
   rating: number | null;
   colorLabel: 6 | 7 | 8 | 9 | null;
 };
@@ -16,10 +17,12 @@ export type RemoteBridgeRatingResult = {
   folder: string;
   ratings: RemoteBridgeRating[];
   scanned: number;
+  scoped?: boolean;
 };
 
 type RemoteRatingOptions = {
   fetcher?: typeof fetch;
+  photoPaths?: readonly string[];
   signal?: AbortSignal;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -53,7 +56,7 @@ function parseRating(value: unknown): RemoteBridgeRating {
   if (!key.trim() || !name.trim() || (rating === null && colorLabel === null)) {
     throw new Error("원격 별점 항목이 올바르지 않습니다.");
   }
-  return { key, name, rating, colorLabel };
+  return { key, name, rating, colorLabel, relativePath: typeof value.relativePath === "string" ? value.relativePath.normalize("NFC") : undefined };
 }
 
 function abortError() {
@@ -86,7 +89,7 @@ export async function loadRemoteBridgeRatings(
   const createdResponse = await fetcher("/api/remote-jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "PHOTO_XMP_RATINGS", payload: { remote_path: path } }),
+    body: JSON.stringify({ action: "PHOTO_XMP_RATINGS", payload: { remote_path: path, ...(options.photoPaths ? { photo_paths: options.photoPaths } : {}) } }),
     signal,
   });
   const createdBody = await readJson(createdResponse);
@@ -117,7 +120,7 @@ export async function loadRemoteBridgeRatings(
       const scanned = typeof job.result.scanned === "number" ? job.result.scanned : Number.NaN;
       const folder = typeof job.result.folder === "string" ? job.result.folder : "";
       if (!Number.isInteger(scanned) || scanned < 0 || !folder.trim()) throw new Error("원격 별점 전체 장수가 올바르지 않습니다.");
-      return { folder, scanned, ratings: job.result.ratings.map(parseRating) };
+      return { folder, scanned, ratings: job.result.ratings.map(parseRating), scoped: job.result.scoped === true };
     }
     await wait(pollIntervalMs, signal);
   }

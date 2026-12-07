@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 import { loadEnvConfig } from "@next/env";
+import { readFileSync } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseExif } from "exifr";
 import sharp from "sharp";
 import { JPG_INTEGRATED_DIRECTORY } from "@/lib/photo-classifier/node/storageLayout";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
+import { normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 
 loadEnvConfig(process.cwd());
@@ -19,8 +21,8 @@ type Thumb = {
   name: string;
   size: number;
   lastModified: number;
-  captureTimestamp: number;
-  timestampSource: "datetime_original" | "create_date" | "ifd_datetime" | "mtime";
+  captureTimestamp?: number;
+  timestampSource?: "datetime_original" | "create_date" | "ifd_datetime" | "mtime";
   dataUrl: string;
 };
 
@@ -86,6 +88,8 @@ export async function createPhotoThumbPage(input: {
   remotePath: string;
   offset?: number;
   maxCount?: number;
+  bridgeMode?: "manifest" | "visible" | "capture";
+  photoPaths?: string[];
   onProgress?: (current: number, total: number, message: string) => void;
 }) {
   const remotePath = normalizeRemoteNasRelativePath(input.remotePath);
@@ -115,7 +119,16 @@ export async function createPhotoThumbPage(input: {
   const total = names.length;
   const offset = Math.min(positiveInteger(String(input.offset ?? 0), 0, 100_000), total);
   const maxCount = Math.min(MAX_PAGE_SIZE, Math.max(1, positiveInteger(String(input.maxCount ?? MAX_PAGE_SIZE), MAX_PAGE_SIZE, MAX_PAGE_SIZE)));
-  const page = names.slice(offset, offset + maxCount);
+  const page = input.bridgeMode === "visible" && input.photoPaths
+    ? input.photoPaths.flatMap((relativePath) => {
+      const directory = path.relative(canonicalSelected, canonicalJpgFolder).normalize("NFC");
+      const requested = relativePath.normalize("NFC");
+      const name = path.posix.basename(requested);
+      if ((directory ? `${directory}/${name}` : name) !== requested) return [];
+      const matches = names.filter((candidate) => candidate.normalize("NFC") === name);
+      return matches.length === 1 ? matches : [];
+    })
+    : names.slice(offset, offset + maxCount);
   const thumbs = new Array<Thumb>(page.length);
   let cursor = 0;
   let completed = 0;
@@ -129,38 +142,42 @@ export async function createPhotoThumbPage(input: {
       const absolutePath = path.join(canonicalJpgFolder, name);
       const metadata = await stat(absolutePath);
       const [buffer, captured] = await Promise.all([
-        sharp(absolutePath, { failOn: "none" })
+        !input.bridgeMode || input.bridgeMode === "visible" ? sharp(absolutePath, { failOn: "none" })
           .rotate()
           .resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true })
           .jpeg({ quality: 60 })
-          .toBuffer(),
-        captureMetadata(absolutePath, metadata.mtimeMs),
+          .toBuffer() : null,
+        !input.bridgeMode || input.bridgeMode === "capture" ? captureMetadata(absolutePath, metadata.mtimeMs) : undefined,
       ]);
       const normalizedName = name.normalize("NFC");
       thumbs[index] = {
-        relativePath: normalizedName,
+        relativePath: input.bridgeMode ? path.relative(canonicalSelected, absolutePath).normalize("NFC") : normalizedName,
         name: normalizedName,
         size: metadata.size,
         lastModified: metadata.mtimeMs,
         ...captured,
-        dataUrl: `data:image/jpeg;base64,${buffer.toString("base64")}`,
+        dataUrl: buffer ? `data:image/jpeg;base64,${buffer.toString("base64")}` : "",
       };
       completed += 1;
       input.onProgress?.(offset + completed, total, `썸네일 ${offset + completed}/${total}`);
     }
   });
   await Promise.all(workers);
-  return { ok: true as const, folder: remotePath, thumbs, total };
+  return { ok: true as const, folder: remotePath, thumbs, total, ...(input.bridgeMode ? { bridgeMode: input.bridgeMode } : {}) };
 }
 
 async function main() {
   const values = args();
   const remotePath = values["remote-path"];
   if (!remotePath) throw new Error("--remote-path가 필요합니다.");
+  const mode = values["bridge-mode"];
+  if (mode && mode !== "manifest" && mode !== "visible" && mode !== "capture") throw new Error("Bridge 사진 조회 종류가 올바르지 않습니다.");
   const result = await createPhotoThumbPage({
     remotePath,
     offset: positiveInteger(values.offset, 0, 100_000),
     maxCount: positiveInteger(values["max-count"], MAX_PAGE_SIZE, MAX_PAGE_SIZE),
+    bridgeMode: mode as "manifest" | "visible" | "capture" | undefined,
+    photoPaths: values["photo-paths-stdin"] ? normalizeBridgeNasPhotoPaths(JSON.parse(readFileSync(0, "utf8")), 80) : undefined,
     onProgress: progress,
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);

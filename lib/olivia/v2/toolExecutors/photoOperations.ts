@@ -63,7 +63,7 @@ export async function executePhotoOperationTool(
     if (!target || target.selected_files.length !== context.bridgeSelection.selectedCount) {
       throw new Error("현재 Bridge 셀렉을 저장한 후 RAW 매칭을 요청해 주세요.");
     }
-    const plan = planBridgePhotoOperation("raw-match", target);
+    const plan = planBridgePhotoOperation("raw-match", target, false, context.bridgeSelection);
     if (!plan.execute) throw new Error(plan.message);
     const job = await plan.execute(db);
     return {

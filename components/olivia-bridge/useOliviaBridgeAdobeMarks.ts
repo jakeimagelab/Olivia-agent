@@ -10,7 +10,7 @@ import {
   projectAdobeBridgeMarks,
   type AdobeBridgeMarkProjection,
 } from "@/lib/photo-bridge/adobeMarkProjection";
-import { loadRemoteBridgeRatings } from "@/lib/photo-bridge/remoteRatings";
+import { loadRemoteBridgeRatings, type RemoteBridgeRating } from "@/lib/photo-bridge/remoteRatings";
 import type { BridgeColorLabels } from "@/lib/photo-bridge/labels";
 import type { BridgeSelectionSource } from "@/lib/photo-bridge/toolLinkage";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
@@ -68,6 +68,10 @@ export function useOliviaBridgeAdobeMarks({
   const [adobeColorLabels, setAdobeColorLabels] = useState<BridgeColorLabels>({});
   const [rawAdobeMarks, setRawAdobeMarks] = useState<Record<string, AdobeBridgeMark>>({});
   const [adobeSelectionLoading, setAdobeSelectionLoading] = useState(false);
+  const [remoteMarkCompletedPath, setRemoteMarkCompletedPath] = useState<string>();
+  const remoteTask = useRef<AbortController | null>(null);
+  const remoteManifest = useRef({ jpgs: scan.jpgs, raws: scan.raws });
+  useEffect(() => { remoteManifest.current = { jpgs: scan.jpgs, raws: scan.raws }; }, [scan.jpgs, scan.raws]);
   const [localMarkCompletedId, setLocalMarkCompletedId] = useState<string>();
   const markTask = useRef<LocalMarkTask | null>(null);
   const previewTask = useRef<AbortController | null>(null);
@@ -77,6 +81,8 @@ export function useOliviaBridgeAdobeMarks({
 
   const resetAdobeMarks = useCallback(() => {
     generationRef.current += 1;
+    remoteTask.current?.abort();
+    setRemoteMarkCompletedPath(undefined);
     markTask.current?.controller.abort();
     markTask.current = null;
     previewTask.current?.abort();
@@ -108,56 +114,68 @@ export function useOliviaBridgeAdobeMarks({
     commitSelectedIds(manualSelectedIdsRef.current, projection.selectedIds);
   }, [commitSelectedIds, manualSelectedIdsRef, publishRatingsForSource, selectionSourceRef]);
 
+  const projectionRef = useRef(applyProjection);
+  useEffect(() => { projectionRef.current = applyProjection; }, [applyProjection]);
+
+  const remotePath = remoteFolder?.path;
   const syncRemoteMarks = useCallback(async (signal?: AbortSignal) => {
+    if (!remotePath || selectionSourceRef.current === "olivia") return;
+    remoteTask.current?.abort();
+    const controller = new AbortController();
+    remoteTask.current = controller;
+    const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const generation = ++generationRef.current;
-    if (selectionSourceRef.current === "olivia") {
-      setAdobeSelectionLoading(false);
-      return;
-    }
-
-    if ((!scan.jpgs.length && !scan.raws.length) || !remoteFolder) {
-      resetAdobeMarks();
-      commitSelectedIds(manualSelectedIdsRef.current, new Set());
-      return;
-    }
-
+    const { jpgs, raws } = remoteManifest.current;
+    setRemoteMarkCompletedPath(undefined);
     setAdobeSelectionLoading(true);
     try {
-      const remote = await loadRemoteBridgeRatings(remoteFolder.path, { signal });
-      if (signal?.aborted || generation !== generationRef.current) return;
-      const byKey = new Map(remote.ratings.map((item) => [item.key, item]));
-      const projected = projectAdobeBridgeMarks(scan.jpgs, scan.raws, byKey);
-      applyProjection(projected, {
-        read: remote.scanned,
-        total: remote.scanned,
-        rated: remote.ratings.filter((mark) => mark.rating !== null).length,
-        colored: remote.ratings.filter((mark) => mark.colorLabel !== null).length,
-        failed: 0,
-        failedFileNames: [],
-        firstError: null,
-      });
+      const pending = new Map(jpgs.map((photo) => [photo.id, photo]));
+      const byPath = new Map(jpgs.map((photo) => [photo.relativePath, photo.id]));
+      const marks = new Map<string, RemoteBridgeRating>();
+      let read = 0;
+      while (pending.size) {
+        combined.throwIfAborted();
+        const visible = visibleMarkIds.current.flatMap((id) => pending.get(id) ?? []);
+        const batch = (visible.length ? visible : [...pending.values()]).slice(0, visible.length ? 64 : 180);
+        const result = await loadRemoteBridgeRatings(remotePath, {
+          signal: combined, photoPaths: batch.map((photo) => photo.relativePath), pollIntervalMs: 650,
+        });
+        combined.throwIfAborted();
+        if (generation !== generationRef.current) return;
+        if (!result.scoped) {
+          // Older workers return their full result. Keep their behavior while workers are updated.
+          const projected = projectAdobeBridgeMarks(jpgs, raws, new Map(result.ratings.map((item) => [item.key, item])));
+          projectionRef.current(projected, { ...EMPTY_ADOBE_MARK_STATUS, read: result.scanned, total: result.scanned,
+            rated: Object.keys(projected.ratings).length, colored: Object.keys(projected.colorLabels).length });
+          break;
+        }
+        for (const photo of batch) pending.delete(photo.id);
+        for (const mark of result.ratings) {
+          const id = mark.relativePath ? byPath.get(mark.relativePath) : undefined;
+          if (id) marks.set(id, mark);
+        }
+        read += batch.length;
+        const projected = projectAdobeBridgeMarks(jpgs, raws, marks, "id");
+        projectionRef.current(projected, { ...EMPTY_ADOBE_MARK_STATUS, read, total: jpgs.length,
+          rated: Object.keys(projected.ratings).length, colored: Object.keys(projected.colorLabels).length });
+      }
+      if (!combined.aborted && generation === generationRef.current) setRemoteMarkCompletedPath(remotePath);
     } catch (error) {
-      if (signal?.aborted || generation !== generationRef.current
-        || (error instanceof DOMException && error.name === "AbortError")) return;
+      if (combined.aborted || generation !== generationRef.current) return;
       console.error("[olivia-bridge] Failed to sync remote Adobe Bridge ratings", error);
-      setAdobeMarkStatus((current) => ({
-        ...current,
-        failed: Math.max(1, current.failed),
-        firstError: error instanceof Error ? error.message : String(error),
-      }));
+      setAdobeMarkStatus((current) => ({ ...current, failed: Math.max(1, current.failed),
+        firstError: error instanceof Error ? error.message : String(error) }));
     } finally {
       if (generation === generationRef.current) setAdobeSelectionLoading(false);
+      if (remoteTask.current === controller) remoteTask.current = null;
     }
-  }, [applyProjection, commitSelectedIds, manualSelectedIdsRef, remoteFolder, resetAdobeMarks, scan.jpgs, scan.raws, selectionSourceRef]);
+  }, [remotePath, selectionSourceRef, visibleMarkIds]);
 
   const projectLocal = useCallback((marks: CachedBridgeMarks) => projectAdobeBridgeMarks(
     scan.jpgs, scan.raws, new Map(Object.entries(marks).map(([id, entry]) => [id, entry.mark])), "id",
   ), [scan.jpgs, scan.raws]);
-  const projectionRef = useRef(applyProjection);
-  useEffect(() => { projectionRef.current = applyProjection; }, [applyProjection]);
-
   const syncLocalMarks = useCallback(async (refresh = false) => {
-    if (!localView || scanStatus !== "ready" || markTask.current) return;
+    if (!localView || scanStatus !== "ready" || selectionSourceRef.current === "olivia" || markTask.current) return;
     previewTask.current?.abort();
     previewTask.current = null;
     const task: LocalMarkTask = { controller: new AbortController(), priority: { urgent: urgentMarks.current || refresh } };
@@ -210,7 +228,7 @@ export function useOliviaBridgeAdobeMarks({
         setAdobeSelectionLoading(false);
       }
     }
-  }, [localView, projectLocal, scan, scanStatus, visibleMarkIds]);
+  }, [localView, projectLocal, scan, scanStatus, selectionSourceRef, visibleMarkIds]);
 
   const prioritizeLocalMarks = useCallback(() => {
     urgentMarks.current = true;
@@ -228,13 +246,13 @@ export function useOliviaBridgeAdobeMarks({
   }, [localView, prioritizeLocalMarks, syncLocalMarks, syncRemoteMarks]);
 
   useEffect(() => {
-    if (!localView || !localView.verifying || scanStatus !== "loading") return;
+    if (!localView || !localView.verifying || scanStatus !== "loading" || selectionSource === "olivia") return;
     const projection = projectLocal(localView.marks);
     projectionRef.current(projection, {
       ...EMPTY_ADOBE_MARK_STATUS, read: Object.keys(localView.marks).length, total: scan.jpgs.length + scan.raws.length,
       rated: Object.keys(projection.ratings).length, colored: Object.keys(projection.colorLabels).length,
     });
-  }, [localView, projectLocal, scan.jpgs.length, scan.raws.length, scanStatus]);
+  }, [localView, projectLocal, scan.jpgs.length, scan.raws.length, scanStatus, selectionSource]);
 
   useEffect(() => {
     if (!localView || localView.verifying || scanStatus !== "loading" || selectionSource === "olivia" || previewTask.current) return;
@@ -272,14 +290,23 @@ export function useOliviaBridgeAdobeMarks({
   }, [localView, projectLocal, scan.jpgs, scan.raws.length, scanStatus, selectionSource, visibleMarkIds]);
 
   useEffect(() => {
+    if (selectionSource === "olivia") {
+      remoteTask.current?.abort();
+      markTask.current?.controller.abort();
+      markTask.current = null;
+      previewTask.current?.abort();
+      previewTask.current = null;
+      setAdobeSelectionLoading(false);
+      return;
+    }
     if (!localView || scanStatus !== "ready") return;
     void syncLocalMarks();
     // Read a folder's snapshot once. Sorting/grouping the same files does not restart those reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localView?.id, scanStatus]);
+  }, [localView?.id, scanStatus, selectionSource]);
 
   useEffect(() => {
-    if (scanStatus !== "ready" || (!localView && selectionSource === "olivia")) return;
+    if (scanStatus !== "ready" || selectionSource === "olivia") return;
     const refresh = () => {
       if (localView) void syncLocalMarks(true);
       else void syncRemoteMarks();
@@ -296,6 +323,7 @@ export function useOliviaBridgeAdobeMarks({
   }, [localView, scanStatus, selectionSource, syncRemoteMarks]);
 
   useEffect(() => () => {
+    remoteTask.current?.abort();
     markTask.current?.controller.abort();
     previewTask.current?.abort();
   }, []);
@@ -310,6 +338,7 @@ export function useOliviaBridgeAdobeMarks({
     restoreAdobeMarks,
     syncAdobeBridgeSelection,
     prioritizeLocalMarks,
+    remoteMarksReady: Boolean(remotePath && remoteMarkCompletedPath === remotePath),
     localMarksReady: Boolean(localView && localView.id === localMarkCompletedId && scanStatus === "ready"),
   };
 }

@@ -66,10 +66,11 @@ async function findLocalFolderOnNas(
   }, signal);
 }
 
-export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
+export function useOliviaBridgeNasLink({ trail, folderId, workerOnline, listReady }: {
   trail: readonly BridgeFolderTrailItem[];
   folderId: string | undefined;
   workerOnline: boolean | null;
+  listReady: boolean;
 }) {
   const directory = folderId ? trail.at(-1)?.handle : undefined;
   const [result, setResult] = useState<{ directory: FileSystemDirectoryHandle; link: LinkStatus }>();
@@ -105,6 +106,7 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
         publish({ status: "missing", detail: workerOnline === false ? "Mac Studio가 꺼져 있어요." : "Mac Studio 연결 상태를 확인하고 있어요." });
         return;
       }
+      if (!listReady) return;
       publish({ status: "searching" });
       if (existing) {
         try {
@@ -120,7 +122,7 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
       const decision = resolveBridgeNasFindResult(found);
       if (decision === "linked") {
         const selection = found.candidates[0].selection;
-        inSession.current = [{ directory, selection }, ...inSession.current].slice(0, 30);
+        void rememberLink({ directory, selection }).catch(() => undefined);
         publish({ status: "linked", selection });
       } else if (decision === "choose") {
         publish({ status: "choose", candidates: found.candidates.filter(({ match }) => match !== "different") });
@@ -128,15 +130,16 @@ export function useOliviaBridgeNasLink({ trail, folderId, workerOnline }: {
         publish({ status: "missing", detail: found.complete ? undefined : "NAS 자동 검색 범위 안에서 같은 폴더를 확인하지 못했습니다.", nearbyPath: found.nearbyPath });
       }
     };
-    const timer = setTimeout(() => {
-      void connect().catch((error: unknown) => publish({ status: "missing", detail: error instanceof Error ? error.message : undefined }));
-    }, 150);
+    const start = () => { void connect().catch((error: unknown) => publish({ status: "missing", detail: error instanceof Error ? error.message : undefined })); };
+    const idle = typeof window.requestIdleCallback === "function";
+    const timer = idle ? window.requestIdleCallback(start, { timeout: 1000 }) : window.setTimeout(start, 250);
     return () => {
-      clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(timer);
+      else window.clearTimeout(timer);
       controller.abort();
       mapping.current?.abort();
     };
-  }, [directory, folderId, trail, workerOnline]);
+  }, [directory, folderId, listReady, rememberLink, trail, workerOnline]);
 
   const link = result?.directory === directory ? result?.link : undefined;
   const selection = link?.status === "linked" ? link.selection : undefined;

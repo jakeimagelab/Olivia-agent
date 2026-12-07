@@ -147,6 +147,7 @@ export function useOliviaBridgeLocalFolderLoading(
           signal,
           thumbnailFolderKey: identity,
           trackSidecars: true,
+          deferSidecarReads: true,
           // Keep a warm listing in place until the new scan confirms all entries.
           onBatch: (batch) => {
             if (!canShowCache && (activated || batch.jpgs.length || batch.raws.length || batch.sidecars.length)) showScan(batch);
