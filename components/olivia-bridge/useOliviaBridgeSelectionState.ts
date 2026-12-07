@@ -35,6 +35,7 @@ export function useOliviaBridgeSelectionState({
   const selectedIdsRef = useRef<Set<string>>(new Set());
   const manualSelectedIdsRef = useRef<Set<string>>(new Set());
   const adobeSelectedIdsRef = useRef<Set<string>>(new Set());
+  const publishedNamesRef = useRef<readonly string[]>([]);
   const manualRemovedIdsRef = useRef<Set<string>>(new Set());
   const [selectionSource, setSelectionSourceState] = useState<BridgeSelectionSource>(DEFAULT_BRIDGE_SELECTION_SOURCE);
   const selectionSourceRef = useRef<BridgeSelectionSource>(DEFAULT_BRIDGE_SELECTION_SOURCE);
@@ -51,7 +52,9 @@ export function useOliviaBridgeSelectionState({
     adobeSelectedIdsRef.current = nextAdobe;
     selectedIdsRef.current = next;
     setSelectedIdsState(next);
-    setSelectedJpgNames(projectBridgeSelectedNames(jpgs, next));
+    const names = projectBridgeSelectedNames(jpgs, next);
+    publishedNamesRef.current = names;
+    setSelectedJpgNames(names);
   }, [jpgs, setSelectedJpgNames]);
 
   const setSelectedIds = useCallback((value: BridgeSelectedIdsUpdater) => {
@@ -75,6 +78,15 @@ export function useOliviaBridgeSelectionState({
     commitSelectedIds(manualSelectedIdsRef.current, adobeSelectedIdsRef.current, source);
   }, [commitSelectedIds]);
 
+  const restoreSelectionState = useCallback((
+    source: BridgeSelectionSource, manual: Set<string>, adobe: Set<string>, removed: Set<string>,
+  ) => {
+    selectionSourceRef.current = source;
+    setSelectionSourceState(source);
+    manualRemovedIdsRef.current = removed;
+    commitSelectedIds(manual, adobe, source);
+  }, [commitSelectedIds]);
+
   const resetSelectionState = useCallback((source: BridgeSelectionSource) => {
     selectionSourceRef.current = source;
     setSelectionSourceState(source);
@@ -87,6 +99,8 @@ export function useOliviaBridgeSelectionState({
   }, [jpgs, selectedIds, setSelectedJpgFiles]);
 
   useEffect(() => {
+    if (selectedJpgNames.length === publishedNamesRef.current.length
+      && selectedJpgNames.every((name, index) => name === publishedNamesRef.current[index])) return;
     const next = resolveBridgeSelectedIdsByName(jpgs, selectedJpgNames);
     if (sameBridgeIdSet(selectedIdsRef.current, next)) return;
     setSelectedIds(next);
@@ -104,5 +118,6 @@ export function useOliviaBridgeSelectionState({
     setSelectedIds,
     activateSelectionSource,
     resetSelectionState,
+    restoreSelectionState,
   };
 }

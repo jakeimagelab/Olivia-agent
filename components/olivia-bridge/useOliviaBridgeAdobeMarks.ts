@@ -91,6 +91,11 @@ export function useOliviaBridgeAdobeMarks({
     setAdobeMarkStatus(EMPTY_ADOBE_MARK_STATUS);
   }, []);
 
+  const restoreAdobeMarks = useCallback((ratings: Record<string, number>, colors: BridgeColorLabels) => {
+    setAdobeRatings(ratings);
+    setAdobeColorLabels(colors);
+  }, []);
+
   const applyProjection = useCallback((
     projection: AdobeBridgeMarkProjection,
     status: OliviaBridgeAdobeMarkStatus,
@@ -302,6 +307,7 @@ export function useOliviaBridgeAdobeMarks({
     adobeSelectionLoading,
     adobeMarkStatus,
     resetAdobeMarks,
+    restoreAdobeMarks,
     syncAdobeBridgeSelection,
     prioritizeLocalMarks,
     localMarksReady: Boolean(localView && localView.id === localMarkCompletedId && scanStatus === "ready"),

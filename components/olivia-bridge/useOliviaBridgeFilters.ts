@@ -94,6 +94,7 @@ export function useOliviaBridgeFilters({
     fileFilter,
     setFileFilter,
     labelFilters,
+    setLabelFilters,
     filenameSearch,
     setFilenameSearch,
     clearFilenameSearch,

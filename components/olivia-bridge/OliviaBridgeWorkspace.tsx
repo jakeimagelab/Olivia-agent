@@ -41,6 +41,12 @@ import { useOliviaBridgeLocalOpen } from "@/components/olivia-bridge/useOliviaBr
 import { rememberBridgeRecentNasFolder, useOliviaBridgeNasLink } from "@/components/olivia-bridge/useOliviaBridgeNasLink";
 import { useOliviaBridgeFolderActions } from "@/components/olivia-bridge/useOliviaBridgeFolderActions";
 import { useOliviaBridgeToolLaunch } from "@/components/olivia-bridge/useOliviaBridgeToolLaunch";
+import { useOliviaBridgeSharedSelection } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
+import {
+  bridgeSelectionPaths, localBridgeSelectionKey, nasBridgeSelectionKey,
+  projectBridgeSelectionSnapshot, restoreBridgeSelectionSnapshot, type BridgeSelectionSnapshot,
+} from "@/lib/photo-bridge/sharedSelection";
+import { projectBridgeRatingsByName } from "@/lib/photo-bridge/selectionProjection";
 import { useOliviaBridgeWorkspaceSync } from "@/components/olivia-bridge/useOliviaBridgeWorkspaceSync";
 import { useOliviaBridgeFilters } from "@/components/olivia-bridge/useOliviaBridgeFilters";
 import { useOliviaBridgeSceneReviewModel } from "@/components/olivia-bridge/useOliviaBridgeSceneReviewModel";
@@ -149,6 +155,7 @@ export default function OliviaBridgeWorkspace({
     selectedIds,
     selectedIdsRef,
     manualSelectedIdsRef,
+    manualRemovedIdsRef,
     adobeSelectedIdsRef,
     selectionSource,
     selectionSourceRef,
@@ -156,6 +163,7 @@ export default function OliviaBridgeWorkspace({
     setSelectedIds,
     activateSelectionSource,
     resetSelectionState,
+    restoreSelectionState,
   } = useOliviaBridgeSelectionState({
     jpgs: scan.jpgs,
     selectedJpgNames,
@@ -306,6 +314,7 @@ export default function OliviaBridgeWorkspace({
     fileFilter,
     setFileFilter,
     labelFilters,
+    setLabelFilters,
     filenameSearch,
     setFilenameSearch,
     clearFilenameSearch,
@@ -343,6 +352,7 @@ export default function OliviaBridgeWorkspace({
     adobeSelectionLoading,
     adobeMarkStatus,
     resetAdobeMarks,
+    restoreAdobeMarks,
     syncAdobeBridgeSelection,
     prioritizeLocalMarks,
     localMarksReady,
@@ -637,6 +647,56 @@ export default function OliviaBridgeWorkspace({
     openPicker: openNasLinkPicker,
     closePicker: closeNasLinkPicker,
   } = useOliviaBridgeNasLink({ trail: breadcrumbs, folderId: !remoteFolder ? localView?.id : undefined, workerOnline: workerPresence.online });
+  const localSelectionKey = localView?.cacheIdentity && folderPathSegments.length
+    ? localBridgeSelectionKey(localView.cacheIdentity, folderPathSegments) : undefined;
+  const selectionNasPath = remoteFolder?.path || linkedNasFolder?.path;
+  const selectionFolderKey = selectionNasPath ? nasBridgeSelectionKey(selectionNasPath) : localSelectionKey;
+  const sharedPaths = useMemo(() => bridgeSelectionPaths(scan.jpgs), [scan.jpgs]);
+  const manualSelection = manualSelectedIdsRef.current;
+  const removedSelection = manualRemovedIdsRef.current;
+  const selectionDraft = useMemo(() => {
+    if (scanStatus !== "ready" || !selectionFolderKey || !folderPath) return null;
+    return projectBridgeSelectionSnapshot({
+      folder: {
+        folder_key: selectionFolderKey, nas_path: selectionNasPath ?? null, local_label: folderPath,
+        client_id: clientId ?? null, workflow_run_id: workflowRunId ?? null,
+      },
+      paths: sharedPaths,
+      source: selectionSource,
+      manual: manualSelection,
+      removed: removedSelection,
+      excluded: excludedIds,
+      ratings: effectiveRatings,
+      colors: effectiveColorLabels,
+      ratingEdits,
+      oliviaRatings: ratings,
+      oliviaColors: colorLabels,
+      adobeRatings,
+      adobeColors: adobeColorLabels,
+      criteria: { ...labelFilters, view: fileFilter === "starred" || fileFilter === "colored" ? fileFilter : "all" },
+    });
+  }, [adobeColorLabels, adobeRatings, clientId, colorLabels, effectiveColorLabels, effectiveRatings, excludedIds,
+    fileFilter, folderPath, labelFilters, manualSelection, ratingEdits, ratings, removedSelection, scanStatus,
+    selectionFolderKey, selectionNasPath, selectionSource, sharedPaths, workflowRunId]);
+  const restoreSharedSelection = useCallback((snapshot: BridgeSelectionSnapshot) => {
+    const restored = restoreBridgeSelectionSnapshot(snapshot, sharedPaths);
+    setRatings(restored.ratings);
+    setRatingEdits(restored.ratingEdits);
+    setColorLabels(restored.colors);
+    setExcludedIds(restored.excluded);
+    restoreAdobeMarks(restored.adobeRatings, restored.adobeColors);
+    restoreSelectionState(snapshot.source, restored.manual,
+      new Set([...Object.keys(restored.adobeRatings), ...Object.keys(restored.adobeColors)]), restored.removed);
+    setLabelFilters({ rating: restored.criteria.rating, color: restored.criteria.color });
+    setFileFilter(restored.criteria.view);
+    rememberPublishedRatings(restored.effectiveRatings);
+    setJpgRatingsByName(projectBridgeRatingsByName(scan.jpgs, restored.effectiveRatings), { overwrite: true });
+  }, [rememberPublishedRatings, restoreAdobeMarks, restoreSelectionState, scan.jpgs, setColorLabels,
+    setExcludedIds, setFileFilter, setJpgRatingsByName, setLabelFilters, setRatingEdits, setRatings, sharedPaths]);
+  useOliviaBridgeSharedSelection({
+    draft: selectionDraft, paths: sharedPaths, localAlias: localSelectionKey, onRestore: restoreSharedSelection,
+    folderSession: remoteFolder ? selectionFolderKey : localView?.id,
+  });
   useEffect(() => {
     if (remoteFolder) rememberBridgeRecentNasFolder(remoteFolder);
   }, [remoteFolder]);
