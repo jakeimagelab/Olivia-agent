@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { resolveClientId } from "@/lib/clientLookup";
+import { documentLinkErrorResponse, resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
+import { syncAfterDocumentSave } from "@/lib/clients/documentWorkflow";
 import { logPortalEvent } from "@/lib/clientPortal";
-import { resolveWorkflowRunId } from "@/lib/workflowRunLookup";
 import { contractContentUpdate } from "@/lib/contract/contractEdits";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +34,23 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     return NextResponse.json({ ok: false, error: (error as Error).message }, { status: 400 });
   }
-  const clientId = body.clientId || await resolveClientId(supabase, body.hospitalName);
-  const workflowRunId = await resolveWorkflowRunId(supabase, body.workflowRunId, clientId);
+  let link;
+  try {
+    const quote = body.sourceQuoteId
+      ? await supabase.from("quotes").select("client_id,workflow_run_id,hospital_name").eq("id", body.sourceQuoteId).maybeSingle()
+      : null;
+    if (quote?.error) throw new Error(quote.error.message);
+    link = await resolveProjectDocumentLink(supabase, {
+      hospitalName: body.hospitalName || quote?.data?.hospital_name,
+      requestedClientId: body.clientId,
+      requestedRunId: body.workflowRunId,
+      current: quote?.data ? { clientId: quote.data.client_id, workflowRunId: quote.data.workflow_run_id } : undefined,
+    });
+  } catch (error) {
+    return documentLinkErrorResponse(error)
+      ?? NextResponse.json({ ok: false, error: "계약서에 연결할 촬영 건을 확인하지 못했습니다." }, { status: 500 });
+  }
+  const { clientId, workflowRunId } = link;
 
   const { data, error } = await supabase
     .from("contracts")
@@ -55,9 +70,10 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  if (clientId) {
-    await logPortalEvent({ clientId, workflowRunId, eventType: "contract_ready", targetType: "contracts", targetId: data.id }).catch((error) => { console.error("[OLIVIA] Suppressed promise rejection", error); });
-  }
-  // 최초 생성도 임시저장일 뿐 — 워크플로우 전진은 /api/contracts/[id]/publish("포털 공개")에서만.
-  return NextResponse.json({ ok: true, id: data.id, createdAt: data.created_at, updatedAt: data.updated_at });
+  const [workflowSynced] = await Promise.all([
+    syncAfterDocumentSave(supabase, link),
+    logPortalEvent({ clientId, workflowRunId, eventType: "contract_ready", targetType: "contracts", targetId: data.id })
+      .catch((error) => { console.error("[OLIVIA] 계약서 이벤트 기록 실패", error); }),
+  ]);
+  return NextResponse.json({ ok: true, id: data.id, createdAt: data.created_at, updatedAt: data.updated_at, ...link, workflowSynced });
 }

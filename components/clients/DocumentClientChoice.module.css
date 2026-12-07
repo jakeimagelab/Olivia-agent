@@ -1,0 +1,12 @@
+.form { display: grid; gap: 14px; color: var(--ink, #183a35); font-size: 13px; }
+.form p { margin: 0; color: #5a7470; }
+.field { display: grid; gap: 6px; }
+.field input { min-height: 38px; border: 1px solid var(--ui-line, #d3ded8); border-radius: 8px; padding: 0 10px; background: #fff; color: inherit; }
+.candidates { display: grid; gap: 5px; min-width: 0; max-height: 36vh; overflow-y: auto; margin: 0; padding: 0; border: 0; }
+.candidates label { display: flex; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--ui-line, #d3ded8); border-radius: 8px; }
+.candidates strong { display: block; font-weight: 500; }
+.candidates small { display: block; color: #5a7470; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.actions button { min-height: 36px; border: 1px solid #155855; border-radius: 8px; background: #fff; color: #155855; padding: 0 12px; font: inherit; cursor: pointer; }
+.actions .primary { background: #c94a1e; border-color: #c94a1e; color: #fff; }
+.actions button:disabled { border-color: #d3ded8; background: transparent; color: #5a7470; cursor: not-allowed; }

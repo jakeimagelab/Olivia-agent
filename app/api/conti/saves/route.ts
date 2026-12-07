@@ -1,10 +1,9 @@
-import { after, NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { moveRecordToTrash } from "@/lib/trash";
-import { resolveClientId } from "@/lib/clientLookup";
+import { documentLinkErrorResponse, resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
+import { syncAfterDocumentSave } from "@/lib/clients/documentWorkflow";
 import { logPortalEvent } from "@/lib/clientPortal";
-import { registerClientCandidate } from "@/lib/olivia/clientCandidate";
-import { resolveWorkflowRunId } from "@/lib/workflowRunLookup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,95 +24,70 @@ export async function GET() {
   }
 }
 
+async function existingConti(db: ReturnType<typeof getSupabaseAdmin>, id: string) {
+  const result = await db.from("conti_saves").select("id,hospital_name,client_id,workflow_run_id").eq("id", id).maybeSingle();
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { hospitalName, specialties, title, result, clientId: requestedClientId, workflowRunId: requestedRunId, id: requestedId } = await req.json();
+    const { hospitalName, specialties, title, result, clientId, workflowRunId, id } = await req.json();
     const db = getSupabaseAdmin();
-    const clientId = requestedClientId || await resolveClientId(db, hospitalName);
-    const workflowRunId = await resolveWorkflowRunId(db, requestedRunId, clientId);
+    const existing = id ? await existingConti(db, id) : null;
+    if (id && !existing) return NextResponse.json({ ok: false, error: "저장한 콘티를 찾을 수 없습니다." }, { status: 404 });
+    const link = await resolveProjectDocumentLink(db, {
+      hospitalName: hospitalName || existing?.hospital_name, requestedClientId: clientId, requestedRunId: workflowRunId,
+      current: existing ? { clientId: existing.client_id, workflowRunId: existing.workflow_run_id } : undefined,
+    });
 
-    // 이미 저장한 레코드의 id를 알고 있으면(모달 자동저장 등 반복 저장) 그 id로 바로 업데이트한다
-    // — 병원명만으로 "기존 것 찾기"를 매번 반복하면, 병원명이 같거나 비어있는(기본값 "병원명
-    // 없음") 서로 다른 고객의 콘티가 같은 행으로 합쳐질 위험이 있다(견적번호 충돌 버그와 동일한
-    // 종류의 문제).
-    const { data: existing } = requestedId
-      ? await db.from("conti_saves").select("id").eq("id", requestedId).maybeSingle()
-      : await db
-          .from("conti_saves")
-          .select("id")
-          .eq("hospital_name", hospitalName || "병원명 없음")
-          .single();
+    const fields = {
+      specialties: specialties || [], title: title || "", result,
+      client_id: link.clientId, workflow_run_id: link.workflowRunId,
+    };
+    const saved = existing
+      ? await updateLegacyConti(db, existing, { ...fields, saved_at: new Date().toISOString() })
+      : await db.from("conti_saves").insert({ hospital_name: hospitalName || "병원명 없음", ...fields }).select("id").single();
+    if (saved.error) throw new Error(saved.error.message);
+    if (!saved.data) return NextResponse.json({ ok: false, error: "콘티의 연결 정보가 변경되었습니다. 다시 열어 주세요." }, { status: 409 });
 
-    if (existing?.id) {
-      const { error } = await db
-        .from("conti_saves")
-        .update({ specialties, title, result, client_id: clientId, workflow_run_id: workflowRunId, saved_at: new Date().toISOString() })
-        .eq("id", existing.id);
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-      if (!clientId && hospitalName) {
-        after(() => registerClientCandidate(db, { hospitalName, sourceType: "conti", sourceRecordId: existing.id })
-          .catch((candidateError) => console.error("[conti] 신규 고객 감지 실패", candidateError)));
-      }
-      // 저장(자동저장 포함)은 임시저장일 뿐 — 워크플로우 전진은 "공개" 버튼
-      // (/api/publications/by-type/conti/[id]/publish)에서만 일어난다.
-      return NextResponse.json({ ok: true, id: existing.id });
-    }
-
-    const { data, error } = await db.from("conti_saves").insert({
-      hospital_name: hospitalName || "병원명 없음",
-      specialties: specialties || [],
-      title: title || "",
-      result,
-      client_id: clientId,
-      workflow_run_id: workflowRunId,
-    }).select("id").single();
-
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    if (clientId) {
-      await logPortalEvent({ clientId, eventType: "conti_ready", targetType: "conti_saves", targetId: data.id, workflowRunId }).catch((error) => { console.error("[OLIVIA] Suppressed promise rejection", error); });
-    }
-    if (!clientId && hospitalName) {
-      after(() => registerClientCandidate(db, { hospitalName, sourceType: "conti", sourceRecordId: data.id })
-        .catch((candidateError) => console.error("[conti] 신규 고객 감지 실패", candidateError)));
-    }
-    return NextResponse.json({ ok: true, id: data.id });
-  } catch (e) {
-    return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
+    if (!existing) await logPortalEvent({ ...link, eventType: "conti_ready", targetType: "conti_saves", targetId: saved.data.id })
+      .catch((error) => { console.error("[conti] 콘티 이벤트 기록 실패", error); });
+    const workflowSynced = await syncAfterDocumentSave(db, link);
+    return NextResponse.json({ ok: true, id: saved.data.id, ...link, workflowSynced });
+  } catch (error) {
+    return documentLinkErrorResponse(error) ?? NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "콘티 저장에 실패했습니다." }, { status: 500 });
   }
+}
+
+async function updateLegacyConti(db: ReturnType<typeof getSupabaseAdmin>, existing: NonNullable<Awaited<ReturnType<typeof existingConti>>>, patch: Record<string, unknown>) {
+  let query = db.from("conti_saves").update(patch).eq("id", existing.id);
+  query = existing.client_id ? query.eq("client_id", existing.client_id) : query.is("client_id", null);
+  query = existing.workflow_run_id ? query.eq("workflow_run_id", existing.workflow_run_id) : query.is("workflow_run_id", null);
+  return query.select("id").maybeSingle();
 }
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { id, hospitalName, clientId } = await req.json();
+    const { id, hospitalName, clientId, workflowRunId } = await req.json();
     if (!id) return NextResponse.json({ ok: false, error: "id 필요" }, { status: 400 });
     const db = getSupabaseAdmin();
-
-    // "저장된 콘티" 목록에서 사용자가 고객을 직접 골라 연결하는 경우 — resolveClientId의
-    // "정확히 일치 + 후보 유일"이라는 자동매칭 제약은 병원명 오타(예: "신사본점" vs "신사점")로
-    // client_id/workflow_run_id가 비어 저장된 콘티를 워크플로우가 영영 못 찾는 문제를 만든다.
-    // 여기는 사람이 명시적으로 선택한 값이라 그 제약 없이 그대로 신뢰한다.
-    if (clientId) {
-      const { data: client, error: clientError } = await db
-        .from("clients").select("id, hospital_name").eq("id", clientId).maybeSingle();
-      if (clientError) return NextResponse.json({ ok: false, error: clientError.message }, { status: 500 });
-      if (!client) return NextResponse.json({ ok: false, error: "고객을 찾을 수 없습니다." }, { status: 404 });
-      const workflowRunId = await resolveWorkflowRunId(db, undefined, clientId);
-      const { error } = await db
-        .from("conti_saves")
-        .update({ hospital_name: hospitalName || client.hospital_name, client_id: clientId, workflow_run_id: workflowRunId })
-        .eq("id", id);
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-      return NextResponse.json({ ok: true, clientId, workflowRunId, hospitalName: hospitalName || client.hospital_name });
-    }
-
-    const { error } = await db
-      .from("conti_saves")
-      .update({ hospital_name: hospitalName })
-      .eq("id", id);
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true });
-  } catch (e) {
-    return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });
+    const existing = await existingConti(db, id);
+    if (!existing) return NextResponse.json({ ok: false, error: "연결할 콘티를 찾을 수 없습니다." }, { status: 404 });
+    const link = await resolveProjectDocumentLink(db, {
+      hospitalName: hospitalName || existing.hospital_name, requestedClientId: clientId, requestedRunId: workflowRunId,
+      current: { clientId: existing.client_id, workflowRunId: existing.workflow_run_id },
+    });
+    const name = hospitalName || existing.hospital_name;
+    const saved = await updateLegacyConti(db, existing, {
+      hospital_name: name, client_id: link.clientId, workflow_run_id: link.workflowRunId,
+    });
+    if (saved.error) throw new Error(saved.error.message);
+    if (!saved.data) return NextResponse.json({ ok: false, error: "콘티의 연결 정보가 변경되었습니다. 다시 열어 주세요." }, { status: 409 });
+    const workflowSynced = await syncAfterDocumentSave(db, link);
+    return NextResponse.json({ ok: true, ...link, hospitalName: name, workflowSynced });
+  } catch (error) {
+    return documentLinkErrorResponse(error) ?? NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "콘티를 연결하지 못했습니다." }, { status: 500 });
   }
 }
 

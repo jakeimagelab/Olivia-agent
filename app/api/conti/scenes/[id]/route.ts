@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { deleteCanonicalContiScene, updateCanonicalContiScene } from "@/lib/conti/canonicalService";
 import { ContiSceneRequestError, isContiTimestamp, reviewHospitalSceneEdits } from "@/lib/conti/sceneCollaboration";
+
+import { syncSavedContiRun } from "@/lib/clients/documentWorkflow";
+import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,6 +24,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       return NextResponse.json({ ok: true });
     }
     const scene = await updateCanonicalContiScene(id, body ?? {});
+    const runId = scene.run_id;
+    if (typeof runId === "string") after(async () => { await syncSavedContiRun(getSupabaseAdmin(), runId); });
     return NextResponse.json({ ok: true, scene });
   } catch (error) {
     const message = error instanceof Error ? error.message : "수정 실패";

@@ -51,6 +51,24 @@ export const WORKFLOW_CHECKS: readonly WorkflowCheckDefinition[] = [
   { key: "reward", label: "후기 받고 리워드", actor: "auto", evidence: "후기 등록 및 포인트 적립", stepKey: "reward", group: "마무리", nextActionLabel: "후기를 받고 리워드 적립하기", actionLabel: "후기 · 리워드 보기" },
 ] as const;
 
+export const WORKFLOW_DOCUMENT_CHECKS = {
+  quote: "quote_approved",
+  contract: "contract_exists",
+  conti: "conti_exists",
+  shooting: "original_link_exists",
+} as const;
+
+export function hasDocumentWorkflowChecks(checks: WorkflowChecksState) {
+  return Object.values(WORKFLOW_DOCUMENT_CHECKS).some((key) => key in checks);
+}
+
+function documentWorkflowFloor(checks: WorkflowChecksState) {
+  return Object.entries(WORKFLOW_DOCUMENT_CHECKS).reduce((floor, [step, key]) => {
+    if (!checks[key]?.done) return floor;
+    return Math.max(floor, ACTIVE_WORKFLOW_STEP_KEYS.indexOf(step as ActiveWorkflowStepKey) + 1);
+  }, 0);
+}
+
 export const WORKFLOW_CHECK_GROUPS: readonly WorkflowCheckGroup[] = ["준비", "촬영", "사진", "마무리"];
 
 const DEFINITION_BY_KEY = new Map(WORKFLOW_CHECKS.map((definition) => [definition.key, definition]));
@@ -99,7 +117,7 @@ export function effectiveWorkflowChecks(input: {
 }): WorkflowChecksState {
   const stored = normalizeWorkflowChecks(input.checks);
   const hasStoredStandardCheck = WORKFLOW_CHECKS.some((definition) => definition.key in stored);
-  if (hasStoredStandardCheck) return stored;
+  if (hasStoredStandardCheck || hasDocumentWorkflowChecks(stored)) return stored;
   return { ...checksFromLegacyStep(input.currentStepKey, input.status), ...stored };
 }
 
@@ -108,8 +126,13 @@ export function workflowCheckProgress(checks: WorkflowChecksState) {
   return { done, total: WORKFLOW_CHECKS.length, percent: Math.round((done / WORKFLOW_CHECKS.length) * 100) };
 }
 
-export function nextWorkflowCheck(checks: WorkflowChecksState) {
-  return WORKFLOW_CHECKS.find((definition) => !checks[definition.key]?.done) ?? null;
+export function nextWorkflowCheck(checks: WorkflowChecksState, currentStepKey?: string | null) {
+  const step = currentStepKey ? getWorkflowDisplayStepKey(currentStepKey) : null;
+  const index = step ? ACTIVE_WORKFLOW_STEP_KEYS.indexOf(step) : 0;
+  const floor = Math.max(index, documentWorkflowFloor(checks));
+  return WORKFLOW_CHECKS.find((definition) =>
+    ACTIVE_WORKFLOW_STEP_KEYS.indexOf(definition.stepKey) >= floor && !checks[definition.key]?.done,
+  ) ?? null;
 }
 
 export function deriveWorkflowPosition(checks: WorkflowChecksState): {
@@ -117,9 +140,12 @@ export function deriveWorkflowPosition(checks: WorkflowChecksState): {
   status: "active" | "completed";
 } {
   const next = nextWorkflowCheck(checks);
-  return next
-    ? { currentStepKey: next.stepKey, status: "active" }
-    : { currentStepKey: ACTIVE_WORKFLOW_STEP_KEYS[ACTIVE_WORKFLOW_STEP_KEYS.length - 1], status: "completed" };
+  if (next) return { currentStepKey: next.stepKey, status: "active" };
+  const allRecorded = WORKFLOW_CHECKS.every(({ key }) => checks[key]?.done);
+  return {
+    currentStepKey: ACTIVE_WORKFLOW_STEP_KEYS[ACTIVE_WORKFLOW_STEP_KEYS.length - 1],
+    status: allRecorded ? "completed" : "active",
+  };
 }
 
 export function setWorkflowCheck(input: {

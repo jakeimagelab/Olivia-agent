@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeHospitalNameLoose } from "@/lib/olivia/nameSearch";
-import { resolveWorkflowRunId } from "@/lib/workflowRunLookup";
+import { resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
 import { createClientWithWorkflow } from "@/lib/clients/createClientWithWorkflow";
 import { logActivity } from "@/lib/activityLogger";
 
@@ -54,16 +54,24 @@ export async function linkNewClientToQuote(db: SupabaseClient, input: {
       contactName: input.contactName ?? quote.contact_name ?? null,
       phone: input.phone ?? quote.phone ?? null,
       email: input.email ?? quote.email ?? null,
+      creationKey: "quote:" + input.resourceId,
     });
     client = created.client;
   }
 
-  const workflowRunId = await resolveWorkflowRunId(db, quote.workflow_run_id, client.id);
-  const { data: updated, error } = await db.from("quotes")
-    .update({ client_id: client.id, workflow_run_id: workflowRunId })
-    .eq("id", input.resourceId)
-    .select("*")
-    .single();
+  const { workflowRunId } = await resolveProjectDocumentLink(db, {
+    requestedClientId: client.id,
+    current: { clientId: quote.client_id, workflowRunId: quote.workflow_run_id },
+  });
+  let update = db.from("quotes").update({ client_id: client.id, workflow_run_id: workflowRunId }).eq("id", input.resourceId);
+  update = quote.client_id ? update.eq("client_id", quote.client_id) : update.is("client_id", null);
+  update = quote.workflow_run_id ? update.eq("workflow_run_id", quote.workflow_run_id) : update.is("workflow_run_id", null);
+  let { data: updated, error } = await update.select("*").maybeSingle();
+  if (!error && !updated) {
+    const settled = await db.from("quotes").select("*").eq("id", input.resourceId).maybeSingle();
+    error = settled.error;
+    if (settled.data?.client_id === client.id && settled.data.workflow_run_id === workflowRunId) updated = settled.data;
+  }
   if (error || !updated) throw new Error("견적서에 고객을 연결하지 못했어요.");
 
   await logActivity("link_document_to_client", client.hospital_name, {

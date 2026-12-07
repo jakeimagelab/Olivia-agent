@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ACTIVE_WORKFLOW_STEP_KEYS, getWorkflowDisplayStepKey } from "@/lib/workflow";
 import {
   deriveWorkflowPosition,
   effectiveWorkflowChecks,
+  hasDocumentWorkflowChecks,
   nextWorkflowCheck,
   setWorkflowCheck,
   type WorkflowCheckActor,
@@ -21,7 +23,7 @@ export async function writeWorkflowCheck(
 ) {
   const { data: run, error: readError } = await db
     .from("workflow_runs")
-    .select("id,checks,current_step_key,status,completed_at")
+    .select("id,checks,current_step_key,status,completed_at,updated_at")
     .eq("id", input.workflowRunId)
     .maybeSingle();
   if (readError) throw new Error(readError.message);
@@ -33,7 +35,7 @@ export async function writeWorkflowCheck(
     status: run.status,
   });
   const checks = setWorkflowCheck({ ...input, checks: current });
-  return persistWorkflowChecks(db, run.id, checks);
+  return persistWorkflowChecks(db, run.id, checks, run);
 }
 
 export async function writeWorkflowCheckSafely(
@@ -59,7 +61,7 @@ export async function writeWorkflowChecks(
 ) {
   const { data: run, error: readError } = await db
     .from("workflow_runs")
-    .select("id,checks,current_step_key,status")
+    .select("id,checks,current_step_key,status,completed_at,updated_at")
     .eq("id", input.workflowRunId)
     .maybeSingle();
   if (readError) throw new Error(readError.message);
@@ -67,27 +69,44 @@ export async function writeWorkflowChecks(
 
   let checks = effectiveWorkflowChecks({ checks: run.checks, currentStepKey: run.current_step_key, status: run.status });
   for (const update of input.updates) checks = setWorkflowCheck({ ...update, checks });
-  return persistWorkflowChecks(db, run.id, checks);
+  return persistWorkflowChecks(db, run.id, checks, run);
 }
 
-export async function persistWorkflowChecks(db: SupabaseClient, workflowRunId: string, checks: WorkflowChecksState) {
+type WorkflowCheckVersion = {
+  current_step_key?: string | null;
+  status?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
+};
+
+export async function persistWorkflowChecks(
+  db: SupabaseClient, workflowRunId: string, checks: WorkflowChecksState, current?: WorkflowCheckVersion,
+) {
   const position = deriveWorkflowPosition(checks);
-  const next = nextWorkflowCheck(checks);
-  const now = new Date().toISOString();
+  const hasDocuments = hasDocumentWorkflowChecks(checks);
+  const storedStep = current?.current_step_key ?? "";
+  const displayed = getWorkflowDisplayStepKey(storedStep);
+  const currentStep = hasDocuments && displayed && ACTIVE_WORKFLOW_STEP_KEYS.indexOf(displayed) > ACTIVE_WORKFLOW_STEP_KEYS.indexOf(position.currentStepKey)
+    ? storedStep : position.currentStepKey;
+  const status = hasDocuments && current?.status && current.status !== "active" ? current.status : position.status;
+  const next = nextWorkflowCheck(checks, currentStep);
+  const now = new Date(Math.max(Date.now(), (Date.parse(current?.updated_at ?? "") || 0) + 1)).toISOString();
   const patch = {
     checks,
-    current_step_key: position.currentStepKey,
-    status: position.status,
-    next_action: position.status === "completed" ? "전체 워크플로우 완료" : next?.nextActionLabel ?? null,
-    completed_at: position.status === "completed" ? now : null,
+    current_step_key: currentStep,
+    status,
+    next_action: status === "completed" ? "전체 워크플로우 완료" : next?.nextActionLabel ?? null,
+    completed_at: status === "completed" ? current?.completed_at ?? now : null,
     updated_at: now,
   };
-  const { data, error } = await db
-    .from("workflow_runs")
-    .update(patch)
-    .eq("id", workflowRunId)
-    .select("id,checks,current_step_key,status,completed_at,updated_at")
-    .single();
+  let update = db.from("workflow_runs").update(patch).eq("id", workflowRunId);
+  const version = current?.updated_at;
+  if (version !== undefined) {
+    update = version === null ? update.is("updated_at", null) : update.eq("updated_at", version);
+  }
+  const selection = update.select("id,checks,current_step_key,status,completed_at,updated_at");
+  const { data, error } = await (version === undefined ? selection.single() : selection.maybeSingle());
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("촬영 건 진행 상태가 변경되었습니다. 다시 시도해 주세요.");
   return data;
 }

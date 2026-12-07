@@ -49,6 +49,7 @@ const modalLoading = () => (
 const ProgressDetailModal = dynamic(() => import("@/components/client-workspace/ProgressDetailModal"), { ssr: false, loading: modalLoading });
 const QuoteBuilder = dynamic(() => import("@/components/quote/QuoteBuilder"), { ssr: false, loading: modalLoading });
 const ContractBuilder = dynamic(() => import("@/components/contract/ContractBuilder"), { ssr: false, loading: modalLoading });
+const LegacyContiBuilder = dynamic(() => import("@/components/conti/ContiBuilder"), { ssr: false, loading: modalLoading });
 const ContiWorkspace = dynamic(() => import("@/components/conti/v2/ContiWorkspaceAdapter"), { ssr: false, loading: modalLoading });
 const PortraitConsentApp = dynamic(() => import("@/components/portrait-consent/PortraitConsentApp"), { ssr: false, loading: modalLoading });
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
@@ -732,6 +733,8 @@ function DetailView({
           workflowRun={workflowRun}
           activities={activities}
           resourceIds={resourceIds}
+          unlinkedDocuments={effectivePageData.unlinkedDocuments}
+          contractSigned={effectivePageData.resourceMeta?.contract?.signed}
           reviewHandoff={reviewHandoff}
           onBack={onBack}
           onRefresh={load}
@@ -751,7 +754,9 @@ function DetailView({
         ) : null}
         {toolModal?.type === "conti" ? (
           <WorkspaceModal open onClose={() => toolBuilderRequestClose?.()} title={`${client.name} · 콘티 작성`}>
-            <ContiWorkspace clientId={clientId} workflowRunId={workflowRun.id} resourceId={toolModal.resourceId} onClose={() => { setToolModal(null); load(); }} onPublished={load} registerRequestClose={registerToolBuilderRequestClose} />
+            {effectivePageData.contiSourceTable === "conti_saves" && toolModal.resourceId
+              ? <LegacyContiBuilder mode="modal" clientId={clientId} workflowRunId={workflowRun.id} resourceId={toolModal.resourceId} onClose={() => { setToolModal(null); load(); }} onPublished={load} registerRequestClose={registerToolBuilderRequestClose} />
+              : <ContiWorkspace clientId={clientId} workflowRunId={workflowRun.id} resourceId={toolModal.resourceId} onClose={() => { setToolModal(null); load(); }} onPublished={load} registerRequestClose={registerToolBuilderRequestClose} />}
           </WorkspaceModal>
         ) : null}
       </div>

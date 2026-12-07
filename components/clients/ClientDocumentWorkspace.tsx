@@ -12,11 +12,14 @@ import { ACTIVE_WORKFLOW_STEPS, getWorkflowDisplayStepKey } from "@/lib/workflow
 import { buildStepAppLink } from "@/lib/clientAppLinks";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
+import { APPROVED_QUOTE_STATUSES } from "@/lib/clientWorkspace/quoteSelection";
+import UnlinkedDocumentList from "./UnlinkedDocumentList";
 import styles from "./ClientDocumentWorkspace.module.css";
 
 const loadingEditor = () => <div className={styles.editorLoading}><LoaderCircle size={22} /> 문서를 불러오는 중...</div>;
 const QuoteBuilder = dynamic(() => import("@/components/quote/QuoteBuilder"), { ssr: false, loading: loadingEditor });
 const ContractBuilder = dynamic(() => import("@/components/contract/ContractBuilder"), { ssr: false, loading: loadingEditor });
+const LegacyContiBuilder = dynamic(() => import("@/components/conti/ContiBuilder"), { ssr: false, loading: loadingEditor });
 const ContiV2App = dynamic(() => import("@/components/conti/v2/ContiWorkspaceAdapter"), { ssr: false, loading: loadingEditor });
 
 type DocumentType = "quote" | "contract" | "conti";
@@ -343,9 +346,9 @@ function ClientCase({ detail, workDoc, returnToList, closeEditorRef, refreshAll,
   };
 
   const docs = [
-    { key: "quote" as const, icon: FileText, label: "견적서", exists: Boolean(ids.quote), status: quote ? `${won(quote.total_amount)} · ${shortDate(quote.created_at)} ${quote.status === "approved" ? "승인" : "저장"}` : "견적을 만들면 생깁니다" },
-    { key: "contract" as const, icon: FileCheck2, label: "계약서", exists: Boolean(ids.contract), status: contract ? `${shortDate(contract.created_at)} · ${contract.signature_data_url ? "서명 완료" : "작성 중"}` : "견적 승인 뒤에 생깁니다" },
-    { key: "conti" as const, icon: FileSpreadsheet, label: "촬영 콘티", exists: Boolean(ids.conti), status: ids.conti ? "콘티가 준비되어 있습니다" : "계약 뒤에 생깁니다" },
+    { key: "quote" as const, icon: FileText, label: "견적서", exists: Boolean(ids.quote), status: quote ? `${won(quote.total_amount)} · ${shortDate(quote.created_at)} ${APPROVED_QUOTE_STATUSES.has(quote.status) ? "승인" : "저장"}` : "견적을 만들면 생깁니다" },
+    { key: "contract" as const, icon: FileCheck2, label: "계약서", exists: Boolean(ids.contract), status: ids.contract ? `${shortDate(detail.resourceMeta?.contract?.createdAt || contract?.created_at)} · ${detail.resourceMeta?.contract?.signed || contract?.signature_data_url ? "서명 완료" : "서명 대기"}` : "계약서 없음" },
+    { key: "conti" as const, icon: FileSpreadsheet, label: "촬영 콘티", exists: Boolean(ids.conti), status: ids.conti ? "콘티가 준비되어 있습니다" : "콘티 없음" },
     { key: "original" as const, icon: FileImage, label: "원본 사진", exists: Boolean(client.original_photos_link), status: client.original_photos_link ? "원본 사진 링크가 준비되었습니다" : "촬영 뒤에 생깁니다" },
     { key: "final" as const, icon: Download, label: "완료 사진", exists: Boolean(client.retouched_photos_link), status: client.retouched_photos_link ? "완료 사진 링크가 준비되었습니다" : "보정 뒤에 생깁니다" },
   ];
@@ -377,6 +380,7 @@ function ClientCase({ detail, workDoc, returnToList, closeEditorRef, refreshAll,
                     : <a href={href || undefined} aria-disabled={!href} target="_blank" rel="noreferrer">열기</a>}
                 </div>;
               })}
+              <UnlinkedDocumentList documents={detail.unlinkedDocuments} clientId={client.id} workflowRunId={run?.id} onLinked={refreshAll} rowClass={styles.documentRow} />
             </section>
             <section className={styles.activityCard}><div className={styles.cardHeader}><strong>최근</strong></div><PcrmActivityTimeline activities={detail.activities || []} variant="row" /></section>
           </>}
@@ -403,7 +407,9 @@ function DocumentWorkspace({ active, requestActive, detail, closeEditorRef, refr
     <div className={styles.editorHost}>
       {active === "quote" ? <QuoteBuilder key={`quote:${detail.client.id}:${ids.quote}`} mode="modal" documentOnly {...common} resourceId={ids.quote} /> : null}
       {active === "contract" ? <ContractBuilder key={`contract:${detail.client.id}:${ids.contract}`} mode="modal" documentOnly {...common} resourceId={ids.contract} /> : null}
-      {active === "conti" ? <ContiV2App key={`conti:${detail.client.id}:${ids.conti}`} documentOnly {...common} resourceId={ids.conti} /> : null}
+      {active === "conti" ? detail.contiSourceTable === "conti_saves"
+        ? <LegacyContiBuilder key={`conti-legacy:${ids.conti}`} mode="modal" {...common} resourceId={ids.conti} />
+        : <ContiV2App key={`conti:${detail.client.id}:${ids.conti}`} documentOnly {...common} resourceId={ids.conti} /> : null}
     </div>
   </section>;
 }

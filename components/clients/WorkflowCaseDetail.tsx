@@ -12,6 +12,8 @@ import {
   type WorkflowCheckDefinition,
   type WorkflowChecksState,
 } from "@/lib/workflowChecks";
+import UnlinkedDocumentList from "./UnlinkedDocumentList";
+import type { UnlinkedProjectDocument } from "@/lib/clients/documentLinking";
 import styles from "./WorkflowCaseDetail.module.css";
 
 type ToolType = "quote" | "contract" | "conti";
@@ -24,10 +26,12 @@ function dateLabel(value?: string | null) {
 }
 
 export default function WorkflowCaseDetail({
-  client, workflowRun, activities, resourceIds, reviewHandoff, onBack, onRefresh, onOpenTool, onOpenAction, onOpenPortal,
+  client, workflowRun, activities, resourceIds, unlinkedDocuments, contractSigned, reviewHandoff, onBack, onRefresh, onOpenTool, onOpenAction, onOpenPortal,
 }: {
   client: any; workflowRun: any; activities: any[];
   resourceIds?: Partial<Record<ToolType | "select_gallery", string | null>>;
+  unlinkedDocuments?: UnlinkedProjectDocument[];
+  contractSigned?: boolean;
   reviewHandoff?: { reviewId: string; reviewText?: string; photoName?: string; photoUrl?: string } | null;
   onBack: () => void; onRefresh: () => void; onOpenTool: (type: ToolType) => void;
   onOpenAction: (check: WorkflowCheckDefinition) => void; onOpenPortal: () => void;
@@ -77,8 +81,8 @@ export default function WorkflowCaseDetail({
 
   const docs = [
     { key: "quote", label: "견적서", exists: Boolean(resourceIds?.quote), when: "견적서를 만들면 생깁니다" },
-    { key: "contract", label: "계약서", exists: Boolean(resourceIds?.contract), when: "계약서를 만들면 생깁니다" },
-    { key: "conti", label: "촬영 콘티", exists: Boolean(resourceIds?.conti), when: "콘티를 만들면 생깁니다" },
+    { key: "contract", label: "계약서", exists: Boolean(resourceIds?.contract), when: "계약서 없음" },
+    { key: "conti", label: "촬영 콘티", exists: Boolean(resourceIds?.conti), when: "콘티 없음" },
     { key: "original", label: "원본 사진", exists: Boolean(client.original_photos_link), when: "분류 확인 뒤 열립니다" },
     { key: "final", label: "완료 사진", exists: Boolean(client.retouched_photos_link), when: "완료사진을 전달하면 열립니다" },
   ];
@@ -120,7 +124,7 @@ export default function WorkflowCaseDetail({
           {error ? <p className={styles.error}>{error}</p> : null}
         </section>
         <aside className={styles.side}>
-          <section className={styles.sideCard}><h2><FileText size={15} /> 이 건의 문서</h2>{docs.map((doc) => <div className={`${styles.doc} ${doc.exists ? "" : styles.docMuted}`} key={doc.key}><span><strong>{doc.label}</strong><small>{doc.exists ? "준비됨" : doc.when}</small></span>{doc.key === "quote" || doc.key === "contract" || doc.key === "conti" ? <button type="button" onClick={() => onOpenTool(doc.key as ToolType)}>{doc.exists ? "보기" : "열기"}</button> : doc.exists ? <button type="button" onClick={() => window.open(doc.key === "original" ? client.original_photos_link : client.retouched_photos_link, "_blank", "noopener,noreferrer")}>보기</button> : null}</div>)}</section>
+          <section className={styles.sideCard}><h2><FileText size={15} /> 이 건의 문서</h2>{docs.map((doc) => <div className={`${styles.doc} ${doc.exists ? "" : styles.docMuted}`} key={doc.key}><span><strong>{doc.label}</strong><small>{doc.exists ? doc.key === "contract" ? contractSigned ? "서명 완료" : "서명 대기" : "준비됨" : doc.when}</small></span>{doc.key === "quote" || doc.key === "contract" || doc.key === "conti" ? <button type="button" onClick={() => onOpenTool(doc.key as ToolType)}>{doc.exists ? "수정" : "열기"}</button> : doc.exists ? <button type="button" onClick={() => window.open(doc.key === "original" ? client.original_photos_link : client.retouched_photos_link, "_blank", "noopener,noreferrer")}>보기</button> : null}</div>)}<UnlinkedDocumentList documents={unlinkedDocuments} clientId={client.id} workflowRunId={workflowRun.id} onLinked={onRefresh} rowClass={styles.doc} /></section>
           <section className={styles.sideCard}><h2><UsersRound size={15} /> 고객이 보는 것</h2><div className={styles.chips}>{docs.map((doc) => <span key={doc.key} className={`${styles.chip} ${doc.exists ? "" : styles.chipLocked}`}>{doc.label}</span>)}</div><button type="button" className={styles.portalButton} onClick={onOpenPortal}><ExternalLink size={13} /> 고객 화면으로 보기</button></section>
           {reviewHandoff?.reviewId ? <section className={styles.sideCard}><h2>고객 피드백</h2><p>{reviewHandoff.reviewText || "고객 피드백이 도착했습니다."}</p><button type="button" className={styles.portalButton} onClick={() => window.open(reviewStudioHref, "_blank", "noopener,noreferrer")}>리뷰 콘텐츠 만들기</button></section> : null}
           <section className={`${styles.sideCard} ${styles.activity}`}><PcrmActivityTimeline activities={activities} variant="compact" /></section>

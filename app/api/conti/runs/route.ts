@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { documentLinkErrorResponse, resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
 import {
   generateContiDraft,
   type ContiDoctorInput,
@@ -11,7 +12,7 @@ import {
 import { buildCodeSceneTemplates, getDepartmentDefinition } from "@/lib/conti/departmentTaxonomy";
 import { enrichContiScenes } from "@/lib/conti/aiEnrichment";
 import { createCanonicalConti } from "@/lib/conti/canonicalService";
-import { writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
+import { syncAfterDocumentSave } from "@/lib/clients/documentWorkflow";
 import { inferContiShotType } from "@/lib/conti/shotType";
 import { listPendingHospitalEdits } from "@/lib/conti/sceneCollaboration";
 import { contiIntakeSchema } from "@/lib/conti/homepageInput";
@@ -101,8 +102,15 @@ export async function POST(request: NextRequest) {
       const serviceBody = await request.clone().json();
       const intake = serviceBody?.intake !== undefined ? contiIntakeSchema.safeParse(serviceBody.intake) : undefined;
       if (intake && !intake.success) return NextResponse.json({ ok: false, error: "홈페이지 정보와 촬영일 입력값을 확인해 주세요." }, { status: 400 });
+      if (!serviceBody?.specialty || !getDepartmentDefinition(serviceBody.specialty)) {
+        return NextResponse.json({ ok: false, error: "지원하는 진료과를 선택해야 합니다." }, { status: 400 });
+      }
+      const link = await resolveProjectDocumentLink(getSupabaseAdmin(), {
+        hospitalName: serviceBody.hospitalName || intake?.data.sourceInfo?.hospitalName,
+        requestedClientId: serviceBody.hospitalId, requestedRunId: serviceBody.workflowRunId,
+      });
       return NextResponse.json(await createCanonicalConti({
-        hospitalId: serviceBody?.hospitalId,
+        hospitalId: link.clientId,
         hospitalName: typeof serviceBody?.hospitalName === "string" ? serviceBody.hospitalName.trim().slice(0, 160) : undefined,
         intake: intake?.data,
         specialty: serviceBody?.specialty,
@@ -114,17 +122,17 @@ export async function POST(request: NextRequest) {
         personalOptions: serviceBody?.personalOptions,
         checked: serviceBody?.checked,
         extraItems: serviceBody?.extraItems,
-        workflowRunId: serviceBody?.workflowRunId,
+        workflowRunId: link.workflowRunId,
         resourceId: serviceBody?.resourceId,
       }));
     } catch (error) {
       const message = error instanceof Error ? error.message : "콘티 생성에 실패했습니다.";
-      return NextResponse.json({ ok: false, error: message }, { status: /지원하는 진료과/.test(message) ? 400 : 500 });
+      return documentLinkErrorResponse(error) ?? NextResponse.json({ ok: false, error: message }, { status: /지원하는 진료과/.test(message) ? 400 : 500 });
     }
   }
   const body = await request.json();
   const {
-    hospitalId,
+    hospitalId: requestedClientId,
     specialty,
     doctorCount,
     doctors,
@@ -134,7 +142,7 @@ export async function POST(request: NextRequest) {
     checked,
     otherStaffRole,
     extraItems,
-    workflowRunId,
+    workflowRunId: requestedRunId,
     resourceId,
   }: {
     hospitalId?: string | null;
@@ -156,6 +164,17 @@ export async function POST(request: NextRequest) {
   }
 
   const db = getSupabaseAdmin();
+
+  let link;
+  try {
+    link = await resolveProjectDocumentLink(db, {
+      hospitalName: body.hospitalName, requestedClientId, requestedRunId,
+    });
+  } catch (error) {
+    return documentLinkErrorResponse(error)
+      ?? NextResponse.json({ ok: false, error: "콘티를 연결할 촬영 건을 확인하지 못했습니다." }, { status: 500 });
+  }
+  const { clientId: hospitalId, workflowRunId } = link;
 
   // Scene 골격은 고정 taxonomy만 사용한다. scene_templates는 향후 AI 참고 데이터일 뿐
   // 체크 목록이나 Scene 존재 여부를 바꾸지 못한다.
@@ -208,9 +227,9 @@ export async function POST(request: NextRequest) {
   };
 
   let runResult = await db.from("conti_runs").insert(fullRunFields).select("*").single();
-  // 운영 DB 마이그레이션이 늦어져도 핵심 콘티 생성은 중단하지 않는다.
+  // 이전 스키마에도 촬영 건 연결을 유지한 채 선택 필드만 제외한다.
   if (runResult.error && isMissingV2Column(runResult.error)) {
-    runResult = await db.from("conti_runs").insert(baseRunFields).select("*").single();
+    runResult = await db.from("conti_runs").insert({ ...baseRunFields, workflow_run_id: workflowRunId }).select("*").single();
   }
   const { data: run, error: runError } = runResult;
   if (runError || !run) {
@@ -262,7 +281,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "콘티 장면을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." }, { status: 500 });
   }
 
-  if (workflowRunId) await writeWorkflowCheckSafely(db, { workflowRunId, key: "conti_made", done: true, by: "auto" });
+  if (run.hospital_id && run.workflow_run_id) await syncAfterDocumentSave(db, { clientId: run.hospital_id, workflowRunId: run.workflow_run_id });
 
   return NextResponse.json({
     ok: true,

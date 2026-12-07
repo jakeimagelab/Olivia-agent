@@ -3,9 +3,12 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { moveRecordToTrash } from "@/lib/trash";
 import { isOptionalClientDetailColumnMissing, withClientDetailDefaults } from "@/lib/clientDetailFallback";
 import { isMissingColumnError } from "@/lib/dbErrors";
+import { reconcileClientDocuments } from "@/lib/clients/documentWorkflow";
 import { getWorkflowPhaseProgress } from "@/lib/workflow";
 import { createEventDeduplicationKey, emitOliviaEvent } from "@/lib/olivia/events";
 import { cancelWorkflow } from "@/lib/workflowAutomation";
+import { APPROVED_QUOTE_STATUSES } from "@/lib/clientWorkspace/quoteSelection";
+import { loadSignedMailContract } from "@/lib/document-mail/repository";
 import { effectiveWorkflowChecks, workflowCheckProgress } from "@/lib/workflowChecks";
 
 export const dynamic = "force-dynamic";
@@ -82,19 +85,43 @@ export async function GET(
     return NextResponse.json({ ok: false, error: "고객을 찾을 수 없습니다." }, { status: 404 });
   }
 
-  const c = withClientDetailDefaults(clientRes.data);
+  let c = withClientDetailDefaults(clientRes.data);
   const hospitalName = (c.hospital_name ?? "") as string;
-  const workflowRuns = runsRes.data ?? [];
+  let workflowRuns = runsRes.data ?? [];
   if (requestedRunId && strictWorkflowRunId && !workflowRuns.some((run) => run.id === requestedRunId)) {
     return NextResponse.json({ ok: false, error: "요청한 고객의 촬영 건을 찾을 수 없습니다." }, { status: 404 });
   }
-  const workflowRun = clientOnly
+  let workflowRun = clientOnly
     ? null
     : workflowRuns.find((run) => run.id === requestedRunId)
       ?? workflowRuns.find((run) => run.status === "active" && run.run_kind !== "additional_shooting")
       ?? workflowRuns.find((run) => run.status === "active")
       ?? workflowRuns[0]
       ?? null;
+
+  let unlinkedDocuments: Awaited<ReturnType<typeof reconcileClientDocuments>>["unlinked"] = [];
+  if (!clientOnly && !runsRes.error) {
+    try {
+      const matched = await reconcileClientDocuments(
+        supabase, { id, hospital_name: hospitalName },
+        requestedRunId || workflowRun?.status === "active" ? workflowRun : null,
+        !requestedRunId,
+      );
+      unlinkedDocuments = matched.unlinked;
+      if (matched.project) {
+        workflowRun = matched.project;
+        workflowRuns = workflowRuns.some((run) => run.id === matched.project?.id)
+        ? workflowRuns.map((run) => run.id === matched.project?.id ? matched.project : run)
+        : [matched.project, ...workflowRuns];
+        if (!c.specialty) {
+          const department = await supabase.from("clients").select("specialty").eq("id", id).maybeSingle();
+          if (department.data?.specialty) c = { ...c, specialty: department.data.specialty };
+        }
+      }
+    } catch (error) {
+      console.error("[client detail] 문서 연결 갱신 실패", error);
+    }
+  }
 
   // 서로 의존관계 없는 조회들을 병렬로 — 매 라운드트립이 버퍼링을 키웠다.
   const [activitiesRes, mailingsRes, quoteRes, contractRes, contiV2Res, reviewRes, finalGalleryRes] = await Promise.all([
@@ -115,10 +142,10 @@ export async function GET(
     // "관련 앱 열기"/"콘티 작성하기"를 눌렀을 때 빈 문서가 아니라 기존 문서를 불러온다
     // (재현된 버그: 더힐피부과신사점, resourceId 없이 ContiBuilder를 열면 항상 빈 콘티로 시작함).
     workflowRun?.id
-      ? supabase.from("quotes").select("id").eq("workflow_run_id", workflowRun.id).eq("client_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle()
+      ? supabase.from("quotes").select("id,status,created_at,total_amount").eq("workflow_run_id", workflowRun.id).eq("client_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     workflowRun?.id
-      ? supabase.from("contracts").select("id").eq("workflow_run_id", workflowRun.id).eq("client_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle()
+      ? supabase.from("contracts").select("id,status,created_at,signature_data_url").eq("workflow_run_id", workflowRun.id).eq("client_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     workflowRun?.id
       ? supabase.from("conti_runs").select("id").eq("workflow_run_id", workflowRun.id).eq("hospital_id", id).order("updated_at", { ascending: false }).limit(1).maybeSingle()
@@ -143,11 +170,19 @@ export async function GET(
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
+  let contiSourceTable: "conti_runs" | "conti_saves" = "conti_runs";
   let contiRes = contiV2Res;
   // 신규 V2 run이 아직 없는 과거 프로젝트는 기존 conti_saves id를 그대로 넘겨 호환한다.
   if ((!contiRes.data || contiRes.error) && workflowRun?.id) {
-    contiRes = await supabase.from("conti_saves").select("id").eq("workflow_run_id", workflowRun.id).order("saved_at", { ascending: false }).limit(1).maybeSingle();
+    contiSourceTable = "conti_saves";
+    contiRes = await supabase.from("conti_saves").select("id").eq("workflow_run_id", workflowRun.id).eq("client_id", id).order("saved_at", { ascending: false }).limit(1).maybeSingle();
   }
+  const contract = contractRes.data;
+  const signedContract = contract?.signature_data_url || contract?.status === "signed"
+    || (contract?.status === "final" && await loadSignedMailContract(supabase, contract.id).catch((error) => {
+      console.error("[client detail] 계약서 서명 기록 조회 실패", error);
+      return null;
+    }));
   const mailings = mailingsRes.data;
   const resourceIds = {
     quote: quoteRes.data?.id ?? null,
@@ -190,6 +225,12 @@ export async function GET(
     workflowSummary,
     workflowCheckProgress: workflowChecks ? workflowCheckProgress(workflowChecks) : null,
     resourceIds,
+    contiSourceTable: resourceIds.conti ? contiSourceTable : null,
+    unlinkedDocuments,
+    resourceMeta: {
+      quote: quoteRes.data ? { status: quoteRes.data.status, isApproved: APPROVED_QUOTE_STATUSES.has(quoteRes.data.status) } : null,
+      contract: contract ? { signed: Boolean(signedContract), createdAt: contract.created_at } : null,
+    },
     mailingQueue: mailings ?? [],
     quotes: quotesRes.error ? [] : quotesRes.data ?? [],
     contracts: contractsRes.error ? [] : contractsRes.data ?? [],

@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentChoiceCancelled, useDocumentClientChoice } from "@/components/clients/DocumentClientChoice";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Check, Clock3, FileSpreadsheet, FileUp, History, Plus, Sparkles, Trash2 } from "lucide-react";
 import { type ContiDoctorInput, type GenerateContiInput, type HospitalSpaceRow, type HospitalStaffRow } from "@/lib/conti/generate";
@@ -32,6 +34,7 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
   const [specialty, setSpecialty] = useState("");
   const [doctors, setDoctors] = useState<ContiDoctorInput[]>(() => [newDoctor("d1")]);
   const [hospitalName, setHospitalName] = useState("");
+  const { requestDocumentSave, customerChoice } = useDocumentClientChoice();
   const [homepageUrl, setHomepageUrl] = useState("");
   const [homepageText, setHomepageText] = useState("");
   const [homepageBusy, setHomepageBusy] = useState(false);
@@ -181,11 +184,13 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
   async function handleGenerate() {
     setSubmitting(true); setError("");
     try {
-      const response = await fetch("/api/conti/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hospitalId: hospitalId || null, hospitalName, workflowRunId, resourceId, ...input, intake }) });
-      const data = await response.json();
+      const { data } = await requestDocumentSave("/api/conti/runs", hospitalName, (chosen) => ({
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hospitalId: chosen || hospitalId || null, hospitalName, workflowRunId, resourceId, ...input, intake }),
+      }));
       if (!data.ok) throw new Error(data.error ?? "생성 실패");
       onGenerated(data.run.id, { warnings: data.warnings ?? [], spaceMatchStats: data.spaceMatchStats });
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "생성 실패"); }
+    } catch (caught) { if (!(caught instanceof DocumentChoiceCancelled)) setError(caught instanceof Error ? caught.message : "생성 실패"); }
     finally { setSubmitting(false); }
   }
 
@@ -198,11 +203,15 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
       const parsedResponse = await fetch("/api/conti/parse-pdf", { method: "POST", body: formData });
       const parsed = await parsedResponse.json().catch(() => ({}));
       if (!parsedResponse.ok || !parsed.ok) throw new Error(parsed.error ?? "파일을 인식하지 못했습니다.");
-      const importResponse = await fetch("/api/conti/runs/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hospitalId: hospitalId || null, hospitalName: clients.find((client) => client.id === hospitalId)?.name, workflowRunId, title: file.name.replace(/\.(pdf|jpe?g|png|gif|webp)$/i, ""), conti: parsed.conti ?? [], checklist: parsed.checklist ?? [], schedule: parsed.schedule ?? [] }) });
-      const imported = await importResponse.json().catch(() => ({}));
+      const title = file.name.replace(/\.(pdf|jpe?g|png|gif|webp)$/i, "");
+      const name = hospitalName || clients.find((client) => client.id === hospitalId)?.name || "";
+      const { response: importResponse, data: imported } = await requestDocumentSave("/api/conti/runs/import", name, (chosen) => ({
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hospitalId: chosen || hospitalId || null, hospitalName: name, workflowRunId, title, conti: parsed.conti ?? [], checklist: parsed.checklist ?? [], schedule: parsed.schedule ?? [] }),
+      }));
       if (!importResponse.ok || !imported.ok || !imported.run?.id) throw new Error(imported.error ?? "가져온 콘티를 저장하지 못했습니다.");
       onGenerated(imported.run.id);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "콘티 가져오기에 실패했습니다."); }
+    } catch (caught) { if (!(caught instanceof DocumentChoiceCancelled)) setError(caught instanceof Error ? caught.message : "콘티 가져오기에 실패했습니다."); }
     finally { setImporting(false); if (importInputRef.current) importInputRef.current.value = ""; }
   }
 
@@ -212,17 +221,20 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
     setError("");
     setExcelError("");
     try {
-      const form = new FormData();
-      form.set("file", file);
-      if (preview) form.set("preview", "1");
-      if (hospitalId) form.set("hospitalId", hospitalId);
-      if (workflowRunId) form.set("workflowRunId", workflowRunId);
-      const response = await fetch("/api/conti/runs/import-excel", { method: "POST", body: form });
-      const data = await response.json().catch(() => ({}));
+      const name = excelPreview?.excel.hospitalName || hospitalName;
+      const { response, data } = await requestDocumentSave("/api/conti/runs/import-excel", name, (chosen) => {
+        const form = new FormData();
+        form.set("file", file);
+        if (preview) form.set("preview", "1");
+        if (chosen || hospitalId) form.set("hospitalId", chosen || hospitalId);
+        if (workflowRunId) form.set("workflowRunId", workflowRunId);
+        return { method: "POST", body: form };
+      });
       if (!response.ok || !data.ok) throw new Error(data.error ?? "엑셀 콘티를 가져오지 못했습니다.");
       if (preview) setExcelPreview({ file, excel: data.excel });
       else onGenerated(data.run.id);
     } catch (caught) {
+      if (caught instanceof DocumentChoiceCancelled) return;
       const message = caught instanceof Error ? caught.message : "엑셀 콘티를 가져오지 못했습니다.";
       if (preview) setError(message);
       else setExcelError(message);
@@ -241,6 +253,7 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
 
   return (
     <div className={styles.createLayout} data-conti-surface={surface}>
+      {customerChoice}
       <input ref={excelInputRef} hidden type="file" aria-label="엑셀 파일 선택" accept=".xlsx,.xls,.csv" onChange={(event) => {
         const file = event.target.files?.[0];
         if (file) void importExcel(file, true);

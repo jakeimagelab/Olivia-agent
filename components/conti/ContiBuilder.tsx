@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentChoiceCancelled, useDocumentClientChoice } from "@/components/clients/DocumentClientChoice";
+
 import { useCallback, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { uploadWorkflowArtifact } from "@/lib/workflowArtifacts";
@@ -91,6 +93,7 @@ export default function ContiBuilder({
   registerRequestClose?: (fn: (() => void) | null) => void;
 } = {}) {
   const isModal = mode === "modal";
+  const { requestDocumentSave, customerChoice } = useDocumentClientChoice();
   // 레거시 호환용 모달/페이지 구현. 신규 사용자 진입점에서는 더 이상 호출하지 않는다.
   const isDesktopWindowMode = useDesktopWindowMode();
   const isDesktopWindow = isModal && isDesktopWindowMode;
@@ -850,16 +853,16 @@ export default function ContiBuilder({
       result,
       // 모달 모드에서는 이미 알고 있는 정확한 clientId/id로 연결한다 — 병원명만으로 "기존 것
       // 찾기"에 의존하면 다른 고객의 콘티와 뒤섞일 위험이 있다(견적번호 충돌 버그와 동일 클래스).
-      ...(isModal ? { clientId: modalClientId, workflowRunId: modalWorkflowRunId, id: savedContiId ?? undefined } : {}),
+      id: savedContiId ?? undefined,
+      ...(isModal ? { clientId: modalClientId, workflowRunId: modalWorkflowRunId } : {}),
     };
 
     try {
-      const res = await fetch("/api/conti/saves", {
+      const { data } = await requestDocumentSave("/api/conti/saves", payload.hospitalName, (clientId) => ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
+        body: JSON.stringify(clientId ? { ...payload, clientId } : payload),
+      }));
       if (!data.ok) throw new Error(data.error);
       setSavedContiId(data.id);
       if (contiContextProjectId) {
@@ -877,6 +880,7 @@ export default function ContiBuilder({
       }
       return data.id as string;
     } catch (e: any) {
+      if (e instanceof DocumentChoiceCancelled) { if (silent) setAutoSaveState("idle"); return null; }
       if (silent) setAutoSaveState("error");
       else alert("저장 실패: " + e.message);
       return null;
@@ -1440,6 +1444,7 @@ ${header("타임테이블")}
   ════════════════════════════════ */
   return (
     <>
+      {customerChoice}
     <div style={isModal ? { background: "rgba(237,247,241,.82)" } : { minHeight: "100vh", background: "rgba(237,247,241,.82)" }}>
       {isModal ? (
         <div style={{ padding: "8px 24px 0", fontSize: 11.5, fontWeight: 700, color: autoSaveState === "error" ? "#DC2626" : "#5a7470" }}>

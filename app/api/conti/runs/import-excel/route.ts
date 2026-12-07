@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { documentLinkErrorResponse, resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
+import { getSupabaseAdmin } from "@/lib/supabase";
 import { importCanonicalConti } from "@/lib/conti/canonicalService";
 import { MAX_CONTI_EXCEL_BYTES, parseContiExcel } from "@/lib/conti/excelImport";
 import { isContiUuid } from "@/lib/conti/sceneCollaboration";
@@ -26,10 +28,17 @@ export async function POST(request: NextRequest) {
 
   if (form.get("preview") === "1") return NextResponse.json({ ok: true, excel });
   try {
+    const title = file.name.replace(/\.(xlsx|xls|csv)$/i, "");
+    const link = await resolveProjectDocumentLink(getSupabaseAdmin(), {
+      hospitalName: excel.hospitalName || title.replace(/\s*(?:촬영\s*)?콘티\s*$/, ""),
+      requestedClientId: hospitalId, requestedRunId: workflowRunId,
+    });
     return NextResponse.json(await importCanonicalConti({
-      hospitalId, workflowRunId, excel, title: file.name.replace(/\.(xlsx|xls|csv)$/i, ""),
+      hospitalId: link.clientId, workflowRunId: link.workflowRunId, excel, title,
     }));
   } catch (error) {
+    const response = documentLinkErrorResponse(error);
+    if (response) return response;
     console.error("[conti] excel import failed", error);
     const message = error instanceof Error && error.message.endsWith("DB 마이그레이션이 필요합니다.")
       ? error.message : "엑셀 콘티를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.";

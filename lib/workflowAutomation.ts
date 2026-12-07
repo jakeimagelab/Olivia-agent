@@ -15,7 +15,28 @@ import { addPoints, REWARD_RATE } from "@/lib/per";
 import { coreCommandFailure, type CoreCommandResult } from "@/lib/core/commands/result";
 import { assertWrite } from "@/lib/db/assertWrite";
 import { persistWorkflowChecks, writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
-import { WORKFLOW_CHECKS, deriveWorkflowPosition, normalizeWorkflowChecks } from "@/lib/workflowChecks";
+import { WORKFLOW_CHECKS, hasDocumentWorkflowChecks, normalizeWorkflowChecks, type WorkflowChecksState } from "@/lib/workflowChecks";
+
+export async function persistDocumentWorkflowEvidence(db: SupabaseClient, input: {
+  runId: string;
+  previousStep: string;
+  previousUpdate: string | null;
+  target: string;
+  checks: WorkflowChecksState;
+  nextAction: string | null;
+  updatedAt: string;
+}) {
+  let update = db.from("workflow_runs").update({
+    checks: input.checks,
+    current_step_key: input.target,
+    next_action: input.nextAction,
+    updated_at: input.updatedAt,
+  }).eq("id", input.runId).eq("status", "active").eq("current_step_key", input.previousStep);
+  update = input.previousUpdate == null ? update.is("updated_at", null) : update.eq("updated_at", input.previousUpdate);
+  const result = await update.select("*").maybeSingle();
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
+}
 
 export type StepAutomation = {
   task_type: string;
@@ -313,16 +334,15 @@ export async function advanceWorkflow(db: SupabaseClient, input: { workflow_run_
   // 새 체크리스트를 한 번이라도 저장한 촬영 건의 단계는 오직 체크에서 역산한다.
   // 기존 advanceWorkflow 호출은 옛 건과 작업 로그 호환을 위해 남기되, 새 건의 단계를 덮지 않는다.
   const storedChecks = normalizeWorkflowChecks(run.checks);
-  const checklistManaged = WORKFLOW_CHECKS.some((definition) => definition.key in storedChecks);
+  const checklistManaged = hasDocumentWorkflowChecks(storedChecks) || WORKFLOW_CHECKS.some((definition) => definition.key in storedChecks);
   if (checklistManaged) {
-    const position = deriveWorkflowPosition(storedChecks);
-    await persistWorkflowChecks(db, run.id, storedChecks);
+    const updated = await persistWorkflowChecks(db, run.id, storedChecks, run);
     return {
-      completed: position.status === "completed",
+      completed: updated.status === "completed",
       skipped: false,
       checklist_managed: true,
       from_step_key: fromStep,
-      to_step_key: position.currentStepKey,
+      to_step_key: updated.current_step_key,
       created: [],
     };
   }

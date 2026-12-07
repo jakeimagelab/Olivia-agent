@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const db = getSupabaseAdmin();
   const { data: run, error: readError } = await db
     .from("workflow_runs")
-    .select("id,client_id,project_name,current_step_key,status,checks")
+    .select("id,client_id,project_name,current_step_key,status,checks,completed_at,updated_at")
     .eq("id", id)
     .maybeSingle();
   if (readError) return NextResponse.json({ ok: false, error: readError.message }, { status: 500 });
@@ -58,7 +58,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   try {
-    const updated = await persistWorkflowChecks(db, id, checks);
+    const updated = await persistWorkflowChecks(db, id, checks, run);
     await recordPcrmActivitySafely(db, {
       clientId: run.client_id,
       workflowRunId: id,

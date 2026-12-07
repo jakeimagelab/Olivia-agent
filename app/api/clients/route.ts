@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { buildWorkflowNextAction } from "@/lib/workflowNextAction";
 import { isMissingColumnError } from "@/lib/dbErrors";
+import { isPcrmUuid } from "@/lib/pcrm/validation";
 import { createClientWithWorkflow } from "@/lib/clients/createClientWithWorkflow";
 
 export const dynamic = "force-dynamic";
@@ -249,6 +250,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const normalizedName = String(hospitalName).trim();
+    const registration = body.documentRegistrationId;
+    if (registration !== undefined && !isPcrmUuid(registration)) {
+      return NextResponse.json({ ok: false, error: "고객 등록 요청을 확인해 주세요." }, { status: 400 });
+    }
 
     // 고객 등록 = client + 활성 workflow_run + 포털 생성(중복 방지 포함)을 한 번에 처리한다
     // — 확장 필드(director_name 등)는 이 함수가 모르는 값이라 아래에서 별도로 채운다.
@@ -260,6 +265,7 @@ export async function POST(req: NextRequest) {
       specialty: body.department || body.specialty || null,
       memo: body.memo || null,
       eventSource: "clients_api",
+      ...(registration ? { explicitlyNew: true, creationKey: "document-choice:" + registration } : {}),
     });
 
     const extendedPayload = {

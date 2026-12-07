@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { isOptionalClientDetailColumnMissing, withClientDetailDefaults } from "@/lib/clientDetailFallback";
 import { isMissingColumnError } from "@/lib/dbErrors";
+import { reconcileClientDocuments } from "@/lib/clients/documentWorkflow";
 import { getWorkflowPhaseProgress } from "@/lib/workflow";
 import { toDisplayStatus } from "@/lib/clientWorkspace/publications";
 import { computeClientWorkspaceNextAction } from "@/lib/clientWorkspace/nextAction";
@@ -39,17 +40,40 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (clientRes.error) return NextResponse.json({ ok: false, error: clientRes.error.message }, { status: 500 });
   if (!clientRes.data) return NextResponse.json({ ok: false, error: "고객을 찾을 수 없습니다." }, { status: 404 });
 
-  const c = withClientDetailDefaults(clientRes.data);
-  const client = { ...c, name: c.hospital_name ?? "", manager_name: c.contact_name ?? "", department: c.specialty ?? "" };
+  let c = withClientDetailDefaults(clientRes.data);
 
-  const { data: projects } = await db.from("workflow_runs")
+  const { data: projects, error: projectsError } = await db.from("workflow_runs")
     .select("*").eq("client_id", clientId).order("created_at", { ascending: false });
-  const allProjects = projects ?? [];
+  if (projectsError) return NextResponse.json({ ok: false, error: "촬영 건을 불러오지 못했습니다." }, { status: 500 });
+  let allProjects = projects ?? [];
 
-  const activeProject = allProjects.find((p) => p.id === requestedProjectId)
+  let activeProject = allProjects.find((p) => p.id === requestedProjectId)
     ?? allProjects.find((p) => p.status === "active")
     ?? allProjects[0]
     ?? null;
+
+  let unlinkedDocuments: Awaited<ReturnType<typeof reconcileClientDocuments>>["unlinked"] = [];
+  try {
+    const matched = await reconcileClientDocuments(
+      db, { id: clientId, hospital_name: c.hospital_name || "" },
+      requestedProjectId || activeProject?.status === "active" ? activeProject : null,
+      !requestedProjectId,
+    );
+    unlinkedDocuments = matched.unlinked;
+    if (matched.project) {
+      activeProject = matched.project;
+      allProjects = allProjects.some((project) => project.id === matched.project?.id)
+        ? allProjects.map((project) => project.id === matched.project?.id ? matched.project : project)
+        : [matched.project, ...allProjects];
+      if (!c.specialty) {
+        const department = await db.from("clients").select("specialty").eq("id", clientId).maybeSingle();
+        if (department.data?.specialty) c = { ...c, specialty: department.data.specialty };
+      }
+    }
+  } catch (error) {
+    console.error("[client workspace] 문서 연결 갱신 실패", error);
+  }
+  const client = { ...c, name: c.hospital_name ?? "", manager_name: c.contact_name ?? "", department: c.specialty ?? "" };
 
   let workflowSummary: any = null;
   let publications: any[] = [];
@@ -154,6 +178,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     recentActivity,
     resourceIds,
     resourceMeta,
+    unlinkedDocuments,
     memo: activeProject?.project_memo ?? client.memo ?? "",
     nextAction,
   });

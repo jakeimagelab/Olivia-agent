@@ -1,4 +1,7 @@
 "use client";
+
+import { DocumentChoiceCancelled, useDocumentClientChoice } from "@/components/clients/DocumentClientChoice";
+import { APPROVED_QUOTE_STATUSES } from "@/lib/clientWorkspace/quoteSelection";
 import type { PointerEvent } from "react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -102,6 +105,7 @@ function ContractEditor({
   const [contractId, setContractId] = useState<string | null>(null);
   const [loadedEditLock, setLoadedEditLock] = useState<string | null>(null);
   const savedContractRef = useRef<{ id: string; updatedAt?: string | null } | null>(null);
+  const { requestDocumentSave, customerChoice } = useDocumentClientChoice();
   const [linkedWorkflowRunId, setLinkedWorkflowRunId] = useState<string | undefined>(modalWorkflowRunId);
   const [sourceQuoteRecordId, setSourceQuoteRecordId] = useState<string | null>(sourceQuoteId ?? null);
   const [sourceQuoteApproved, setSourceQuoteApproved] = useState<boolean | null>(null);
@@ -283,7 +287,7 @@ function ContractEditor({
       setSignatureDataUrl("");
       if (typeof sourceQuote.workflow_run_id === "string") setLinkedWorkflowRunId(sourceQuote.workflow_run_id);
       setSourceQuoteRecordId(quoteId);
-      setSourceQuoteApproved(["published", "final"].includes(String(sourceQuote.status || "draft")));
+      setSourceQuoteApproved(APPROVED_QUOTE_STATUSES.has(String(sourceQuote.status || "draft")));
       setSavedSnapshot(JSON.stringify({ quote: loadedQuote, signatureDataUrl: "" }));
     };
 
@@ -348,7 +352,7 @@ function ContractEditor({
             setSourceQuoteApproved(
               typeof coreQuoteApproved === "boolean"
                 ? coreQuoteApproved
-                : ["published", "final"].includes(String(q.status || "draft")),
+                : APPROVED_QUOTE_STATUSES.has(String(q.status || "draft")),
             );
             setBrand(q.form_state?.brand === "jakeimage" ? "jakeimage" : "photoclinic");
             setSavedSnapshot(JSON.stringify({ quote: loadedQuote, signatureDataUrl: "" }));
@@ -722,12 +726,11 @@ function ContractEditor({
     };
 
     const write = async (url: string, method: "POST" | "PATCH", body: object) => {
-      const response = await fetch(url, {
+      const { response, data: result } = await requestDocumentSave(url, draft.hospitalName, (clientId) => ({
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const result = await response.json().catch(() => null);
+        body: JSON.stringify(clientId ? { ...body, clientId } : body),
+      }));
       if (!response.ok || !result?.ok) throw new Error(result?.error || "계약서를 저장하지 못했습니다.");
       return result;
     };
@@ -749,12 +752,14 @@ function ContractEditor({
         const expectedUpdatedAt = savedContractRef.current?.id === savedId ? savedContractRef.current.updatedAt : undefined;
         const saved = await write(`/api/contracts/${encodeURIComponent(savedId)}`, "PATCH", { ...payload, expectedUpdatedAt });
         updatedAt = saved.updatedAt;
+        if (saved.workflowRunId) setLinkedWorkflowRunId(saved.workflowRunId);
       } else {
         const created = await write("/api/contracts", "POST", {
           ...payload, quoteNumber: draft.quoteNumber, sourceQuoteId: sourceQuoteRecordId,
         });
         savedId = String(created.id);
         updatedAt = created.updatedAt;
+        if (created.workflowRunId) setLinkedWorkflowRunId(created.workflowRunId);
         setContractId(savedId);
       }
       savedContractRef.current = { id: savedId, updatedAt };
@@ -767,6 +772,11 @@ function ContractEditor({
       documentPortal?.onSaved();
       return savedId;
     } catch (saveError) {
+      if (saveError instanceof DocumentChoiceCancelled) {
+        setSaveState("idle");
+        setAutosaveStatus("idle");
+        return null;
+      }
       const reason = saveError instanceof Error ? saveError.message : "계약서를 저장하지 못했습니다.";
       setError(reason);
       setSaveFailureReason(reason);
@@ -878,6 +888,7 @@ function ContractEditor({
 
   return (
     <>
+      {customerChoice}
     <div
       className={`contract-app ${styles.window}${brand === "jakeimage" ? " contract-app--jakeimage" : ""}`}
       style={isModal ? { width: "100%", height: "100%", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", background: C.bg, fontFamily: "'NanumSquare', 'Noto Sans KR', sans-serif" } : { minHeight: "100vh", background: C.bg, fontFamily: "'NanumSquare', 'Noto Sans KR', sans-serif" }}

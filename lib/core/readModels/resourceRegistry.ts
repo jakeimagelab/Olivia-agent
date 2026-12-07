@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { selectWorkspaceQuote } from "@/lib/clientWorkspace/quoteSelection";
+import { APPROVED_QUOTE_STATUSES, selectWorkspaceQuote } from "@/lib/clientWorkspace/quoteSelection";
 import type { CoreResourceRegistry } from "./types";
 
 function assertQuerySucceeded(result: { error: { message?: string } | null }, resource: string) {
@@ -14,7 +14,7 @@ export async function loadCoreResourceRegistry(
     db.from("quotes")
       .select("id,status,title,hospital_name,client_id,workflow_run_id,created_at,updated_at")
       .eq("workflow_run_id", workflowRunId)
-      .in("status", ["published", "final"])
+      .in("status", [...APPROVED_QUOTE_STATUSES])
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),

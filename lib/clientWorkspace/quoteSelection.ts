@@ -8,7 +8,7 @@ export type WorkspaceQuoteSelection = {
   meta: { status: string; isApproved: boolean } | null;
 };
 
-export const APPROVED_QUOTE_STATUSES = new Set(["published", "final"]);
+export const APPROVED_QUOTE_STATUSES = new Set(["published", "final", "approved"]);
 
 export function selectWorkspaceQuote(
   approvedQuote: WorkspaceQuoteCandidate | null | undefined,

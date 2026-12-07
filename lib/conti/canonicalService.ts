@@ -3,7 +3,8 @@ import { generateContiDraft, type ContiDoctorInput, type GenerateContiInput, typ
 import { buildCodeSceneTemplates, CONTI_GROUP_COLORS, getDepartmentDefinition } from "@/lib/conti/departmentTaxonomy";
 import { enrichContiScenesWithStatus } from "@/lib/conti/aiEnrichment";
 import { createDefaultContiStudioState, normalizeContiStudioState, type ContiStudioState } from "@/lib/conti/studioState";
-import { writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
+import { resolveProjectDocumentLink } from "@/lib/clients/documentLinking";
+import { syncAfterDocumentSave } from "@/lib/clients/documentWorkflow";
 import { removeUnsupportedContiSceneColumn } from "@/lib/conti/schemaCompatibility";
 import { MANDATORY_OPENING_NAMES, type ContiSceneRecommendation } from "@/lib/conti/sceneRecommendations";
 import { automaticContiShotType, inferContiShotType, isContiShotType } from "@/lib/conti/shotType";
@@ -179,7 +180,7 @@ export async function createCanonicalConti(source: CreateCanonicalContiInput): P
   const intakeFields = intake ? { hospital_name: hospitalName, source_info: intake.sourceInfo ?? null, staff: intake.staff, profile_outfits: input.personalOptions?.profile ? intake.profileOutfits : [] } : {};
   let runResult = await db.from("conti_runs").insert({ ...fullRunFields, ...intakeFields }).select("*").single();
   if (!intake && runResult.error && isMissingV2Column(runResult.error)) {
-    runResult = await db.from("conti_runs").insert(baseRunFields).select("*").single();
+    runResult = await db.from("conti_runs").insert({ ...baseRunFields, ...(source.workflowRunId ? { workflow_run_id: source.workflowRunId } : {}) }).select("*").single();
     warnings.push("DB 마이그레이션이 필요합니다. 의료진 명단은 이전 형식으로 저장되었습니다.");
   }
   if (runResult.error || !runResult.data) {
@@ -233,7 +234,7 @@ export async function createCanonicalConti(source: CreateCanonicalContiInput): P
     await db.from("conti_runs").delete().eq("id", run.id);
     throw new Error("콘티 장면을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
   }
-  if (source.workflowRunId) await writeWorkflowCheckSafely(db, { workflowRunId: source.workflowRunId, key: "conti_made", done: true, by: "auto" });
+  if (run.hospital_id && run.workflow_run_id) await syncAfterDocumentSave(db, { clientId: run.hospital_id, workflowRunId: run.workflow_run_id });
   return { ok: true, run: { ...run, hospital_name: hospitalName }, groups: groupsResult.data ?? [], scenes: scenesResult.data ?? [], shootDays, spaceMatchStats: generated.spaceMatchStats, warnings };
 }
 
@@ -358,13 +359,29 @@ export async function updateCanonicalContiRun(
   const db = getSupabaseAdmin();
   const update: Record<string, unknown> = {};
   if (patch.studioState) update.studio_state = normalizeContiStudioState(patch.studioState);
-  if (patch.hospitalId !== undefined) {
-    update.hospital_id = patch.hospitalId;
+  const ownerRequested = patch.hospitalId !== undefined || patch.workflowRunId !== undefined;
+  const current = ownerRequested
+    ? await db.from("conti_runs").select("*").eq("id", runId).maybeSingle()
+    : null;
+  if (current) {
+    if (current.error) throw new Error(current.error.message);
+    if (!current.data) throw new Error("콘티를 찾을 수 없습니다.");
+    const link = await resolveProjectDocumentLink(db, {
+      hospitalName: current.data.hospital_name,
+      requestedClientId: patch.hospitalId, requestedRunId: patch.workflowRunId,
+      current: { clientId: current.data.hospital_id, workflowRunId: current.data.workflow_run_id },
+    });
+    update.hospital_id = link.clientId;
+    update.workflow_run_id = link.workflowRunId;
   }
-  if (patch.workflowRunId !== undefined) update.workflow_run_id = patch.workflowRunId;
   if (patch.doctors !== undefined) { update.doctors = patch.doctors; update.doctor_count = patch.doctors.length; }
   if (!Object.keys(update).length) throw new Error("수정할 콘티 정보가 없습니다.");
-  const result = await db.from("conti_runs").update(update).eq("id", runId).select("*").single();
+  let query = db.from("conti_runs").update(update).eq("id", runId);
+  if (current?.data) {
+    query = current.data.hospital_id ? query.eq("hospital_id", current.data.hospital_id) : query.is("hospital_id", null);
+    query = current.data.workflow_run_id ? query.eq("workflow_run_id", current.data.workflow_run_id) : query.is("workflow_run_id", null);
+  }
+  const result = await query.select("*").single();
   if (result.error || !result.data) {
     if (isMissingV2Column(result.error)) throw new Error("Conti Studio DB 마이그레이션이 필요합니다.");
     throw new Error(result.error?.message ?? "콘티 저장에 실패했습니다.");
@@ -623,6 +640,9 @@ export async function importCanonicalConti(source: ImportCanonicalContiInput): P
       if (angle && sceneId) studioState.sceneMeta[String(sceneId)] = { cameraAngle: angle };
     });
     if (shootDays.length || Object.keys(studioState.sceneMeta).length) await updateCanonicalContiRun(String(run.id), { studioState });
+    if (typeof run.hospital_id === "string" && typeof run.workflow_run_id === "string") {
+      await syncAfterDocumentSave(db, { clientId: run.hospital_id, workflowRunId: run.workflow_run_id });
+    }
     return getCanonicalConti(String(run.id));
   } catch (error) {
     await db.from("conti_runs").delete().eq("id", run.id);
