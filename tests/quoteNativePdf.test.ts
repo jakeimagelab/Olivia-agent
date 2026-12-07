@@ -118,7 +118,10 @@ describe("native quote PDF source policy", () => {
     const renderer = readFileSync("lib/quote/renderQuotePdf.ts", "utf8");
     expect(renderer).toContain("/quote-print/");
     expect(renderer).toContain("page.goto(");
-    expect(renderer).toContain("document.fonts.ready");
+    const browser = readFileSync("lib/documentPdfBrowser.ts", "utf8");
+    expect(renderer).toContain("await waitForDocumentPdfAssets(page)");
+    expect(browser).toContain('document.fonts.status === "loaded"');
+    expect(browser).toContain("document.images");
     expect(renderer).toContain('data-quote-print-ready="true"');
     expect(renderer).toContain('format: "A4"');
     expect(renderer).toContain("landscape: true");

@@ -82,10 +82,9 @@ describe("Olivia voice integration guardrails", () => {
     expect(result.kind).toBe("match");
     if (result.kind === "match") expect(result.tool.href).toBe("/voice-recorder");
 
-    const mobileHome = readFileSync("components/olivia-mobile/MobileHome.tsx", "utf8");
     const mobileShell = readFileSync("components/olivia-mobile/OliviaMobileShell.tsx", "utf8");
     const mobileVoice = readFileSync("components/olivia-mobile/MobileVoice.tsx", "utf8");
-    expect(mobileHome).toContain('{ id: "voice", label: "음성 기록"');
+    expect(mobileShell).toContain('onOpenRecording={() => navigate({ view: "voice" })}');
     expect(mobileShell).toContain("<MobileVoice />");
     expect(mobileVoice).toContain("<VoiceInterviewHub embedded mobileShell");
     expect(mobileVoice).not.toContain("<MobileHeader");
