@@ -2,15 +2,49 @@ import { NextRequest, NextResponse } from "next/server";
 import { normalizeContiStudioState } from "@/lib/conti/studioState";
 import type { ContiDoctor } from "@/components/conti/v2/types";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import {
+  applyContiSceneChanges, ContiSceneRequestError, isRecord, parseContiSceneOrder,
+  parseHospitalDeleteRequest, parseHospitalSceneAddition, parseHospitalScenePatches, toHospitalScene,
+} from "@/lib/conti/sceneCollaboration";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ token: string }> };
-const ALLOWED_KEYS = new Set(["checklistCompleted", "checklistAssignees", "doctors", "timelineOrder", "hospitalRequestNote", "shootTypes", "submitted"]);
+const ALLOWED_KEYS = new Set(["checklistCompleted", "checklistAssignees", "doctors", "timelineOrder", "hospitalRequestNote", "shootTypes", "submitted", "scenes", "sceneOrder"]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+async function resolveWritableShare(token: string) {
+  const result = await getSupabaseAdmin().from("conti_run_shares")
+    .select("id,run_id,audience,can_edit,revoked_at").eq("token", token).maybeSingle();
+  if (result.error || !result.data || result.data.revoked_at) throw new ContiSceneRequestError("유효하지 않은 공유 링크입니다.", 404);
+  if (result.data.audience !== "hospital" || !result.data.can_edit) throw new ContiSceneRequestError("이 링크에는 작성 권한이 없습니다.", 403);
+  return result.data;
+}
+
+function sceneFailure(error: unknown) {
+  if (error instanceof ContiSceneRequestError) return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+  return NextResponse.json({ ok: false, error: "장면을 저장하지 못했습니다." }, { status: 500 });
+}
+
+async function sceneMutation(request: NextRequest, params: Params, method: "POST" | "DELETE") {
+  try {
+    const share = await resolveWritableShare((await params.params).token);
+    const body = await request.json().catch(() => null);
+    if (!isRecord(body)) throw new ContiSceneRequestError("저장할 값이 올바르지 않습니다.", 400);
+    const result = await applyContiSceneChanges({
+      runId: share.run_id, shareId: share.id,
+      ...(method === "POST" ? { newScene: parseHospitalSceneAddition(body) } : { patches: [parseHospitalDeleteRequest(body)] }),
+    });
+    return NextResponse.json({ ok: true, editedAt: result.editedAt, scenes: result.scenes.map(toHospitalScene) }, { status: method === "POST" ? 201 : 200 });
+  } catch (error) { return sceneFailure(error); }
+}
+
+export async function POST(request: NextRequest, params: Params) {
+  return sceneMutation(request, params, "POST");
+}
+
+export async function DELETE(request: NextRequest, params: Params) {
+  return sceneMutation(request, params, "DELETE");
 }
 
 function textRecord(value: unknown): Record<string, string> | null {
@@ -34,17 +68,25 @@ function booleanRecord(value: unknown): Record<string, boolean> | null {
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {
-  const { token } = await params;
+  let share;
+  try { share = await resolveWritableShare((await params).token); }
+  catch (error) { return sceneFailure(error); }
   const db = getSupabaseAdmin();
-  const shareResult = await db.from("conti_run_shares").select("id,run_id,audience,can_edit,revoked_at").eq("token", token).maybeSingle();
-  const share = shareResult.data;
-  if (shareResult.error || !share || share.revoked_at) return NextResponse.json({ ok: false, error: "유효하지 않은 공유 링크입니다." }, { status: 404 });
-  if (share.audience !== "hospital" || !share.can_edit) return NextResponse.json({ ok: false, error: "이 링크에는 작성 권한이 없습니다." }, { status: 403 });
 
   const body = await request.json().catch(() => null);
   if (!isRecord(body)) return NextResponse.json({ ok: false, error: "저장할 값이 올바르지 않습니다." }, { status: 400 });
   const unknownKeys = Object.keys(body).filter((key) => !ALLOWED_KEYS.has(key));
   if (unknownKeys.length) return NextResponse.json({ ok: false, error: `병원 링크에서 수정할 수 없는 항목입니다: ${unknownKeys.join(", ")}` }, { status: 400 });
+  if ("scenes" in body || "sceneOrder" in body) {
+    if (Object.keys(body).length !== 1) return NextResponse.json({ ok: false, error: "장면 내용과 장면 순서는 각각 저장해 주세요." }, { status: 400 });
+    try {
+      const result = await applyContiSceneChanges({
+        runId: share.run_id, shareId: share.id,
+        ...("scenes" in body ? { patches: parseHospitalScenePatches(body.scenes) } : { order: parseContiSceneOrder(body.sceneOrder) }),
+      });
+      return NextResponse.json({ ok: true, editedAt: result.editedAt, scenes: result.scenes.map(toHospitalScene) });
+    } catch (error) { return sceneFailure(error); }
+  }
   if ("submitted" in body && typeof body.submitted !== "boolean") return NextResponse.json({ ok: false, error: "작성 완료 값이 올바르지 않습니다." }, { status: 400 });
 
   const runResult = await db.from("conti_runs").select("id,doctors,doctor_count,studio_state,hospital_id").eq("id", share.run_id).maybeSingle();

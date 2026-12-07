@@ -13,6 +13,8 @@ import { enrichContiScenes } from "@/lib/conti/aiEnrichment";
 import { createCanonicalConti } from "@/lib/conti/canonicalService";
 import { writeWorkflowCheckSafely } from "@/lib/workflowCheckPersistence";
 import { inferContiShotType } from "@/lib/conti/shotType";
+import { listPendingHospitalEdits } from "@/lib/conti/sceneCollaboration";
+import { normalizeContiStudioState } from "@/lib/conti/studioState";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest) {
     }
     const runs = rawRuns.filter((run) => {
       if (!search) return true;
-      return [run.hospital_name || hospitalNames.get(run.hospital_id), run.specialty].filter(Boolean).join(" ").toLocaleLowerCase("ko-KR").includes(search);
+      return [run.hospital_name || hospitalNames.get(run.hospital_id), normalizeContiStudioState(run.studio_state).importTitle, run.specialty].filter(Boolean).join(" ").toLocaleLowerCase("ko-KR").includes(search);
     });
     const runIds = runs.map((run) => run.id);
     const sceneCounts = new Map<string, number>();
@@ -48,7 +50,21 @@ export async function GET(request: NextRequest) {
       if (scenesResult.error) return NextResponse.json({ ok: false, error: "이전 콘티 장면을 확인하지 못했습니다." }, { status: 500 });
       for (const scene of scenesResult.data ?? []) sceneCounts.set(scene.run_id, (sceneCounts.get(scene.run_id) ?? 0) + 1);
     }
-    return NextResponse.json({ ok: true, runs: runs.map((run) => ({ ...run, hospital_name: run.hospital_name || hospitalNames.get(run.hospital_id) || "", scene_count: sceneCounts.get(run.id) ?? 0 })) });
+    const hospitalEditCounts = new Map<string, number>();
+    try {
+      for (const edit of await listPendingHospitalEdits(runIds)) {
+        hospitalEditCounts.set(edit.run_id, (hospitalEditCounts.get(edit.run_id) ?? 0) + edit.fields.length);
+      }
+    } catch (error) {
+      return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "병원 수정 내역을 확인하지 못했습니다." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, runs: runs.map((run) => ({
+      ...run,
+      hospital_name: run.hospital_name || hospitalNames.get(run.hospital_id) || "",
+      import_title: normalizeContiStudioState(run.studio_state).importTitle,
+      scene_count: sceneCounts.get(run.id) ?? 0,
+      hospital_edit_count: hospitalEditCounts.get(run.id) ?? 0,
+    })) });
   }
   const resourceId = params.get("resourceId");
   const workflowRunId = params.get("workflowRunId");

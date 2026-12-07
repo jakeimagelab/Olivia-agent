@@ -1,10 +1,12 @@
 import type { ContiStudioDocument } from "@/components/conti/v2/types";
-import type { DerivedContiChecklistItem } from "@/lib/conti/deriveChecklist";
+import { createChecklistItemId, type DerivedContiChecklistItem } from "@/lib/conti/deriveChecklist";
 import type { DerivedContiScheduleRow } from "@/lib/conti/deriveSchedule";
+import { CONTI_GROUP_COLORS } from "@/lib/conti/departmentTaxonomy";
 
 export interface ContiExportRow {
   no: string;
   group: string;
+  groupColor?: string;
   scene: string;
   shootingTime: string;
   minutes: number | "";
@@ -15,6 +17,9 @@ export interface ContiExportRow {
   people: string;
   patientRole: string;
   preparation: string;
+  note: string;
+  extra?: Record<string, string>;
+  minutesWith?: string;
 }
 
 export interface ContiChecklistExportRow {
@@ -50,6 +55,7 @@ export interface ContiExportModel {
   title: string;
   contiRows: ContiExportRow[];
   checklistRows: ContiChecklistExportRow[];
+  excelChecklistRows: ContiChecklistExportRow[];
   scheduleRows: ContiScheduleExportRow[];
   personalComposition: ContiPersonalCompositionRow[];
   personalCompositionTotal: number;
@@ -57,12 +63,14 @@ export interface ContiExportModel {
 
 export function mediaLabel(value: string | null | undefined): string {
   if (value === "none") return "—";
+  if (value === "video") return "영상";
   return value === "photo_video" ? "사진 + 영상" : "사진";
 }
 
 export function sceneShootingTime(document: ContiStudioDocument, schedule: DerivedContiScheduleRow[], sceneId: string): string {
   const scene = document.scenes.find((item) => item.id === sceneId);
   if (!scene) return "";
+  if (scene.fixed_time_text != null) return scene.fixed_time_text;
   const meta = document.studioState.sceneMeta[sceneId];
   if (meta && Object.prototype.hasOwnProperty.call(meta, "shootingTimeOverride")) return meta.shootingTimeOverride ?? "";
   if (scene.repeat_scope === "per_doctor") return "타임테이블에서 전개";
@@ -84,20 +92,24 @@ export function buildContiExportModel(input: {
   schedule: DerivedContiScheduleRow[];
 }): ContiExportModel {
   const { title, document, checklist, schedule } = input;
-  const groupById = new Map(document.groups.map((group) => [group.id, group.name]));
+  const groupById = new Map(document.groups.map((group, index) => [group.id, { name: group.name, color: group.color || CONTI_GROUP_COLORS[index % CONTI_GROUP_COLORS.length] }]));
   const contiRows = document.scenes.map((scene, index): ContiExportRow => ({
     no: scene.scene_code || `S${index + 1}`,
-    group: groupById.get(scene.group_id ?? "") || "미지정",
+    group: groupById.get(scene.group_id ?? "")?.name || "",
+    groupColor: groupById.get(scene.group_id ?? "")?.color,
     scene: scene.name,
     shootingTime: sceneShootingTime(document, schedule, scene.id),
     minutes: scene.minutes ?? "",
-    media: mediaLabel(scene.media),
+    media: scene.media === "none" && scene.field_sources?.media === "excel" ? "" : mediaLabel(scene.media),
     keyword: scene.keyword,
     description: scene.description,
     location: scene.space_text,
     people: scene.people_text,
     patientRole: scene.patient_role_text,
     preparation: scene.preparation_text,
+    note: scene.internal_note === undefined ? "" : scene.note,
+    extra: scene.field_sources?.extra,
+    minutesWith: scene.minutes == null ? scene.field_sources?.minutes_with : undefined,
   }));
   const checklistRows = checklist.map((item): ContiChecklistExportRow => ({
     completed: item.completed ? "완료" : "미완료",
@@ -106,6 +118,19 @@ export function buildContiExportModel(input: {
     note: item.notes || "",
     assignee: document.studioState.checklistAssignees[item.id] || "",
   }));
+  const state = document.studioState;
+  const explicitItems = state.extraChecklistItems ?? [];
+  const explicitKeys = new Set(explicitItems.map((item) => createChecklistItemId(item.label)));
+  const excelChecklistRows = [
+    ...checklistRows.filter((row) => row.group === "장면 준비" && !explicitKeys.has(createChecklistItemId(row.item))),
+    ...explicitItems.map((item) => ({
+      completed: state.checklistCompleted[item.id] ? "완료" : "미완료",
+      group: "공통",
+      item: item.label,
+      note: item.notes || "",
+      assignee: state.checklistAssignees[item.id] || "",
+    })),
+  ];
   const scheduleRows = schedule.map((row): ContiScheduleExportRow => ({
     day: dayWithDate(row),
     order: row.order,
@@ -130,6 +155,7 @@ export function buildContiExportModel(input: {
     title,
     contiRows,
     checklistRows,
+    excelChecklistRows,
     scheduleRows,
     personalComposition,
     personalCompositionTotal: personalComposition.reduce((sum, row) => sum + row.minutes, 0),

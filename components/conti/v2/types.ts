@@ -19,7 +19,13 @@ export interface ContiRunRow {
 }
 
 export type ContiRepeatScope = "once" | "per_doctor" | "per_doctor_pair";
-export type ContiMedia = "photo" | "photo_video" | "none";
+export type ContiMedia = "photo" | "video" | "photo_video" | "none";
+
+export interface ContiFieldSources {
+  [field: string]: string | Record<string, string> | undefined;
+  extra?: Record<string, string>;
+  minutes_with?: string;
+}
 
 export interface ContiDoctor {
   id: string;
@@ -54,7 +60,14 @@ export interface ContiSceneRow {
   preparation_text: string;
   note: string;
   template_id: string | null;
-  field_sources: Record<string, string>;
+  field_sources: ContiFieldSources;
+  fixed_time_text?: string | null;
+  internal_note?: string | null;
+  delete_requested?: boolean;
+  updated_at?: string;
+  last_edited_at?: string | null;
+  last_edited_by?: "jake" | "hospital" | null;
+  hospital_edit?: { fields: string[]; through: string };
   completed: boolean;
   repeat_scope?: ContiRepeatScope;
   media?: ContiMedia;
@@ -74,6 +87,7 @@ export type ContiEditableSceneField =
   | "name"
   | "space_text"
   | "minutes"
+  | "fixed_time_text"
   | "keyword"
   | "description"
   | "people_text"

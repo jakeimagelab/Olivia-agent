@@ -14,6 +14,7 @@ export interface ScheduleSceneInput {
   patient_role_text?: string | null;
   preparation_text?: string | null;
   note?: string | null;
+  internal_note?: string | null;
   repeat_scope?: ContiRepeatScope;
   media?: ContiMedia;
 }
@@ -86,7 +87,7 @@ function baseRow(scene: ScheduleSceneInput): DerivedContiScheduleRow {
     minutes: duration(scene), type: "scene", locked: false, media: scene.media ?? "photo",
     keyword: scene.keyword?.trim() || "", description: scene.description?.trim() || "",
     people: scene.people_text?.trim() || "", patientRole: scene.patient_role_text?.trim() || "",
-    preparation: scene.preparation_text?.trim() || "", note: scene.note?.trim() || "",
+    preparation: scene.preparation_text?.trim() || "", note: scene.note?.trim() || scene.internal_note?.trim() || "",
   };
 }
 

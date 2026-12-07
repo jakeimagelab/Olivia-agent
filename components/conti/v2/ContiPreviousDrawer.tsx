@@ -11,6 +11,8 @@ interface PreviousContiRow {
   updated_at?: string;
   created_at?: string;
   scene_count?: number;
+  hospital_edit_count?: number;
+  import_title?: string;
 }
 
 export default function ContiPreviousDrawer({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: (runId: string) => void }) {
@@ -76,8 +78,9 @@ export default function ContiPreviousDrawer({ open, onClose, onOpen }: { open: b
           {!loading && runs.map((run) => (
             <article key={run.id} className={styles.previousItem}>
               <div className={styles.previousItemCopy}>
-                <strong>{run.hospital_name || "병원 미연결 콘티"}</strong>
+                <strong>{run.hospital_name || run.import_title || "병원 미연결 콘티"}</strong>
                 <span>{run.specialty || "진료과 미지정"} · {run.scene_count ?? 0} Scene</span>
+                {run.hospital_edit_count ? <span className={styles.hospitalEditBadge}>병원 수정 {run.hospital_edit_count}건</span> : null}
                 <time>{formatDate(run.updated_at || run.created_at)}</time>
               </div>
               <div className={styles.previousActions}>

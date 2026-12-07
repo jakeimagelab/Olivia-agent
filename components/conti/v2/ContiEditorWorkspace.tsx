@@ -47,6 +47,7 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
   const document = controller.document;
   const activeWorkflowRunId = workflowRunId || document?.run.workflow_run_id || undefined;
   const activeContiId = document?.run.id;
+  const refreshSharedChanges = controller.refreshSharedChanges;
   const activeClientId = document?.run.hospital_id || clientId || undefined;
   const activeClientName = document?.run.hospital_name || undefined;
   const {
@@ -101,17 +102,43 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
 
   useEffect(() => {
     if (!activeContiId) return;
-    fetch(`/api/conti/runs/${activeContiId}/share`, { cache: "no-store" }).then((response) => response.json()).then((body) => {
-      if (body.ok) setHospitalEditedAt(body.editedAt ?? null);
-    }).catch(() => undefined);
-  }, [activeContiId]);
+    const abort = new AbortController();
+    let syncedAt: string | null = null;
+    let checking = false;
+
+    async function checkForHospitalChanges() {
+      if (checking || window.document.hidden || abort.signal.aborted) return;
+      checking = true;
+      try {
+        const response = await fetch(`/api/conti/runs/${activeContiId}/share`, { cache: "no-store", signal: abort.signal });
+        const body = await response.json();
+        if (!response.ok || !body.ok || abort.signal.aborted) return;
+        const editedAt = body.editedAt ?? null;
+        setHospitalEditedAt(editedAt);
+        if (editedAt !== syncedAt && await refreshSharedChanges()) syncedAt = editedAt;
+      } catch {
+        // The local draft stays open until the shared document can be fetched again.
+      } finally {
+        checking = false;
+      }
+    }
+
+    void checkForHospitalChanges();
+    const timer = window.setInterval(() => void checkForHospitalChanges(), 12000);
+    window.addEventListener("focus", checkForHospitalChanges);
+    return () => {
+      abort.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkForHospitalChanges);
+    };
+  }, [activeContiId, refreshSharedChanges]);
 
   const totalMinutes = useMemo(() => controller.schedule.reduce((sum, row) => sum + row.minutes, 0), [controller.schedule]);
   if (!document) return null;
   const activeDocument = document;
 
   const linked = Boolean(activeDocument.run.hospital_id);
-  const title = activeDocument.run.hospital_name?.trim() || getDepartmentContiTitle(activeDocument.run.specialty || "촬영");
+  const title = activeDocument.run.hospital_name?.trim() || activeDocument.studioState.importTitle || getDepartmentContiTitle(activeDocument.run.specialty || "촬영");
   const exportModel = buildContiExportModel({ title, document: activeDocument, checklist: controller.checklist, schedule: controller.schedule });
 
   async function saveCanonical(chosenClientId?: string) {
@@ -125,7 +152,9 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
   }
 
   async function createShareLink(audience: "customer" | "staff" | "hospital") {
-    setShareOpen(false); setShareStatus("링크 생성 중…");
+    setShareOpen(false);
+    if (!await controller.flushSave()) return;
+    setShareStatus("링크 생성 중…");
     try {
       const response = await fetch(`/api/conti/runs/${activeDocument.run.id}/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audience }) });
       const body = await response.json();
@@ -139,7 +168,11 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
 
   async function downloadExcel() {
     if (!await controller.flushSave()) return;
-    await downloadContiExcel(exportModel, `${sanitizeFilename(title)}.xlsx`);
+    try {
+      await downloadContiExcel(exportModel, `${sanitizeFilename(title)}.xlsx`);
+    } catch {
+      setShareStatus("엑셀 파일을 만들지 못했습니다. 다시 시도해 주세요.");
+    }
   }
 
   async function printPdf() {
@@ -182,8 +215,8 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
           </div>
         )}
         <div className={styles.editorActions}>
-          <SaveState status={controller.saveStatus} error={controller.error} lastSavedAt={controller.lastSavedAt} onRetry={() => void controller.flushSave()} />
-          <button type="button" className={styles.secondaryAction} onClick={() => void downloadExcel()}><FileSpreadsheet size={14} />Excel</button>
+          <SaveState status={controller.saveStatus} error={controller.error} lastSavedAt={controller.lastSavedAt} onRetry={() => void (controller.hasSceneConflict ? controller.reload() : controller.flushSave())} />
+          <button type="button" className={styles.secondaryAction} onClick={() => void downloadExcel()}><FileSpreadsheet size={14} />엑셀 내려받기</button>
           <button type="button" className={styles.secondaryAction} onClick={() => void printPdf()}><Download size={14} />PDF</button>
           <div className={styles.actionMenu}>
             <button type="button" className={styles.secondaryAction} onClick={() => setShareOpen((value) => !value)}><Share2 size={14} />공유<ChevronDown size={12} /></button>
@@ -208,7 +241,7 @@ export default function ContiEditorWorkspace({ controller, clientId, workflowRun
       </nav>
 
       {notices.length ? <div className={styles.creationNotices} role="status">{notices.map((notice) => <p key={notice}>{notice}</p>)}</div> : null}
-      {controller.error || completeError ? <div className={styles.workspaceError} role="alert"><span>{completeError || controller.error}<small>{completeError ? "서버 메시지를 확인한 뒤 완료 조건을 고치고 다시 시도해주세요." : "서버 메시지를 확인한 뒤 입력 내용을 고치고 다시 저장해주세요."}</small></span><button type="button" onClick={completeError ? () => void completeWorkflowStep() : () => void controller.flushSave()}>다시 시도</button></div> : null}
+      {controller.error || completeError ? <div className={styles.workspaceError} role="alert"><span>{completeError || controller.error}<small>{completeError ? "서버 메시지를 확인한 뒤 완료 조건을 고치고 다시 시도해주세요." : controller.hasSceneConflict ? null : "서버 메시지를 확인한 뒤 입력 내용을 고치고 다시 저장해주세요."}</small></span><button type="button" onClick={completeError ? () => void completeWorkflowStep() : controller.hasSceneConflict ? () => void controller.reload() : () => void controller.flushSave()}>{controller.hasSceneConflict && !completeError ? "새로고침" : "다시 시도"}</button></div> : null}
       {editorTab === "conti" ? <ContiResultTable controller={controller} /> : null}
       {editorTab === "checklist" ? <div className={styles.singleEditorPanel}><ContiCompactChecklist items={controller.checklist} onToggle={controller.toggleChecklistItem} onAdd={controller.addChecklistItem} assignees={document.studioState.checklistAssignees} onAssigneeChange={controller.setChecklistAssignee} /></div> : null}
       {editorTab === "schedule" ? <ScheduleEditor controller={controller} /> : null}

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Check, Clock3, FileUp, History, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Camera, Check, Clock3, FileSpreadsheet, FileUp, History, Plus, Sparkles, Trash2 } from "lucide-react";
 import { generateContiDraft, type ContiDoctorInput, type GenerateContiInput, type HospitalSpaceRow, type HospitalStaffRow } from "@/lib/conti/generate";
 import { buildCodeSceneTemplates, CONTI_DEPARTMENT_LIST, getSelectableContiCategories, getSurgeryTypesForDepartment, type ContiSurgeryType } from "@/lib/conti/departmentTaxonomy";
+import ContiExcelPreview from "@/components/conti/v2/ContiExcelPreview";
+import type { ContiExcelImport } from "@/lib/conti/excelColumns";
 import ContiPreviousDrawer from "@/components/conti/v2/ContiPreviousDrawer";
 import styles from "@/components/conti/v2/ContiV2.module.css";
 
@@ -40,6 +42,10 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
   const [previousOpen, setPreviousOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
+  const [excelPreview, setExcelPreview] = useState<{ file: File; excel: ContiExcelImport } | null>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelError, setExcelError] = useState("");
 
   useEffect(() => {
     fetch("/api/clients").then(async (response) => {
@@ -144,17 +150,55 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
     finally { setImporting(false); if (importInputRef.current) importInputRef.current.value = ""; }
   }
 
+  async function importExcel(file: File, preview: boolean) {
+    if (file.size > 4.4 * 1024 * 1024) { setError("파일은 4.4MB 이하로 준비해 주세요."); return; }
+    setExcelBusy(true);
+    setError("");
+    setExcelError("");
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      if (preview) form.set("preview", "1");
+      if (hospitalId) form.set("hospitalId", hospitalId);
+      if (workflowRunId) form.set("workflowRunId", workflowRunId);
+      const response = await fetch("/api/conti/runs/import-excel", { method: "POST", body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "엑셀 콘티를 가져오지 못했습니다.");
+      if (preview) setExcelPreview({ file, excel: data.excel });
+      else onGenerated(data.run.id);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "엑셀 콘티를 가져오지 못했습니다.";
+      if (preview) setError(message);
+      else setExcelError(message);
+    } finally {
+      setExcelBusy(false);
+      if (excelInputRef.current) excelInputRef.current.value = "";
+    }
+  }
+
+  const hospitalSelect = <select aria-label="병원 선택" name="conti-hospital" value={hospitalId} onChange={(event) => setHospitalId(event.target.value)} className={styles.control}><option value="">병원 연결 없이 만들기</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select>;
+  const excelButton = <button type="button" className={styles.previousButton} disabled={excelBusy || importing} onClick={() => excelInputRef.current?.click()}><FileSpreadsheet aria-hidden="true" size={14} />{excelBusy && !excelPreview ? "엑셀 인식 중…" : "엑셀 불러오기"}</button>;
+
   const selectedCategories = Object.keys(checked).length;
   const selectedDetails = Object.values(checked).reduce((sum, items) => sum + items.length, 0);
   const canGenerate = Boolean(specialty) && enteredDoctors.length > 0 && !submitting;
 
   return (
     <div className={styles.createLayout} data-conti-surface={surface}>
+      <input ref={excelInputRef} hidden type="file" aria-label="엑셀 파일 선택" accept=".xlsx,.xls,.csv" onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void importExcel(file, true);
+      }} />
+      {excelPreview ? <ContiExcelPreview
+        filename={excelPreview.file.name} excel={excelPreview.excel} hospitalSelect={hospitalSelect} saving={excelBusy} error={excelError}
+        onClose={() => setExcelPreview(null)} onCreate={() => void importExcel(excelPreview.file, false)}
+      /> : null}
       <div className={styles.formShell}>
         <main className={styles.formPanel}>
           {surface === "workspace" ? <div className={styles.workspaceCreateTools} aria-label="콘티 불러오기 도구">
             <button type="button" onClick={() => setPreviousOpen(true)} className={styles.previousButton}><History aria-hidden="true" size={14} />이전 콘티 보기</button>
-            <button type="button" disabled={importing} onClick={() => importInputRef.current?.click()} className={styles.previousButton}><FileUp aria-hidden="true" size={14} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+            <button type="button" disabled={importing || excelBusy} onClick={() => importInputRef.current?.click()} className={styles.previousButton}><FileUp aria-hidden="true" size={14} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+            {excelButton}
             <input ref={importInputRef} hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void handleImport(event.target.files?.[0])} />
           </div> : <header className={styles.formHero}>
             <div>
@@ -164,7 +208,8 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
             </div>
             {surface !== "tablet" ? <div className={styles.heroActions}>
               <button type="button" onClick={() => setPreviousOpen(true)} className={styles.previousButton}><History aria-hidden="true" size={14} />이전 콘티 보기</button>
-              <button type="button" disabled={importing} onClick={() => importInputRef.current?.click()} className={styles.previousButton}><FileUp aria-hidden="true" size={14} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+              <button type="button" disabled={importing || excelBusy} onClick={() => importInputRef.current?.click()} className={styles.previousButton}><FileUp aria-hidden="true" size={14} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+            {excelButton}
               <input ref={importInputRef} hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void handleImport(event.target.files?.[0])} />
               <div className={styles.heroMark}><Camera aria-hidden="true" size={27} strokeWidth={1.5} /></div>
             </div> : null}
@@ -172,13 +217,14 @@ export default function ContiCreateScreen({ surface = "default", onGenerated, in
 
           {surface === "tablet" ? <div className={styles.tabletUtilityBar} aria-label="콘티 도구">
             <button type="button" onClick={() => setPreviousOpen(true)}><History aria-hidden="true" size={15} />이전 콘티 보기</button>
-            <button type="button" disabled={importing} onClick={() => importInputRef.current?.click()}><FileUp aria-hidden="true" size={15} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+            <button type="button" disabled={importing || excelBusy} onClick={() => importInputRef.current?.click()}><FileUp aria-hidden="true" size={15} />{importing ? "파일 인식 중…" : "PDF / 이미지 불러오기"}</button>
+            {excelButton}
             <button type="button" className={styles.tabletCameraButton} aria-label="카메라로 콘티 불러오기" onClick={() => importInputRef.current?.click()}><Camera aria-hidden="true" size={17} /></button>
             <input ref={importInputRef} hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(event) => void handleImport(event.target.files?.[0])} />
           </div> : null}
 
           <div className={styles.formBody}>
-            <Field step="1" label="병원" optional><select aria-label="병원 선택" name="conti-hospital" value={hospitalId} onChange={(event) => setHospitalId(event.target.value)} className={styles.control}><option value="">병원 연결 없이 만들기</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></Field>
+            <Field step="1" label="병원" optional>{hospitalSelect}</Field>
             <Field step="2" label="진료과"><select aria-label="진료과 선택" name="conti-specialty" value={specialty} onChange={(event) => selectDepartment(event.target.value)} className={styles.control}><option value="">진료과를 선택해 주세요</option>{CONTI_DEPARTMENT_LIST.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Field>
             <Field step="3" label="의료진">
               <div className={styles.doctorTable}>

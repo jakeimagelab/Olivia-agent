@@ -11,6 +11,8 @@ import { CONTI_GROUP_COLORS, getDepartmentContiTitle, getDepartmentLabel } from 
 import { normalizeContiStudioState } from "@/lib/conti/studioState";
 import { getSetups, setupSummary } from "@/lib/shootSetup/rules";
 import { resolveContiShotType } from "@/lib/conti/shotType";
+import { toHospitalScene } from "@/lib/conti/sceneCollaboration";
+import { mediaLabel } from "@/lib/conti/exportModel";
 
 export const dynamic = "force-dynamic";
 
@@ -35,13 +37,29 @@ export default async function ContiShareView({ params }: { params: Promise<{ tok
   }
   const groupRows = (groups ?? []) as ContiGroupRow[];
   const sceneRows = (scenes ?? []) as ContiSceneRow[];
+  const studioState = normalizeContiStudioState(runRow.studio_state);
   if (share.audience === "hospital" && share.can_edit) {
-    return <ContiHospitalShareEditor token={token} hospitalName={hospitalName || getDepartmentLabel(runRow.specialty || "촬영")} run={{ ...runRow, hospital_name: hospitalName }} groups={groupRows} scenes={sceneRows} editedAt={share.edited_at} />;
+    const {
+      checklistCompleted, checklistAssignees, extraChecklistItems, scheduleSegments, scheduleBlocks, scheduleStartTime,
+      fixedSceneTimes, timelineOrder, timelineCompleted, timelineOverrides, hospitalRequestNote, shootSetup,
+    } = studioState;
+    const legacyShootingTimes = Object.fromEntries(Object.entries(studioState.sceneMeta).flatMap(([id, meta]) =>
+      meta.shootingTimeOverride !== undefined ? [[id, meta.shootingTimeOverride]] : [],
+    ));
+    return <ContiHospitalShareEditor
+      token={token} hospitalName={hospitalName || getDepartmentLabel(runRow.specialty || "촬영")}
+      specialty={runRow.specialty ?? ""}
+      initialDoctors={(runRow.doctors ?? []).map(({ id, name, surgeries, day }) => ({ id, name, surgeries, day, note: "" }))}
+      initialState={{
+        checklistCompleted, checklistAssignees, extraChecklistItems, scheduleSegments, scheduleBlocks, scheduleStartTime,
+        fixedSceneTimes, timelineOrder, timelineCompleted, timelineOverrides, hospitalRequestNote, shootSetup,
+      }}
+      groups={groupRows} initialScenes={sceneRows.map(toHospitalScene)} legacyShootingTimes={legacyShootingTimes} editedAt={share.edited_at}
+    />;
   }
   const groupById = new Map(groupRows.map((group, index) => [group.id, { name: group.name, color: group.color || CONTI_GROUP_COLORS[index % CONTI_GROUP_COLORS.length] }]));
   const totalMinutes = sceneRows.reduce((sum, scene) => sum + (scene.minutes ?? 0), 0);
   const completed = sceneRows.filter((scene) => scene.completed).length;
-  const studioState = normalizeContiStudioState(runRow.studio_state);
   const setups = getSetups(studioState.shootSetup);
 
   return (
@@ -76,7 +94,7 @@ export default async function ContiShareView({ params }: { params: Promise<{ tok
           {sceneRows.map((scene, index) => {
             const group = scene.group_id ? groupById.get(scene.group_id) : undefined;
             const shotType = resolveContiShotType({ shotType: scene.shot_type, name: scene.name, groupName: group?.name });
-            return <ContiSceneCard key={scene.id} index={index + 1} category={scene.name || "이름 없는 Scene"} duration={scene.minutes != null ? `${scene.minutes}분` : undefined} keyword={isStaff ? scene.keyword || group?.name : group?.name} description={scene.description} location={scene.space_text} personnel={scene.people_text} patientRole={scene.patient_role_text} media={scene.media === "photo_video" ? "사진 + 영상" : scene.media === "none" ? "—" : "사진"} preparationItems={isStaff ? parsePreparationText(scene.preparation_text) : undefined} setup={isStaff ? setupSummary(setups[shotType]) || undefined : undefined} completed={scene.completed} color={{ bg: `${group?.color || "#155855"}18`, text: group?.color || "#155855" }} />;
+            return <ContiSceneCard key={scene.id} index={index + 1} category={scene.name || "이름 없는 Scene"} duration={scene.minutes != null ? `${scene.minutes}분` : undefined} keyword={isStaff ? scene.keyword || group?.name : group?.name} description={scene.description} location={scene.space_text} personnel={scene.people_text} patientRole={scene.patient_role_text} media={mediaLabel(scene.media)} preparationItems={isStaff ? parsePreparationText(scene.preparation_text) : undefined} setup={isStaff ? setupSummary(setups[shotType]) || undefined : undefined} completed={scene.completed} color={{ bg: `${group?.color || "#155855"}18`, text: group?.color || "#155855" }} />;
           })}
         </div>
         <footer className="share-footer no-print">OLIVIA OS · {isStaff ? "현장팀" : "고객"} 공유뷰</footer>

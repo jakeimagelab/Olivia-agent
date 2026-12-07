@@ -4,11 +4,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deriveContiChecklist } from "@/lib/conti/deriveChecklist";
 import { deriveContiSchedule } from "@/lib/conti/deriveSchedule";
 import { normalizeContiStudioState, type ContiFieldCardSize, type ContiStudioState } from "@/lib/conti/studioState";
-import type { ContiDoctor, ContiEditableSceneField, ContiMedia, ContiSaveStatus, ContiStudioDocument } from "@/components/conti/v2/types";
+import type { ContiDoctor, ContiEditableSceneField, ContiMedia, ContiSaveStatus, ContiSceneRow, ContiStudioDocument } from "@/components/conti/v2/types";
 import type { ContiSceneRecommendation } from "@/lib/conti/sceneRecommendations";
 import type { ContiShotType } from "@/lib/conti/shotType";
+import { CONTI_SCENE_CONFLICT } from "@/lib/conti/hospitalSceneFields";
 
 type ScenePatch = { fields?: Partial<Record<ContiEditableSceneField, string | number | null>>; group_id?: string | null; completed?: boolean; media?: ContiMedia; shot_type?: ContiShotType | null };
+function mergeScenePatches(earlier: ScenePatch, later: ScenePatch): ScenePatch {
+  return {
+    ...earlier,
+    ...later,
+    ...(earlier.fields || later.fields ? { fields: { ...earlier.fields, ...later.fields } } : {}),
+  };
+}
+
 type HistorySnapshot = Pick<ContiStudioDocument, "scenes" | "studioState">;
 
 function cloneHistorySnapshot(document: ContiStudioDocument): HistorySnapshot {
@@ -40,6 +49,9 @@ export function useContiStudio(runId: string | null) {
   const documentRef = useRef(document);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scenePatchesRef = useRef(new Map<string, ScenePatch>());
+  const sceneVersionsRef = useRef(new Map<string, string>());
+  const pendingSaveRef = useRef<Promise<boolean> | null>(null);
+  const loadSequence = useRef(0);
   const orderDirtyRef = useRef(false);
   const studioDirtyRef = useRef(false);
   const runDirtyRef = useRef(false);
@@ -51,16 +63,43 @@ export function useContiStudio(runId: string | null) {
   useEffect(() => { documentRef.current = document; }, [document]);
 
   const load = useCallback(async () => {
-    if (!runId) { setDocument(null); setLoading(false); return; }
+    const sequence = ++loadSequence.current;
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    await pendingSaveRef.current;
+    if (sequence !== loadSequence.current) return;
+    scenePatchesRef.current.clear(); orderDirtyRef.current = false; studioDirtyRef.current = false; runDirtyRef.current = false;
+    if (!runId) { setDocument(null); documentRef.current = null; setLoading(false); return; }
     setLoading(true); setError(""); setSaveStatus("idle");
     try {
       const next = await readDocument(runId);
+      if (sequence !== loadSequence.current) return;
+      sceneVersionsRef.current = new Map(next.scenes.flatMap(({ id, updated_at }) => updated_at ? [[id, updated_at]] : []));
       setDocument(next); documentRef.current = next;
       undoRef.current = []; redoRef.current = []; setHistoryRevision((value) => value + 1);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "콘티를 불러오지 못했습니다.");
+      if (sequence === loadSequence.current) setError(caught instanceof Error ? caught.message : "콘티를 불러오지 못했습니다.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
+    }
+  }, [runId]);
+
+  const refreshSharedChanges = useCallback(async () => {
+    const hasDraft = () => pendingSaveRef.current || scenePatchesRef.current.size || orderDirtyRef.current || studioDirtyRef.current || runDirtyRef.current;
+    if (!runId || hasDraft() || documentRef.current?.run.id !== runId) return false;
+    const sequence = loadSequence.current;
+    const version = mutationVersionRef.current;
+    try {
+      const next = await readDocument(runId);
+      if (hasDraft() || version !== mutationVersionRef.current || sequence !== loadSequence.current) return false;
+      const versions = sceneVersionsRef.current;
+      if (next.scenes.length !== versions.size || next.scenes.some(({ id, updated_at }) => updated_at !== versions.get(id))) {
+        undoRef.current = []; redoRef.current = []; setHistoryRevision((value) => value + 1);
+      }
+      sceneVersionsRef.current = new Map(next.scenes.flatMap(({ id, updated_at }) => updated_at ? [[id, updated_at]] : []));
+      documentRef.current = next; setDocument(next);
+      return true;
+    } catch {
+      return false;
     }
   }, [runId]);
 
@@ -76,6 +115,7 @@ export function useContiStudio(runId: string | null) {
     if (!runId) return;
     const onRefresh = (event: Event) => {
       const detail = (event as CustomEvent).detail as { resource?: string; resourceId?: string } | undefined;
+      if (pendingSaveRef.current || scenePatchesRef.current.size || orderDirtyRef.current || studioDirtyRef.current || runDirtyRef.current) return;
       if ((!detail?.resource || detail.resource === "conti") && (!detail?.resourceId || detail.resourceId === runId)) void load();
     };
     window.addEventListener("olivia-resource-refresh", onRefresh);
@@ -86,7 +126,7 @@ export function useContiStudio(runId: string | null) {
     mutationVersionRef.current += 1;
     setSaveStatus("dirty");
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => { void flushRef.current(); }, 900);
+    timerRef.current = setTimeout(() => { void flushRef.current(); }, 1000);
   }, []);
 
   const pushHistory = useCallback(() => {
@@ -99,81 +139,108 @@ export function useContiStudio(runId: string | null) {
 
   const queueScenePatch = useCallback((sceneId: string, patch: ScenePatch) => {
     const previous = scenePatchesRef.current.get(sceneId) ?? {};
-    scenePatchesRef.current.set(sceneId, {
-      ...previous,
-      ...patch,
-      fields: { ...(previous.fields ?? {}), ...(patch.fields ?? {}) },
-    });
+    scenePatchesRef.current.set(sceneId, mergeScenePatches(previous, patch));
   }, []);
 
-  const flushSave = useCallback(async (): Promise<boolean> => {
-    const current = documentRef.current;
-    if (!runId || !current) return false;
+  const flushSave = useCallback(async function flushPending(): Promise<boolean> {
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    if (pendingSaveRef.current) {
+      if (!await pendingSaveRef.current) return false;
+      return flushPending();
+    }
+    const current = documentRef.current;
+    if (!runId || !current || current.run.id !== runId) return false;
     const startVersion = mutationVersionRef.current;
-    const capturedPatches = new Map(scenePatchesRef.current);
-    const capturedOrder = orderDirtyRef.current;
-    const capturedStudio = studioDirtyRef.current;
-    const capturedRun = runDirtyRef.current;
+    const sequence = loadSequence.current;
+    const patches = new Map(scenePatchesRef.current);
+    let orderPending = orderDirtyRef.current;
+    let studioPending = studioDirtyRef.current;
+    let runPending = runDirtyRef.current;
     scenePatchesRef.current.clear(); orderDirtyRef.current = false; studioDirtyRef.current = false; runDirtyRef.current = false;
-    if (!capturedPatches.size && !capturedOrder && !capturedStudio && !capturedRun) {
+    if (!patches.size && !orderPending && !studioPending && !runPending) {
       setSaveStatus("saved");
       return true;
     }
     setSaveStatus("saving"); setError("");
-    try {
-      const tasks: Promise<Response>[] = [];
-      for (const [sceneId, patch] of capturedPatches) {
-        tasks.push(fetch(`/api/conti/scenes/${sceneId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }));
-      }
-      if (capturedOrder) {
-        tasks.push(fetch(`/api/conti/runs/${runId}/reorder`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderedSceneIds: current.scenes.map((scene) => scene.id) }) }));
-      }
-      if (capturedStudio || capturedRun) {
-        tasks.push(fetch(`/api/conti/runs/${runId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(capturedStudio ? { studioState: current.studioState } : {}),
-            ...(capturedRun ? { doctors: current.run.doctors ?? [] } : {}),
-          }),
-        }));
-      }
-      const responses = await Promise.all(tasks);
-      for (const response of responses) {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok || !body.ok) throw new Error(body.error ?? "콘티 저장에 실패했습니다.");
-      }
-      const verified = await readDocument(runId);
-      if (mutationVersionRef.current === startVersion) {
-        setDocument(verified); documentRef.current = verified; setSaveStatus("saved"); setLastSavedAt(new Date());
-      } else {
-        setSaveStatus("dirty");
-        if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => { void flushRef.current(); }, 250);
-      }
-      return true;
-    } catch (caught) {
-      for (const [sceneId, patch] of capturedPatches) queueScenePatch(sceneId, patch);
-      orderDirtyRef.current ||= capturedOrder;
-      studioDirtyRef.current ||= capturedStudio;
-      runDirtyRef.current ||= capturedRun;
-      setSaveStatus("failed");
-      setError(caught instanceof Error ? caught.message : "콘티 저장에 실패했습니다.");
-      return false;
+    const versions = sceneVersionsRef.current;
+    const rememberVersion = (scene: ContiSceneRow) => { if (scene.updated_at) versions.set(scene.id, scene.updated_at); };
+    async function save(url: string, patch: object) {
+      const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.ok) throw new Error(body.error ?? "콘티 저장에 실패했습니다.");
+      return body;
     }
-  }, [queueScenePatch, runId]);
+    const task = (async () => {
+      try {
+        const responses = await Promise.allSettled([...patches].map(async ([sceneId, patch]) => {
+          const body = await save(`/api/conti/scenes/${sceneId}`, { ...patch, baseUpdatedAt: versions.get(sceneId) });
+          rememberVersion(body.scene);
+          patches.delete(sceneId);
+        }));
+        const failure = responses.find((item): item is PromiseRejectedResult => item.status === "rejected");
+        if (failure) throw failure.reason;
+        if (orderPending && current.scenes.length) {
+          const sceneOrder = current.scenes.map(({ id }) => ({ id, baseUpdatedAt: versions.get(id) }));
+          const body = await save(`/api/conti/runs/${runId}/reorder`, sceneOrder.every((row) => row.baseUpdatedAt)
+            ? { sceneOrder }
+            : { orderedSceneIds: sceneOrder.map(({ id }) => id) });
+          (body.scenes as ContiSceneRow[]).forEach(rememberVersion);
+        }
+        orderPending = false;
+        if (studioPending || runPending) {
+          await save(`/api/conti/runs/${runId}`, {
+            ...(studioPending ? { studioState: current.studioState } : {}),
+            ...(runPending ? { doctors: current.run.doctors ?? [] } : {}),
+          });
+          studioPending = false; runPending = false;
+        }
+        const verified = mutationVersionRef.current === startVersion ? await readDocument(runId) : null;
+        if (sequence !== loadSequence.current) return true;
+        if (verified && mutationVersionRef.current === startVersion) {
+          if (verified.scenes.length !== versions.size || verified.scenes.some(({ id, updated_at }) => updated_at !== versions.get(id))) {
+            undoRef.current = []; redoRef.current = []; setHistoryRevision((value) => value + 1);
+          }
+          sceneVersionsRef.current = new Map(verified.scenes.flatMap(({ id, updated_at }) => updated_at ? [[id, updated_at]] : []));
+          setDocument(verified); documentRef.current = verified;
+          setSaveStatus("saved"); setLastSavedAt(new Date());
+        } else {
+          setSaveStatus("dirty");
+          if (!timerRef.current) timerRef.current = setTimeout(() => { void flushRef.current(); }, 1000);
+        }
+        return true;
+      } catch (caught) {
+        if (sequence !== loadSequence.current) return false;
+        for (const [sceneId, patch] of patches) scenePatchesRef.current.set(sceneId, mergeScenePatches(patch, scenePatchesRef.current.get(sceneId) ?? {}));
+        orderDirtyRef.current ||= orderPending;
+        studioDirtyRef.current ||= studioPending;
+        runDirtyRef.current ||= runPending;
+        setSaveStatus("failed");
+        setError(caught instanceof Error ? caught.message : "콘티 저장에 실패했습니다.");
+        return false;
+      }
+    })();
+    pendingSaveRef.current = task;
+    try { return await task; }
+    finally { pendingSaveRef.current = null; }
+  }, [runId]);
 
   useEffect(() => { flushRef.current = flushSave; }, [flushSave]);
 
   const updateSceneFields = useCallback((sceneId: string, fields: Partial<Record<ContiEditableSceneField, string | number | null>>) => {
-    pushHistory();
-    setDocument((current) => {
-      if (!current) return current;
-      const next = { ...current, scenes: current.scenes.map((scene) => scene.id === sceneId ? { ...scene, ...fields, field_sources: { ...scene.field_sources, ...Object.fromEntries(Object.keys(fields).map((key) => [key, "user"])) } } as typeof scene : scene) };
-      documentRef.current = next;
-      return next;
-    });
+    const scene = documentRef.current?.scenes.find((item) => item.id === sceneId);
+    if (!scene || Object.entries(fields).every(([field, value]) => scene[field as ContiEditableSceneField] === value)) return;
+    const queued = scenePatchesRef.current.get(sceneId)?.fields ?? {};
+    if (Object.keys(fields).some((field) => !Object.hasOwn(queued, field))) pushHistory();
+    const current = documentRef.current;
+    if (!current) return;
+    const next = { ...current, scenes: current.scenes.map((item) => item.id === sceneId ? {
+      ...item, ...fields,
+      field_sources: {
+        ...item.field_sources, ...Object.fromEntries(Object.keys(fields).map((key) => [key, "user"])),
+        ...("minutes" in fields ? { minutes_with: undefined } : {}),
+      },
+    } as ContiSceneRow : item) };
+    documentRef.current = next; setDocument(next);
     queueScenePatch(sceneId, { fields }); scheduleSave();
   }, [pushHistory, queueScenePatch, scheduleSave]);
 
@@ -275,10 +342,6 @@ export function useContiStudio(runId: string | null) {
     ...state,
     sceneMeta: { ...state.sceneMeta, [sceneId]: { ...state.sceneMeta[sceneId], cameraAngle } },
   })), [updateStudioState]);
-  const setSceneShootingTime = useCallback((sceneId: string, shootingTimeOverride: string) => updateStudioState((state) => ({
-    ...state,
-    sceneMeta: { ...state.sceneMeta, [sceneId]: { ...state.sceneMeta[sceneId], shootingTimeOverride } },
-  })), [updateStudioState]);
   const updateTimelineOverride = useCallback((rowId: string, patch: { date?: string | null; startTime?: string | null; endTime?: string | null }) => updateStudioState((state) => ({
     ...state,
     timelineOverrides: {
@@ -338,6 +401,7 @@ export function useContiStudio(runId: string | null) {
         completed: false,
         preparation_text: body.scene.preparation_text ?? suggested?.preparationText ?? "",
       };
+      if (insertedScene.updated_at) sceneVersionsRef.current.set(insertedScene.id, insertedScene.updated_at);
       const nextScenes = [...documentRef.current.scenes, insertedScene];
       if (suggested?.openingOrder !== undefined) {
         const openingOrder = new Map([["단체사진", 0], ["단체 하모니컷", 1], ["인포데스크 하모니컷", 2]]);
@@ -369,6 +433,7 @@ export function useContiStudio(runId: string | null) {
       const response = await fetch(`/api/conti/scenes/${sceneId}/duplicate`, { method: "POST" });
       const body = await response.json();
       if (!response.ok || !body.ok) throw new Error(body.error ?? "장면 복제에 실패했습니다.");
+      if (body.scene.updated_at) sceneVersionsRef.current.set(body.scene.id, body.scene.updated_at);
       const current = documentRef.current;
       const sourceIndex = current.scenes.findIndex((scene) => scene.id === sceneId);
       const scenes = [...current.scenes];
@@ -380,33 +445,74 @@ export function useContiStudio(runId: string | null) {
   }, [scheduleSave]);
 
   const deleteScene = useCallback(async (sceneId: string) => {
-    const current = documentRef.current;
-    if (!current) return false;
-    const next = { ...current, scenes: current.scenes.filter((scene) => scene.id !== sceneId).map((scene, sort) => ({ ...scene, sort })) };
-    setDocument(next); documentRef.current = next; setSaveStatus("saving");
+    if (!await flushSave()) return false;
+    setSaveStatus("saving");
     try {
-      const response = await fetch(`/api/conti/scenes/${sceneId}`, { method: "DELETE" });
-      const body = await response.json();
+      const response = await fetch(`/api/conti/scenes/${sceneId}`, {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUpdatedAt: sceneVersionsRef.current.get(sceneId) }),
+      });
+      const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.ok) throw new Error(body.error ?? "장면 삭제에 실패했습니다.");
-      orderDirtyRef.current = true; scheduleSave(); return true;
+      const current = documentRef.current;
+      if (!current) return false;
+      sceneVersionsRef.current.delete(sceneId);
+      scenePatchesRef.current.delete(sceneId);
+      const next = { ...current, scenes: current.scenes.filter((scene) => scene.id !== sceneId).map((scene, sort) => ({ ...scene, sort })) };
+      setDocument(next); documentRef.current = next;
+      orderDirtyRef.current = next.scenes.length > 0;
+      scheduleSave();
+      return true;
     } catch (caught) {
-      setDocument(current); documentRef.current = current; setError(caught instanceof Error ? caught.message : "장면 삭제에 실패했습니다."); setSaveStatus("failed"); return false;
+      setError(caught instanceof Error ? caught.message : "장면 삭제에 실패했습니다.");
+      setSaveStatus("failed");
+      return false;
     }
-  }, [scheduleSave]);
+  }, [flushSave, scheduleSave]);
+
+  const reviewHospitalEdit = useCallback(async (sceneId: string, through: string) => {
+    try {
+      const response = await fetch(`/api/conti/scenes/${sceneId}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewHospitalThrough: through }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.ok) throw new Error(body.error ?? "병원 수정 확인을 저장하지 못했습니다.");
+      const current = documentRef.current;
+      if (!current) return;
+      const next = { ...current, scenes: current.scenes.map((scene) => scene.id === sceneId && scene.hospital_edit?.through === through ? { ...scene, hospital_edit: undefined } : scene) };
+      documentRef.current = next; setDocument(next);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "병원 수정 확인을 저장하지 못했습니다.");
+    }
+  }, []);
 
   const applyHistory = useCallback((target: HistorySnapshot) => {
     const current = documentRef.current;
     if (!current) return;
-    const next = { ...current, scenes: structuredClone(target.scenes), studioState: structuredClone(target.studioState) };
+    const oldById = new Map(current.scenes.map((scene) => [scene.id, scene]));
+    const fields: ContiEditableSceneField[] = ["name", "space_text", "minutes", "fixed_time_text", "keyword", "description", "people_text", "patient_role_text", "preparation_text", "note"];
+    const scenes: ContiSceneRow[] = [];
+    for (const snapshot of target.scenes) {
+      const old = oldById.get(snapshot.id);
+      if (!old) continue;
+      oldById.delete(snapshot.id);
+      const changedFields = Object.fromEntries(fields.filter((key) => old[key] !== snapshot[key]).map((key) => [key, snapshot[key] ?? null]));
+      const patch: ScenePatch = {
+        ...(Object.keys(changedFields).length ? { fields: changedFields } : {}),
+        ...(snapshot.group_id !== old.group_id ? { group_id: snapshot.group_id } : {}),
+        ...(snapshot.completed !== old.completed ? { completed: snapshot.completed } : {}),
+        ...(snapshot.media !== old.media ? { media: snapshot.media ?? "photo" } : {}),
+        ...(snapshot.shot_type !== old.shot_type ? { shot_type: snapshot.shot_type ?? null } : {}),
+      };
+      scenes.push({ ...snapshot, updated_at: old.updated_at, hospital_edit: old.hospital_edit, delete_requested: old.delete_requested });
+      if (Object.keys(patch).length) queueScenePatch(snapshot.id, patch);
+    }
+    scenes.push(...oldById.values());
+    const next = { ...current, scenes: scenes.map((scene, sort) => ({ ...scene, sort })), studioState: structuredClone(target.studioState) };
     setDocument(next); documentRef.current = next;
-    for (const scene of next.scenes) queueScenePatch(scene.id, {
-      fields: { name: scene.name, space_text: scene.space_text, minutes: scene.minutes, keyword: scene.keyword, description: scene.description, people_text: scene.people_text, patient_role_text: scene.patient_role_text, preparation_text: scene.preparation_text, note: scene.note },
-      group_id: scene.group_id,
-      completed: scene.completed,
-      media: scene.media ?? "photo",
-      shot_type: scene.shot_type ?? null,
-    });
-    orderDirtyRef.current = true; studioDirtyRef.current = true; scheduleSave();
+    orderDirtyRef.current ||= scenes.some((scene, index) => scene.id !== current.scenes[index]?.id);
+    studioDirtyRef.current ||= JSON.stringify(next.studioState) !== JSON.stringify(current.studioState);
+    scheduleSave();
   }, [queueScenePatch, scheduleSave]);
 
   const undo = useCallback(() => {
@@ -426,6 +532,7 @@ export function useContiStudio(runId: string | null) {
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body.ok) { setError(body.error ?? "고객 연결에 실패했습니다."); setSaveStatus("failed"); return false; }
     const verified = await readDocument(runId);
+    sceneVersionsRef.current = new Map(verified.scenes.flatMap(({ id, updated_at }) => updated_at ? [[id, updated_at]] : []));
     setDocument(verified); documentRef.current = verified; setSaveStatus("saved"); setLastSavedAt(new Date()); return true;
   }, [runId]);
 
@@ -436,10 +543,11 @@ export function useContiStudio(runId: string | null) {
     document, loading, error, saveStatus, lastSavedAt, checklist, schedule,
     canUndo: historyRevision >= 0 && undoRef.current.length > 0,
     canRedo: historyRevision >= 0 && redoRef.current.length > 0,
-    reload: load, flushSave, updateSceneFields, updateSceneGroup, updateSceneMedia, updateSceneShotType, toggleSceneComplete, reorderScenes,
+    reload: load, refreshSharedChanges, flushSave, updateSceneFields, updateSceneGroup, updateSceneMedia, updateSceneShotType, toggleSceneComplete, reorderScenes,
     toggleChecklistItem, setChecklistAssignee, addChecklistItem, setScheduleStartTime, setFieldCardSize, setSceneCameraAngle,
-    setSceneShootingTime, updateTimelineOverride, updateDoctors, toggleTimelineItem, reorderTimeline, updateStudioState,
-    addScene, duplicateScene, deleteScene, undo, redo, linkCanonicalConti,
+    updateTimelineOverride, updateDoctors, toggleTimelineItem, reorderTimeline, updateStudioState,
+    addScene, duplicateScene, deleteScene, reviewHospitalEdit, undo, redo, linkCanonicalConti,
+    hasSceneConflict: error === CONTI_SCENE_CONFLICT,
   };
 }
 

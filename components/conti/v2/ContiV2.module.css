@@ -1053,9 +1053,7 @@
 .hospitalDoctorRow select { height: 36px; padding: 0 9px; }
 .hospitalDoctorRow { display: grid; grid-template-columns: minmax(150px,.5fr) 180px minmax(260px,1fr); gap: 9px; align-items: center; min-height: 50px; border-top: 1px solid #e4eae8; padding: 6px 12px; }.lockedCell { display: flex; min-height: 36px; align-items: center; gap: 7px; border-radius: 8px; padding: 0 10px; background: #f1f2f1; color: #74827f; }
 .hospitalEditPanel textarea { width: calc(100% - 24px); min-height: 90px; margin: 12px; padding: 10px; resize: vertical; }
-.hospitalContiTable,
 .hospitalTimeline { max-width: 1384px; overflow-x: auto; margin: 14px auto; border: 1px solid #d5dedb; background: #fff; }
-.hospitalContiTable > div { display: grid; grid-template-columns: 60px 110px 180px 70px minmax(280px,1fr) 140px minmax(220px,.8fr); min-width: 1120px; min-height: 52px; align-items: center; border-bottom: 1px solid #e4eae8; padding: 0 12px; color: #435e59; font-size: 11.5px; }.hospitalContiHead { min-height: 38px !important; background: #f3f7f6; color: #155855 !important; }
 .hospitalTimeline > header { padding: 14px 16px; border-bottom: 1px solid #e4eae8; }.hospitalTimeline h2 { margin: 0 0 4px; font-size: 16px; }.hospitalTimeline p { margin: 0; color: #5a7470; font-size: 11.5px; }
 .hospitalTimeline > div { display: grid; grid-template-columns: 38px 80px 130px minmax(220px,1fr) 180px 160px; min-width: 950px; min-height: 52px; align-items: center; border-bottom: 1px solid #e4eae8; padding: 0 12px; font-size: 11.5px; }.hospitalTimeline > div > button { display: grid; width: 30px; height: 36px; place-items: center; border: 0; background: transparent; color: #81938f; }
 .hospitalShootTypes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 1384px; margin: 14px auto 0; border: 1px solid #d5dedb; border-radius: 12px; padding: 12px 14px; background: #fff; }
@@ -1511,3 +1509,68 @@
     backdrop-filter: none;
   }
 }
+
+.excelPreview {
+  width: min(1160px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid rgba(21, 88, 85, .18);
+  border-radius: 14px;
+  background: #fff;
+  color: #243f3a;
+}
+.excelPreview::backdrop { background: rgba(16, 46, 41, .42); }
+.excelPreviewHeader, .excelPreviewFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
+.excelPreviewHeader h2 { margin: 0; font-size: 19px; font-weight: 600; }
+.excelPreviewHeader p { margin: 5px 0 0; color: #5a7470; font-size: 13px; overflow-wrap: anywhere; }
+.excelPreviewHospital { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 0 20px 14px; font-size: 13px; }
+.excelPreviewHospital small { color: #5a7470; }
+.excelPreviewHospital select { width: auto; max-width: 100%; }
+.excelPreviewViewport { max-height: min(52dvh, 500px); overflow: auto; border-block: 1px solid rgba(21, 88, 85, .13); }
+.excelPreviewTable { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.excelPreviewTable th, .excelPreviewTable td { min-width: 92px; padding: 9px 12px; border: solid rgba(21, 88, 85, .1); border-width: 0 1px 1px 0; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.excelPreviewTable th { position: sticky; z-index: 1; top: 0; background: #edf5f3; color: #155855; white-space: nowrap; }
+.excelPreviewTable th:first-child, .excelPreviewTable td:first-child { min-width: 52px; }
+.excelPreviewTable th:nth-child(8), .excelPreviewTable td:nth-child(8) { min-width: 210px; }
+.excelPreviewFooter { justify-content: flex-end; }
+
+.hospitalSceneToolbar, .hospitalSceneToolbar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hospitalSceneToolbar { justify-content: space-between; }
+.hospitalSceneToolbar button[aria-pressed="true"] { background: #edf5f3; border-color: #155855; }
+.hospitalSceneViewport { overflow: auto; border: 1px solid #d5dedb; border-radius: 12px; background: #fff; }
+.hospitalSceneTable { border-collapse: collapse; width: 100%; font-size: 13px; color: #243f3a; }
+.hospitalSceneTable th, .hospitalSceneTable td { min-width: 100px; padding: 8px; border-right: 1px solid #e4eae8; border-bottom: 1px solid #e4eae8; text-align: left; vertical-align: top; }
+.hospitalSceneTable th { background: #f3f7f6; color: #155855; white-space: nowrap; }
+.hospitalSceneTable :is(th, td):first-child { min-width: 56px; }
+.hospitalSceneTable :is(th, td):nth-child(3) { min-width: 150px; }
+.hospitalSceneTable :is(th, td):nth-child(5) { min-width: 70px; }
+.hospitalSceneTable :is(th, td):nth-child(7) { min-width: 220px; }
+.hospitalSceneTable :is(th, td):nth-child(11) { min-width: 180px; }
+.hospitalSceneTable td > :is(input, textarea) { display: block; width: 100%; min-height: 36px; border: 1px dashed #819c95; border-radius: 6px; padding: 7px; background: #fff; color: #1b2a27; font: inherit; }
+.hospitalSceneTable td > textarea { resize: vertical; }
+.hospitalSceneTable td > small { display: block; margin-top: 4px; color: #5a7470; }
+.hospitalSceneTable td > :is(input, textarea):focus { outline: 2px solid #155855; outline-offset: 1px; }
+.hospitalGroupName { display: block; padding-left: 6px; border-inline-start: 3px solid #d5dedb; }
+.hospitalSceneActions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 94px; }
+.hospitalSceneActions button { min-height: 30px; padding: 0 7px; white-space: nowrap; }
+.hospitalCardGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 14px; align-items: start; }
+.hospitalCardGrid article { min-width: 0; }
+.hospitalCardNote { margin-top: 5px; padding: 8px 11px; border-radius: 8px; background: #f3f7f6; font-size: 13px; }
+.hospitalCardNote p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hospitalEditBadge, .previousItemCopy .hospitalEditBadge { display: inline-flex; width: fit-content; align-items: center; border-radius: 6px; padding: 3px 6px; background: #fff0bf; color: #694405; font-size: 11px; white-space: nowrap; }
+.hospitalEditedCell { background: #fff5d5 !important; }
+
+.hospitalReviewActions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 0 4px 4px; }
+.hospitalReviewActions button { min-height: 24px; padding: 0 5px; }
+.hospitalEditedCell .cellInput { background: transparent; }
+.excelRemarks { min-width: 140px; color: #435e59; font-size: 11px; }
+.excelRemarks div { display: grid; gap: 2px; padding: 4px 6px; }
+.excelRemarks div + div { border-top: 1px solid rgba(21, 88, 85, .1); }
+.excelRemarks strong { color: #155855; font-weight: 600; }
+.excelRemarks span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sharedMinutes { display: block; padding: 0 4px 3px; color: #5a7470; white-space: nowrap; }
+
+.resultTable th:nth-child(13) { width: 155px; }
+.resultTable th:nth-child(14) { width: 150px; }
+.workspaceCreateTools { flex-wrap: wrap; }

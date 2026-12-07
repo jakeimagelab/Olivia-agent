@@ -12,6 +12,7 @@ import type { ContiStudioController } from "@/components/conti/v2/useContiStudio
 import type { DerivedContiScheduleRow } from "@/lib/conti/deriveSchedule";
 import { parsePreparationText } from "@/lib/conti/deriveChecklist";
 import type { ContiFieldCardSize } from "@/lib/conti/studioState";
+import { mediaLabel } from "@/lib/conti/exportModel";
 import { CONTI_GROUP_COLORS, getDepartmentContiTitle, getSurgeryTypeLabel } from "@/lib/conti/departmentTaxonomy";
 import styles from "@/components/conti/v2/ContiV2.module.css";
 import { getSetups, setupSummary } from "@/lib/shootSetup/rules";
@@ -118,7 +119,7 @@ function SortableFieldCard({ row, specialty, groupName, groupColor, setup, compl
       location={row.location}
       personnel={row.people}
       patientRole={row.patientRole}
-      media={row.media === "photo_video" ? "사진 + 영상" : row.media === "none" ? "—" : "사진"}
+      media={mediaLabel(row.media)}
       preparationItems={parsePreparationText(row.preparation)}
       setup={setup || undefined}
       color={{ bg: `${groupColor}18`, text: groupColor }}

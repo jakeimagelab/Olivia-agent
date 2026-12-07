@@ -202,6 +202,9 @@ export async function middleware(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "로그인이 필요합니다." }, { status: 401 });
   }
 
+  // Hospital links authenticate inside the exact token route, independently of an OS session.
+  if (/^\/api\/conti\/shares\/[^/]+$/.test(pathname) && ["PATCH", "POST", "DELETE"].includes(req.method)) return NextResponse.next();
+
   // ── API 보호 ──
   const shouldProtectApi = protectedApiPrefixes.some((prefix) => pathname.startsWith(prefix));
   if (shouldProtectApi) {

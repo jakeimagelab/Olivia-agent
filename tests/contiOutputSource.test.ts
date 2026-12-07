@@ -17,7 +17,8 @@ describe("conti print and edit surfaces", () => {
   it("keeps editable scene and timeline time controls wired to saved state", () => {
     const table = source("components/conti/v2/ContiResultTable.tsx");
     const editor = source("components/conti/v2/ContiEditorWorkspace.tsx");
-    expect(table).toContain("setSceneShootingTime");
+    expect(table).toContain('field="fixed_time_text"');
+    expect(table).toContain("onUpdate={controller.updateSceneFields}");
     expect(table).toContain("updateSceneMedia");
     expect(editor).toContain("updateTimelineOverride");
     expect(editor).toContain('type="date"');

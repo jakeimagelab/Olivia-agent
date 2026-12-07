@@ -20,6 +20,7 @@ export interface ContiTimelineOverride {
 
 export interface ContiStudioState {
   version: 2;
+  importTitle?: string;
   checklistCompleted: Record<string, boolean>;
   checklistAssignees: Record<string, string>;
   extraChecklistItems: ContiExtraChecklistItem[];
@@ -127,5 +128,6 @@ export function normalizeContiStudioState(value: unknown): ContiStudioState {
     ? [...new Set(rawShootSetup.shootTypes.filter((entry): entry is ShootType => typeof entry === "string" && allowedShootTypes.has(entry as ShootType)))]
     : fallback.shootSetup.shootTypes;
   const profileStyle: ProfileStyle = rawShootSetup.profileStyle === "basic" ? "basic" : "studio";
-  return { version: 2, checklistCompleted: normalizeBooleanRecord(value.checklistCompleted), checklistAssignees: normalizeTextRecord(value.checklistAssignees), extraChecklistItems, ...(legacyStart ? { scheduleStartTime: legacyStart } : {}), scheduleSegments, scheduleBlocks, fixedSceneTimes, timelineOrder, timelineCompleted: normalizeBooleanRecord(value.timelineCompleted), timelineOverrides, hospitalRequestNote: cleanText(value.hospitalRequestNote) ?? "", fieldCardSize, sceneMeta, shootSetup: { shootTypes, hasVideo: typeof rawShootSetup.hasVideo === "boolean" ? rawShootSetup.hasVideo : false, profileStyle }, equipmentChecked: normalizeBooleanRecord(value.equipmentChecked) };
+  const importTitle = cleanText(value.importTitle)?.slice(0, 240);
+  return { version: 2, ...(importTitle ? { importTitle } : {}), checklistCompleted: normalizeBooleanRecord(value.checklistCompleted), checklistAssignees: normalizeTextRecord(value.checklistAssignees), extraChecklistItems, ...(legacyStart ? { scheduleStartTime: legacyStart } : {}), scheduleSegments, scheduleBlocks, fixedSceneTimes, timelineOrder, timelineCompleted: normalizeBooleanRecord(value.timelineCompleted), timelineOverrides, hospitalRequestNote: cleanText(value.hospitalRequestNote) ?? "", fieldCardSize, sceneMeta, shootSetup: { shootTypes, hasVideo: typeof rawShootSetup.hasVideo === "boolean" ? rawShootSetup.hasVideo : false, profileStyle }, equipmentChecked: normalizeBooleanRecord(value.equipmentChecked) };
 }

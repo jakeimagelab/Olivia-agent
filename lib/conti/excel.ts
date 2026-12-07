@@ -1,11 +1,11 @@
 import ExcelJS from "exceljs";
 import type { ContiExportModel } from "@/lib/conti/exportModel";
+import { CONTI_EXCEL_COLUMNS, CONTI_EXCEL_CREATOR, sharedMinutesLabel } from "@/lib/conti/excelColumns";
 
 const GREEN = "155855";
 const PALE_GREEN = "EDF5F3";
 const BORDER = "D5DEDB";
 const TEXT = "1B2A27";
-const GROUP_FILLS = ["EDF5F3", "FFF1EA", "F2EDF8", "F7F0E4", "EAF5ED", "F8ECF2", "F3EFEA", "EAF1EF"];
 
 type SheetSpec = {
   name: string;
@@ -58,20 +58,25 @@ function configureSheet(sheet: ExcelJS.Worksheet, title: string, spec: SheetSpec
 
 export function createContiExcelWorkbook(model: ContiExportModel): ExcelJS.Workbook {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Olivia · PhotoClinic";
+  workbook.creator = CONTI_EXCEL_CREATOR;
   workbook.created = new Date();
+  const extraHeaders = [...new Set(model.contiRows.flatMap((row) => Object.keys(row.extra ?? {})))];
   const specs: SheetSpec[] = [
     {
       name: "콘티",
-      headers: ["No", "구분", "장면", "촬영시간", "분", "사진/영상", "키워드", "설명", "장소", "인물", "환자 역할", "준비사항"],
-      widths: [8, 13, 20, 18, 7, 13, 20, 42, 17, 18, 15, 30],
-      rows: model.contiRows.map((row) => [row.no, row.group, row.scene, row.shootingTime, row.minutes, row.media, row.keyword, row.description, row.location, row.people, row.patientRole, row.preparation]),
+      headers: [...CONTI_EXCEL_COLUMNS.map((column) => column.label), ...extraHeaders],
+      widths: [8, 13, 20, 18, 13, 13, 20, 42, 17, 18, 15, 30, 24, ...extraHeaders.map(() => 23)],
+      rows: model.contiRows.map((row) => [
+        row.no, row.group, row.scene, row.shootingTime, row.minutesWith ? sharedMinutesLabel(row.minutesWith) : row.minutes,
+        row.media, row.keyword, row.description, row.location, row.people, row.patientRole, row.preparation, row.note,
+        ...extraHeaders.map((header) => Object.hasOwn(row.extra ?? {}, header) ? row.extra?.[header] ?? "" : ""),
+      ]),
     },
     {
       name: "촬영 준비",
       headers: ["완료", "구분", "항목", "비고", "담당"],
       widths: [10, 16, 36, 34, 18],
-      rows: model.checklistRows.map((row) => [row.completed, row.group, row.item, row.note, row.assignee]),
+      rows: model.excelChecklistRows.map((row) => [row.completed, row.group, row.item, row.note, row.assignee]),
     },
     {
       name: "당일 타임테이블",
@@ -84,13 +89,34 @@ export function createContiExcelWorkbook(model: ContiExportModel): ExcelJS.Workb
   for (const spec of specs) configureSheet(workbook.addWorksheet(spec.name), `${model.title} · ${spec.name}`, spec);
 
   const contiSheet = workbook.getWorksheet("콘티");
-  const groupFillByName = new Map<string, string>();
   if (contiSheet) {
+    const dataStart = 4;
+    const minutesColumn = 5;
     model.contiRows.forEach((row, index) => {
-      if (!groupFillByName.has(row.group)) groupFillByName.set(row.group, GROUP_FILLS[groupFillByName.size % GROUP_FILLS.length]);
-      const fill = groupFillByName.get(row.group) ?? PALE_GREEN;
-      for (const cell of [contiSheet.getCell(index + 4, 1), contiSheet.getCell(index + 4, 2)]) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
+      if (row.groupColor && /^#[0-9a-f]{6}$/i.test(row.groupColor)) {
+        const rgb = row.groupColor.slice(1).toUpperCase();
+        const cell = contiSheet.getCell(index + dataStart, 2);
+        const luminance = [0.2126, 0.7152, 0.0722].reduce((sum, weight, channel) => {
+          const value = parseInt(rgb.slice(channel * 2, channel * 2 + 2), 16) / 255;
+          return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: `FF${rgb}` } };
+        cell.font = { ...cell.font, color: { argb: luminance > 0.179 ? "FF000000" : "FFFFFFFF" } };
+      }
+      if (typeof row.minutes !== "number") return;
+      let end = index;
+      while (model.contiRows[end + 1]?.minutesWith === row.no) end++;
+      if (end > index) contiSheet.mergeCells(index + dataStart, minutesColumn, end + dataStart, minutesColumn);
     });
+    const lastRow = dataStart + model.contiRows.length - 1;
+    const total = contiSheet.getRow(lastRow + 1);
+    total.getCell(4).value = "합계";
+    total.getCell(minutesColumn).value = {
+      formula: model.contiRows.length ? `SUM(E${dataStart}:E${lastRow})` : "SUM(0)",
+      result: model.contiRows.reduce((sum, row) => sum + (row.minutes || 0), 0),
+    };
+    total.height = 24;
+    total.font = { name: "Pretendard", size: 10, bold: true, color: { argb: GREEN } };
   }
 
   const scheduleSheet = workbook.getWorksheet("당일 타임테이블");
