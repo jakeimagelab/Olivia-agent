@@ -117,6 +117,43 @@ describe("SSD1 primary JPG preparation", () => {
     await expect(readFile(path.join(project, "JPG전체", "101MSDCF_IMG_0001.JPG"), "utf8")).resolves.toBe("two");
   });
 
+  it("상위 두 폴더 이름으로 묶고 재실행에서 같은 묶음을 쓴다", async () => {
+    const { roots } = await testRoots();
+    const project = path.join(roots.sourceRoot, "김대식");
+    const camera = path.join(project, "100MSDCF");
+    await mkdir(camera, { recursive: true });
+    await writeFile(path.join(camera, "IMG_0001.JPG"), "jpeg");
+    await writeFile(path.join(camera, "IMG_0001.ARW"), "raw");
+
+    await expect(preparePrimaryPhotoProject("김대식", { roots, groupBySourceFolder: true }))
+      .resolves.toMatchObject({ status: "JPG_MERGE_COMPLETED", jpgMoved: 1, rawUntouched: 1 });
+    const grouped = path.join(project, "JPG전체", "김대식_100MSDCF_JPG");
+    await expect(readFile(path.join(grouped, "IMG_0001.JPG"), "utf8")).resolves.toBe("jpeg");
+    await expect(readFile(path.join(camera, "IMG_0001.ARW"), "utf8")).resolves.toBe("raw");
+
+    await writeFile(path.join(camera, "IMG_0002.JPG"), "new jpeg");
+    await expect(preparePrimaryPhotoProject("김대식", { roots, groupBySourceFolder: true }))
+      .resolves.toMatchObject({ status: "JPG_MERGE_COMPLETED", jpgMoved: 1, jpgAlreadyPrepared: 1 });
+    await expect(readFile(path.join(grouped, "IMG_0002.JPG"), "utf8")).resolves.toBe("new jpeg");
+  });
+
+  it("두 원본이 같은 그룹의 같은 파일명으로 모이면 이동 전에 보고한다", async () => {
+    const { roots } = await testRoots();
+    const project = path.join(roots.sourceRoot, "촬영");
+    const first = path.join(project, "A_B", "C", "same.JPG");
+    const second = path.join(project, "A", "B_C", "same.JPG");
+    await mkdir(path.dirname(first), { recursive: true });
+    await mkdir(path.dirname(second), { recursive: true });
+    await writeFile(first, "one");
+    await writeFile(second, "two");
+
+    const result = await preparePrimaryPhotoProject("촬영", { roots, groupBySourceFolder: true });
+    expect(result).toMatchObject({ status: "REVIEW_REQUIRED", jpgMoved: 0, conflicts: [{ reason: "duplicate_filename" }] });
+    await expect(readFile(first, "utf8")).resolves.toBe("one");
+    await expect(readFile(second, "utf8")).resolves.toBe("two");
+    await expect(stat(path.join(project, "JPG전체"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("preserves RAW filename, size, and mtime", async () => {
     const { roots } = await testRoots();
     const project = path.join(roots.sourceRoot, "shoot");

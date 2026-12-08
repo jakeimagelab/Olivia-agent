@@ -1,5 +1,5 @@
 import { moveFileFast } from "@/lib/photo-classifier/file-move";
-import { JPG_INTEGRATED_DIRECTORY } from "@/lib/photo-classifier/node/storageLayout";
+import { JPG_INTEGRATED_DIRECTORY, jpgSourceGroupName } from "@/lib/photo-classifier/node/storageLayout";
 import { CAMERA_JPG_EXTENSIONS, isHiddenSystemFile, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 
@@ -67,38 +67,6 @@ async function mapConcurrent<T, R>(
 
 function destinationKey(segments: readonly string[]): string {
   return segments.join("/").normalize("NFC").toLocaleLowerCase("en-US");
-}
-
-function flatDestinationNames(jpgs: readonly SourceJpg[]): Map<SourceJpg, string> {
-  const counts = new Map<string, number>();
-  for (const jpg of jpgs) {
-    const key = jpg.name.normalize("NFC").toLocaleLowerCase("en-US");
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const output = new Map<SourceJpg, string>();
-  const reserved = new Set<string>();
-  for (const jpg of jpgs) {
-    const sourceKey = jpg.name.normalize("NFC").toLocaleLowerCase("en-US");
-    const prefix = jpg.relativeDirectory
-      .join("_")
-      .normalize("NFC")
-      .replace(/[\\/:*?"<>|\s]+/gu, "_")
-      .replace(/^_+|_+$/gu, "");
-    let candidate = (counts.get(sourceKey) ?? 0) > 1 && prefix
-      ? `${prefix}_${jpg.name}`
-      : jpg.name;
-    const extensionIndex = candidate.lastIndexOf(".");
-    const stem = extensionIndex > 0 ? candidate.slice(0, extensionIndex) : candidate;
-    const extensionName = extensionIndex > 0 ? candidate.slice(extensionIndex) : "";
-    let suffix = 2;
-    while (reserved.has(candidate.normalize("NFC").toLocaleLowerCase("en-US"))) {
-      candidate = `${stem}_${suffix}${extensionName}`;
-      suffix += 1;
-    }
-    reserved.add(candidate.normalize("NFC").toLocaleLowerCase("en-US"));
-    output.set(jpg, candidate);
-  }
-  return output;
 }
 
 async function directoryIfPresent(
@@ -216,7 +184,7 @@ function destinationParentConflict(index: ReadonlyMap<string, DestinationEntry>,
 
 export async function buildJpgPrepPlan(
   root: FileSystemDirectoryHandle,
-  options: { includeSubdirectories: boolean; preserveStructure: boolean },
+  options: { includeSubdirectories: boolean; preserveStructure: boolean; parentFolderName?: string },
 ): Promise<JpgPrepPlan> {
   const [{ jpgs, rawUntouched, hiddenExcluded }, destinationIndex] = await Promise.all([
     collectSources(root, options.includeSubdirectories),
@@ -224,10 +192,12 @@ export async function buildJpgPrepPlan(
   ]);
   const plannedDestination = new Map<string, SourceJpg>();
   const rows: JpgPrepPlanRow[] = [];
-  const flattenedNames = options.preserveStructure ? null : flatDestinationNames(jpgs);
+  const rootFolders = options.parentFolderName ? [options.parentFolderName, root.name] : [root.name];
   for (const jpg of jpgs) {
-    const destinationDirectory = options.preserveStructure ? jpg.relativeDirectory : [];
-    const destinationName = flattenedNames?.get(jpg) ?? jpg.name;
+    const destinationDirectory = options.preserveStructure
+      ? jpg.relativeDirectory
+      : [jpgSourceGroupName([...rootFolders, ...jpg.relativeDirectory])];
+    const destinationName = jpg.name;
     const destinationPath = [JPG_INTEGRATED_DIRECTORY, ...destinationDirectory, destinationName].join("/");
     const key = destinationKey([...destinationDirectory, destinationName]);
     const duplicatePlan = plannedDestination.get(key);

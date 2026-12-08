@@ -113,8 +113,8 @@ describe("JPG정리 계획", () => {
     expect(destination.fileHandleLookups).toBe(0);
   });
 
-  it("평탄화할 때 같은 파일명은 카메라 폴더명을 붙여 구분한다", async () => {
-    const root = new TestDirectory("촬영");
+  it("상위 두 폴더 이름으로 묶고 같은 이름도 각 카메라 폴더에 저장한다", async () => {
+    const root = new TestDirectory("김대식".normalize("NFD"));
     root.add(new TestDirectory("100MSDCF").add(new TestFile("IMG_0001.JPG", 100, 5)));
     root.add(new TestDirectory("101MSDCF").add(new TestFile("IMG_0001.JPG", 110, 6)));
 
@@ -124,10 +124,18 @@ describe("JPG정리 계획", () => {
     });
 
     expect(plan.rows.map((row) => row.destinationPath)).toEqual([
-      "JPG전체/100MSDCF_IMG_0001.JPG",
-      "JPG전체/101MSDCF_IMG_0001.JPG",
+      "JPG전체/김대식_100MSDCF_JPG/IMG_0001.JPG",
+      "JPG전체/김대식_101MSDCF_JPG/IMG_0001.JPG",
     ]);
     expect(plan.rows.every((row) => row.status === "move")).toBe(true);
+  });
+
+  it("직접 연 카메라 폴더의 상위 이름이 확인되면 함께 쓴다", async () => {
+    const root = new TestDirectory("100MSDCF").add(new TestFile("IMG_0001.JPG", 100, 5));
+    const plan = await buildJpgPrepPlan(root as unknown as FileSystemDirectoryHandle, {
+      includeSubdirectories: true, preserveStructure: false, parentFolderName: "김대식",
+    });
+    expect(plan.rows[0]?.destinationPath).toBe("JPG전체/김대식_100MSDCF_JPG/IMG_0001.JPG");
   });
 
   it("calls moveFileFast only with JPG plan rows and documents RAW as untouched", () => {

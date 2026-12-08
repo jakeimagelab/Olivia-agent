@@ -11,7 +11,7 @@ import { JPG_PHOTO_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo-classifi
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { getStorageRoots } from "./storageConfig";
-import { JPG_INTEGRATED_DIRECTORY } from "./storageLayout";
+import { JPG_INTEGRATED_DIRECTORY, jpgSourceGroupName } from "./storageLayout";
 import type { RunnerProgress, RunnerRoots } from "./types";
 
 function normalizedName(value: string): string {
@@ -41,6 +41,8 @@ export type SourceProjectPrepResult = {
 type SourceProjectPrepOptions = {
   roots?: RunnerRoots;
   onProgress?: (progress: RunnerProgress) => void;
+  /** 상위 두 폴더 이름으로 JPG전체 안에 JPG를 묶는다. */
+  groupBySourceFolder?: boolean;
   /** JPG전체 바로 아래에 모으고, 중복 파일명에는 원본 폴더명을 붙인다. */
   flattenJpgs?: boolean;
 };
@@ -292,12 +294,18 @@ export async function preparePrimaryPhotoProject(projectPath: string, options: S
   assertWithin(sourceRoot, projectCandidate, "프로젝트");
   const projectRoot = await requireDirectory(projectCandidate, "프로젝트", true);
   assertWithin(sourceRoot, projectRoot, "프로젝트");
+  const projectFolders = path.relative(sourceRoot, projectRoot).split(path.sep);
+  if (projectFolders.some(isIntegratedDirectoryName)) throw new Error("이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.");
   await assertNoSymlinkTree(projectRoot);
 
   const rawBefore = await collectRawSnapshot(projectRoot);
   const sourceJpgs = await collectSourceJpgs(projectRoot);
-  const flattenedDestinations = options.flattenJpgs ? flatDestinationPaths(sourceJpgs) : null;
-  const destinationRelativePath = (file: SourceJpg) => flattenedDestinations?.get(file) ?? file.relativePath;
+  const flattenedDestinations = options.flattenJpgs && !options.groupBySourceFolder ? flatDestinationPaths(sourceJpgs) : null;
+  const destinationRelativePath = (file: SourceJpg) => {
+    if (!options.groupBySourceFolder) return flattenedDestinations?.get(file) ?? file.relativePath;
+    const sourceDirectory = file.relativePath.split("/").slice(0, -1);
+    return `${jpgSourceGroupName([...projectFolders, ...sourceDirectory])}/${file.name}`;
+  };
   const integratedDirectory = await resolveIntegratedDirectory(projectRoot);
   let existingDestinations: Map<string, SourceJpg>;
   try {
@@ -307,29 +315,31 @@ export async function preparePrimaryPhotoProject(projectPath: string, options: S
   }
 
   const conflicts: SourceJpgConflict[] = [];
-  let alreadyPrepared = existingDestinations.size;
+  const alreadyPrepared = existingDestinations.size;
+  const destinationKey = options.groupBySourceFolder ? normalizedDestinationKey : (value: string) => value;
+  const existingByKey = new Map([...existingDestinations].map(([name, file]) => [destinationKey(name), file]));
+  const plannedKeys = new Set<string>();
+  const pendingJpgs: Array<{ file: SourceJpg; destination: string }> = [];
   for (const file of sourceJpgs) {
-    const targetRelativePath = destinationRelativePath(file);
-    const existing = existingDestinations.get(targetRelativePath);
-    if (existing) {
-      // 같은 파일은 이미 준비된 것으로 보고 source의 중복만 제거하지 않는다. 사람이
-      // 파일을 바꿔 끼운 경우에만 검토로 올린다.
-      if (existing.size !== file.size) {
-        conflicts.push({ source: relativeDisplayPath(sourceRoot, file.source), destination: relativeDisplayPath(sourceRoot, path.join(integratedDirectory, ...targetRelativePath.split("/"))), reason: "destination_exists" });
-      }
-    }
+    const relativePath = destinationRelativePath(file);
+    const destination = path.join(integratedDirectory, ...relativePath.split("/"));
+    const key = destinationKey(relativePath);
+    const existing = existingByKey.get(key);
+    // 이미 정리된 파일의 크기가 같으면 기존 이어하기 동작을 유지한다.
+    const reason = plannedKeys.has(key) ? "duplicate_filename" : existing && existing.size !== file.size ? "destination_exists" : undefined;
+    plannedKeys.add(key);
+    if (reason) conflicts.push({ source: relativeDisplayPath(sourceRoot, file.source), destination: relativeDisplayPath(sourceRoot, destination), reason });
+    else if (!existing) pendingJpgs.push({ file, destination });
   }
   if (conflicts.length > 0) return conflictResult(relativeProject.split(path.sep).join("/"), projectRoot, conflicts, rawBefore.size);
 
-  const pendingJpgs = sourceJpgs.filter((file) => !existingDestinations.has(destinationRelativePath(file)));
-
   // 모든 rename 계획을 확인한 뒤에만 JPG전체를 만들거나 파일을 움직인다.
-  for (const file of pendingJpgs) await assertSafeSourceJpgRelocation({
+  for (const { file, destination } of pendingJpgs) await assertSafeSourceJpgRelocation({
     sourceRoot,
     projectRoot,
     source: file.source,
-    destination: path.join(integratedDirectory, ...destinationRelativePath(file).split("/")),
-    allowRename: options.flattenJpgs,
+    destination,
+    allowRename: Boolean(flattenedDestinations),
   });
 
   if (pendingJpgs.length === 0) {
@@ -345,8 +355,7 @@ export async function preparePrimaryPhotoProject(projectPath: string, options: S
       total: pendingJpgs.length,
       message: `JPG정리 이어하기 시작: ${relativeProject}`,
     });
-    for (const [index, file] of pendingJpgs.entries()) {
-      const destination = path.join(destinationDirectory, ...destinationRelativePath(file).split("/"));
+    for (const [index, { file, destination }] of pendingJpgs.entries()) {
       await prepareDirectory(path.dirname(destination));
       await rename(file.source, destination); // SSD1은 rename만 허용, EXDEV fallback 금지
       moved.push({ source: file.source, destination });
@@ -369,7 +378,7 @@ export async function preparePrimaryPhotoProject(projectPath: string, options: S
   const remaining = await collectSourceJpgs(projectRoot);
   const destinationAfter = await collectIntegratedJpgs(destinationDirectory);
   const destinationBytes = Array.from(destinationAfter.values()).map((entry) => entry.size);
-  const sourceBytes = pendingJpgs.reduce((sum, file) => sum + file.size, 0);
+  const sourceBytes = pendingJpgs.reduce((sum, { file }) => sum + file.size, 0);
   if (remaining.length !== sourceJpgs.length - pendingJpgs.length || destinationAfter.size < pendingJpgs.length || destinationBytes.reduce((sum, size) => sum + size, 0) < sourceBytes) throw new Error("JPG전체 정리 결과 검증에 실패했습니다.");
 
   return { projectPath: relativeProject.split(path.sep).join("/"), projectRoot, jpgMoved: pendingJpgs.length, jpgAlreadyPrepared: alreadyPrepared, rawUntouched: rawBefore.size, conflicts: [], status: "JPG_MERGE_COMPLETED" };

@@ -10,7 +10,7 @@ const GUIDES: Record<GuideKey, GuideStep[]> = {
   jpg_prep: [
     { icon: FolderOpen, title: "폴더 선택", description: "RAW와 JPG가 섞인 촬영 폴더를 선택합니다." },
     { icon: ScanSearch, title: "JPG·RAW 확인", description: "옮길 JPG와 그대로 둘 RAW 개수를 미리 확인합니다." },
-    { icon: FolderTree, title: "JPG정리 실행", description: "JPG만 JPG전체 폴더로 안전하게 옮깁니다." },
+    { icon: FolderTree, title: "JPG정리 실행", description: "JPG전체 아래에 상위 두 폴더 이름으로 JPG를 묶습니다." },
     { icon: Images, title: "사진 셀렉으로", description: "정리된 JPG전체 폴더를 바로 사진 셀렉에 연결합니다." },
   ],
   select_ai: [

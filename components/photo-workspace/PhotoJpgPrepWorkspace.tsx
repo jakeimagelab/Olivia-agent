@@ -43,13 +43,14 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "sk
   );
 }
 
-export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey, chat, onPrepared, chatCommandRef }: {
+export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey, chat, onPrepared, chatCommandRef, localFolderPath }: {
   onOpenPhotoSelect: () => void;
   bridgeEmbedded?: boolean;
   initialRemoteSelection?: RemoteNasSelection;
   previewOnOpen?: boolean;
   autoRunFolderKey?: string;
   chatCommandRef?: JpgPrepCommandSlot;
+  localFolderPath?: string;
   chat?: BridgeChatTaskHandoff;
   onPrepared?: (result: PrepPlan) => void;
 }) {
@@ -83,6 +84,10 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   }, [plan]);
   const hiddenRowCount = Math.max(0, (plan?.rows.length ?? 0) - visibleRows.length);
   const selectedName = remote ? remoteSelection?.displayPath : root?.name;
+  const knownPath = localFolderPath?.normalize("NFC").split("/");
+  const localFolderNames = knownPath?.at(-1) === root?.name.normalize("NFC") ? knownPath : undefined;
+  const parentFolderName = localFolderNames?.at(-2);
+  const alreadyPrepared = Boolean(root && (isJpgIntegratedRoot(root.name) || localFolderNames?.some(isJpgIntegratedRoot)));
   const busy = phase === "scanning" || phase === "running";
   const showRunProgress = !remote && runProgress !== null && (phase === "running" || phase === "failed");
   const runPercent = runProgress && runProgress.total > 0
@@ -126,11 +131,11 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setPlan(null);
       setRunProgress(null);
       setPhase("ready");
-      setMessage("Mac Studio는 실행할 때 JPG·RAW를 확인하고 기존 워커 경로로 안전하게 정리합니다.");
+      setMessage("Mac Studio는 실행할 때 JPG·RAW를 확인하고 상위 두 폴더 이름으로 JPG를 묶습니다.");
       return "폴더를 확인했습니다. 계속하려면 [JPG정리 실행]을 누르세요.";
     }
     if (!root) return;
-    if (isJpgIntegratedRoot(root.name)) {
+    if (alreadyPrepared) {
       setPhase("failed");
       setMessage("이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.");
       return "이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.";
@@ -138,7 +143,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     setPhase("scanning");
     setMessage("폴더를 훑어 JPG·RAW와 충돌을 확인하는 중입니다.");
     try {
-      const nextPlan = await buildJpgPrepPlan(root, { includeSubdirectories, preserveStructure });
+      const nextPlan = await buildJpgPrepPlan(root, { includeSubdirectories, preserveStructure, parentFolderName });
       setPlan(nextPlan);
       setRunProgress(null);
       setPhase("ready");
@@ -154,7 +159,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setMessage(error instanceof Error ? error.message : "폴더를 확인하지 못했습니다.");
       return "미리보기에 실패했습니다. 작업 창에서 폴더와 접근 권한을 확인해 주세요.";
     }
-  }, [includeSubdirectories, preserveStructure, remote, remoteSelection, root]);
+  }, [alreadyPrepared, includeSubdirectories, parentFolderName, preserveStructure, remote, remoteSelection, root]);
 
   const previewStarted = useRef(false);
   useEffect(() => {
@@ -193,7 +198,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setMessage("확인한 뒤 폴더의 사진 수가 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
       return;
     }
-    if (isJpgIntegratedRoot(root.name)) {
+    if (alreadyPrepared) {
       setPhase("failed");
       setMessage("이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.");
       return;
@@ -277,7 +282,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setPhase("failed");
       setMessage(error instanceof Error ? error.message : "JPG정리를 완료하지 못했습니다.");
     }
-  }, [chat, onPrepared, plan, remote, remoteSelection, root, setCurrentLocalFolder]);
+  }, [alreadyPrepared, chat, onPrepared, plan, remote, remoteSelection, root, setCurrentLocalFolder]);
 
   const commandBusy = useRef(false);
   useEffect(() => {
@@ -353,9 +358,9 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
             </label>
             <label className={styles.checkRow}>
               <input type="checkbox" checked={!preserveStructure} onChange={(event) => { setPreserveStructure(!event.target.checked); setPlan(null); }} disabled={remote || busy} />
-              <span><strong>JPG전체 바로 아래에 평평하게 모으기</strong><small>기본값입니다. 같은 파일명은 원본 폴더명을 붙여 구분합니다.</small></span>
+              <span><strong>상위 두 폴더 이름으로 묶기</strong><small>예: JPG전체/촬영폴더_카메라폴더_JPG</small></span>
             </label>
-            {remote ? <p className={styles.sectionDescription}>Mac Studio 작업은 안전을 위해 두 옵션을 항상 켠 상태로 실행합니다.</p> : null}
+            {remote ? <p className={styles.sectionDescription}>Mac Studio는 하위 폴더를 포함하고 같은 이름 규칙을 적용합니다.</p> : null}
           </section>
         </div>
 

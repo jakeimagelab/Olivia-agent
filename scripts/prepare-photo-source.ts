@@ -16,7 +16,7 @@ function parseProject(args: string[]): string {
 
 async function main(): Promise<void> {
   const project = parseProject(process.argv.slice(2));
-  const result = await preparePrimaryPhotoProject(project);
+  const result = await preparePrimaryPhotoProject(project, { groupBySourceFolder: true });
   process.stdout.write(`${JSON.stringify({
     ok: true,
     project: result.projectPath,

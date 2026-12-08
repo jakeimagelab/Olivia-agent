@@ -264,6 +264,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
           autoRunFolderKey={jpgPrepAccess === "authorized" ? workingTarget.folderKey : undefined}
           chat={chat}
           chatCommandRef={jpgCommand}
+          localFolderPath={workingTarget.localPath}
           onOpenPhotoSelect={onReturn}
         />
       </> : null}
@@ -271,7 +272,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
       {tool === "gallery-send" ? <GallerySend target={workingTarget} whole={effectiveWhole} chat={chat} /> : null}
       {tool === "customer-import" ? <CustomerImport target={workingTarget} whole={effectiveWhole} chat={chat} allowNewFolder={Boolean(dropped)} /> : null}
       {localClassificationPrep ? <JpgPrep bridgeEmbedded previewOnOpen autoRunFolderKey={workingTarget.folderKey}
-        chat={chat} onPrepared={transferPreparedPaths} onOpenPhotoSelect={onReturn} /> : null}
+        chat={chat} localFolderPath={workingTarget.localPath} onPrepared={transferPreparedPaths} onOpenPhotoSelect={onReturn} /> : null}
       {tool === "classification" && !localClassificationPrep ? <Sorting mode="embedded" initialRemoteSelection={remote}
         chatTask={chat} chatPaths={preparedPaths ?? selectedPaths}
         clientId={workingTarget.row?.client_id ?? undefined} workflowRunId={workingTarget.row?.workflow_run_id ?? undefined} /> : null}
