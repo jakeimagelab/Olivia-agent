@@ -44,7 +44,9 @@ function operationLabel(job: PhotoTaskJob): string {
   if (job.action === "PERSON_SELECT_RAW_MATCH") return "개인별 셀렉 RAW 매칭";
   if (job.action === BRIDGE_RAW_COPY_ACTION) return "RAW 매칭";
   if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
-    return job.payload?.mode === "preview" ? "RAW 미리 확인" : job.payload?.mode === "open" ? "RAW 결과 폴더 열기" : "RAW 복사";
+    if (job.payload?.mode === "preview") return "RAW 미리 확인";
+    if (job.payload?.mode === "open") return "RAW 결과 폴더 열기";
+    return job.payload?.mode === "move" ? "RAW 이동" : "RAW 복사";
   }
   if (job.action === "PHOTO_PREPARE_SOURCE") return "JPG정리";
   if (job.action === FIRST_ROUND_JPG_ACTION) return "1차보정본 이동";

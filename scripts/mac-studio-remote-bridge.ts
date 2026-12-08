@@ -146,7 +146,8 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
       }
       await reportJob(job.job_id, canceled
         ? { status: "CANCELED", result, message: isFirstRound ? "남은 1차보정본 이동을 취소했습니다."
-          : job.payload.mode === "preview" ? "RAW 미리 확인을 취소했습니다." : "남은 RAW 복사를 취소했습니다." }
+          : job.payload.mode === "preview" ? "RAW 미리 확인을 취소했습니다."
+            : job.payload.mode === "move" ? "남은 RAW 이동을 취소했습니다." : "남은 RAW 복사를 취소했습니다." }
         : { status: "COMPLETED", result, message: `${job.action} 완료` });
       return true;
     }

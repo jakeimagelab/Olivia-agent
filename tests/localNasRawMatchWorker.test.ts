@@ -260,6 +260,7 @@ describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
       expect(await readdir(shoot)).not.toContain("납품");
       await utimes(sourceRaw, 1_750_000_000, 1_750_000_000);
       await expect(executeBridgeRawCopy(payload, {}, { mode: "copy", outputFolder, previewKey: preview.preview!.key })).rejects.toThrow("미리 확인한 뒤");
+      await expect(executeBridgeRawCopy(payload, {}, { mode: "move", outputFolder, previewKey: preview.preview!.key })).rejects.toThrow("미리 확인한 뒤");
       expect(await readdir(shoot)).not.toContain("납품");
 
       const recheck = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
@@ -276,6 +277,94 @@ describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
       const conflicting = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
       expect(conflicting).toMatchObject({ alreadyCopied: 0, failed: 1, copied: 0, preview: { found: 0 } });
       expect(await readFile(conflict, "utf8")).toBe("collision fixture");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["local", "nas"] as const)("검증한 새 RAW만 이동하고 결과의 내용과 속성을 보존한다 (%s)", async (sourceKind) => {
+    const root = await realpath(await temporaryRoot());
+    const shoot = path.join(root, "1116_이동확인");
+    const jpgRoot = path.join(shoot, "JPG전체");
+    const outputFolder = "Selected_RAW";
+    const outputDir = path.join(shoot, outputFolder);
+    const raw = path.join(shoot, "A.CR3");
+    const existing = path.join(shoot, "B.CR3");
+    const sidecar = path.join(shoot, "A.xmp");
+    const data = Buffer.from(makeTiff());
+    const selectedJpgs = ["A.JPG", "같은 사진/A.JPG", "B.JPG"].map((relativePath) => ({
+      name: path.basename(relativePath), relativePath, size: data.length, captureTimeMs: null,
+    }));
+    await Promise.all([mkdir(path.join(jpgRoot, "같은 사진"), { recursive: true }), mkdir(outputDir, { recursive: true })]);
+    await Promise.all([
+      ...selectedJpgs.map(({ relativePath }) => writeFile(path.join(jpgRoot, relativePath), data)),
+      writeFile(raw, data), writeFile(existing, data), writeFile(sidecar, "Adobe XMP fixture"),
+    ]);
+    await utimes(raw, 1_750_000_000, 1_750_000_000);
+    await execFileAsync("/usr/bin/xattr", ["-w", "com.olivia.rawMoveFixture", "attribute", raw]);
+    await execFileAsync("/usr/bin/ditto", [existing, path.join(outputDir, "B.CR3")]);
+    const attributes = await fileAttributes.readFileAttributeSnapshot(raw);
+    vi.stubEnv("SOURCE_ROOT", root);
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([root]));
+    const payload: BridgeRawCopyPayload = {
+      sourceKind,
+      jpgRoot: { kind: "raw", folderName: "JPG전체", projectKey: "move", relativePath: (sourceKind === "nas" ? "root-0/" : "") + "1116_이동확인/JPG전체" },
+      selectedJpgs,
+    };
+    try {
+      const preview = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(preview).toMatchObject({ preview: { movable: 1 }, alreadyCopied: 1 });
+      expect(await readFile(raw)).toEqual(data);
+      const result = await executeBridgeRawCopy(payload, {}, { mode: "move", outputFolder, previewKey: preview.preview!.key });
+      expect(result).toMatchObject({ moved: 1, copied: 0, alreadyCopied: 1, failed: 0, outputDir });
+      await expect(readFile(raw)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(existing)).toEqual(data);
+      expect(await readFile(path.join(jpgRoot, "A.JPG"))).toEqual(data);
+      expect(await readFile(path.join(outputDir, "A.CR3"))).toEqual(data);
+      expect(await fileAttributes.readFileAttributeSnapshot(path.join(outputDir, "A.CR3"))).toEqual(attributes);
+      expect(await readFile(path.join(outputDir, "A.xmp"), "utf8")).toEqual(await readFile(sidecar, "utf8"));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(["sidecar-conflict", "changed-result", "cancel"] as const)("이동 준비에 문제가 생기면 RAW 원본을 보존한다 (%s)", async (scenario) => {
+    const root = await realpath(await temporaryRoot());
+    const shoot = path.join(root, "1116_이동실패");
+    const jpgRoot = path.join(shoot, "JPG전체");
+    const outputFolder = "Selected_RAW";
+    const outputDir = path.join(shoot, outputFolder);
+    const raw = path.join(shoot, "A.CR3");
+    const resultRaw = path.join(outputDir, "A.CR3");
+    const data = Buffer.from(makeTiff());
+    await Promise.all([mkdir(jpgRoot, { recursive: true }), mkdir(outputDir, { recursive: true })]);
+    await Promise.all([
+      writeFile(raw, data), writeFile(path.join(jpgRoot, "A.JPG"), data), writeFile(path.join(shoot, "A.xmp"), "XMP"),
+    ]);
+    vi.stubEnv("SOURCE_ROOT", root);
+    const payload: BridgeRawCopyPayload = {
+      sourceKind: "local",
+      jpgRoot: { kind: "raw", folderName: "JPG전체", projectKey: "move-failure", relativePath: "1116_이동실패/JPG전체" },
+      selectedJpgs: [{ name: "A.JPG", relativePath: "A.JPG", size: data.length, captureTimeMs: null }],
+    };
+    try {
+      const preview = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(preview.preview?.movable).toBe(1);
+      let transferring = false;
+      const result = await executeBridgeRawCopy(payload, {
+        async onProgress({ message }) {
+          if (!message.includes("RAW를 이동하는 중")) return;
+          transferring = true;
+          if (scenario === "sidecar-conflict") await writeFile(path.join(outputDir, "A.xmp"), "기존 XMP");
+        },
+        async shouldCancel() {
+          if (!transferring) return false;
+          if (scenario === "changed-result") await writeFile(resultRaw, "다른 결과 파일");
+          return scenario === "cancel";
+        },
+      }, { mode: "move", outputFolder, previewKey: preview.preview!.key });
+      expect(result).toMatchObject({ moved: 0, failed: scenario === "cancel" ? 0 : 1 });
+      expect(await readFile(raw)).toEqual(data);
     } finally {
       vi.unstubAllEnvs();
     }

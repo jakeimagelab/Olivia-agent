@@ -4,16 +4,20 @@ import { buildRemoteBridgeRawMatchPayload } from "@/components/photo-workspace/R
 import { normalizeBridgeRawMatchRequestPayload, normalizeCheckedBridgeRawCopyRequestPayload } from "@/lib/remote-jobs/bridgeRawMatchRequestPayload";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 
-describe("checked RAW copy requests", () => {
+describe("checked RAW transfer requests", () => {
   const payload = {
     sourceKind: "nas", jpgRoot: { folderName: "JPG전체", projectKey: "fixture", relativePath: "1208_촬영/JPG전체" },
     selectedJpgs: [{ name: "A.JPG", relativePath: "A.JPG", size: 96, captureTimeMs: null }],
     outputFolder: "납품/Selected_RAW",
   };
-  it("requires a distinct preview, checked copy, or existing result job", () => {
+  it("requires a preview key for both copy and move", () => {
     expect(normalizeCheckedBridgeRawCopyRequestPayload({ ...payload, mode: "preview", previewKey: "fake" }))
       .toMatchObject({ mode: "preview", outputFolder: "납품/Selected_RAW" });
     expect(() => normalizeCheckedBridgeRawCopyRequestPayload({ ...payload, mode: "copy" })).toThrow("미리 확인");
+    expect(() => normalizeCheckedBridgeRawCopyRequestPayload({ ...payload, mode: "move" })).toThrow("미리 확인");
+    const previewKey = "a".repeat(64);
+    expect(normalizeCheckedBridgeRawCopyRequestPayload({ ...payload, mode: "move", previewKey }))
+      .toMatchObject({ mode: "move", previewKey, outputFolder: "납품/Selected_RAW" });
     expect(() => normalizeCheckedBridgeRawCopyRequestPayload({ ...payload, mode: "preview", outputFolder: "../외부" })).toThrow();
     const copyJobId = "6c277476-9792-4660-8af2-c3dfe97569f3";
     expect(normalizeCheckedBridgeRawCopyRequestPayload({ mode: "open", copyJobId, sourceKind: "nas", outputDir: "/tmp/untrusted" }))

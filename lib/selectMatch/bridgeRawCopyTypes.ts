@@ -11,9 +11,11 @@ export type BridgeRawCopyPayload = {
   selectedJpgs: RemoteBridgeRawMatchJpg[];
 };
 
-export type CheckedBridgeRawCopyPayload = BridgeRawCopyPayload & { outputFolder: string } & (
-  { mode: "preview" } | { mode: "copy"; previewKey: string }
+export type CheckedBridgeRawOptions = { outputFolder: string } & (
+  { mode: "preview" } | { mode: "copy" | "move"; previewKey: string }
 );
+
+export type CheckedBridgeRawCopyPayload = BridgeRawCopyPayload & CheckedBridgeRawOptions;
 
 export type BridgeRawCopyIssue = {
   kind: "missing" | "duplicate" | "error";
@@ -26,11 +28,12 @@ export type BridgeRawCopyResult = {
   ok: true;
   selected: number;
   copied: number;
+  moved?: number;
   alreadyCopied: number;
   missing: number;
   duplicates: number;
   failed: number;
   outputDir: string | null;
   issues: BridgeRawCopyIssue[];
-  preview?: { found: number; key: string; parentFolders?: string[]; shootFolders?: string[] };
+  preview?: { found: number; movable?: number; key: string; parentFolders?: string[]; shootFolders?: string[] };
 };

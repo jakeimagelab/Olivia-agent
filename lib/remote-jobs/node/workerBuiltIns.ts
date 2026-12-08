@@ -239,11 +239,16 @@ export async function executeWorkerBuiltIn(
   if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
     const { mode, outputDir } = job.payload;
     if (mode === "open" && typeof outputDir === "string") return openBridgeRawOutput(outputDir);
-    if (mode !== "preview" && mode !== "copy") throw new Error("RAW 매칭 작업 종류가 올바르지 않습니다.");
+    if (mode !== "preview" && mode !== "copy" && mode !== "move") {
+      throw new Error("RAW 매칭 작업 종류가 올바르지 않습니다.");
+    }
     const payload = job.payload as CheckedBridgeRawCopyPayload;
     return executeBridgeRawCopy(payload, {
       shouldCancel: options.shouldCancel,
-      onProgress: async (progress) => options.onProgress?.({ stage: mode === "preview" ? "SCANNING" : "COPYING", ...progress }),
+      onProgress: async (progress) => options.onProgress?.({
+        stage: mode === "preview" ? "SCANNING" : mode === "move" ? "ORGANIZING" : "COPYING",
+        ...progress,
+      }),
     }, payload);
   }
   if (job.action === BRIDGE_RAW_COPY_ACTION) {

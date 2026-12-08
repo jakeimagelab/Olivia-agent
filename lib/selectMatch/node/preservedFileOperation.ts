@@ -157,6 +157,44 @@ export async function checkExistingPreservedCopy(source: string, destinationDire
   return true;
 }
 
+type CopySourceSnapshot = { source: string; metadata: Stats };
+
+/** The RAW and any companion must both be intact at the destination before removing the RAW. */
+export async function removeSourceAfterVerifiedCopies({
+  original, companion, destinationDirectory, shouldCancel,
+}: {
+  original: CopySourceSnapshot;
+  companion: CopySourceSnapshot | null;
+  destinationDirectory: string;
+  shouldCancel?: () => Promise<boolean>;
+}): Promise<boolean> {
+  const canonical = await realpath(destinationDirectory);
+  if (canonical.normalize("NFC") !== destinationDirectory.normalize("NFC")) {
+    throw new Error("결과 폴더의 위치가 바뀌었습니다.");
+  }
+  const sources = companion ? [original, companion] : [original];
+  const verified = [];
+  for (const { source, metadata } of sources) {
+    const destination = path.join(canonical, path.basename(source));
+    if (destination === source) throw new Error("원본과 결과 위치가 같습니다.");
+    await assertUnchanged(source, metadata);
+    const destinationMetadata = await lstat(destination);
+    await verifyExistingCopy(source, await readFileAttributeSnapshot(source), metadata, destination, destinationMetadata, true, false);
+    verified.push({ source, metadata, destination, destinationMetadata });
+  }
+  if (await shouldCancel?.()) return false;
+  for (const { source, metadata, destination, destinationMetadata } of verified) {
+    await assertUnchanged(source, metadata);
+    await assertUnchanged(destination, destinationMetadata);
+  }
+  try {
+    await unlink(original.source);
+  } catch (error) {
+    throw new Error("결과 파일은 검증했지만 원본 RAW를 제거하지 못했습니다. 두 위치를 확인해 주세요.", { cause: error });
+  }
+  return true;
+}
+
 /** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
 export async function copyOrMovePreservingMetadata(input: {
   source: string;

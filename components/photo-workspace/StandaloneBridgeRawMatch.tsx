@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { FolderOpen, Link2, ScanSearch } from "lucide-react";
 import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs";
+import { ConfirmDialog } from "@/components/workspace-shell/Feedback";
 import { bridgeChatSourceNames, bridgeChatTargetLabel } from "@/lib/photo-bridge/chatPhotoScope";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
@@ -34,7 +35,7 @@ type Job = {
 
 type RawOperation = CheckedBridgeRawCopyPayload | { mode: "open"; sourceKind: BridgeRawCopyPayload["sourceKind"]; copyJobId: string };
 type Checked = { payload: BridgeRawCopyPayload; result: BridgeRawCopyResult };
-type CopyJob = { id: string; result: BridgeRawCopyResult };
+type TransferJob = { id: string; mode: "copy" | "move"; result: BridgeRawCopyResult };
 type ActiveRequest = { job?: Job; cancel: boolean };
 
 async function readJob(response: Response): Promise<Job> {
@@ -86,20 +87,24 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   const [showFiles, setShowFiles] = useState(false);
   const [operation, setOperation] = useState<RawOperation["mode"] | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
-  const [copyJob, setCopyJob] = useState<CopyJob | null>(null);
+  const [transferJob, setTransferJob] = useState<TransferJob | null>(null);
+  const [confirmMove, setConfirmMove] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [cancelRequested, setCancelRequested] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const active = useRef<ActiveRequest | null>(null);
+  const moveButton = useRef<HTMLButtonElement>(null);
+  const transferReasonId = useId();
 
   const local = Boolean(target?.localPath);
   const workerName = local ? "이 Mac" : "Mac Studio";
   const online = local ? workers.find(({ workerId }) => workerId === BRIDGE_LOCAL_WORKER_ID)?.online : workerPresence.online;
   const path = target?.localPath || target?.nasPath;
-  const copyResult = copyJob?.result;
+  const transferResult = transferJob?.result;
   const previewResult = checked?.result;
-  const count = previewResult?.selected ?? copyResult?.selected
+  const moveCount = previewResult?.preview?.movable;
+  const count = previewResult?.selected ?? transferResult?.selected
     ?? (whole ? target?.row?.selection_state.fileCount : target?.row?.selected_files.length);
   const paths = checked?.payload.selectedJpgs.map(({ relativePath }) => relativePath) ?? (whole ? [] : target?.row?.selected_files ?? []);
   const folderName = path?.split("/").slice(-2).join(" / ") || target?.root?.name;
@@ -114,11 +119,19 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     : !output ? "촬영 폴더 안의 결과 폴더 이름을 입력해 주세요."
     : workerReason);
   const busyReason = operation ? "RAW 작업을 처리하고 있습니다." : null;
+  const needsPreview = "미리 확인으로 RAW 찾는 위치와 작업 대상을 확인해 주세요.";
   const copyReason = busyReason ?? previewReason
-    ?? (!previewResult ? "미리 확인으로 RAW 찾는 위치와 복사 대상을 확인해 주세요."
+    ?? (!previewResult ? needsPreview
       : !previewResult.preview?.found && !previewResult.alreadyCopied ? "복사할 수 있는 RAW가 없습니다." : null);
+  const moveReason = busyReason ?? previewReason
+    ?? (!previewResult ? needsPreview
+      : moveCount === undefined ? workerName + "의 Olivia Worker를 업데이트해 주세요."
+        : moveCount === 0 ? "이동할 수 있는 RAW가 없습니다." : null);
+  const sharedReason = copyReason === moveReason ? copyReason : null;
+  const sharedReasonId = sharedReason ? transferReasonId : undefined;
   const progress = job?.progress;
-  const progressMessage = progress?.message ?? (operation === "preview" ? "RAW 찾는 위치를 확인 중" : "RAW 복사를 준비하고 있습니다.");
+  const progressMessage = progress?.message ?? (operation === "preview" ? "RAW 찾는 위치를 확인 중"
+    : operation === "move" ? "RAW 이동을 준비하고 있습니다." : "RAW 복사를 준비하고 있습니다.");
   usePhotoToolProgress("RAW 매칭", Boolean(operation && !chat), progress?.current ?? 0, progress?.total ?? count ?? 0, progressMessage);
 
   const cancelJob = async (current: ActiveRequest) => {
@@ -195,9 +208,10 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   };
 
   const run = async (mode: RawOperation["mode"], task = chat) => {
-    if (active.current || (mode === "open" ? !copyJob || workerReason : previewReason)) return;
+    if (active.current || (mode === "open" ? !transferJob || workerReason : mode === "move" ? moveReason : previewReason)) return;
     const current: ActiveRequest = { cancel: false };
     active.current = current;
+    setConfirmMove(false);
     setOperation(mode);
     setJob(null);
     setError("");
@@ -205,42 +219,47 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     setCancelRequested(false);
     const command = mode === "copy" ? task : undefined;
     try {
-      if (mode === "open" && copyJob) {
-        const opened = await send({ mode, copyJobId: copyJob.id, sourceKind: local ? "local" : "nas" }, current);
+      if (mode === "open") {
+        if (!transferJob) return;
+        const opened = await send({ mode, copyJobId: transferJob.id, sourceKind: local ? "local" : "nas" }, current);
         if (opened.status !== "COMPLETED") throw new Error("결과 폴더 열기가 취소되었습니다.");
         setNotice(workerName + "의 Finder에서 결과 폴더를 열었습니다.");
         return;
       }
-      setCopyJob(null);
+      setTransferJob(null);
       reportBridgeChatJob(command, "running", "RAW 매칭 대상을 미리 확인하고 있습니다.", 0, count, undefined, () => void cancel());
       if (mode === "preview") setChecked(null);
-      const prepared = (mode === "copy" ? checked : null) ?? await inspect(current, command);
+      const prepared = (mode === "preview" ? null : checked) ?? await inspect(current, command);
       if (!prepared || current.cancel) {
         setNotice("RAW 작업을 취소했습니다.");
         reportBridgeChatJob(command, "cancelled", "RAW 매칭을 취소했습니다.");
         return;
       }
       if (mode === "preview") return;
-      if (!prepared.result.preview?.key || !prepared.result.preview.found && !prepared.result.alreadyCopied) {
-        reportBridgeChatJob(command, "error", "복사할 수 있는 RAW가 없습니다. 미리 확인 결과를 확인해 주세요.");
+      const preview = prepared.result.preview;
+      const countToTransfer = mode === "move" ? preview?.movable : (preview?.found ?? 0) + prepared.result.alreadyCopied;
+      const verb = mode === "move" ? "이동" : "복사";
+      if (!preview?.key || !countToTransfer) {
+        reportBridgeChatJob(command, "error", verb + "할 수 있는 RAW가 없습니다. 미리 확인 결과를 확인해 주세요.");
         return;
       }
       current.job = undefined;
-      setOperation("copy");
+      setOperation(mode);
       setJob(null);
-      const next = await send({ ...prepared.payload, mode: "copy", outputFolder: output, previewKey: prepared.result.preview.key }, current, command);
+      const next = await send({ ...prepared.payload, mode, outputFolder: output, previewKey: preview.key }, current, command);
       setChecked(null);
       const result = next.result;
+      const transferred = mode === "move" ? result?.moved : result?.copied;
       if (next.status === "CANCELED") {
-        const message = "남은 RAW 복사를 취소했습니다." + (result ? " 복사 완료 " + showCount(result.copied) : "");
+        const message = "남은 RAW " + verb + "를 취소했습니다." + (transferred === undefined ? "" : " " + verb + " 완료 " + showCount(transferred));
         setNotice(message);
         reportBridgeChatJob(command, "cancelled", message);
         return;
       }
-      if (!result) throw new Error("RAW 복사 결과를 확인하지 못했습니다.");
-      setCopyJob({ id: next.id, result });
+      if (!result || transferred === undefined) throw new Error("RAW " + verb + " 결과를 확인하지 못했습니다.");
+      setTransferJob({ id: next.id, mode, result });
       reportBridgeChatJob(command, result.failed ? "error" : "done",
-        ["선택 " + showCount(result.selected), "복사 완료 " + showCount(result.copied), "RAW 못 찾음 " + showCount(result.missing),
+        ["선택 " + showCount(result.selected), verb + " 완료 " + showCount(transferred), "RAW 못 찾음 " + showCount(result.missing),
           "중복 " + showCount(result.duplicates), "이미 있음 " + showCount(result.alreadyCopied), "오류 " + showCount(result.failed)].join(" · "),
         result.selected, result.selected);
     } catch (cause) {
@@ -258,8 +277,9 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   const execute = (task = chat) => run("copy", task);
   useBridgeChatAutostart(chat, autoReady && !previewReason && !operation, execute);
   usePhotoToolRunCommand(async (task) => {
-    if (copyJob && !copyJob.result.failed) {
-      reportBridgeChatJob(task, "done", "현재 결과 폴더에 RAW 복사를 이미 완료했습니다.");
+    if (transferJob && !transferJob.result.failed) {
+      const verb = transferJob.mode === "move" ? "이동" : "복사";
+      reportBridgeChatJob(task, "done", "현재 결과 폴더로 RAW " + verb + "를 이미 완료했습니다.");
       return;
     }
     if (copyReason) return copyReason;
@@ -268,11 +288,13 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
 
   const changeTarget = () => {
     setChecked(null);
-    setCopyJob(null);
+    setTransferJob(null);
+    setConfirmMove(false);
     setError("");
     setNotice("");
   };
-  const result = copyResult ?? previewResult;
+  const result = transferResult ?? previewResult;
+  const moved = transferJob?.mode === "move";
   return <section className={styles.workspace} aria-labelledby="bridge-raw-match-title">
     <div className={styles.card}>
       <h2 id="bridge-raw-match-title"><Link2 size={18} aria-hidden="true" />{folderName ?? "RAW 매칭"}</h2>
@@ -294,7 +316,7 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
         <div>
           <h3>RAW 찾는 위치</h3>
           <p>각 JPG의 바로 위 폴더 → 촬영 폴더 전체</p>
-          <p>파일명과 촬영시각이 일치하는 RAW를 복사합니다.</p>
+          <p>파일명과 촬영시각이 일치하는 RAW를 찾습니다.</p>
           {previewResult?.preview?.parentFolders?.length ? <details>
             <summary>검색 위치 보기</summary>
             <ol className={styles.files}>
@@ -314,9 +336,13 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
       </div>
       <div className={styles.actions}>
         <PhotoToolButton disabledReason={busyReason ?? previewReason} onClick={() => void run("preview")}><ScanSearch size={15} />미리 확인</PhotoToolButton>
-        <PhotoToolButton variant="primary" disabledReason={copyReason} onClick={() => void execute()}>RAW 복사 실행</PhotoToolButton>
+        <PhotoToolButton variant="primary" disabled={Boolean(sharedReason)} aria-describedby={sharedReasonId}
+          disabledReason={sharedReason ? null : copyReason} onClick={() => void execute()}>RAW 복사 실행</PhotoToolButton>
+        <PhotoToolButton ref={moveButton} disabled={Boolean(sharedReason)} aria-describedby={sharedReasonId}
+          disabledReason={sharedReason ? null : moveReason} onClick={() => setConfirmMove(true)}>RAW 이동 실행</PhotoToolButton>
         {operation && operation !== "open" ? <PhotoToolButton variant="cancel" disabledReason={cancelRequested ? "취소 요청을 처리하고 있습니다." : null} onClick={() => void cancel()}>취소</PhotoToolButton> : null}
       </div>
+      {sharedReason ? <p id={transferReasonId}>{sharedReason}</p> : null}
     </div>
     {operation && operation !== "open" ? <div className={styles.card}>
       <RawMatchProgress message={progressMessage} current={progress?.current ?? 0} total={progress?.total ?? count ?? 0} />
@@ -324,9 +350,10 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
     {result ? <div className={styles.card}>
-      <h3>{copyResult ? "RAW 복사 결과" : "미리 확인 결과"} · 선택 {showCount(result.selected)}</h3>
+      <h3>{moved ? "RAW 이동 결과" : transferResult ? "RAW 복사 결과" : "미리 확인 결과"} · 선택 {showCount(result.selected)}</h3>
       <RawMatchCounts counts={[
-        copyResult ? { label: "복사 완료", value: result.copied } : { label: "찾음", value: result.preview?.found ?? 0 },
+        moved ? { label: "이동 완료", value: result.moved ?? 0 }
+          : transferResult ? { label: "복사 완료", value: result.copied } : { label: "찾음", value: result.preview?.found ?? 0 },
         { label: "못 찾음", value: result.missing },
         { label: "중복", value: result.duplicates },
         { label: "이미 있음", value: result.alreadyCopied },
@@ -334,10 +361,20 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
       ]} />
       {result.outputDir ? <p className={styles.path}>{result.outputDir}</p> : null}
       <MatchIssues result={result} />
-      {copyJob ? <div className={styles.actions}>
+      {transferJob ? <div className={styles.actions}>
         <PhotoToolButton disabledReason={busyReason ?? (!result.outputDir ? "생성된 결과 폴더가 없습니다." : workerReason)} onClick={() => void run("open")}><FolderOpen size={15} />결과 폴더 열기</PhotoToolButton>
         <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>
       </div> : null}
     </div> : null}
+    {confirmMove && !moveReason && moveCount ? <ConfirmDialog
+      title={"RAW " + showCount(moveCount) + "을 이동할까요?"}
+      description={(previewResult?.outputDir ?? output) + "에 저장한 파일을 검증한 뒤 기존 위치에서 RAW 원본을 제거합니다. 연결된 XMP도 결과 폴더에 복사됩니다."}
+      confirmLabel="RAW 이동"
+      onCancel={() => {
+        setConfirmMove(false);
+        moveButton.current?.focus();
+      }}
+      onConfirm={() => void run("move")}
+    /> : null}
   </section>;
 }
