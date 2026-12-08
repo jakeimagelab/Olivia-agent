@@ -1,4 +1,4 @@
-import type { BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgeChatColorNames, bridgeChatFilterPaths, bridgeChatSourceNames } from "@/lib/photo-bridge/chatPhotoScope";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { nasBridgeSelectionKey, normalizeBridgeSelectionPath } from "@/lib/photo-bridge/sharedSelection";
@@ -47,7 +47,7 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
   const whole = request.task === "jpg-prep" || !filtered && (folderLevel || auto || filter.mode === "all");
   let paths = whole ? undefined : row?.selected_files ?? [];
   const sizes = { ...row?.selection_state.selectedSizes };
-  const needsAdobe = filtered && source !== "olivia" && (!row || row.source === "olivia" || filter.color === "purple");
+  const needsAdobe = filtered && source !== "olivia" && (Boolean(filter.rating || filter.color) || !row || row.source === "olivia");
 
   if (filtered && needsAdobe && folder.nasPath && !folder.localPath) {
     const signal = AbortSignal.timeout(73_000);

@@ -28,7 +28,6 @@ const DOMAIN_TOOLS: Record<ToolDomain, readonly string[]> = {
   // 추출이 필요해 GPT를 거친다(PHASE 4, 2026-08-30 / AI 사진 분류 2.0).
   photo_classification: ["rename_photo_scene","merge_photo_scenes","split_photo_scene","start_ai_photo_classification","refine_photo_classification"],
   photo_storage: [
-    "bridge_photo_task",
     "find_photo_folder", "start_photo_source_prep", "start_photo_scene_sort",
     "start_photo_raw_match", "start_photo_resize", "start_photo_ai_select", "start_photo_retouch",
     "get_photo_storage_status", "list_photo_storage_projects",
@@ -262,7 +261,6 @@ export function selectOliviaTools(input:{requestClass:OliviaRequestClass;message
   const names=new Set<string>();
   for(const domain of domains) for(const name of DOMAIN_TOOLS[domain]) names.add(name);
   if (input.context.bridgeSelection && (domains.includes("photo_storage") || domains.includes("photo_classification"))) {
-    names.add("bridge_photo_task");
     for (const legacy of ["start_photo_source_prep", "start_photo_scene_sort", "start_photo_raw_match", "start_photo_resize", "start_photo_retouch", "nas_backup_start_sort"]) {
       names.delete(legacy);
     }

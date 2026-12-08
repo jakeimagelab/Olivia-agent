@@ -1,8 +1,8 @@
 "use client";
 
-import { parseBridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { flushBridgeSelectionWrites } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
 import { create } from "zustand";
+import { readFinishedBridgeChatJob, reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import { findOpenPhotoTool, sendOpenPhotoToolCommand } from "@/lib/photo-bridge/openPhotoTool";
 import { useOliviaDesktopStore } from "./useOliviaDesktopStore";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
@@ -477,12 +477,21 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
     }, OLIVIA_CHAT_REQUEST_TIMEOUT_MS);
     try {
       const pathname = typeof location !== "undefined" ? location.pathname : undefined;
+      const backgroundJobs = Object.values(useBackgroundJobsStore.getState().jobs);
+      const finished = new Set(backgroundJobs.filter((job) => job.status === "done").map((job) => job.id));
+      for (const message of get().messages.slice(-60)) {
+        for (const block of message.blocks) {
+          if (block.type === "bridge_photo_job" && block.job.kind === "local" && readFinishedBridgeChatJob(block.job.id)?.state === "done") {
+            finished.add(block.job.id);
+          }
+        }
+      }
       const context = {
         ...getOliviaContextSnapshot(pathname),
-        runningBridgePhotoJobs: Object.values(useBackgroundJobsStore.getState().jobs)
-          .filter((job) => job.cancelable && job.status === "running").map((job) => job.id),
+        runningBridgePhotoJobs: backgroundJobs.filter((job) => job.cancelable && job.status === "running").map((job) => job.id),
+        finishedBridgePhotoJobs: [...finished].slice(-30),
       };
-      if (context.bridgeSelection && parseBridgePhotoTask(content)?.kind === "execute") {
+      if (context.bridgeSelection) {
         const synced = await flushBridgeSelectionWrites(context.bridgeSelection.folderKey);
         context.bridgeSelection = { ...context.bridgeSelection, syncPending: context.bridgeSelection.syncPending || !synced };
       }
@@ -624,11 +633,16 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
             const job = jobs.jobs[event.action.jobId];
             if (job?.status === "running" && job.cancelable) jobs.cancelJob(job.id);
           } else if (event.action.type === "OPEN_PHOTO_TOOL_COMMAND") {
-            const { target, command } = event.action;
+            const { target, command, task } = event.action;
             const desktop = useOliviaDesktopStore.getState();
             const conversation = get().conversationId;
             const report = (text?: string) => {
-              if (!text || get().conversationId !== conversation) return;
+              if (!text) return;
+              if (task) {
+                reportBridgeChatJob(task, "error", text);
+                return;
+              }
+              if (get().conversationId !== conversation) return;
               get().appendMessage({
                 id: crypto.randomUUID(), role: "assistant", content: text, blocks: [{ type: "text", text }],
                 createdAt: new Date().toISOString(), status: "complete",
@@ -636,7 +650,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
             };
             if (findOpenPhotoTool(target) && desktop.windows[target.windowId] && !desktop.windows[target.windowId].minimized) {
               if (desktop.activeWindowId !== target.windowId) desktop.focusWindow(target.windowId);
-              if (command !== "focus") void sendOpenPhotoToolCommand(target, command).then(report)
+              if (command !== "focus") void sendOpenPhotoToolCommand(target, command, task).then(report)
                 .catch(() => report("작업 창에서 JPG 정리 상태를 확인해 주세요."));
             } else report("작업 창이 닫혔거나 폴더가 바뀌었습니다. 작업 폴더를 확인해 주세요.");
           } else if (event.action.type === "BRIDGE_PHOTO_FEEDBACK") {

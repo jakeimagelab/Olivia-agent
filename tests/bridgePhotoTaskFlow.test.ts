@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseBridgePhotoTask, parseOpenJpgCommand, type BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import { parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
+import { interpretBridgePhotoTurn } from "@/lib/olivia/v2/stream/bridgePhotoInterpretation";
+import * as remoteRatings from "@/lib/photo-bridge/remoteRatings";
 import { findNamedBridgePhotoFolders, matchBridgePhotoFolders, type BridgePhotoFolder } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFolders";
 import { bridgeWholeFolderConfirmation, prepareBridgePhotoTurn } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
 import { handleBridgePhotoTurn } from "@/lib/olivia/v2/stream/bridgePhotoTurn";
@@ -51,8 +54,9 @@ describe("Bridge photo chat target resolution", () => {
     const from = vi.fn();
     const reply = "JPG정리 실행";
     const turn = await prepareBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context, request: parseOpenJpgCommand(reply), reply });
-    await expect(turn?.start?.()).resolves.toEqual({
-      action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "run" },
+    await expect(turn?.start?.()).resolves.toMatchObject({
+      action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "run", task: { folderKey: photoTool.folderKey } },
+      job: { kind: "local", task: "jpg-prep" },
     });
     expect(from).not.toHaveBeenCalled();
   });
@@ -73,7 +77,7 @@ describe("Bridge photo chat target resolution", () => {
     const catalog = { order: () => catalog, range: async () => ({ data: [local], error: null }),
       eq: () => catalog, maybeSingle: async () => ({ data: local, error: null }) };
     const db = { from: () => ({ select: () => catalog }) } as unknown as SupabaseClient;
-    const turn = await prepareBridgePhotoTurn({ db, context, request: parseBridgePhotoTask(name), reply: name });
+    const turn = await prepareBridgePhotoTurn({ db, context, request: { kind: "execute", tasks: [{ task: "jpg-prep", folder: "1201 벨라비타", filter: { mode: "all" }, options: {} }] }, reply: name });
     expect(turn?.message).toContain("1201_벨라비타");
     const started = await turn?.start?.();
     expect(started?.action).toMatchObject({ type: "OPEN_FEATURE", bridgeChatTask: { folderKey: local.folder_key } });
@@ -89,12 +93,13 @@ describe("Bridge photo chat target resolution", () => {
       const send = vi.fn<(event: OliviaStreamEvent) => void>();
       const save = vi.fn();
       const reply = "raw랑 jpg 나눠줘";
+      const { request, engine } = await interpretBridgePhotoTurn({ message: reply, context, recent: { recentFolders: [] } });
       await expect(handleBridgePhotoTurn({ db: {} as SupabaseClient, context, metadata: {}, reply,
-        request: parseBridgePhotoTask(reply), ownerId: "owner", conversationId: "conversation", messageId: "message", send, save })).resolves.toBe(true);
+        request, offline: engine === "rules", ownerId: "owner", conversationId: "conversation", messageId: "message", send, save })).resolves.toBe(true);
       expect(send).toHaveBeenCalledWith({ type: "ui_action", action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "preview" } });
       expect(save.mock.calls[0][0]).toContain(HERMES_OFFLINE_NOTICE);
       expect(fetcher.mock.calls).toHaveLength(1);
-      expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/health", expect.anything());
+      expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/olivia/quote-reader", expect.anything());
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
 
@@ -153,7 +158,11 @@ describe("Bridge photo chat target resolution", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("sends only the exact filtered JPGs to the existing RAW copy worker", async () => {
+  it("rereads Adobe metadata and sends only the exact filtered JPGs to the existing RAW copy worker", async () => {
+    const ratings = vi.spyOn(remoteRatings, "loadRemoteBridgeRatings").mockResolvedValueOnce({
+      folder: original.nas_path!, scanned: 3, jpgOnly: true,
+      ratings: paths.map((path, index) => ({ key: path, name: path, relativePath: path, rating: [5, 4, 5][index], colorLabel: null })),
+    });
     const insert = vi.fn(() => ({
       select: () => ({ single: async () => ({ data: { id: "raw-copy", status: "QUEUED" } }) }),
     }));
@@ -173,6 +182,8 @@ describe("Bridge photo chat target resolution", () => {
       } }, request: parseBridgePhotoTask(reply), reply,
     });
     expect(turn?.message).toContain("어도비 ★4 1장");
+    expect(ratings).toHaveBeenCalledWith(original.nas_path, expect.objectContaining({ jpgOnly: true }));
+    ratings.mockRestore();
     expect(insert).not.toHaveBeenCalled();
     await expect(turn?.start?.()).resolves.toMatchObject({ job: { id: "raw-copy", kind: "remote" } });
     expect(insert).toHaveBeenCalledWith(expect.objectContaining({

@@ -15,7 +15,7 @@ export function isHermesTextOffline(error: unknown) {
 }
 
 /** Existing stateless Hermes reader. It accepts text and never exposes MCP tools. */
-export async function requestHermesText(input: { instructions: string; text: string; signal?: AbortSignal }) {
+export async function requestHermesTextCompletion(input: { instructions: string; text: string; signal?: AbortSignal }) {
   let config: ReturnType<typeof getHermesConfig>;
   try { config = getHermesConfig(); }
   catch { throw new HermesTextError("HERMES_NOT_CONFIGURED"); }
@@ -32,13 +32,19 @@ export async function requestHermesText(input: { instructions: string; text: str
     const payload: unknown = await response.json();
     const content = payload && typeof payload === "object" && "content" in payload ? payload.content : null;
     if (typeof content !== "string" || !content.trim()) throw new HermesTextError("SCHEMA_ERROR");
-    return content.trim();
+    const model = payload && typeof payload === "object" && "model" in payload && typeof payload.model === "string"
+      ? payload.model.trim().slice(0, 120) : undefined;
+    return { content: content.trim(), model: model || undefined };
   } catch (error) {
     if (error instanceof HermesTextError || input.signal?.aborted) throw error;
     if (timeout.aborted || error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) throw new HermesTextError("TIMEOUT");
     if (error instanceof SyntaxError) throw new HermesTextError("SCHEMA_ERROR");
     throw new HermesTextError("HERMES_UNAVAILABLE");
   }
+}
+
+export async function requestHermesText(input: Parameters<typeof requestHermesTextCompletion>[0]) {
+  return (await requestHermesTextCompletion(input)).content;
 }
 
 export function trimHermesText(text: string, instructions: string) {

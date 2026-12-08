@@ -1,5 +1,7 @@
-import { parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
-import { handleBridgePhotoTurn } from "./bridgePhotoTurn";
+import { bridgePhotoFlowKey, handleBridgePhotoTurn } from "./bridgePhotoTurn";
+import { interpretBridgePhotoTurn } from "./bridgePhotoInterpretation";
+import { isBridgePhotoReply, isBridgePhotoButtonReply, readBridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { recentBridgePhotoFolders } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFolders";
 import {
   getWholeBridgeFolderConfirmation, planBridgePhotoOperation, resolveBridgePhotoTarget,
 } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
@@ -19,7 +21,7 @@ import { TRANSACTION_STATEMENT_TOOL } from "@/lib/olivia/v2/toolExecutors/transa
 import { statementChatRequest, statementChoiceFromHistory } from "@/lib/olivia/v2/transactionStatementIntent";
 import { classifyOliviaRequest } from "@/lib/olivia/v2/modelRouter";
 import { resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
-import type { BridgePhotoMessageBlock, OliviaStreamEvent } from "@/lib/olivia/v2/types";
+import type { OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { classifyRequestKind } from "@/lib/olivia/orchestrator/classifyRequest";
@@ -135,9 +137,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   // 수정 없이 그 혜택을 받는다(도구는 여전히 기존처럼 clientName 문자열을 받아 fuzzy 검색만
   // 한다 — 여기서 하는 일은 "히어"를 "히어산부인과"로 바꿔주는 것뿐). 애매하면(별칭/지시어
   // 자체가 없거나, 풀 수 있는 대상이 없으면) 원문을 그대로 두고 기존처럼 LLM이 처리한다.
-  const jpgCommand = parseOpenJpgCommand(rawMessage);
-  const requestedBridgePhoto = (context.photoTool?.tool === "jpg-prep" || jpgCommand?.tasks[0].jpgPrepCommand === "run" ? jpgCommand : undefined)
-    ?? parseBridgePhotoTask(rawMessage);
   const aliasRewrite = applyAliasRewrite(context.aliases, rawMessage);
   const referentRewrite = applyReferentRewrite(aliasRewrite.text, context);
   const message = referentRewrite.text;
@@ -207,9 +206,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
       let contextMs = 0;
       let toolExecutionMs = 0;
       let toolRounds = 0;
-      const fallbackBridgeBlocks: BridgePhotoMessageBlock[] = [];
       const send = (event: OliviaStreamEvent) => {
-        if (event.type === "ui_action" && event.action.type === "BRIDGE_PHOTO_FEEDBACK") fallbackBridgeBlocks.push(...event.action.blocks);
         if (!closed) {
           if (firstEventMs === undefined) firstEventMs = performance.now() - requestStartedAt;
           controller.enqueue(encoder.encode(encodeEvent(event)));
@@ -372,17 +369,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         const conversationMetadata = conversationMetadataResult.data?.metadata && typeof conversationMetadataResult.data.metadata === "object"
           ? conversationMetadataResult.data.metadata as Record<string, unknown>
           : {};
-        // 사진 작업은 NAS 원본을 다루므로 일반 엔진 라우팅과 독립된 결정론적 안전 경로를 쓴다.
-        // 반드시 사용자 원문만 판정하며 OLIVIA_PHOTO_DIRECT_EXECUTION 하나로만 켜고 끈다.
         const photoDirectExecutionEnabled = isPhotoDirectExecutionEnabled();
         const pendingPhotoDirectExecution = readPendingPhotoDirectExecution(conversationMetadata);
-        // 사진 직접 실행 우회는 현재 사용자가 직접 입력한 원문만 판정한다. alias/referent rewrite,
-        // Hermes 답변, 대화 요약 또는 memory 문구가 사진 명령으로 승격되면 안 된다.
-        const photoDirectTurn = shouldGuardPhotoDirectTurn({
-          enabled: photoDirectExecutionEnabled,
-          userMessage: rawMessage,
-          pendingState: pendingPhotoDirectExecution,
-        });
+        let photoDirectTurn = false;
         let pendingAction = readPendingAction(conversationMetadata);
         const pendingTurn = resolvePendingActionTurn(rawMessage, pendingAction);
         const pendingPromptHint = pendingTurn === "correction" && pendingAction
@@ -427,9 +416,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         // 호출부의 오래된 "cloud" 같은 표기가 실제 route 판정을 덮어쓰지 못하게 여기서 강제한다.
         const saveTurnAssistant = async (content: string, metadata: Record<string, unknown>) => {
           const enrichedMetadata = withExecutedToolsMetadata(
-            buildAssistantEngineMetadata(fallbackBridgeBlocks.length ? {
-              ...metadata, blocks: [...(Array.isArray(metadata.blocks) ? metadata.blocks : [{ type: "text", text: content }]), ...fallbackBridgeBlocks],
-            } : metadata, {
+            buildAssistantEngineMetadata(metadata, {
               agentEngine: activeAgentEngine,
               fallbackReason,
             }),
@@ -459,11 +446,43 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           return saved.message;
         };
 
-        const documentRename = requestedBridgePhoto?.tasks.every(({ task, folder }) => task === "rename" && !folder)
-          && Boolean(effectiveContext.currentDocumentId) && !/사진|파일|브릿지|bridge/iu.test(rawMessage);
-        if (messageChannel === "web" && !documentRename && !directQuoteCandidate && !statementCommand
-          && await handleBridgePhotoTurn({ db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
-            context: effectiveContext, request: requestedBridgePhoto, reply: rawMessage, messageId, send, save: saveTurnAssistant })) return;
+        if (!directQuoteCandidate && !statementCommand) {
+          const previousPhoto = readBridgePhotoFlow(conversationMetadata[bridgePhotoFlowKey]);
+          const photoReply = isBridgePhotoButtonReply(rawMessage) || previousPhoto?.prompt && isBridgePhotoReply(rawMessage);
+          if (photoReply && await handleBridgePhotoTurn({
+            db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
+            context: effectiveContext, reply: rawMessage, messageId, send, save: saveTurnAssistant,
+          })) return;
+
+          const recentFolders = await recentBridgePhotoFolders(db, req.signal).catch((error: unknown) => {
+            console.warn("[bridge-photo] recent folders unavailable", error instanceof Error ? error.message : "read failed");
+            return [];
+          });
+          const interpreted = await interpretBridgePhotoTurn({
+            message: rawMessage, context: effectiveContext, signal: req.signal,
+            recent: { recentFolders, recentTask: previousPhoto?.waiting },
+          });
+          const { request, ...interpretation } = interpreted;
+          console.info("[bridge-photo] interpretation", { requestId, ...interpretation, task: request?.tasks[0]?.task, kind: request?.kind });
+          const offline = interpretation.engine === "rules";
+          // The emergency word rules must not hijack an open document's rename.
+          const offlineDocumentRename = offline && Boolean(effectiveContext.currentDocumentId)
+            && request?.tasks.every(({ task, folder }) => task === "rename" && !folder) && !/사진|파일|브릿지|bridge/iu.test(rawMessage);
+          if (request && !offlineDocumentRename) {
+            activeAgentEngine = offline ? "legacy" : "hermes";
+            if (await handleBridgePhotoTurn({
+              db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
+              context: effectiveContext, request, reply: rawMessage, messageId, send,
+              save: (content, metadata) => saveTurnAssistant(content, { ...metadata, photoInterpretation: interpretation }),
+              offline,
+            })) return;
+          }
+          if (offline) {
+            photoDirectTurn = shouldGuardPhotoDirectTurn({
+              enabled: photoDirectExecutionEnabled, userMessage: rawMessage, pendingState: pendingPhotoDirectExecution,
+            });
+          }
+        }
 
         const statementRequest = statementCommand ? rawMessage : statementChoiceFromHistory(rawMessage, history);
         if (statementRequest) {
@@ -765,9 +784,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           }
         }
 
-        // 사진 명령은 기존 결정론적 오케스트레이터를 Hermes보다 먼저 실행한다. 복수 폴더,
-        // 재시작 확인과 진료과 확인 상태를 그대로 보존하면서 최종 파일 작업은 여전히
-        // executeAgentTool()이 기존 remote worker job으로 주문한다.
+        // The older NAS command flow is an outage fallback for commands outside the Bridge rules.
         if (photoDirectTurn) {
           const directCommand = parsePhotoDirectCommand(rawMessage);
           const photoDirectDeadlineAt = Date.now() + PHOTO_DIRECT_TURN_TIMEOUT_MS;

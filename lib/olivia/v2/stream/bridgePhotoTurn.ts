@@ -1,14 +1,14 @@
-import { sharedHermesHealth } from "@/lib/hermes/client";
 import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversations/service";
-import type { BridgePhotoRequest } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaMessageBlock, OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
-import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, type BridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, readRecentBridgePhotoRuns, type BridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
 
 export const bridgePhotoFlowKey = "pendingBridgePhotoTask";
+const bridgePhotoRunsKey = "recentBridgePhotoRuns";
 
-export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save }: {
+export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save, offline = false }: {
   db: SupabaseClient;
   ownerId: string;
   conversationId: string;
@@ -17,10 +17,12 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
   request?: BridgePhotoRequest;
   reply: string;
   messageId: string;
+  offline?: boolean;
   send: (event: OliviaStreamEvent) => void;
   save: (message: string, metadata: Record<string, unknown>) => Promise<unknown>;
 }) {
   const previous = readBridgePhotoFlow(metadata[bridgePhotoFlowKey]);
+  const recentRuns = readRecentBridgePhotoRuns(metadata[bridgePhotoRunsKey]);
   if (!request && !previous && !/^사진 작업 (?:선택|이어서) /u.test(reply)) return false;
   const claim = async (flow: BridgePhotoFlow) => {
     const { data, error } = await db.from("assistant_conversations")
@@ -37,9 +39,8 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     send({ type: "text_delta", messageId, delta });
   };
   const blocks: OliviaMessageBlock[] = [];
-  const health = sharedHermesHealth();
   try {
-    const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim });
+    const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim, recentRuns });
     if (!turn) return false;
     emit(turn.message);
     const result = await turn.start?.();
@@ -47,7 +48,15 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     const pending = turn.start ? nextBridgePhotoFlow(turn.flow, result?.job)
       : turn.flow ?? (request?.kind === "question" || request?.kind === "invalid" ? previous : undefined);
     if (!turn.retainPrevious && (pending || previous)) await mergeAssistantConversationMetadata(db, {
-      ownerId, conversationId, metadata: { [bridgePhotoFlowKey]: pending ?? null },
+      ownerId, conversationId, metadata: {
+        [bridgePhotoFlowKey]: pending ?? null,
+        ...(turn.repeatKey && result?.job && pending ? {
+          [bridgePhotoRunsKey]: [
+            { key: turn.repeatKey, job: result.job, expiresAt: pending.expiresAt },
+            ...recentRuns.filter((entry) => entry.key !== turn.repeatKey),
+          ].slice(0, 12),
+        } : {}),
+      },
     });
     if (result?.action) send({ type: "ui_action", action: result.action });
     if (turn.choices) blocks.push({ type: "bridge_photo_choices", choices: turn.choices });
@@ -59,7 +68,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     console.error("[bridge-photo] task failed", error);
     emit(error instanceof Error ? error.message : "사진 작업을 준비하지 못했습니다. 폴더와 연결을 확인해 주세요.");
   }
-  if (!(await health).online) emit(HERMES_OFFLINE_NOTICE);
+  if (offline) emit(HERMES_OFFLINE_NOTICE);
   await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK" });
   return true;
 }

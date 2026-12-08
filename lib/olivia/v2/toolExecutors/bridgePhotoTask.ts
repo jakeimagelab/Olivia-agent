@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BridgePhotoTask, BridgePhotoTaskKind } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoTask, BridgePhotoTaskKind } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
 import { resolveNasPhotoDepartment } from "@/lib/photo-classifier/departmentServerResolver";
 import { buildRemotePhotoSortPayload } from "@/lib/photo-classifier/remotePhotoSortRequest";

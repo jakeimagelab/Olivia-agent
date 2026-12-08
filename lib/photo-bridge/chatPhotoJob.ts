@@ -13,8 +13,25 @@ export function readFinishedBridgeChatJob(id: string) {
   }
 }
 
+export function bridgeChatProjectId(id: string) {
+  try {
+    return sessionStorage.getItem(`olivia-bridge:chat-project:${id}`) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function trackBridgeChatProject(id: string, projectId: string) {
+  useBackgroundJobsStore.getState().updateJob(id, { bridgeProjectId: projectId });
+  try {
+    sessionStorage.setItem(`olivia-bridge:chat-project:${id}`, projectId);
+  } catch {
+    // The open chat can still follow the project through the in-memory job.
+  }
+}
+
 export function reportBridgeChatJob(
-  task: BridgeChatTaskHandoff | undefined,
+  task: Pick<BridgeChatTaskHandoff, "id" | "task" | "count" | "href"> | undefined,
   status: BackgroundJobStatus,
   message: string,
   current = 0,
@@ -27,6 +44,7 @@ export function reportBridgeChatJob(
   if (status !== "running") {
     try {
       sessionStorage.setItem(`olivia-bridge:chat-job:${id}`, JSON.stringify({ state: status, text: message, current, total }));
+      sessionStorage.removeItem(`olivia-bridge:chat-project:${id}`);
     } catch {
       // The active conversation still reads the in-memory result.
     }

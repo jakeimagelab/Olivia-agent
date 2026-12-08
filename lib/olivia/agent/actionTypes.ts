@@ -63,7 +63,7 @@ export type OliviaUiAction =
   | { type: "START_AI_PHOTO_CLASSIFICATION" }
   | { type: "REFINE_PHOTO_CLASSIFICATION"; message: string }
   | { type: "CANCEL_BRIDGE_PHOTO_JOB"; jobId: string }
-  | { type: "OPEN_PHOTO_TOOL_COMMAND"; target: import("@/lib/photo-bridge/openPhotoTool").OpenPhotoToolContext; command: import("@/lib/photo-bridge/openPhotoTool").OpenPhotoToolCommand }
+  | { type: "OPEN_PHOTO_TOOL_COMMAND"; target: import("@/lib/photo-bridge/openPhotoTool").OpenPhotoToolContext; command: import("@/lib/photo-bridge/openPhotoTool").OpenPhotoToolCommand; task?: import("@/lib/photo-bridge/chatPhotoTask").BridgeChatTaskHandoff }
   | { type: "BRIDGE_PHOTO_FEEDBACK"; blocks: BridgePhotoMessageBlock[] }
   | { type: "OPEN_FEATURE"; href: string; authorizeLocalJpgPrep?: true; bridgeChatTask?: BridgeChatTaskHandoff }
   | {

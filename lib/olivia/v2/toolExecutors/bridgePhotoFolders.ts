@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import { readBridgeSelection } from "@/lib/photo-bridge/node/sharedSelectionStorage";
 import { nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
@@ -79,6 +79,14 @@ export function matchBridgePhotoFolders(query: string, folders: readonly BridgeP
   const preferred = ranked.filter(({ rank }) => rank === bestRank)
     .sort((a, b) => b.preference - a.preference || (b.folder.updatedAt ?? "").localeCompare(a.folder.updatedAt ?? ""));
   return [...new Map(preferred.toReversed().map(({ identity, folder }) => [identity, folder])).values()].reverse();
+}
+
+export async function recentBridgePhotoFolders(db: SupabaseClient, signal: AbortSignal) {
+  const { data, error } = await db.from("bridge_selections").select("local_label")
+    .order("updated_at", { ascending: false }).limit(20)
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(1_500)]));
+  if (error) throw error;
+  return (data ?? []).map(({ local_label }) => local_label).filter((label): label is string => typeof label === "string").map((label) => label.slice(0, 512));
 }
 
 async function listSavedFolders(db: SupabaseClient) {
@@ -203,10 +211,12 @@ export async function bridgePhotoFolderCandidates(db: SupabaseClient, context: O
       linked: () => listLinkedFolders(db),
     });
   }
-  if (openFolder) return [openFolder];
   const live = context.bridgeSelection;
+  const usesBridgeSelection = request.filter.mode === "selection" && Boolean(live?.selectedCount);
+  if (openFolder && !usesBridgeSelection) return [openFolder];
   const row = await readBridgeSelection(db, live ? { folderKey: live.folderKey } : { latest: true });
-  if (live && ((!row && request.task !== "jpg-prep") || (live.selectionId && row?.id !== live.selectionId))) {
+  const requiresSelection = request.filter.mode === "selection" && !["jpg-prep", "classification-review", "customer-import"].includes(request.task);
+  if (live && requiresSelection && (!row || live.selectionId && row.id !== live.selectionId)) {
     throw new Error("현재 Bridge 셀렉을 확인할 수 없습니다. 폴더를 다시 열고 저장해 주세요.");
   }
   if (row) return [savedFolder(row)];
@@ -237,11 +247,12 @@ export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: B
   const live = context.bridgeSelection?.folderKey === candidate.key ? context.bridgeSelection : undefined;
   const sourceTool = candidate.sourceTool ?? (context.photoTool?.folderKey === candidate.key ? context.photoTool : undefined);
   const folder = row ? { ...candidate, ...savedFolder(row) } : candidate;
-  if (live?.syncPending && request.filter.mode !== "all" && !["jpg-prep", "classification-review", "customer-import"].includes(request.task)) {
+  const requiresSelection = (request.filter.mode === "selection" || request.filter.mode === "auto" && !request.filter.rating && !request.filter.color)
+    && !["jpg-prep", "classification-review", "customer-import"].includes(request.task);
+  if (live?.syncPending && requiresSelection) {
     throw new Error("Bridge 셀렉을 저장하는 중입니다. 저장이 끝난 뒤 다시 요청해 주세요.");
   }
-  if (live?.selectionId && row?.selected_files.length !== live.selectedCount
-    && request.filter.mode !== "all" && !["jpg-prep", "classification-review", "customer-import"].includes(request.task)) {
+  if (requiresSelection && live?.selectionId && row?.selected_files.length !== live.selectedCount) {
     throw new Error("Bridge에서 바뀐 셀렉을 저장한 뒤 다시 요청해 주세요.");
   }
   const nasPath = folder.nasPath;

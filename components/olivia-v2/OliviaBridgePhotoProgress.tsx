@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { readFinishedBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import { bridgeChatProjectId, readFinishedBridgeChatJob, reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatJob } from "@/lib/photo-bridge/chatPhotoTask";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import type { BridgeRawCopyResult } from "@/lib/selectMatch/bridgeRawCopyTypes";
@@ -69,23 +69,28 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
   const [remote, setRemote] = useState<Progress>(() => (job.kind === "local" ? readFinishedBridgeChatJob(job.id) : undefined)
     ?? { state: "running", text: initialMessage, total: job.count });
   const continued = useRef(false);
-  const progress = local ? { state: local.status, text: local.msg ?? local.label, current: local.cur, total: local.total } : remote;
+  const bridgeProjectId = remote.state === "running" && job.kind === "local" ? local?.bridgeProjectId ?? bridgeChatProjectId(job.id) : undefined;
+  const progress = local && !bridgeProjectId ? { state: local.status, text: local.msg ?? local.label, current: local.cur, total: local.total } : remote;
 
   useEffect(() => {
-    if (job.kind === "local") return;
+    const trackedId = bridgeProjectId ?? (job.kind === "local" ? undefined : job.id);
+    if (!trackedId) return;
     const controller = new AbortController();
     const endpoint = job.kind === "remote" ? "/api/remote-jobs?id=" : "/api/photo-storage/projects?projectId=";
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const response = await fetch(endpoint + encodeURIComponent(job.id), { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(endpoint + encodeURIComponent(trackedId), { signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error("작업 상태를 읽지 못했습니다.");
         const detail = await response.json();
         if (controller.signal.aborted) return;
         const next = job.kind === "remote" && detail.job ? jobProgress(job, detail.job) : detail.project ? projectProgress(job, detail.project) : undefined;
         if (next) {
           setRemote(next);
-          if (next.state !== "running") return;
+          if (next.state !== "running") {
+            if (bridgeProjectId) reportBridgeChatJob(job, next.state, next.text, next.current, next.total);
+            return;
+          }
         }
       } catch {
         if (controller.signal.aborted) return;
@@ -95,7 +100,7 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [job]);
+  }, [bridgeProjectId, job]);
 
   useEffect(() => {
     if (progress.state !== "done" || !canContinue || continued.current || !job.next) return;

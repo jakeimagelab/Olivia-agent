@@ -1,4 +1,4 @@
-import type { BridgePhotoFilter } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { BridgePhotoFilter } from "@/lib/photo-bridge/chatPhotoTask";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { resolveBridgeColorLabels, resolveBridgeRatings, type BridgeColorLabels } from "@/lib/photo-bridge/labels";
 
@@ -11,12 +11,13 @@ type AdobeMarks = { ratings: Record<string, number>; colors: BridgeColorLabels; 
 export function bridgeChatFilterPaths(filter: BridgePhotoFilter, row: BridgeSelectionRow | null, adobe?: AdobeMarks): string[] {
   const source = filter.source ?? row?.source ?? "adobe";
   const state = row?.selection_state;
-  const ratings = !adobe && source === row?.source ? row.ratings : resolveBridgeRatings(
+  const adobeOnly = filter.source === "adobe" && (filter.rating || filter.color) ? adobe : undefined;
+  const ratings = adobeOnly?.ratings ?? (!adobe && source === row?.source ? row.ratings : resolveBridgeRatings(
     source, state?.oliviaRatings ?? {}, adobe?.ratings ?? state?.adobeRatings ?? {}, state?.ratingEdits ?? {},
-  );
-  const colorLabels = !adobe && source === row?.source ? row.color_labels : resolveBridgeColorLabels(
+  ));
+  const colorLabels = adobeOnly?.colors ?? (!adobe && source === row?.source ? row.color_labels : resolveBridgeColorLabels(
     source, state?.oliviaColors ?? {}, adobe?.colors ?? state?.adobeColors ?? {},
-  );
+  ));
   const selected = new Set(row?.selected_files);
   if (!filter.rating && !filter.color && !filter.source) return [...selected];
   const paths = new Set([...Object.keys(ratings), ...Object.keys(colorLabels), ...(adobe?.purple ?? []),
@@ -26,7 +27,7 @@ export function bridgeChatFilterPaths(filter: BridgePhotoFilter, row: BridgeSele
   return [...paths].filter((path) => {
     if (excluded.has(path) || filter.mode === "selection" && !selected.has(path)) return false;
     if (filter.rating && (filter.rating.atLeast ? ratings[path] < filter.rating.value || !ratings[path] : ratings[path] !== filter.rating.value)) return false;
-    if (filter.color === "purple") return source !== "olivia" && Boolean(adobe?.purple.has(path)) && !state?.oliviaColors[path];
+    if (filter.color === "purple") return source !== "olivia" && Boolean(adobe?.purple.has(path)) && (adobeOnly || !state?.oliviaColors[path]);
     if (filter.color) return colorLabels[path] === colors[filter.color];
     return Boolean(filter.rating) || (!removed.has(path) && (ratings[path] || colorLabels[path] || source !== "olivia" && adobe?.purple.has(path) || state?.manual.includes(path)));
   }).sort((a, b) => a.localeCompare(b, "ko", { numeric: true }));

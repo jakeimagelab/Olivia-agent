@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { BridgeChatTaskHandoff } from "./chatPhotoTask";
 import type { BridgeStandaloneTool } from "./photoToolLink";
 
 export type OpenPhotoToolContext = {
@@ -13,7 +14,7 @@ export type OpenPhotoToolContext = {
 
 export type OpenPhotoToolCommand = "focus" | "preview" | "run";
 export type JpgPrepCommandHandler = (
-  command: "preview" | "run", isCurrent: () => boolean,
+  command: "preview" | "run", isCurrent: () => boolean, task?: BridgeChatTaskHandoff,
 ) => Promise<string | undefined>;
 export type JpgPrepCommandSlot = { current: JpgPrepCommandHandler | null; ready?: () => void };
 
@@ -54,7 +55,7 @@ export function findOpenPhotoTool(context: OpenPhotoToolContext) {
     && open.context.tool === context.tool ? open : undefined;
 }
 
-export async function sendOpenPhotoToolCommand(context: OpenPhotoToolContext, command: "preview" | "run") {
+export async function sendOpenPhotoToolCommand(context: OpenPhotoToolContext, command: "preview" | "run", task?: BridgeChatTaskHandoff) {
   const slot = findOpenPhotoTool(context)?.jpgCommand;
   if (slot?.ready) return "JPG 정리 화면을 준비하고 있습니다.";
   if (slot && !slot.current) {
@@ -71,5 +72,5 @@ export async function sendOpenPhotoToolCommand(context: OpenPhotoToolContext, co
   }
   const handler = slot?.current;
   if (!handler || findOpenPhotoTool(context)?.jpgCommand !== slot) return "작업 창에서 현재 폴더를 확인한 뒤 다시 요청해 주세요.";
-  return handler(command, () => findOpenPhotoTool(context)?.jpgCommand?.current === handler);
+  return handler(command, () => findOpenPhotoTool(context)?.jpgCommand?.current === handler, task);
 }

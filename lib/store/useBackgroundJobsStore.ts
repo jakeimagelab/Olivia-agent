@@ -22,6 +22,7 @@ export type BackgroundJob = {
   cancelRef: { current: boolean };
   /** 서버에서 실행되어 브라우저가 직접 중단할 수 없는 작업은 false로 표시한다. */
   cancelable?: boolean;
+  bridgeProjectId?: string;
   /** 원격 작업은 취소 요청 API를 연결한다. 없으면 기존 cancelRef 동작을 유지한다. */
   onCancel?: () => void;
 };
@@ -29,7 +30,7 @@ export type BackgroundJob = {
 type BackgroundJobsState = {
   jobs: Record<string, BackgroundJob>;
   startJob: (job: BackgroundJob) => void;
-  updateJob: (id: string, patch: { cur: number; total: number; msg?: string }) => void;
+  updateJob: (id: string, patch: Partial<Pick<BackgroundJob, "cur" | "total" | "msg" | "bridgeProjectId">>) => void;
   finishJob: (id: string, status: Exclude<BackgroundJobStatus, "running">) => void;
   dismissJob: (id: string) => void;
   cancelJob: (id: string) => void;

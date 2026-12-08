@@ -1,7 +1,7 @@
 "use client";
 
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
-import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import { reportBridgeChatJob, trackBridgeChatProject } from "@/lib/photo-bridge/chatPhotoJob";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FolderInput, FolderOpen, Loader2, Square, TriangleAlert } from "lucide-react";
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
@@ -70,6 +70,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const [destination, setDestination] = useState<FileSystemDirectoryHandle | null>(null);
   const [runProgress, setRunProgress] = useState<RunProgress | null>(null);
   const stopRequestedRef = useRef(false);
+  const commandBusy = useRef(false);
 
   useEffect(() => {
     if (!root && currentLocalFolder) setRoot(currentLocalFolder);
@@ -93,7 +94,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const runPercent = runProgress && runProgress.total > 0
     ? Math.min(100, Math.round((runProgress.processed / runProgress.total) * 100))
     : 0;
-  usePhotoToolProgress("JPG 정리", !chat && !remote && phase === "running", runProgress?.processed ?? 0, runProgress?.total ?? 0, runProgress?.currentName);
+  usePhotoToolProgress("JPG 정리", !chat && !remote && !commandBusy.current && phase === "running", runProgress?.processed ?? 0, runProgress?.total ?? 0, runProgress?.currentName);
 
   useEffect(() => {
     if (!chat || remote) return;
@@ -168,12 +169,13 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     void preview();
   }, [preview, previewOnOpen, remoteSelection, root]);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (commandTask?: BridgeChatTaskHandoff) => {
     if (remote) {
       if (!remoteSelection) return;
       setRunProgress(null);
       setPhase("running");
       setMessage("Mac Studio에 JPG정리를 요청하는 중입니다.");
+      reportBridgeChatJob(commandTask, "running", "Mac Studio에 JPG 정리를 요청하는 중입니다.");
       try {
         const response = await fetch("/api/photo-operations/source-prep", {
           method: "POST",
@@ -183,11 +185,15 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
         const body: unknown = await response.json().catch(() => null);
         const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
         if (!response.ok || record.ok !== true) throw new Error(typeof record.error === "string" ? record.error : "Mac Studio JPG정리를 시작하지 못했습니다.");
+        const project = record.project as { id?: string } | undefined;
+        if (commandTask && project?.id) trackBridgeChatProject(commandTask.id, project.id);
         setPhase("done");
         setMessage("PHOTO_PREPARE_SOURCE 작업을 시작했습니다. 진행 상태는 오른쪽 상단 작업표시줄에서 확인할 수 있습니다.");
       } catch (error) {
         setPhase("failed");
-        setMessage(error instanceof Error ? error.message : "Mac Studio JPG정리를 시작하지 못했습니다.");
+        const detail = error instanceof Error ? error.message : "Mac Studio JPG정리를 시작하지 못했습니다.";
+        setMessage(detail);
+        reportBridgeChatJob(commandTask, "error", detail);
       }
       return;
     }
@@ -210,6 +216,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     const progressSnapshot: RunProgress = { processed: 0, total, currentName: "", moved: 0, skipped: 0, conflicts: 0 };
     let lastPaintedAt = 0;
     setRunProgress(progressSnapshot);
+    reportBridgeChatJob(commandTask, "running", "JPG 정리 중", 0, total, stopRequestedRef);
 
     const paintProgress = (force = false) => {
       const now = Date.now();
@@ -218,6 +225,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       if (!force && !finalUpdate && !batchUpdate && now - lastPaintedAt < 120) return;
       lastPaintedAt = now;
       setRunProgress({ ...progressSnapshot });
+      reportBridgeChatJob(commandTask, "running", progressSnapshot.currentName, progressSnapshot.processed, total, stopRequestedRef);
     };
 
     try {
@@ -262,7 +270,9 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
 
       if (stopRequestedRef.current) {
         setPhase("stopped");
-        setMessage(`중지했습니다. ${total.toLocaleString("ko-KR")}개 중 ${progressSnapshot.moved.toLocaleString("ko-KR")}개를 옮겼습니다. 다시 실행하면 남은 것만 이어서 합니다.`);
+        const detail = `중지했습니다. ${total.toLocaleString("ko-KR")}개 중 ${progressSnapshot.moved.toLocaleString("ko-KR")}개를 옮겼습니다. 다시 실행하면 남은 것만 이어서 합니다.`;
+        setMessage(detail);
+        reportBridgeChatJob(commandTask, "cancelled", detail, progressSnapshot.processed, total);
         return;
       }
 
@@ -271,6 +281,9 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setCurrentLocalFolder(resultDirectory);
       const failures = completedRows.filter((row) => row.status === "conflict").length;
       setPhase(failures ? "failed" : "done");
+      reportBridgeChatJob(commandTask, failures ? "error" : "done",
+        `JPG 정리 ${progressSnapshot.moved}장 · 이미 정리됨 ${progressSnapshot.skipped}장${failures ? ` · 충돌 ${failures}장` : ""}`,
+        progressSnapshot.processed, total);
       if (!failures) onPrepared?.(resultPlan);
       setMessage([
         failures
@@ -280,14 +293,15 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       ].filter(Boolean).join("\n"));
     } catch (error) {
       setPhase("failed");
-      setMessage(error instanceof Error ? error.message : "JPG정리를 완료하지 못했습니다.");
+      const detail = error instanceof Error ? error.message : "JPG정리를 완료하지 못했습니다.";
+      setMessage(detail);
+      reportBridgeChatJob(commandTask, "error", detail, progressSnapshot.processed, total);
     }
   }, [alreadyPrepared, chat, onPrepared, plan, remote, remoteSelection, root, setCurrentLocalFolder]);
 
-  const commandBusy = useRef(false);
   useEffect(() => {
     if (!chatCommandRef) return;
-    chatCommandRef.current = async (command, isCurrent) => {
+    chatCommandRef.current = async (command, isCurrent, commandTask) => {
       if (busy || commandBusy.current) return "열린 작업 창에서 JPG를 처리하고 있습니다.";
       if (remote ? !remoteSelection : !root) return "작업 창에서 폴더를 열어 주세요.";
       commandBusy.current = true;
@@ -307,7 +321,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
         commandBusy.current = false;
         return "옮길 JPG가 없습니다. 작업 창에서 미리보기 결과를 확인해 주세요.";
       }
-      void run().finally(() => { commandBusy.current = false; });
+      void run(commandTask).finally(() => { commandBusy.current = false; });
       return undefined;
     };
     chatCommandRef.ready?.();

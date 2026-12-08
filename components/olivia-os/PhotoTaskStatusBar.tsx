@@ -136,8 +136,10 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
     [dismissedJobIds, jobs],
   );
   const workIds = new Set(visible.filter(({ status }) => status === "QUEUED" || status === "RUNNING" || status === "FAILED").map(({ id }) => id));
-  for (const { id, status } of Object.values(backgroundJobs)) {
-    if ((status === "running" || status === "error") && !dismissedJobIds.includes(id)) workIds.add(id);
+  const activeProjectIds = new Set(runtimeStatus?.progress.map((entry) => entry.projectId));
+  for (const { id, status, bridgeProjectId } of Object.values(backgroundJobs)) {
+    if ((status === "running" || status === "error") && !dismissedJobIds.includes(id)
+      && (!bridgeProjectId || !activeProjectIds.has(bridgeProjectId))) workIds.add(id);
   }
   for (const entry of [...(runtimeStatus?.progress ?? []), ...(runtimeStatus?.myTurn ?? [])]) {
     const id = entry.remoteJob?.id ?? entry.id;
@@ -148,7 +150,7 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
   return (
     <details ref={menu} className={styles.headerTaskMenu} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary ref={trigger} aria-controls={popoverId}>작업 <ChevronDown size={13} aria-hidden="true" />
-        {workCount > 0 ? <b className={styles.headerTaskBadge} aria-label={`확인할 작업 ${workCount}건`}>{workCount > 9 ? "9+" : workCount}</b> : null}
+        {workCount > 0 ? <b className={styles.headerTaskBadge} aria-label={`확인할 작업 ${workCount}건`}>{workCount}</b> : null}
       </summary>
       <div ref={popover} id={popoverId} className={styles.headerTaskPopover} role="region" aria-label="작업 진행 상태">
         <StatusPanelButton />

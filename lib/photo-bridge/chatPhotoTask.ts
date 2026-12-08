@@ -1,4 +1,40 @@
-import type { BridgePhotoFilter, BridgePhotoOptions, BridgePhotoTaskKind } from "@/lib/olivia/capabilities/photoTaskKeywords";
+export const BRIDGE_PHOTO_TASKS = [
+  "jpg-prep", "classification", "classification-review", "raw-match", "resize",
+  "rename", "tcut", "retouch", "gallery-send", "customer-import",
+] as const;
+
+export type BridgePhotoTaskKind = typeof BRIDGE_PHOTO_TASKS[number];
+export const BRIDGE_PHOTO_COLORS = ["red", "yellow", "green", "blue", "purple"] as const;
+export type BridgePhotoColor = typeof BRIDGE_PHOTO_COLORS[number];
+export type BridgePhotoFilter = {
+  mode: "auto" | "selection" | "all";
+  rating?: { value: number; atLeast: boolean };
+  color?: BridgePhotoColor;
+  source?: "olivia" | "adobe" | "both";
+};
+export type BridgePhotoOptions = {
+  longEdge?: number;
+  quality?: number;
+  pattern?: string;
+  prefix?: string;
+  startNumber?: number;
+  digits?: number;
+  classification?: "all" | "연출" | "프로필";
+};
+
+export type BridgePhotoTask = {
+  jpgPrepCommand?: "run";
+  task: BridgePhotoTaskKind;
+  folder?: string;
+  filter: BridgePhotoFilter;
+  options: BridgePhotoOptions;
+};
+
+export type BridgePhotoRequest = {
+  kind: "execute" | "confirm" | "question" | "cancel" | "invalid";
+  tasks: BridgePhotoTask[];
+  message?: string;
+};
 
 export type BridgeChatJob = {
   id: string;

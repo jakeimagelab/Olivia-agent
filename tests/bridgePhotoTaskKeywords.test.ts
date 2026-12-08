@@ -45,10 +45,10 @@ describe("Bridge photo chat keywords", () => {
   });
 
   it("keeps the parameters separate from folder names", () => {
-    expect(parseBridgePhotoTask("1201 벨라비타 jpg 정리좀")?.tasks[0].folder).toBe("1201 벨라비타");
-    expect(parseBridgePhotoTask("1201 벨라비타 jpg 분리")?.tasks[0].folder).toBe("1201 벨라비타");
-    expect(parseBridgePhotoTask("어제 폴더 제이피지 분류")?.tasks[0].folder).toBe("어제");
-    expect(parseBridgePhotoTask("서울온안과 사진 RAW 매칭해")?.tasks[0].folder).toBe("서울온안과");
+    expect(parseBridgePhotoTask("1201 벨라비타 jpg 정리좀")?.tasks[0].folder).toBeUndefined();
+    expect(parseBridgePhotoTask("1201 벨라비타 jpg 분리")?.tasks[0].folder).toBeUndefined();
+    expect(parseBridgePhotoTask("어제 폴더 제이피지 분류")?.tasks[0].folder).toBeUndefined();
+    expect(parseBridgePhotoTask("서울온안과 사진 RAW 매칭해")?.tasks[0].folder).toBeUndefined();
     expect(parseBridgePhotoTask("고른거 로우 뽑아")?.tasks[0]).not.toHaveProperty("folder");
     expect(parseBridgePhotoTask("별5짜리 원본 복사해줘")?.tasks[0]).toMatchObject({ filter: { rating: { value: 5, atLeast: false } } });
     expect(parseBridgePhotoTask("별5짜리 원본 복사해줘")?.tasks[0]).not.toHaveProperty("folder");

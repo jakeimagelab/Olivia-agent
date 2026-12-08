@@ -1,3 +1,5 @@
+import type { BridgePhotoColor, BridgePhotoFilter, BridgePhotoOptions, BridgePhotoRequest, BridgePhotoTask, BridgePhotoTaskKind } from "@/lib/photo-bridge/chatPhotoTask";
+
 export const PHOTO_TASK_KEYWORDS = {
   jpg: ["jpg", "jpeg", "제이피지", "제피지"],
   raw: ["raw", "로우", "러우", "알로우", "원본"],
@@ -26,43 +28,6 @@ export const PHOTO_TASK_KEYWORDS = {
     purple: ["보라", "퍼플"],
   },
 } as const;
-
-export const BRIDGE_PHOTO_TASKS = [
-  "jpg-prep", "classification", "classification-review", "raw-match", "resize",
-  "rename", "tcut", "retouch", "gallery-send", "customer-import",
-] as const;
-
-export type BridgePhotoTaskKind = typeof BRIDGE_PHOTO_TASKS[number];
-export type BridgePhotoColor = keyof typeof PHOTO_TASK_KEYWORDS.colors;
-export type BridgePhotoFilter = {
-  mode: "auto" | "selection" | "all";
-  rating?: { value: number; atLeast: boolean };
-  color?: BridgePhotoColor;
-  source?: "olivia" | "adobe" | "both";
-};
-export type BridgePhotoOptions = {
-  longEdge?: number;
-  quality?: number;
-  pattern?: string;
-  prefix?: string;
-  startNumber?: number;
-  digits?: number;
-  classification?: "all" | "연출" | "프로필";
-};
-
-export type BridgePhotoTask = {
-  jpgPrepCommand?: "run";
-  task: BridgePhotoTaskKind;
-  folder?: string;
-  filter: BridgePhotoFilter;
-  options: BridgePhotoOptions;
-};
-
-export type BridgePhotoRequest = {
-  kind: "execute" | "question" | "cancel" | "invalid";
-  tasks: BridgePhotoTask[];
-  message?: string;
-};
 
 const words = PHOTO_TASK_KEYWORDS;
 const initialKeys = "r R s e E f a q Q t T d w W c z x v g".split(" ");
@@ -104,10 +69,7 @@ export function restorePhotoKeyboardWords(message: string) {
 
 const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}★]+/gu, "");
 const matches = (value: string, list: readonly string[]) => list.some((word) => value.includes(word));
-const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const aliasExpression = (list: readonly string[]) => [...list].sort((a, b) => b.length - a.length).map(escape).join("|");
-
-const ratingExpression = /(?:별점?|★|스타|점)\s*([1-5])(?!\d)\s*(?:점)?(?:\s*이상)?(?:짜리)?|(?<!\d)([1-5])\s*(?:점|별|★|스타)(?:\s*이상)?(?:짜리)?/iu;
+const ratingExpression = /(?:별점?|★|스타|점)\s*([1-5])(?!\d)\s*(?:개|점)?(?:\s*이상)?(?:짜리)?|(?<!\d)([1-5])\s*(?:개\s*)?(?:별점|점|별|★|스타)(?:\s*이상)?(?:짜리)?/iu;
 const sizeExpression = /(?:긴\s*변\s*(?:기준\s*)?(\d+)(?!\d)(?:\s*(?:px|픽셀))?)|(?<![\d\p{L}])(\d+)(?!\d)\s*(?:px|픽셀|으로|긴\s*변)(?:로)?/iu;
 const qualityExpression = /(?:품질|퀄(?:리티)?|\bq)\s*(\d+)\s*%?/iu;
 const namedSequenceExpression = /([^\s"'“”「」,:;!?]+?)[_ -](\d{1,8})\s*부터/u;
@@ -143,39 +105,6 @@ function detectTasks(message: string): BridgePhotoTaskKind[] {
   }] : []).sort((a, b) => a.index - b.index).map(({ task }) => task);
 }
 
-const optionNoise = [
-  "사진작업실", "작업실", "워크스테이션", "브릿지", "bridge", "폴더", "파일들", "파일", "사진", "촬영",
-  "선택", "셀렉", "컬러", "라벨", "색상", "별점", "별", "스타", "이상", "짜리", "픽셀", "품질", "긴변",
-  "어도비", "adobe", "올리비아", "olivia", "둘 다", "둘다", "연출", "프로필", "미리보기", "실행",
-  "따로", "그대로", "두고", "놔두고", "분리하여", "나누어", "분류하여", "정리하여", "다시", "지금", "현재", "마지막",
-];
-const particles = [
-  "에게서", "한테서", "님한테", "님에게", "에서는", "으로만", "해달라", "해주라", "해 줘", "해 주세요", "해줄래",
-  "해줘", "해주세요", "시켜줘", "부탁해", "하고", "이랑", "이후", "부터", "까지", "에서", "한테", "에게",
-  "으로", "와줘", "아줘", "어줘", "해봐", "하자", "해야", "합니다", "주라", "주세요", "그리고", "좀",
-  "님", "과", "와", "랑", "을", "를", "이", "가", "은", "는", "에", "의", "만", "도", "로", "해", "줘",
-  "아", "어", "고", "다", "후", "것", "거", "그", "그거", "내", "먼저", "다음", "제발", "부탁",
-];
-const commandWords = Object.entries(words)
-  .filter(([key]) => key !== "recent" && key !== "colors")
-  .flatMap(([, values]) => values as readonly string[]);
-const aliasWithEndings = new RegExp(
-  `(?:${aliasExpression([...commandWords, ...Object.values(words.colors).flat(), ...optionNoise])})(?:${aliasExpression(particles)})*`, "giu",
-);
-const looseEndings = new RegExp(`(?<![\\p{L}\\p{N}])(?:${aliasExpression(particles)})+(?![\\p{L}\\p{N}])`, "gu");
-const hasFolderSubject = (text: string) => /(?<!\d)(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)|[가-힣]{2}/u.test(text);
-
-function extractFolder(message: string, optionPatterns: RegExp[]) {
-  const quoted = message.match(/["“「]([^"”」]+)["”」]/u)?.[1]?.trim();
-  if (quoted && /[\p{L}\p{N}]{2}/u.test(quoted) && !optionPatterns.some((pattern) => pattern.exec(message)?.[0].includes(quoted))) return quoted;
-  let remainder = message;
-  for (const pattern of optionPatterns) remainder = remainder.replace(new RegExp(pattern.source, pattern.flags + "g"), " ");
-  remainder = remainder.replace(aliasWithEndings, " ").replace(looseEndings, " ")
-    .replace(/(\S+?)(?:으로|에게|한테|에서)(?=[\s,.!?]|$)/gu, "$1")
-    .replace(/^[\s:,.!?·/]+|[\s:,.!?·/]+$/gu, "").replace(/\s+/gu, " ");
-  return hasFolderSubject(remainder) ? remainder : undefined;
-}
-
 export function parseOpenJpgCommand(input: string): BridgePhotoRequest | undefined {
   const command = compact(input.normalize("NFC"));
   if (!["미리보기", "jpg정리실행"].includes(command) || /[?？]\s*$/u.test(input)) return;
@@ -208,7 +137,6 @@ export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefi
     ...(selectedColor ? { color: selectedColor } : {}),
     ...(source ? { source } : {}),
   };
-  const optionPatterns = [ratingExpression, sizeExpression, qualityExpression];
   const resize: BridgePhotoOptions = {};
   if (tasks.includes("resize")) {
     const size = message.match(sizeExpression);
@@ -231,11 +159,9 @@ export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefi
     } else if (startNumber) {
       rename.startNumber = Number(startNumber[1] ?? startNumber[2]);
     }
-    optionPatterns.push(namedSequenceExpression, patternExpression, prefixExpression, startNumberExpression);
   }
-  const folder = extractFolder(message, optionPatterns);
   const request = tasks.map((task): BridgePhotoTask => ({
-    task, ...(folder ? { folder } : {}), filter,
+    task, filter,
     options: task === "resize" ? resize : task === "rename" ? rename : task === "classification"
       ? { classification: value.includes("연출") ? "연출" : value.includes("프로필") ? "프로필" : "all" }
       : {},

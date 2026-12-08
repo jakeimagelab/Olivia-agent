@@ -74,6 +74,7 @@ export type OliviaContextSnapshot = {
   photoTool?: import("@/lib/photo-bridge/openPhotoTool").OpenPhotoToolContext;
   bridgeSelection?: import("@/lib/photo-bridge/sharedSelection").OliviaBridgeSelectionContext;
   runningBridgePhotoJobs?: string[];
+  finishedBridgePhotoJobs?: string[];
   activeResourceId?: string;
   selectedEntityType?: string;
   selectedEntityId?: string;

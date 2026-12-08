@@ -18,13 +18,12 @@ const selection: BridgeSelectionRow = {
 };
 
 describe("Olivia Bridge commands", () => {
-  it("uses exact user commands and leaves named or navigation requests to the existing flow", () => {
+  it("keeps the emergency wrapper and existing folder confirmation behavior", () => {
     expect(bridgePhotoIntent("고른 거 RAW 매칭해")).toBe("raw-match");
     expect(bridgePhotoIntent("JPG 분류해")).toBe("jpg-prep");
     expect(bridgePhotoIntent("리사이즈해")).toBe("resize");
     expect(bridgePhotoIntent("이름 바꿔")).toBe("rename");
     expect(bridgePhotoIntent("RAW 매칭 화면 열어줘")).toBeUndefined();
-    expect(bridgePhotoIntent("서울온안과 사진 RAW 매칭해")).toBeUndefined();
     expect(confirmsWholeBridgeFolder("전체로 진행")).toBe(true);
     expect(confirmsWholeBridgeFolder("응")).toBe(false);
   });

@@ -1,4 +1,3 @@
-import { BRIDGE_PHOTO_TASK_TOOL, executeBridgePhotoTaskTool } from "./toolExecutors/bridgePhotoTaskTool";
 import type { FunctionTool } from "openai/resources/responses/responses";
 import { resolveUiActions } from "@/lib/olivia/agent/uiActionResolvers";
 import type {
@@ -29,7 +28,6 @@ import { GALLERY_TOOL_NAMES, executeGalleryTool } from "./toolExecutors/gallery"
 import { validateMutationIntent } from "./mutationIntentGuard";
 
 export const OLIVIA_V2_TOOLS: FunctionTool[] = [
-  BRIDGE_PHOTO_TASK_TOOL,
   {
     type: "function",
     name: TRANSACTION_STATEMENT_TOOL,
@@ -291,7 +289,6 @@ export const OLIVIA_V2_TOOLS: FunctionTool[] = [
 type ToolHandler = (name: string, input: Record<string, unknown>, context: OliviaContextSnapshot) => Promise<OliviaToolResult>;
 
 const DOMAIN_EXECUTORS: ReadonlyArray<readonly [ReadonlyArray<string>, ToolHandler]> = [
-  [[BRIDGE_PHOTO_TASK_TOOL.name], executeBridgePhotoTaskTool],
   [QUOTE_TOOL_NAMES, executeQuoteTool],
   [CONTRACT_TOOL_NAMES, executeContractTool],
   [[TRANSACTION_STATEMENT_TOOL], executeTransactionStatementTool],

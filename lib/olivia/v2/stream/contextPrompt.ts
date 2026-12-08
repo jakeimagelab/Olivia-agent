@@ -61,6 +61,8 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
   const tool = typeof window?.tool === "string" ? resolveBridgeStandaloneTool(window.tool) : undefined;
   const windowId = window?.windowId === `photo-tool:${tool}` ? window.windowId : undefined;
   const sessionId = typeof window?.sessionId === "string" && /^[a-f0-9-]{36}$/iu.test(window.sessionId) ? window.sessionId : undefined;
+  const photoJobIds = (value: unknown) => Array.isArray(value) ? value
+    .filter((id): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/u.test(id)).slice(0, 30) : undefined;
   return {
     pathname: optionalString(input.pathname),
     activeClientId: optionalString(input.activeClientId),
@@ -70,8 +72,8 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
     activeProjectId: optionalString(input.activeProjectId),
     activeProjectName: optionalString(input.activeProjectName),
     activeWorkspace: optionalString(input.activeWorkspace),
-    runningBridgePhotoJobs: Array.isArray(input.runningBridgePhotoJobs) ? input.runningBridgePhotoJobs
-      .filter((id): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/u.test(id)).slice(0, 30) : undefined,
+    runningBridgePhotoJobs: photoJobIds(input.runningBridgePhotoJobs),
+    finishedBridgePhotoJobs: photoJobIds(input.finishedBridgePhotoJobs),
     photoTool: windowKey.success && tool && windowId && sessionId ? {
       tool, windowId, sessionId, folderKey: windowKey.data,
       label: optionalString(window?.label)?.slice(0, 512) ?? windowKey.data.split("/").at(-1) ?? "",

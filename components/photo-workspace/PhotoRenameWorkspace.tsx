@@ -127,9 +127,10 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
     }
   };
 
-  const execute = async (approvedPlan = plan, fromChat = false) => {
-    if (!rootDir || !approvedPlan || approvedPlan.blocked || !fromChat && running) return;
-    const confirmed = fromChat || window.confirm(`${approvedPlan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
+  const execute = async () => {
+    const approvedPlan = plan;
+    if (!rootDir || !approvedPlan || approvedPlan.blocked || running) return;
+    const confirmed = window.confirm(`${approvedPlan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
     if (!confirmed) return;
 
     setPhase("running");
@@ -137,16 +138,16 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
     setProgress({ current: 0, total: approvedPlan.readyCount, name: "" });
     try {
       await ensureWritePermission(rootDir);
-      if (fromChat) reportBridgeChatJob(chat, "running", "파일 이름을 변경하고 검증하는 중입니다.", 0, approvedPlan.readyCount);
+      reportBridgeChatJob(chat, "running", "파일 이름을 변경하고 검증하는 중입니다.", 0, approvedPlan.readyCount);
       const result = await executeRenamePlan(approvedPlan, transferMode, (current, total, name) => {
         setProgress({ current, total, name });
-        if (fromChat) reportBridgeChatJob(chat, "running", name, current, total);
+        reportBridgeChatJob(chat, "running", name, current, total);
       });
-      if (fromChat) reportBridgeChatJob(chat, "done", `이름변경 완료 ${result.changedCount}장 · 무결성 검사 완료`, result.changedCount, approvedPlan.readyCount);
+      reportBridgeChatJob(chat, "done", `이름변경 완료 ${result.changedCount}장 · 무결성 검사 완료`, result.changedCount, approvedPlan.readyCount);
       setMessage(`${result.changedCount.toLocaleString("ko-KR")}개 파일 이름 변경 완료 · SHA-256 무결성 검사 성공`);
       setPhase("done");
     } catch (error) {
-      if (fromChat) reportBridgeChatJob(chat, "error", errorMessage(error));
+      reportBridgeChatJob(chat, "error", errorMessage(error));
       setMessage(`${errorMessage(error)}\n원본 파일은 변경되지 않았습니다.`);
       setPhase("failed");
     }
@@ -165,7 +166,8 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
         reportBridgeChatJob(chat, "done", "이름을 변경할 파일이 없습니다.");
         return;
       }
-      await execute(checked, true);
+      setPhase("ready");
+      reportBridgeChatJob(chat, "running", "미리보기에서 파일명을 확인한 뒤 이름 변경을 눌러 주세요.", 0, checked.readyCount);
     } catch (error) {
       setMessage(errorMessage(error));
       setPhase("failed");
