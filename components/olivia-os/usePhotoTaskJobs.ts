@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
-import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 export const PHOTO_TASK_JOBS_CHANGED = "olivia:photo-task-jobs-changed";
 
@@ -11,6 +11,7 @@ export type PhotoTaskJob = {
   action: string;
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED" | string;
   payload?: {
+    mode?: string;
     source_relative_path?: string;
     source_folder?: string;
     work_relative_path?: string;
@@ -41,6 +42,7 @@ const PHOTO_TASK_ACTIONS = new Set([
   "PERSON_SELECT_DELIVERY_PURGE",
   "PERSON_SELECT_RAW_MATCH",
   BRIDGE_RAW_COPY_ACTION,
+  BRIDGE_RAW_CHECKED_ACTION,
 ]);
 
 const COMPLETED_VISIBILITY_MS = 8_000;

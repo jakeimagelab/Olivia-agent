@@ -5,6 +5,7 @@ import { BRIDGE_PHOTO_COLORS, BRIDGE_PHOTO_TASKS, type BridgePhotoFilter, type B
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 
 const confidenceRequired = 0.8;
+const openRunCommand = /^(?:해|해줘|실행|실행해|실행해줘)[.! ]*$/u;
 const taskKind = z.enum(BRIDGE_PHOTO_TASKS);
 const interpretationSchema = z.strictObject({
   task: z.string().min(1).max(80).nullable(),
@@ -36,6 +37,7 @@ const instructions = `Olivia 사진 작업의 의도를 읽는다. 파일 작업
 - tasks의 id 중 하나만 고른다. 사진 작업이 아닌 문장(날씨, 문서 이름 변경, 다른 기능 열기 등)은 task=null이다. 지원 목록 밖의 사진 작업은 task="unsupported"다. 동시에 여러 독립 작업을 지시하면 확신도를 0.8 미만으로 낮추고 첫 작업을 제안한다.
 - 로우 파일과 JPG를 분리하거나 JPG만 모으면 jpg-prep이다. JPG의 별점을 보고 대응하는 로우를 찾으면 raw-match다. ㄱㅁㅈ 입력은 raw의 한글 자판 오타다. 고객에게 셀렉 링크를 보내는 작업과 고객이 고른 사진을 불러오는 작업을 구분한다.
 - 실제 방법 질문은 isQuestion=true, 하지 말라는 말은 isNegation=true다. 구어체 명령(해줘, 해라, 하자, 정리)은 질문이 아니다.
+- 열린 사진 작업 창에서 "해", "실행해", "실행"만 요청하면 openTool.task를 사용한다. 현재 작업 창이 없으면 이 말만으로 작업을 정하지 않는다.
 - 사용자가 이름이나 날짜로 명시한 폴더만 folder.mode="named"로 잡는다. 최근 목록에서 정확히 식별할 수 있으면 해당 폴더명을 사용한다. 이름이 같을 수 있으면 사용자가 말한 이름을 그대로 보낸다. 파일명 변경 패턴이나 작업 단어를 폴더명으로 쓰지 않는다. 나머지는 mode="context", name=null이다.
 - 고른 사진/선택한 사진은 kind="selection"이다. 범위를 말하지 않았으면 고른 사진이 있고 열린 작업 창이 없을 때 selection을, 그 외 all을 쓴다. ★5, 별점 5개, 5개 별점은 모두 rating=5다. '이상'이 있을 때만 ratingAtLeast=true다. 컬러는 red, yellow, green, blue, purple 중 하나다. rating/color 조건은 전체 폴더의 어도비 표시를 읽는다.
 - 리사이즈의 기본값은 긴 변 4000px, 품질 95다. '4000으로 줄여'는 4000px이다. 이름의 번호 자리는 {n}, 사용자가 001부터를 지정했다면 {001}처럼 시작 숫자를 넣는다. 예: 서울온안과_{001}. 분류 범위는 연출, 프로필, all이다. 관련 없는 옵션은 null이다.
@@ -64,7 +66,7 @@ function bridgePhotoOptions(task: typeof BRIDGE_PHOTO_TASKS[number], options: z.
   return { pattern: normalized, ...(number ? { startNumber: Number(number), digits: number.length } : {}) };
 }
 
-function requestFromHermes(content: string, message: string): BridgePhotoRequest | undefined {
+function requestFromHermes(content: string, message: string, openTool: OliviaContextSnapshot["photoTool"]): BridgePhotoRequest | undefined {
   const form = interpretationSchema.parse(parseHermesJson(content));
   if (!form.task) return;
   const task = taskKind.safeParse(form.task);
@@ -92,6 +94,8 @@ function requestFromHermes(content: string, message: string): BridgePhotoRequest
     // The JPG work window owns the preview and independently validates the explicit run command.
     ...(task.data === "jpg-prep" && folder.mode === "context" && ["JPG정리 실행", "JPG 정리 실행"].includes(message)
       ? { jpgPrepCommand: "run" } : {}),
+    ...(openTool?.tool === task.data && folder.mode === "context" && openRunCommand.test(message.trim())
+      ? { runOpenTool: true as const } : {}),
   }] };
 }
 
@@ -140,7 +144,7 @@ export async function interpretBridgePhotoTurn(input: {
       signal,
     });
     model = completion.model;
-    const request = requestFromHermes(completion.content, message);
+    const request = requestFromHermes(completion.content, message, context.photoTool);
     return { request, engine: "hermes", model, elapsedMs: Math.round(performance.now() - startedAt) };
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -149,7 +153,11 @@ export async function interpretBridgePhotoTurn(input: {
       return { engine: "hermes", model, elapsedMs, request: { kind: "invalid", tasks: [], message: "원하시는 작업과 대상을 한 번 더 알려 주실래요?" } };
     }
     const explicitJpg = parseOpenJpgCommand(message);
-    const rules = (context.photoTool?.tool === "jpg-prep" || explicitJpg?.tasks[0]?.jpgPrepCommand === "run" ? explicitJpg : undefined)
+    const current = context.photoTool;
+    const openRun: BridgePhotoRequest | undefined = current && openRunCommand.test(message.trim()) ? {
+      kind: "execute", tasks: [{ task: current.tool, runOpenTool: true, filter: { mode: "auto" }, options: {} }],
+    } : undefined;
+    const rules = openRun ?? (current?.tool === "jpg-prep" || explicitJpg?.tasks[0]?.jpgPrepCommand === "run" ? explicitJpg : undefined)
       ?? parseBridgePhotoTask(message);
     if (!rules) return { engine: "rules", elapsedMs };
     const folder = offlineFolderName(message, recent.recentFolders);

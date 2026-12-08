@@ -12,7 +12,26 @@ export async function prepareStandaloneRawCopy({
   nasPath?: string;
   whole: boolean;
 }): Promise<BridgeRawCopyPayload> {
-  if (!whole && selection) return buildSavedBridgeRawCopy(selection, localPath);
+  if (!whole && selection) {
+    const selectedFiles = selection.selected_files;
+    const selectedSizes = { ...selection.selection_state.selectedSizes };
+    const unread = selectedFiles.filter((file) => !selectedSizes[file]);
+    if (unread.length && localPath && root) {
+      for (const { path, handle } of await listStandaloneLocalJpgs(root, unread)) {
+        selectedSizes[path.normalize("NFC")] = (await handle.getFile()).size;
+      }
+    } else if (unread.length && !localPath && nasPath) {
+      const missingSizes = new Set(unread);
+      for (const { path, size } of await listStandaloneNasJpgs(nasPath)) {
+        const key = path.normalize("NFC");
+        if (missingSizes.has(key)) selectedSizes[key] = size;
+      }
+    }
+    return buildSavedBridgeRawCopy({
+      ...selection, nas_path: nasPath ?? selection.nas_path,
+      selection_state: { ...selection.selection_state, selectedSizes },
+    }, localPath);
+  }
   const directory = localPath || nasPath;
   const folderName = directory?.split("/").at(-1);
   if (!directory || !folderName) throw new Error("작업 폴더를 확인할 수 없습니다.");

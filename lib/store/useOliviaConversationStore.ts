@@ -651,7 +651,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
             if (findOpenPhotoTool(target) && desktop.windows[target.windowId] && !desktop.windows[target.windowId].minimized) {
               if (desktop.activeWindowId !== target.windowId) desktop.focusWindow(target.windowId);
               if (command !== "focus") void sendOpenPhotoToolCommand(target, command, task).then(report)
-                .catch(() => report("작업 창에서 JPG 정리 상태를 확인해 주세요."));
+                .catch(() => report("작업 창에서 실행 상태를 확인해 주세요."));
             } else report("작업 창이 닫혔거나 폴더가 바뀌었습니다. 작업 폴더를 확인해 주세요.");
           } else if (event.action.type === "BRIDGE_PHOTO_FEEDBACK") {
             const { blocks } = event.action;

@@ -17,6 +17,11 @@ import {
 import styles from "./PhotoTcutWorkspace.module.css";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { useBridgeChatAutostart } from "./useBridgeChatAutostart";
+import { usePhotoToolRunCommand } from "./usePhotoToolRunCommand";
 
 type TcutTab = "ai" | "manual";
 type Phase = "idle" | "scanning" | "ready" | "moving" | "done" | "failed";
@@ -158,7 +163,12 @@ function checkLabel(check: keyof TcutChecks): string {
   return "조명 미발광 / 얼굴 식별 불가";
 }
 
-export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[] }) {
+export default function PhotoTcutWorkspace({ rootDir, selectedPaths, chat, canAutostart }: {
+  rootDir: FileSystemDirectoryHandle | null;
+  selectedPaths?: readonly string[];
+  chat?: BridgeChatTaskHandoff;
+  canAutostart?: boolean;
+}) {
   const { pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
   // T컷에서 바꾼 폴더는 이 작업 안에서만 사용한다. 이름변경 등 다른 작업의
   // 현재 폴더를 바꾸지 않는다.
@@ -169,7 +179,10 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState({ current: 0, total: 0, name: "" });
-  usePhotoToolProgress("T컷 정리", phase === "scanning" || phase === "moving", progress.current, progress.total, progress.name);
+  usePhotoToolProgress("T컷 정리", !chat && (phase === "scanning" || phase === "moving"), progress.current, progress.total, progress.name);
+  const scanReason = !activeRoot ? "작업 폴더를 선택해 주세요."
+    : selectedPaths?.length === 0 ? "선택된 JPG가 없습니다."
+    : phase === "scanning" || phase === "moving" ? "T컷 작업을 처리하고 있습니다." : null;
   const [preview, setPreview] = useState<{ name: string; source: string } | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const previewCloseRef = useRef<HTMLButtonElement>(null);
@@ -209,17 +222,18 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
   };
 
   const scan = async () => {
-    if (!activeRoot || phase === "scanning" || phase === "moving") return;
+    if (!activeRoot || scanReason) return;
     setPhase("scanning");
     setMessage("");
     releasePhotoThumbnails();
     setPhotos([]);
+    reportBridgeChatJob(chat, "running", "T컷 후보를 확인하고 있습니다.");
     try {
       const source = await readPhotos(activeRoot, (url) => thumbnailUrlsRef.current.add(url), selectedPaths);
       if (tab === "manual") {
         setPhotos(source);
         setPhase("ready");
-        return;
+        return [];
       }
       const vision = await analyzeVision(source, checks);
       const analyzed = source.map((photo) => {
@@ -229,11 +243,15 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
       });
       setPhotos(analyzed);
       setPhase("ready");
+      const found = analyzed.filter((photo) => photo.selected);
       setMessage(`T컷 후보 ${analyzed.filter((photo) => isTcutCandidate(photo.reasons)).length.toLocaleString("ko-KR")}장을 확인했습니다. 이동 전 사진을 직접 검토하세요.`);
+      return found;
     } catch (error) {
       releasePhotoThumbnails();
       setPhotos([]);
-      setMessage(error instanceof Error ? error.message : "T컷 분석에 실패했습니다.");
+      const detail = error instanceof Error ? error.message : "T컷 분석에 실패했습니다.";
+      setMessage(detail);
+      reportBridgeChatJob(chat, "error", detail);
       setPhase("failed");
     }
   };
@@ -247,11 +265,13 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
     setPhotos((current) => current.map((photo) => names.has(photo.name) ? { ...photo, selected } : photo));
   };
 
-  const moveToTrash = async () => {
-    if (!activeRoot || !selectedCount || phase === "moving") return;
-    const selected = candidates.filter((photo) => photo.selected);
+  const moveToTrash = async (selected = candidates.filter((photo) => photo.selected), command = chat) => {
+    if (!activeRoot || !selected.length || phase === "moving") return;
     const confirmed = window.confirm(`${selected.length.toLocaleString("ko-KR")}장 JPG를 Trash_JPG로 이동합니다.\n\n파일은 삭제하지 않고 복사 → size·SHA-256 검증 → 검증 성공 후 원본 정리 방식으로 이동합니다.\n\n계속하시겠습니까?`);
-    if (!confirmed) return;
+    if (!confirmed) {
+      reportBridgeChatJob(command, "cancelled", "T컷 이동을 취소했습니다.");
+      return;
+    }
     setPhase("moving");
     setMessage("");
     setProgress({ current: 0, total: selected.length, name: "" });
@@ -267,7 +287,10 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
         transfers,
         destination: trash,
         deleteSources: true,
-        onProgress: (current, total, name) => setProgress({ current, total, name }),
+        onProgress: (current, total, name) => {
+          setProgress({ current, total, name });
+          reportBridgeChatJob(command, "running", name, current, total);
+        },
       });
       const moved = new Set(selected.map((photo) => photo.name));
       for (const photo of selected) {
@@ -277,11 +300,24 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
       setPhotos((current) => current.filter((photo) => !moved.has(photo.name)));
       setPhase("done");
       setMessage(`${selected.length.toLocaleString("ko-KR")}장 Trash_JPG 이동 완료 · 원본 바이트 검증 성공`);
+      reportBridgeChatJob(command, "done", selected.length.toLocaleString("ko-KR") + "장 Trash_JPG 이동 완료", selected.length, selected.length);
     } catch (error) {
       setPhase("failed");
       setMessage(`${error instanceof Error ? error.message : "Trash_JPG 이동에 실패했습니다."}\n원본 JPG는 변경되지 않았습니다.`);
+      reportBridgeChatJob(command, "error", error instanceof Error ? error.message : "Trash_JPG 이동에 실패했습니다.");
     }
   };
+
+  useBridgeChatAutostart(chat, Boolean(canAutostart && !scanReason), async () => {
+    const selected = await scan();
+    if (selected?.length) await moveToTrash(selected);
+    else if (selected) reportBridgeChatJob(chat, "done", "이동할 T컷 후보가 없습니다.");
+  });
+  const moveReason = scanReason ?? (!selectedCount ? "미리 확인에서 이동할 사진을 선택해 주세요." : null);
+  usePhotoToolRunCommand(async (task) => {
+    if (moveReason) return moveReason;
+    await moveToTrash(undefined, task);
+  });
 
   const openPreview = async (photo: TcutPhoto) => {
     try {
@@ -323,7 +359,7 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
               {(Object.keys(checks) as Array<keyof TcutChecks>).map((check) => <label key={check}><input type="checkbox" checked={checks[check]} onChange={(event) => setChecks((current) => ({ ...current, [check]: event.target.checked }))} disabled={phase === "scanning" || phase === "moving"} />{checkLabel(check)}</label>)}
             </fieldset>
           ) : <p className={styles.manualNote}>현재 폴더의 JPG를 직접 확인해 T컷 목록에 넣습니다. 사진은 이동 전까지 바뀌지 않습니다.</p>}
-          <button type="button" className={styles.scanButton} onClick={() => void scan()} disabled={!activeRoot || phase === "scanning" || phase === "moving"}>{phase === "scanning" ? <><Loader2 size={16} className="spin-icon" />분석 중…</> : tab === "ai" ? <><Sparkles size={16} />T컷 분석 시작</> : <><ScanSearch size={16} />사진 불러오기</>}</button>
+          <PhotoToolButton onClick={() => void scan()} disabledReason={scanReason}>{phase === "scanning" ? <><Loader2 size={16} className="spin-icon" />분석 중…</> : tab === "ai" ? <><Sparkles size={16} />T컷 후보 미리 확인</> : <><ScanSearch size={16} />사진 불러오기</>}</PhotoToolButton>
           {message ? <div className={`${styles.message} ${phase === "failed" ? styles.error : phase === "done" ? styles.done : ""}`}>{phase === "failed" ? <Undo2 size={15} /> : phase === "done" ? <CheckCircle2 size={15} /> : <Sparkles size={15} />}<span>{message}</span></div> : null}
         </section>
 
@@ -333,7 +369,8 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
           {candidates.length ? <div className={styles.grid}>{candidates.map((photo) => <article key={photo.name} className={`${styles.card} ${photo.selected ? styles.cardSelected : ""}`}><button type="button" className={styles.previewButton} onClick={() => void openPreview(photo)} aria-label={`${photo.name} 크게 보기`}><span className={styles.thumbnail}><img src={photo.thumbnail} alt={`${photo.name} 미리보기`} /></span></button><div className={styles.cardBody}><span className={styles.cardTitle}>{photo.name}</span><span className={styles.reasons}>{photo.reasons.length ? photo.reasons.map((reason) => <i key={reason}>{tcutReasonLabel(reason)}</i>) : <i>직접 선택</i>}</span></div><button type="button" className={styles.check} onClick={() => toggle(photo.name)} aria-pressed={photo.selected} aria-label={`${photo.name} ${photo.selected ? "T컷 이동 대상 해제" : "T컷 이동 대상으로 선택"}`}>{photo.selected ? <Check size={14} strokeWidth={3} /> : null}</button></article>)}</div> : <div className={styles.emptyResults}>{activeRoot ? "검사 대상 사진이 없습니다." : "폴더를 선택하면 사진을 바로 확인할 수 있습니다."}</div>}
         </section>
       </div>
-      <footer className={styles.footer}><span>{selectedCount ? `선택한 ${selectedCount.toLocaleString("ko-KR")}장은 삭제하지 않고 Trash_JPG로 이동합니다.` : "이동할 사진을 선택하세요."}</span><button type="button" onClick={() => void moveToTrash()} disabled={!selectedCount || phase === "moving"}><MoveRight size={16} />선택 {selectedCount.toLocaleString("ko-KR")}장 Trash_JPG로 이동</button></footer>
+      <footer className={styles.footer}><span>{selectedCount ? `선택한 ${selectedCount.toLocaleString("ko-KR")}장은 삭제하지 않고 Trash_JPG로 이동합니다.` : "이동할 사진을 선택하세요."}</span><PhotoToolButton variant="primary" onClick={() => void moveToTrash()}
+        disabledReason={moveReason}><MoveRight size={16} />선택 {selectedCount.toLocaleString("ko-KR")}장 Trash_JPG로 이동</PhotoToolButton></footer>
       {preview ? <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`${preview.name} 크게 보기`} onClick={closePreview} onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();

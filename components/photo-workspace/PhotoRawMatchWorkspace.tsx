@@ -1,5 +1,7 @@
 "use client";
 
+import { PhotoToolButton } from "./PhotoToolTheme";
+
 import dynamic from "next/dynamic";
 import { HardDrive } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -100,7 +102,7 @@ function BridgeRawMatch({
         <strong style={{ color: "var(--tool-accent)" }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.
       </div>
       {pickerDisabledReason && onUseLocal ? <div style={{ padding: "0 16px 14px" }}>
-        <button type="button" className="btn-run" onClick={onUseLocal}>이 Mac에서 RAW 매칭</button>
+        <PhotoToolButton variant="primary" onClick={onUseLocal}>이 Mac에서 RAW 매칭</PhotoToolButton>
       </div> : null}
       {selection ? (
         <RemoteBridgeRawMatchWorkspace
@@ -113,10 +115,9 @@ function BridgeRawMatch({
         />
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 16 }}>
-          <button type="button" className="btn-run" disabled={Boolean(pickerDisabledReason)} onClick={() => setPickerOpen(true)}>
+          <PhotoToolButton variant="primary" disabledReason={pickerDisabledReason} onClick={() => setPickerOpen(true)}>
             <HardDrive size={16} aria-hidden="true" /> RAW 폴더 선택
-          </button>
-          {pickerDisabledReason ? <span role="status" style={{ color: "var(--tool-run)", fontSize: 12 }}>{pickerDisabledReason}</span> : null}
+          </PhotoToolButton>
         </div>
       )}
       {pickerOpen && !pickerDisabledReason ? (

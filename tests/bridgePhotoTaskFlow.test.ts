@@ -158,7 +158,7 @@ describe("Bridge photo chat target resolution", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("rereads Adobe metadata and sends only the exact filtered JPGs to the existing RAW copy worker", async () => {
+  it("rereads Adobe metadata and opens the same RAW work window with only the exact filtered JPGs", async () => {
     const ratings = vi.spyOn(remoteRatings, "loadRemoteBridgeRatings").mockResolvedValueOnce({
       folder: original.nas_path!, scanned: 3, jpgOnly: true,
       ratings: paths.map((path, index) => ({ key: path, name: path, relativePath: path, rating: [5, 4, 5][index], colorLabel: null })),
@@ -185,13 +185,13 @@ describe("Bridge photo chat target resolution", () => {
     expect(ratings).toHaveBeenCalledWith(original.nas_path, expect.objectContaining({ jpgOnly: true }));
     ratings.mockRestore();
     expect(insert).not.toHaveBeenCalled();
-    await expect(turn?.start?.()).resolves.toMatchObject({ job: { id: "raw-copy", kind: "remote" } });
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
-      action: "PHOTO_BRIDGE_RAW_COPY",
-      payload: expect.objectContaining({
-        selectedJpgs: [{ name: "B.JPG", relativePath: "B.JPG", size: 4200, captureTimeMs: null }],
-      }),
-    }));
+    await expect(turn?.start?.()).resolves.toMatchObject({
+      job: { task: "raw-match", count: 1, kind: "local" },
+      action: { type: "OPEN_FEATURE", href: expect.stringContaining("/photo-tools/raw-match?"), bridgeChatTask: {
+        selectedPaths: ["B.JPG"], sizes: expect.objectContaining({ "B.JPG": 4200 }),
+      } },
+    });
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it("uses the existing classifier with a narrowing option and the existing XMP worker for JPG paths", () => {

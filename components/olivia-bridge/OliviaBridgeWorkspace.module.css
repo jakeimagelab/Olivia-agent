@@ -783,9 +783,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .sceneApprovalSummary { min-width: 0; display: grid; gap: 4px; }
 .sceneApprovalSummary strong { overflow: hidden; color: var(--tool-text); font-size: 9.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .sceneWindow > footer p { margin: 0; color: var(--tool-muted); font-size: var(--ui2-f1); }
-.sceneWindow > footer p[data-disabled="true"] { color: var(--tool-run); font-weight: 600; }
-.sceneWindow > footer button { min-height: 42px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 16px; border: 1px solid var(--tool-line); border-radius: 8px; color: var(--tool-on-accent); background: var(--tool-run); font: 600 10px/1 inherit; cursor: pointer; }
-.sceneWindow > footer button:disabled { color: var(--tool-muted); border-color: var(--tool-line); background: transparent; cursor: not-allowed; }
+.sceneReviewActions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
 
 .spin { animation: bridge-spin 1s linear infinite; }
 @keyframes bridge-spin { to { transform: rotate(360deg); } }
@@ -839,7 +837,6 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
   .floatingWindow > header span { max-width: 100%; }
   .sceneGrid { grid-template-columns: minmax(0, 1fr); }
   .sceneWindow > footer { align-items: stretch; flex-direction: column; gap: 8px; }
-  .sceneWindow > footer button { width: 100%; }
   .departmentStatus { align-items: flex-start; flex-wrap: wrap; }
   .departmentStatus small { width: 100%; margin-left: 21px; white-space: normal; }
   .departmentPicker label { grid-template-columns: minmax(0, 1fr); }

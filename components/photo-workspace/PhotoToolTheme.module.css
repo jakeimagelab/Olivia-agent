@@ -29,11 +29,40 @@
   color-scheme: light;
 }
 
-.lightTool :global(.btn-run):not(:disabled) {
-  border-color: var(--tool-run);
-  background: var(--tool-run);
-  color: var(--tool-on-accent);
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 13px;
+  border: 1px solid var(--tool-line, #d6dfda);
+  border-radius: 8px;
+  background: var(--tool-card, #fff);
+  color: var(--tool-accent, #1f4e46);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
 }
+.button[data-variant="primary"] {
+  border-color: var(--tool-run, #d25a33);
+  background: var(--tool-run, #d25a33);
+  color: var(--tool-on-accent, #fff);
+}
+.button[data-variant="cancel"] { background: transparent; color: var(--tool-muted, #61706a); }
+.button:enabled:hover { filter: brightness(.96); }
+.button:focus-visible { outline: 2px solid var(--tool-accent, #1f4e46); outline-offset: 2px; }
+.button:disabled {
+  border-color: #d6dfda;
+  background: #edf0ed;
+  color: #57635d;
+  cursor: default;
+}
+.buttonWithReason { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.buttonWithReason small { color: var(--tool-muted, #61706a); font-size: 11px; line-height: 1.4; }
 
 .frame { height: 100%; min-height: 0; overflow: auto; }
 .frame:focus { outline: none; }
@@ -51,13 +80,22 @@
 .titleBar strong { display: block; font-size: 15px; font-weight: 600; }
 .titleBar small { display: block; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .titleScope { margin-left: auto; font-size: 11px; }
-.returnButton { flex: none; margin-left: auto; border: 1px solid rgba(255, 255, 255, .52); border-radius: 6px; padding: 5px 8px; background: transparent; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
-.titleScope + .returnButton { margin-left: 0; }
+.titleBar .returnButton {
+  flex: none;
+  margin-left: auto;
+  min-height: 30px;
+  border-color: rgba(255, 255, 255, .52);
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: inherit;
+  font-size: 11px;
+}
+.titleBar .titleScope + .returnButton { margin-left: 0; }
 .returnButton:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .12); }
 
 @media (max-width: 540px) {
   .titleScope { display: none; }
-  .titleScope + .returnButton { margin-left: auto; }
+  .titleBar .titleScope + .returnButton { margin-left: auto; }
 }
 
 .folderDrop {

@@ -231,6 +231,56 @@ describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
     }
   });
 
+  it("previews an editable result path without creating it and checks it again before copying", async () => {
+    const root = await realpath(await temporaryRoot());
+    const shoot = path.join(root, "1116_미리확인");
+    const jpgRoot = path.join(shoot, "JPG전체");
+    const rawRoot = path.join(shoot, "카드");
+    const outputFolder = "납품/확정_RAW";
+    const outputDir = path.join(shoot, outputFolder);
+    const data = Buffer.from(makeTiff());
+    const selected = ["A", "B", "C"];
+    await Promise.all([mkdir(jpgRoot, { recursive: true }), mkdir(rawRoot, { recursive: true })]);
+    await Promise.all(selected.map((name) => writeFile(path.join(jpgRoot, name + ".JPG"), data)));
+    const sourceRaw = path.join(shoot, "A.cr3");
+    await Promise.all([
+      writeFile(sourceRaw, data),
+      writeFile(path.join(shoot, "A.xmp"), "Adobe XMP fixture"),
+      writeFile(path.join(rawRoot, "C.ARW"), data),
+      writeFile(path.join(rawRoot, "C.NEF"), data),
+    ]);
+    vi.stubEnv("SOURCE_ROOT", root);
+    const payload: BridgeRawCopyPayload = {
+      sourceKind: "local", jpgRoot: { kind: "raw", folderName: "JPG전체", projectKey: "checked", relativePath: "1116_미리확인/JPG전체" },
+      selectedJpgs: selected.map((name) => ({ name: name + ".JPG", relativePath: name + ".JPG", size: data.length, captureTimeMs: null })),
+    };
+    try {
+      const preview = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(preview).toMatchObject({ selected: 3, copied: 0, missing: 1, duplicates: 1, failed: 0, alreadyCopied: 0, outputDir, preview: { found: 1 } });
+      expect(await readdir(shoot)).not.toContain("납품");
+      await utimes(sourceRaw, 1_750_000_000, 1_750_000_000);
+      await expect(executeBridgeRawCopy(payload, {}, { mode: "copy", outputFolder, previewKey: preview.preview!.key })).rejects.toThrow("미리 확인한 뒤");
+      expect(await readdir(shoot)).not.toContain("납품");
+
+      const recheck = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      const copied = await executeBridgeRawCopy(payload, {}, { mode: "copy", outputFolder, previewKey: recheck.preview!.key });
+      expect(copied).toMatchObject({ copied: 1, missing: 1, duplicates: 1, failed: 0, outputDir });
+      expect(await readdir(outputDir)).toEqual(["A.cr3", "A.xmp"]);
+      expect(await readFile(sourceRaw)).toEqual(data);
+      expect(await fileAttributes.readFileAttributeSnapshot(path.join(outputDir, "A.cr3"))).toEqual(await fileAttributes.readFileAttributeSnapshot(sourceRaw));
+
+      const existing = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(existing).toMatchObject({ alreadyCopied: 1, failed: 0, copied: 0, preview: { found: 0 } });
+      const conflict = path.join(outputDir, "A.cr3");
+      await writeFile(conflict, "collision fixture");
+      const conflicting = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(conflicting).toMatchObject({ alreadyCopied: 0, failed: 1, copied: 0, preview: { found: 0 } });
+      expect(await readFile(conflict, "utf8")).toBe("collision fixture");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("중복과 시간 불일치, 미발견을 구분하고 기존 파일과 원본을 보호한다", async () => {
     const root = await realpath(await temporaryRoot());
     const shoot = path.join(root, "1116_촬영");

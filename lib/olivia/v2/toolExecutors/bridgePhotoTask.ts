@@ -5,7 +5,6 @@ import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
 import { resolveNasPhotoDepartment } from "@/lib/photo-classifier/departmentServerResolver";
 import { buildRemotePhotoSortPayload } from "@/lib/photo-classifier/remotePhotoSortRequest";
 import { createRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
-import { enqueueSavedBridgeRawCopy } from "@/lib/photo-bridge/node/savedRawCopy";
 import { BRIDGE_STANDALONE_TOOL_TITLES, bridgePhotoToolHref } from "@/lib/photo-bridge/photoToolLink";
 import type { BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { isPhotoAutomationAvailable } from "@/lib/photo-storage/photoAutomation";
@@ -14,7 +13,7 @@ import { photoFolderSubject } from "@/lib/photo-storage/shootingProgress";
 import { PHOTO_PROJECT_STATUSES } from "@/lib/photo-storage/types";
 import { internalFetcher } from "./http";
 import { bridgeNasFolderSource, type ResolvedBridgePhotoFolder } from "./bridgePhotoFolders";
-import { scopedBridgeSelection, type BridgePhotoScope } from "./bridgePhotoScope";
+import type { BridgePhotoScope } from "./bridgePhotoScope";
 
 export const bridgePhotoTaskTitles: Record<BridgePhotoTaskKind, string> = {
   ...BRIDGE_STANDALONE_TOOL_TITLES, "classification-review": "분류 검토",
@@ -92,10 +91,6 @@ export async function startBridgePhotoTask(
   const { folder, count } = scope;
   const { task } = request;
   const label = bridgePhotoTaskTitles[task];
-  if (task === "raw-match" && !scope.needsLocalMarks && scope.paths?.length && scope.paths.every((path) => scope.sizes[path] > 0)) {
-    const job = await enqueueSavedBridgeRawCopy(db, scopedBridgeSelection(scope, request), folder.localPath);
-    return { message: "RAW 복사 작업을 등록했습니다.", job: { kind: "remote", id: job.id, label, task, count } };
-  }
   if (task === "jpg-prep" && folder.nasPath && !folder.localPath) {
     const project = await startPhotoSourcePreparation(db, { folderName: folder.projectPath ?? folder.nasPath, jpgCount: count });
     return { message: "JPG 정리 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };

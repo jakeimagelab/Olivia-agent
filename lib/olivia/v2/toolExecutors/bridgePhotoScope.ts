@@ -1,6 +1,5 @@
 import type { BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
-import { bridgeChatColorNames, bridgeChatFilterPaths, bridgeChatSourceNames } from "@/lib/photo-bridge/chatPhotoScope";
-import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
+import { bridgeChatFilterPaths, bridgeChatTargetLabel } from "@/lib/photo-bridge/chatPhotoScope";
 import { nasBridgeSelectionKey, normalizeBridgeSelectionPath } from "@/lib/photo-bridge/sharedSelection";
 import { listStandaloneNasJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
 import { loadRemoteBridgeRatings } from "@/lib/photo-bridge/remoteRatings";
@@ -95,30 +94,7 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
     }
     if (paths) for (const path of paths) sizes[path] = inventory.get(path)!;
   }
-  const filterLabel = whole ? "폴더 전체" : [
-    bridgeChatSourceNames[source],
-    filter.rating ? `★${filter.rating.value}${filter.rating.atLeast ? " 이상" : ""}`
-      : !filtered && row?.selection_state.criteria.rating ? `★${row.selection_state.criteria.rating} 이상` : "",
-    filter.color ? bridgeChatColorNames[filter.color] : "",
-  ].filter(Boolean).join(" ");
+  const filterLabel = whole ? "폴더 전체" : bridgeChatTargetLabel(filter, source, filtered ? null : row?.selection_state.criteria.rating);
   const implicitWhole = auto || request.task === "jpg-prep" && (isFilteredBridgeTask(request) || filter.mode === "selection");
   return { folder, count, paths, sizes, whole, implicitWhole, needsLocalMarks, filterLabel };
-}
-
-export function scopedBridgeSelection(scope: BridgePhotoScope, request: BridgePhotoTask): BridgeSelectionRow {
-  const { folder, paths, sizes } = scope;
-  const stored = folder.row;
-  return {
-    id: stored?.id ?? "", folder_key: folder.key, nas_path: folder.nasPath ?? null, local_label: folder.label,
-    client_id: folder.clientId ?? null, workflow_run_id: folder.workflowRunId ?? null,
-    source: request.filter.source ?? stored?.source ?? "adobe",
-    selected_files: paths ?? stored?.selected_files ?? [], ratings: stored?.ratings ?? {},
-    color_labels: stored?.color_labels ?? {}, excluded: stored?.excluded ?? [],
-    updated_at: stored?.updated_at ?? "",
-    selection_state: {
-      manual: [], removed: [], oliviaRatings: {}, ratingEdits: {}, oliviaColors: {}, adobeRatings: {}, adobeColors: {},
-      criteria: { color: null, rating: null, view: "all" },
-      ...stored?.selection_state, fileCount: scope.count, selectedSizes: sizes,
-    },
-  };
 }

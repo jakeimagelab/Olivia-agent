@@ -8,7 +8,7 @@ import { useRemotePhotoJobStore } from "@/lib/store/useRemotePhotoJobStore";
 import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhotoProgressDetails";
 import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
 import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
-import { BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { StatusPanelButton } from "./StatusPanelButton";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import styles from "./OliviaDesktop.module.css";
@@ -42,6 +42,9 @@ function operationLabel(job: PhotoTaskJob): string {
   if (job.action === "PERSON_SELECT_DELIVERY_PURGE") return "보정본 보관 정리";
   if (job.action === "PERSON_SELECT_RAW_MATCH") return "개인별 셀렉 RAW 매칭";
   if (job.action === BRIDGE_RAW_COPY_ACTION) return "RAW 매칭";
+  if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
+    return job.payload?.mode === "preview" ? "RAW 미리 확인" : job.payload?.mode === "open" ? "RAW 결과 폴더 열기" : "RAW 복사";
+  }
   if (job.action === "PHOTO_PREPARE_SOURCE") return "JPG정리";
   if (job.action === "PHOTO_STAGE_JPG") return "JPG정리";
   if (job.payload?.only === "연출" || job.payload?.only === "프로필" || job.payload?.only === "인테리어") return `${job.payload.only}정리`;

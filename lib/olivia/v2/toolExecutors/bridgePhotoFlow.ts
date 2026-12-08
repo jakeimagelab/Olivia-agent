@@ -155,28 +155,25 @@ async function prepareFlow(
       ["이 조건으로 진행"], { kind: "intent" });
   }
   if (!available.length && flow.confirmIntent) return { message: `${confirmationSummary(request)}을 진행할 폴더를 알려 주실래요?` };
-  if (current && available.length === 1 && current.folderKey === available[0].key && current.tool === request.task) {
-    const sameScope = request.filter.mode === "auto" && !request.filter.color && !request.filter.rating
-      && !request.filter.source && !Object.values(request.options).some((value) => value !== undefined && value !== "all");
-    if (request.task === "jpg-prep" || sameScope) {
-      const command = request.task === "jpg-prep" ? request.jpgPrepCommand ?? "preview" : "focus";
-      const message = command === "preview" ? `“${current.label}” 폴더 JPG 정리 미리보기를 시작합니다.`
-        : command === "run" ? `“${current.label}” 폴더의 JPG 정리 실행을 요청했습니다.`
-        : `“${current.label}” 폴더의 열린 ${label} 창으로 이동합니다.`;
-      if (command === "run") {
-        const key = createHash("sha256").update(JSON.stringify([current.folderKey, current.sessionId, "jpg-prep:run"])).digest("hex");
-        if (recentRuns.some((run) => run.key === key && context.finishedBridgePhotoJobs?.includes(run.job.id))) {
-          return { message: `“${current.label}” 폴더의 JPG 정리는 이미 완료했습니다.`, retainPrevious: true };
-        }
-        const id = randomUUID();
-        const task: BridgeChatTaskHandoff = { id, task: request.task, folderKey: current.folderKey, filter: request.filter, options: request.options };
-        return { message, flow, repeatKey: key, start: async () => ({
-          action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command, task },
-          job: { id, kind: "local", task: request.task, label },
-        }) };
+  const runOpenTool = request.runOpenTool && request.task !== "classification";
+  if (current && available.length === 1 && current.folderKey === available[0].key && current.tool === request.task
+    && (request.task === "jpg-prep" || runOpenTool)) {
+    const command = runOpenTool ? "run" : request.jpgPrepCommand ?? "preview";
+    const message = command === "preview" ? `“${current.label}” 폴더 JPG 정리 미리보기를 시작합니다.` : `“${current.label}” 폴더의 ${label} 실행을 요청했습니다.`;
+    if (command === "run") {
+      const key = request.task === "jpg-prep"
+        ? createHash("sha256").update(JSON.stringify([current.folderKey, current.sessionId, "jpg-prep:run"])).digest("hex") : undefined;
+      if (key && recentRuns.some((run) => run.key === key && context.finishedBridgePhotoJobs?.includes(run.job.id))) {
+        return { message: `“${current.label}” 폴더의 JPG 정리는 이미 완료했습니다.`, retainPrevious: true };
       }
-      return { message, start: async () => ({ action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command } }) };
+      const id = randomUUID();
+      const task: BridgeChatTaskHandoff = { id, task: request.task, folderKey: current.folderKey, filter: request.filter, options: request.options };
+      return { message, flow, repeatKey: key, start: async () => ({
+        action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command, task },
+        job: { id, kind: "local", task: request.task, label },
+      }) };
     }
+    return { message, start: async () => ({ action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command } }) };
   }
   if (request.jpgPrepCommand === "run") return { message: "JPG 정리 창을 열고 그 폴더의 미리보기를 먼저 확인해 주세요." };
   const candidates = request.task === "raw-match" && available.length === 1 && !available[0].sourceTool?.localKey

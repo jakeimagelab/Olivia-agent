@@ -17,6 +17,9 @@ import surfaceStyles from "./WorkspaceSurface.module.css";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
+import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { usePhotoToolRunCommand } from "./usePhotoToolRunCommand";
 
 type Phase = "idle" | "counting" | "running" | "stopping" | "completed";
 const PREVIEW_LIMIT = 24;
@@ -104,7 +107,13 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
   const [errOpen, setErrOpen] = useState(false);
   const [preview, setPreview] = useState<{ path: string; url: string }[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<{ root: FileSystemDirectoryHandle; scope: typeof scope; destination: string; count: number } | null>(null);
   const stopFlagRef = useRef(false);
+  const destination = resultFolderName({ longEdge, quality });
+  const checkedCount = checked?.root === rootDir && checked?.scope === scope && checked?.destination === destination ? checked.count : undefined;
+  const scopeReason = !rootDir ? "작업 폴더를 선택해 주세요." : scope?.length === 0 ? "선택된 JPG가 없습니다." : null;
+  const previewReason = checking ? "변환할 사진을 확인하고 있습니다." : scopeReason;
   usePhotoToolProgress("리사이즈", !chat && (phase === "counting" || phase === "running" || phase === "stopping"), stats.completed + stats.skipped + stats.failed, total ?? 0, currentPath);
 
   useEffect(() => () => { preview?.forEach((entry) => URL.revokeObjectURL(entry.url)); }, [preview]);
@@ -121,8 +130,24 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
     setNotice("");
   };
 
-  const start = async () => {
-    if (!rootDir || phase === "running" || phase === "counting") return;
+  const previewTarget = async () => {
+    if (!rootDir || previewReason) return;
+    setChecking(true);
+    setNotice("");
+    setChecked(null);
+    try {
+      const count = scope ? (await resolveBridgeLocalJpgs(rootDir, scope)).length : await countSourcePhotos(rootDir, destination, () => false);
+      setChecked({ root: rootDir, scope, destination, count });
+      if (!count) setNotice("변환할 사진이 없습니다.");
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "변환할 사진을 확인하지 못했습니다.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const start = async (command = chat) => {
+    if (!rootDir || previewReason || phase === "running" || phase === "counting" || phase === "stopping" || checkedCount === 0) return;
     stopFlagRef.current = false;
     setStopped(false);
     setStats(EMPTY_STATS);
@@ -130,31 +155,41 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
     setTotal(null);
     setPreview(null);
     setPhase("counting");
-    reportBridgeChatJob(chat, "running", "리사이즈 대상을 확인하고 있습니다.", 0, chat?.count, stopFlagRef);
+    reportBridgeChatJob(command, "running", "리사이즈 대상을 확인하고 있습니다.", 0, chat?.count, stopFlagRef);
     try {
       const count = scope?.length ?? await countSourcePhotos(rootDir, resultFolderName({ longEdge, quality }), () => stopFlagRef.current);
-      if (stopFlagRef.current) { reportBridgeChatJob(chat, "cancelled", "리사이즈를 중지했습니다."); return; }
+      if (stopFlagRef.current) { reportBridgeChatJob(command, "cancelled", "리사이즈를 중지했습니다."); return; }
       setTotal(count);
       setPhase("running");
       const result = await runPhotoResize(rootDir, { longEdge, quality }, () => stopFlagRef.current, {
         onProgress: (path, nextStats) => {
           setCurrentPath(path);
           setStats(nextStats);
-          reportBridgeChatJob(chat, "running", path, nextStats.completed + nextStats.skipped + nextStats.failed, count);
+          reportBridgeChatJob(command, "running", path, nextStats.completed + nextStats.skipped + nextStats.failed, count);
         },
       }, scope);
       setStats(result);
-      reportBridgeChatJob(chat, stopFlagRef.current ? "cancelled" : result.failed ? "error" : "done",
+      reportBridgeChatJob(command, stopFlagRef.current ? "cancelled" : result.failed ? "error" : "done",
         `리사이즈 ${result.completed}장 · 이미 있음 ${result.skipped}장 · 오류 ${result.failed}장`, result.completed + result.skipped + result.failed, count);
     } catch {
-      reportBridgeChatJob(chat, "error", "리사이즈에 실패했습니다. 폴더 접근 권한을 확인해 주세요.");
+      reportBridgeChatJob(command, "error", "리사이즈에 실패했습니다. 폴더 접근 권한을 확인해 주세요.");
       setNotice("리사이즈 작업 중 오류가 발생했어요. 폴더 접근 권한을 확인해주세요.");
     } finally {
       setPhase("completed");
     }
   };
 
-  useBridgeChatAutostart(chat, Boolean(rootDir && canAutostart), start);
+  useBridgeChatAutostart(chat, Boolean(rootDir && canAutostart && !scopeReason), start);
+  usePhotoToolRunCommand(async (task) => {
+    if (phase === "completed" && !stats.failed && !stopped && stats.completed + stats.skipped > 0) {
+      reportBridgeChatJob(task, "done", "현재 폴더의 리사이즈를 이미 완료했습니다.");
+      return;
+    }
+    if (previewReason) return previewReason;
+    if (phase !== "idle") return "작업 창에서 변환 상태를 확인해 주세요.";
+    if (checkedCount === 0) return "변환할 사진이 없습니다.";
+    await start(task);
+  });
 
   const stop = () => {
     stopFlagRef.current = true;
@@ -165,6 +200,7 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
   const reset = () => {
     setPhase("idle");
     setNotice("");
+    setChecked(null);
     if (preview) { preview.forEach((entry) => URL.revokeObjectURL(entry.url)); setPreview(null); }
   };
 
@@ -240,9 +276,9 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
         <div className={styles.aiActions}>
           <span />
           <div>
-            <button type="button" className={styles.secondaryButton} onClick={stop} disabled={phase === "stopping"}>
+            <PhotoToolButton variant="cancel" onClick={stop} disabledReason={phase === "stopping" ? "현재 파일을 처리한 뒤 중지합니다." : null}>
               <Square size={14} />작업 중지
-            </button>
+            </PhotoToolButton>
           </div>
         </div>
         </div>
@@ -279,10 +315,10 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--tool-text)", fontFamily: "ui-monospace, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {rootDir?.name}/{resultFolderName({ longEdge, quality })}
           </span>
-          <button type="button" className={styles.mutedButton} onClick={() => void openResultPreview()} disabled={previewLoading}>
+          <PhotoToolButton onClick={() => void openResultPreview()} disabledReason={previewLoading ? "변환 결과를 불러오고 있습니다." : null}>
             {previewLoading ? <Loader2 size={13} className="spin-icon" /> : null}
             {preview ? "닫기" : "결과 폴더 보기"}
-          </button>
+          </PhotoToolButton>
         </div>
         {preview ? (
           <div style={{ marginBottom: 16 }}>
@@ -332,7 +368,7 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
         ) : null}
         <div className={styles.aiActions}>
           <span />
-          <div><button type="button" className={styles.primaryButton} onClick={reset}>설정으로</button></div>
+          <div><PhotoToolButton onClick={reset}>설정으로</PhotoToolButton></div>
         </div>
         </div>
       </section>
@@ -348,7 +384,7 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
             <h3>1. 폴더 선택</h3>
             <div className={styles.folderRow}>
               <span className={styles.folderState}><FolderOpen size={19} aria-hidden="true" />{rootDir?.name || "폴더가 선택되지 않았습니다."}</span>
-              <button type="button" className={styles.secondaryButton} onClick={selectFolder} disabled={Boolean(scope)}>폴더 선택</button>
+              {!scope ? <PhotoToolButton disabled={checking} onClick={selectFolder}>폴더 선택</PhotoToolButton> : null}
             </div>
             {notice ? <p className={styles.inlineNotice} role="status">{notice}</p> : null}
           </section>
@@ -369,13 +405,17 @@ export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart
             <div className={surfaceStyles.stat}><small>완료</small><strong>0</strong></div>
             <div className={`${surfaceStyles.stat} ${surfaceStyles.statSkip}`}><small>건너뜀</small><strong>0</strong></div>
             <div className={`${surfaceStyles.stat} ${surfaceStyles.statDanger}`}><small>실패</small><strong>0</strong></div>
-            <div className={surfaceStyles.stat}><small>예정</small><strong>—</strong></div>
+            <div className={surfaceStyles.stat}><small>예정</small><strong>{checkedCount ?? "—"}</strong></div>
           </div>
+          {checkedCount !== undefined ? <p role="status">결과 폴더 {destination} · 변환 대상 {checkedCount.toLocaleString("ko-KR")}장</p> : null}
         </aside>
       </div>
       <footer className={surfaceStyles.actions}>
         <span>{rootDir ? "설정을 확인한 뒤 변환을 시작하세요." : "작업 폴더를 먼저 선택하세요."}</span>
-        <div><button type="button" className={surfaceStyles.primary} disabled={!rootDir} onClick={() => void start()}>변환 시작</button></div>
+        <div>
+          <PhotoToolButton disabledReason={previewReason} onClick={() => void previewTarget()}>미리 확인</PhotoToolButton>
+          <PhotoToolButton variant="primary" disabledReason={previewReason ?? (checkedCount === 0 ? "변환할 사진이 없습니다." : null)} onClick={() => void start()}>리사이즈 실행</PhotoToolButton>
+        </div>
       </footer>
     </section>
   );

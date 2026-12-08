@@ -30,7 +30,7 @@ type SceneReviewWindow = {
   rect?: BridgeFloatingWindowRect;
   onRectChange: (rect: BridgeFloatingWindowRect) => void;
   onClose: () => void;
-  content: ComponentProps<typeof OliviaBridgeSceneReviewContent>;
+  content: Omit<ComponentProps<typeof OliviaBridgeSceneReviewContent>, "onReturn">;
 };
 
 export function OliviaBridgeViewLayer({
@@ -74,7 +74,7 @@ export function OliviaBridgeViewLayer({
         onRectChange={sceneReview.onRectChange}
         onClose={sceneReview.onClose}
       >
-        <OliviaBridgeSceneReviewContent {...sceneReview.content} />
+        <OliviaBridgeSceneReviewContent {...sceneReview.content} onReturn={sceneReview.onClose} />
       </BridgeFloatingWindow> : null}
       {selectionReview ? <BridgeSelectionReview {...selectionReview} /> : null}
     </div>

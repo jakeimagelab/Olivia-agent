@@ -1,6 +1,8 @@
 "use client";
 
 import { useBridgeChatAutostart } from "./useBridgeChatAutostart";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { usePhotoToolRunCommand } from "./usePhotoToolRunCommand";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { useEffect, useMemo, useState } from "react";
@@ -93,6 +95,9 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
     transferMode,
   }), [customText, digits, includeSubdirectories, pattern, renameMode, startNumber, templateText]);
   const running = phase === "previewing" || phase === "running";
+  const previewReason = !rootDir ? "작업 폴더를 선택해 주세요."
+    : selectedPaths?.length === 0 ? "선택된 JPG가 없습니다."
+    : running ? "이름변경 작업을 처리하고 있습니다." : null;
 
   const invalidate = () => {
     if (running) return;
@@ -108,7 +113,7 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
   }, [rootDir]);
 
   const preview = async () => {
-    if (!rootDir) {
+    if (!rootDir || previewReason) {
       setMessage("사진 작업실에서 먼저 작업 폴더를 선택해주세요.");
       setPhase("failed");
       return;
@@ -120,59 +125,67 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
       setPlan(nextPlan);
       setPhase("ready");
       if (nextPlan.blocked) setMessage("중복 또는 오류가 있어 실행할 수 없습니다. 목록을 확인해주세요.");
+      return nextPlan;
     } catch (error) {
       setPlan(null);
       setMessage(errorMessage(error));
       setPhase("failed");
+      reportBridgeChatJob(chat, "error", errorMessage(error));
     }
   };
 
-  const execute = async () => {
-    const approvedPlan = plan;
-    if (!rootDir || !approvedPlan || approvedPlan.blocked || running) return;
+  const execute = async (approvedPlan = plan, command = chat) => {
+    if (!rootDir || !approvedPlan?.readyCount || approvedPlan.blocked || running) return;
     const confirmed = window.confirm(`${approvedPlan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
-    if (!confirmed) return;
+    if (!confirmed) {
+      reportBridgeChatJob(command, "cancelled", "이름 변경을 취소했습니다.");
+      return;
+    }
 
     setPhase("running");
     setMessage("");
     setProgress({ current: 0, total: approvedPlan.readyCount, name: "" });
     try {
       await ensureWritePermission(rootDir);
-      reportBridgeChatJob(chat, "running", "파일 이름을 변경하고 검증하는 중입니다.", 0, approvedPlan.readyCount);
+      reportBridgeChatJob(command, "running", "파일 이름을 변경하고 검증하는 중입니다.", 0, approvedPlan.readyCount);
       const result = await executeRenamePlan(approvedPlan, transferMode, (current, total, name) => {
         setProgress({ current, total, name });
-        reportBridgeChatJob(chat, "running", name, current, total);
+        reportBridgeChatJob(command, "running", name, current, total);
       });
-      reportBridgeChatJob(chat, "done", `이름변경 완료 ${result.changedCount}장 · 무결성 검사 완료`, result.changedCount, approvedPlan.readyCount);
+      reportBridgeChatJob(command, "done", `이름변경 완료 ${result.changedCount}장 · 무결성 검사 완료`, result.changedCount, approvedPlan.readyCount);
       setMessage(`${result.changedCount.toLocaleString("ko-KR")}개 파일 이름 변경 완료 · SHA-256 무결성 검사 성공`);
       setPhase("done");
     } catch (error) {
-      reportBridgeChatJob(chat, "error", errorMessage(error));
+      reportBridgeChatJob(command, "error", errorMessage(error));
       setMessage(`${errorMessage(error)}\n원본 파일은 변경되지 않았습니다.`);
       setPhase("failed");
     }
   };
 
-  useBridgeChatAutostart(chat, Boolean(rootDir && canAutostart), async () => {
-    if (!rootDir) return;
-    setPhase("previewing");
+  useBridgeChatAutostart(chat, Boolean(canAutostart && !previewReason), async () => {
     reportBridgeChatJob(chat, "running", "변경할 파일명과 충돌을 확인하고 있습니다.");
-    try {
-      const checked = await buildRenamePlan({ root: rootDir, destination: null, settings, selectedPaths });
-      setPlan(checked);
-      if (checked.blocked) throw new Error("중복 또는 오류가 있어 이름을 변경하지 않았습니다. 미리보기에서 확인해 주세요.");
-      if (!checked.readyCount) {
-        setPhase("done");
-        reportBridgeChatJob(chat, "done", "이름을 변경할 파일이 없습니다.");
-        return;
-      }
-      setPhase("ready");
-      reportBridgeChatJob(chat, "running", "미리보기에서 파일명을 확인한 뒤 이름 변경을 눌러 주세요.", 0, checked.readyCount);
-    } catch (error) {
-      setMessage(errorMessage(error));
-      setPhase("failed");
-      reportBridgeChatJob(chat, "error", errorMessage(error));
+    const checked = await preview();
+    if (!checked) return;
+    if (checked.blocked) {
+      reportBridgeChatJob(chat, "error", "중복 또는 오류가 있습니다. 작업 창의 미리보기를 확인해 주세요.");
+    } else if (!checked.readyCount) {
+      reportBridgeChatJob(chat, "done", "이름을 변경할 파일이 없습니다.");
+    } else {
+      await execute(checked);
     }
+  });
+
+  const runReason = previewReason ?? (phase === "done" ? "현재 목록의 이름 변경을 완료했습니다."
+    : !plan ? "미리보기로 변경할 파일명을 확인해 주세요."
+    : plan.blocked ? "미리보기에서 중복이나 오류를 확인해 주세요."
+    : !plan.readyCount ? "이름을 변경할 파일이 없습니다." : null);
+  usePhotoToolRunCommand(async (task) => {
+    if (phase === "done") {
+      reportBridgeChatJob(task, "done", "현재 목록의 이름 변경을 이미 완료했습니다.");
+      return;
+    }
+    if (runReason) return runReason;
+    await execute(plan, task);
   });
 
   const visibleRows = plan?.rows.slice(0, 16) ?? [];
@@ -233,7 +246,10 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
 
       <footer className={styles.actions}>
         <span>{!rootDir ? "작업 폴더를 지정하면 파일 미리보기를 시작할 수 있습니다." : plan ? `${plan.discoveredCount.toLocaleString("ko-KR")}개 파일을 확인했습니다.` : "미리보기로 변경 대상과 중복을 확인하세요."}</span>
-        <div><button type="button" className={styles.secondary} onClick={preview} disabled={!rootDir || running}>{phase === "previewing" ? "미리보기 중…" : "미리보기"}</button><button type="button" className={styles.primary} onClick={() => void execute()} disabled={!rootDir || !plan || plan.blocked || plan.readyCount === 0 || running}>{phase === "running" ? "이름 변경 중…" : `이름 변경 (${plan?.readyCount ?? 0}개)`}</button></div>
+        <div>
+          <PhotoToolButton onClick={() => void preview()} disabledReason={previewReason}>미리보기</PhotoToolButton>
+          <PhotoToolButton variant="primary" onClick={() => void execute()} disabledReason={runReason}>{`이름 변경 (${plan?.readyCount ?? 0}개)`}</PhotoToolButton>
+        </div>
       </footer>
     </section>
   );

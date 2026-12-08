@@ -26,8 +26,8 @@ import {
 } from "@/lib/person-select/sourceRoots";
 import { executeRemoteRawMatchCopy } from "@/lib/selectMatch/node/rawMatchCopy";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
-import { executeBridgeRawCopy } from "@/lib/selectMatch/node/bridgeRawCopy";
-import { BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { executeBridgeRawCopy, openBridgeRawOutput } from "@/lib/selectMatch/node/bridgeRawCopy";
+import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload, type CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import type { RemoteRawMatchCopyPayload } from "@/lib/selectMatch/remoteRawMatch";
 import type { RemoteBridgeRawMatchPayload } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
 import {
@@ -228,6 +228,16 @@ export async function executeWorkerBuiltIn(
   }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
+  if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
+    const { mode, outputDir } = job.payload;
+    if (mode === "open" && typeof outputDir === "string") return openBridgeRawOutput(outputDir);
+    if (mode !== "preview" && mode !== "copy") throw new Error("RAW 매칭 작업 종류가 올바르지 않습니다.");
+    const payload = job.payload as CheckedBridgeRawCopyPayload;
+    return executeBridgeRawCopy(payload, {
+      shouldCancel: options.shouldCancel,
+      onProgress: async (progress) => options.onProgress?.({ stage: mode === "preview" ? "SCANNING" : "COPYING", ...progress }),
+    }, payload);
+  }
   if (job.action === BRIDGE_RAW_COPY_ACTION) {
     return executeBridgeRawCopy(job.payload as BridgeRawCopyPayload, {
       shouldCancel: options.shouldCancel,

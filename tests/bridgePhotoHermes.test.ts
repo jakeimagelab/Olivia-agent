@@ -163,6 +163,20 @@ describe("Hermes first for Bridge photo chat", () => {
     await expect(accepted?.start?.()).resolves.toMatchObject({ action: { bridgeChatTask: { folderKey: jpgTool.folderKey, localMarks: true } } });
   });
 
+  it("routes a short execution request through the open RAW window without replacing its preview settings", async () => {
+    const rawTool = { ...jpgTool, tool: "raw-match" as const, windowId: "photo-tool:raw-match" };
+    const active = { ...context, photoTool: rawTool };
+    hermesResponds(form("raw-match"));
+    const reply = "해";
+    const { request } = await interpretBridgePhotoTurn({ message: reply, context: active, recent });
+    expect(request).toMatchObject({ kind: "execute", tasks: [{ task: "raw-match", runOpenTool: true }] });
+    const turn = await prepareBridgePhotoTurn({ db: fakeDb([]), context: active, request, reply });
+    await expect(turn?.start?.()).resolves.toMatchObject({
+      action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: rawTool, command: "run" },
+      job: { kind: "local", task: "raw-match" },
+    });
+  });
+
   it.each(cases.slice(0, 5).map(([message, , expected]) => ({ message, expected })))("retains the emergency interpretation for $message when Hermes cannot connect", async ({ message, expected }) => {
     const fetcher = hermesResponds(null);
     fetcher.mockRejectedValueOnce(new TypeError("connection refused"));

@@ -8,6 +8,7 @@ import {
   normalizeRemoteJobAction,
 } from "@/lib/remote-jobs/requestValidation";
 import { normalizeRemoteJobRequestPayload } from "@/lib/remote-jobs/requestPayload";
+import { BRIDGE_RAW_CHECKED_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -73,6 +74,21 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+
+    if (action === BRIDGE_RAW_CHECKED_ACTION && payload.mode === "open") {
+      const { data: copy, error: lookupError } = await supabase.from("remote_jobs")
+        .select("payload,result")
+        .eq("id", payload.copyJobId)
+        .eq("action", BRIDGE_RAW_CHECKED_ACTION)
+        .eq("target_worker", targetWorker)
+        .eq("status", "COMPLETED")
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (copy?.payload?.mode !== "copy" || copy.payload.sourceKind !== payload.sourceKind || typeof copy?.result?.outputDir !== "string") {
+        return Response.json({ ok: false, error: "복사 완료된 RAW 결과 폴더를 확인하지 못했습니다." }, { status: 409 });
+      }
+      payload = { mode: "open", outputDir: copy.result.outputDir, sourceKind: payload.sourceKind };
+    }
 
     const { data, error } = await supabase
       .from("remote_jobs")

@@ -114,6 +114,49 @@ async function verifyCopiedFile(
   return { warnings, bytesAlreadyVerified: true };
 }
 
+async function verifyExistingCopy(
+  source: string,
+  sourceSnapshot: FileAttributeSnapshot,
+  sourceMetadata: Stats,
+  destination: string,
+  destinationMetadata: Stats,
+  strict: boolean,
+  keepAddedQuarantine: boolean,
+) {
+  if (!destinationMetadata.isFile()) throw new Error("대상 항목이 안전한 파일이 아닙니다");
+  const destinationSnapshot = await readFileAttributeSnapshot(destination);
+  if (sourceSnapshot.size !== destinationSnapshot.size
+    || Math.abs(sourceSnapshot.mtimeSeconds - destinationSnapshot.mtimeSeconds) > ATTRIBUTE_TIME_TOLERANCE_SECONDS
+    || !await sameContents(source, destination)) {
+    throw new Error(DESTINATION_CONFLICT);
+  }
+  await assertUnchanged(source, sourceMetadata);
+  await assertUnchanged(destination, destinationMetadata);
+  const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot, strict);
+  if (strict && ((destinationMetadata.mode & 0o777) !== (sourceMetadata.mode & 0o777) || !checked.ok)) {
+    throw new Error("기존 파일 속성 불일치: " + (checked.reasons.join(", ") || "권한 차이"));
+  }
+  const forbiddenReasons = checked.reasons.filter((reason) => reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
+    || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
+  if (forbiddenReasons.length) throw new Error("속성 확인 실패: " + forbiddenReasons.join(", "));
+  return [
+    ...checked.warnings,
+    ...checked.reasons.map((reason) => reason === ADDED_QUARANTINE_ATTRIBUTE ? QUARANTINE_CONTENT_VERIFIED : reason),
+  ];
+}
+
+/** Checks the same identity and attributes as a strict copy, without writing either file. */
+export async function checkExistingPreservedCopy(source: string, destinationDirectory: string): Promise<boolean> {
+  const destination = path.join(destinationDirectory, path.basename(source));
+  const destinationMetadata = await entryIfPresent(destination);
+  if (!destinationMetadata) return false;
+  if (source === destination) return true;
+  const sourceMetadata = await lstat(source);
+  if (!sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
+  await verifyExistingCopy(source, await readFileAttributeSnapshot(source), sourceMetadata, destination, destinationMetadata, true, false);
+  return true;
+}
+
 /** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
 export async function copyOrMovePreservingMetadata(input: {
   source: string;
@@ -133,26 +176,9 @@ export async function copyOrMovePreservingMetadata(input: {
   const sourceSnapshot = await readFileAttributeSnapshot(source);
   const existingDestination = await entryIfPresent(destination);
   if (existingDestination) {
-    if (!existingDestination.isFile()) throw new Error("대상 항목이 안전한 파일이 아닙니다");
-    const destinationSnapshot = await readFileAttributeSnapshot(destination);
-    if (sourceSnapshot.size !== destinationSnapshot.size
-      || Math.abs(sourceSnapshot.mtimeSeconds - destinationSnapshot.mtimeSeconds) > ATTRIBUTE_TIME_TOLERANCE_SECONDS
-      || !await sameContents(source, destination)) {
-      throw new Error(DESTINATION_CONFLICT);
-    }
-    await assertUnchanged(source, sourceMetadata);
-    await assertUnchanged(destination, existingDestination);
-    const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot, strict);
-    if (strict && ((existingDestination.mode & 0o777) !== (sourceMetadata.mode & 0o777) || !checked.ok)) {
-      throw new Error(`기존 파일 속성 불일치: ${checked.reasons.join(", ") || "권한 차이"}`);
-    }
-    const forbiddenReasons = checked.reasons.filter((reason) => reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
-      || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
-    if (forbiddenReasons.length) throw new Error(`속성 확인 실패: ${forbiddenReasons.join(", ")}`);
-    const warnings = [
-      ...checked.warnings,
-      ...checked.reasons.map((reason) => reason === ADDED_QUARANTINE_ATTRIBUTE ? QUARANTINE_CONTENT_VERIFIED : reason),
-    ];
+    const warnings = await verifyExistingCopy(
+      source, sourceSnapshot, sourceMetadata, destination, existingDestination, strict, keepAddedQuarantine,
+    );
     if (input.move) await unlink(source);
     return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings };
   }

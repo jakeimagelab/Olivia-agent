@@ -1,4 +1,4 @@
-import { finiteNumber, safeLogText, safeWorkerRelativePath } from "./requestValidation";
+import { finiteNumber, isRemoteJobUuid, safeLogText, safeWorkerRelativePath } from "./requestValidation";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 
 type JsonRecord = Record<string, unknown>;
@@ -79,4 +79,20 @@ export function normalizeBridgeRawCopyRequestPayload(requested: JsonRecord): Jso
     jpgRoot,
     selectedJpgs: requested.selectedJpgs.map((jpg, index) => normalizeJpg(jpg, index, true)),
   };
+}
+
+export function normalizeCheckedBridgeRawCopyRequestPayload(requested: JsonRecord): JsonRecord {
+  if (requested.mode === "open") {
+    if (!isRemoteJobUuid(requested.copyJobId)) throw new Error("복사 완료된 RAW 작업을 지정해 주세요.");
+    if (requested.sourceKind !== "nas" && requested.sourceKind !== "local") throw new Error("사진을 읽는 위치가 올바르지 않습니다.");
+    return { mode: "open", copyJobId: requested.copyJobId, sourceKind: requested.sourceKind };
+  }
+  if (requested.mode !== "preview" && requested.mode !== "copy") throw new Error("RAW 매칭 작업 종류가 올바르지 않습니다.");
+  const outputFolder = safeWorkerRelativePath(safeLogText(requested.outputFolder, "RAW 결과 폴더", 1_000).trim(), "RAW 결과 폴더");
+  const payload = { ...normalizeBridgeRawCopyRequestPayload(requested), mode: requested.mode, outputFolder };
+  if (requested.mode === "preview") return payload;
+  if (typeof requested.previewKey !== "string" || !/^[a-f0-9]{64}$/u.test(requested.previewKey)) {
+    throw new Error("RAW 매칭을 미리 확인해 주세요.");
+  }
+  return { ...payload, previewKey: requested.previewKey };
 }

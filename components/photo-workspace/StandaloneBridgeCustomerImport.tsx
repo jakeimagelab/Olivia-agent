@@ -14,6 +14,8 @@ import { normalizeBridgeSelectionPath, type BridgeSelectionRow } from "@/lib/pho
 import { listStandaloneLocalJpgs, listStandaloneNasJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import styles from "./PhotoWorkspace.module.css";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { usePhotoToolRunCommand } from "./usePhotoToolRunCommand";
 
 type Source = { name: string; path: string; size: () => Promise<number> };
 
@@ -47,13 +49,16 @@ export default function StandaloneBridgeCustomerImport({ target, whole, chat, al
     return () => controller.abort();
   }, [chat, target, whole]);
 
-  if (error || !sources) return <div className={styles.workspaceLoading} role={error ? "alert" : "status"}>{error || "비교할 JPG 목록을 읽는 중입니다."}</div>;
+  if (error || !sources) return <div className={styles.workspaceLoading}>
+    <PhotoToolButton variant="primary" disabledReason={error || "비교할 JPG 목록을 읽는 중입니다."}>고객 선택 불러오기</PhotoToolButton>
+  </div>;
   return <CustomerImport target={target} sources={sources} chat={chat} allowNewFolder={allowNewFolder} />;
 }
 
 function CustomerImport({ target, sources, chat, allowNewFolder }: {
   target: BridgePhotoToolTarget; sources: Source[]; chat?: BridgeChatTaskHandoff; allowNewFolder?: boolean;
 }) {
+  const activeTask = useRef(chat);
   const launch = useDesktopAppLauncher();
   const desktop = useDesktopWindowMode();
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -108,7 +113,8 @@ function CustomerImport({ target, sources, chat, allowNewFolder }: {
       window.dispatchEvent(new CustomEvent(IMPORTED_BRIDGE_SELECTION, { detail: payload.selection }));
       const message = `${added.length.toLocaleString("ko-KR")}장을 Bridge 셀렉에 반영했습니다.`;
       setFeedback(message);
-      reportBridgeChatJob(chat, "done", message, added.length, added.length);
+      reportBridgeChatJob(activeTask.current, "done", message, added.length, added.length);
+      activeTask.current = undefined;
       if (chat && target.nasPath && !target.localPath) {
         const href = `/olivia-bridge?${new URLSearchParams({ remoteFolder: target.nasPath })}`;
         if (desktop) launch(href);
@@ -117,7 +123,7 @@ function CustomerImport({ target, sources, chat, allowNewFolder }: {
     } catch (error) {
       const message = error instanceof Error ? error.message : "고객 선택을 저장하지 못했습니다.";
       setFeedback(message);
-      reportBridgeChatJob(chat, "error", message);
+      reportBridgeChatJob(activeTask.current, "error", message);
     } finally {
       setSaving(false);
     }
@@ -147,10 +153,16 @@ function CustomerImport({ target, sources, chat, allowNewFolder }: {
     autoOpened.current = true;
     galleries.openGallerySelectImport();
   }, [chat, galleries]);
+  usePhotoToolRunCommand((task) => {
+    if (saving) return "고객 선택을 반영하고 있습니다.";
+    activeTask.current = task;
+    galleries.openGallerySelectImport();
+    reportBridgeChatJob(task, "running", "불러올 고객 셀렉을 선택해 주세요.");
+  });
 
   return <div ref={workspaceRef} tabIndex={-1} className={styles.workspaceLoading}>
-    <button type="button" className={styles.secondaryButton} disabled={saving} onClick={galleries.openGallerySelectImport}>셀렉 갤러리 · 공유 프로젝트</button>
-    <button type="button" className={styles.secondaryButton} disabled={saving} onClick={people.openPersonSelectImport}>개인별 사진 셀렉</button>
+    <PhotoToolButton variant="primary" disabledReason={saving ? "고객 선택을 반영하고 있습니다." : null} onClick={galleries.openGallerySelectImport}>셀렉 갤러리 · 공유 프로젝트</PhotoToolButton>
+    <PhotoToolButton disabledReason={saving ? "고객 선택을 반영하고 있습니다." : null} onClick={people.openPersonSelectImport}>개인별 사진 셀렉</PhotoToolButton>
     {feedback ? <p role="status">{feedback}</p> : null}
     {galleries.gallerySelectDialogOpen ? <BridgeGallerySelectionDialog
       result={galleries.galleryCustomerResult} loading={galleries.selectGalleriesLoading} error={galleries.gallerySelectError}

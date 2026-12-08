@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Check, CircleAlert, LoaderCircle, RefreshCw, ScanSearch } from "lucide-react";
 
 import { BridgeThumbnail } from "@/components/olivia-bridge/OliviaBridgeMedia";
+import { PhotoToolButton } from "@/components/photo-workspace/PhotoToolTheme";
 import type { BridgeJpgFile, BridgeScene, BridgeSceneAnalysis } from "@/lib/photo-bridge/bridgeFiles";
 import {
   PHOTO_DEPARTMENT_SOURCE_DISPLAY,
@@ -42,6 +43,7 @@ type OliviaBridgeSceneReviewContentProps = {
   onOpenDepartmentPicker: () => void;
   onChooseDepartment: (department: MedicalDepartment) => void;
   onApplyScenePlan: () => void;
+  onReturn: () => void;
 };
 
 export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneReviewContent({
@@ -60,6 +62,7 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
   onOpenDepartmentPicker,
   onChooseDepartment,
   onApplyScenePlan,
+  onReturn,
 }: OliviaBridgeSceneReviewContentProps) {
   return <>
     <div className={styles.sceneBody}>
@@ -72,7 +75,7 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
         <div className={styles.sceneError}>
           <CircleAlert size={17} />
           <span>{sceneState.error}</span>
-          <button type="button" onClick={onRetry}><RefreshCw size={14} /> 다시 시도</button>
+          <PhotoToolButton onClick={onRetry}><RefreshCw size={14} /> 다시 시도</PhotoToolButton>
         </div>
       ) : null}
       <section className={styles.departmentContext} aria-label="사진 분류 진료과">
@@ -135,15 +138,13 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
     <footer>
       <div className={styles.sceneApprovalSummary}>
         <strong>Scene {selectedScenes.length.toLocaleString("ko-KR")}개 · 선택 JPG {selectedFileCount.toLocaleString("ko-KR")}장 · 경계 확인 {boundaryReviewCount.toLocaleString("ko-KR")}곳</strong>
-        <p role={scenePlanDisabledReason ? "status" : undefined} data-disabled={scenePlanDisabledReason ? "true" : undefined}>{scenePlanDisabledReason ?? (scenePlanReady ? "Olivia와 Adobe Bridge 선택만 적용합니다. 파일은 아직 이동하지 않습니다." : "Scene 계획을 확인해 주세요.")}</p>
+        {scenePlanReady && !scenePlanDisabledReason ? <p>Olivia와 Adobe Bridge 선택을 적용합니다.</p> : null}
       </div>
-      <button
-        type="button"
-        disabled={Boolean(scenePlanDisabledReason)}
-        aria-label={scenePlanDisabledReason ? `계획 적용 불가: ${scenePlanDisabledReason}` : "계획 적용하고 Scene 검토"}
-        title={scenePlanDisabledReason ?? "계획 적용하고 Scene 검토"}
-        onClick={onApplyScenePlan}
-      ><ScanSearch size={16} /> 계획 적용하고 Scene 검토</button>
+      <div className={styles.sceneReviewActions}>
+        <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>
+        <PhotoToolButton onClick={onRetry} disabledReason={sceneState.status === "running" ? "Scene을 확인하고 있습니다." : null}>미리 확인</PhotoToolButton>
+        <PhotoToolButton variant="primary" disabledReason={scenePlanDisabledReason} onClick={onApplyScenePlan}><ScanSearch size={16} /> 계획 적용하고 Scene 검토</PhotoToolButton>
+      </div>
     </footer>
   </>;
 });

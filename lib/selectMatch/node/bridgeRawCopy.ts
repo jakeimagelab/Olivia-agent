@@ -1,26 +1,43 @@
-import { readdir, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { CAMERA_JPG_EXTENSIONS, RAW_PHOTO_EXTENSIONS, isHiddenSystemFile } from "@/lib/photo/extensions";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
-import type { BridgeRawCopyIssue, BridgeRawCopyPayload, BridgeRawCopyResult } from "@/lib/selectMatch/bridgeRawCopyTypes";
-import { copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFileOperation";
+import {
+  BRIDGE_RAW_OUTPUT_FOLDER,
+  type BridgeRawCopyIssue,
+  type BridgeRawCopyPayload,
+  type BridgeRawCopyResult,
+  type CheckedBridgeRawCopyPayload,
+} from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { checkExistingPreservedCopy, copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFileOperation";
 import {
   existingAllowedRoots,
   matchingXmp,
   readCaptureTimeMs,
   resolveDestinationDirectory,
+  resolveExistingDestinationDirectory,
   resolveSourceFile,
   resolveWorkerRootByLocator,
+  safeRelativePath,
 } from "@/lib/selectMatch/node/rawMatchPathResolution";
 
-const OUTPUT = "Selected_RAW";
 const TIMESTAMP_TOLERANCE_MS = 2_000;
+const execFileAsync = promisify(execFile);
 
 type Options = {
   shouldCancel?: () => Promise<boolean>;
   onProgress?: (progress: { current: number; total: number; message: string }) => void | Promise<void>;
+};
+
+type Confirmed = {
+  jpg: BridgeRawCopyPayload["selectedJpgs"][number];
+  raw: string;
+  sidecar: string | null;
 };
 
 function inside(root: string, candidate: string) {
@@ -70,16 +87,20 @@ async function resolveScope(payload: BridgeRawCopyPayload) {
   return { jpgRoot, boundary };
 }
 
-async function indexRawNames(directory: string, keys: ReadonlySet<string>, recursive: boolean, shouldCancel?: Options["shouldCancel"]) {
+async function indexRawNames(
+  directory: string, keys: ReadonlySet<string>, recursive: boolean,
+  shouldCancel?: Options["shouldCancel"], outputPath?: string,
+) {
   const matches = new Map<string, string[]>();
   const pending = [directory];
   while (pending.length) {
     if (await shouldCancel?.()) break;
     const current = pending.pop()!;
+    if (outputPath && inside(outputPath, current)) continue;
     for (const entry of await readdir(current, { withFileTypes: true })) {
       if (isHiddenSystemFile(entry.name) || entry.isSymbolicLink()) continue;
       const absolutePath = path.join(current, entry.name);
-      if (entry.isDirectory() && recursive && normalized(entry.name) !== normalized(OUTPUT) && !isDeliveredRoundFolder(entry.name)) {
+      if (entry.isDirectory() && recursive && normalized(entry.name) !== normalized(BRIDGE_RAW_OUTPUT_FOLDER) && !isDeliveredRoundFolder(entry.name)) {
         pending.push(absolutePath);
       }
       if (!entry.isFile() || !RAW_PHOTO_EXTENSIONS.has(path.extname(entry.name).slice(1).toLowerCase())) continue;
@@ -103,7 +124,19 @@ async function findRawSidecar(rawFile: string) {
   return candidates[0] ? path.join(dir, candidates[0].name) : null;
 }
 
-export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, options: Options = {}): Promise<BridgeRawCopyResult> {
+async function rawFileIdentity(file: string | null) {
+  if (file === null) return null;
+  const { size, mtimeMs, ctimeMs, ino, dev } = await stat(file);
+  return [file, size, mtimeMs, ctimeMs, ino, dev];
+}
+
+export async function executeBridgeRawCopy(
+  payload: BridgeRawCopyPayload,
+  options: Options = {},
+  checked?: Pick<CheckedBridgeRawCopyPayload, "outputFolder"> & (
+    { mode: "preview" } | { mode: "copy"; previewKey: string }
+  ),
+): Promise<BridgeRawCopyResult> {
   const { selectedJpgs } = payload;
   const issues: BridgeRawCopyIssue[] = [];
   const result: BridgeRawCopyResult = {
@@ -142,21 +175,30 @@ export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, option
     }
   }
 
-  if (!sources.length) return result;
+  if (!sources.length) {
+    if (checked?.mode === "preview") result.preview = { found: 0, key: "" };
+    if (checked?.mode === "copy") throw new Error("선택한 JPG를 다시 확인해 주세요. 미리 확인한 뒤 파일이 바뀌었습니다.");
+    return result;
+  }
   const outputRoot = sources.map(({ shoot }) => shoot).reduce(commonDirectory);
+  const outputFolder = checked ? safeRelativePath(checked.outputFolder, "RAW 결과 폴더") : BRIDGE_RAW_OUTPUT_FOLDER;
+  const outputPath = checked ? path.join(outputRoot, outputFolder) : undefined;
+  if (outputPath && sources.some(({ source }) => inside(outputPath, source))) {
+    throw new Error("선택한 JPG가 들어 있는 폴더는 RAW 결과 폴더로 지정할 수 없습니다.");
+  }
   const directListings = new Map<string, ReturnType<typeof indexRawNames>>();
   const recursiveListings = new Map<string, ReturnType<typeof indexRawNames>>();
   const candidatesIn = (root: string, recursive: boolean) => {
     const cache = recursive ? recursiveListings : directListings;
     let listing = cache.get(root);
     if (!listing) {
-      listing = indexRawNames(root, keys, recursive, options.shouldCancel);
+      listing = indexRawNames(root, keys, recursive, options.shouldCancel, outputPath);
       cache.set(root, listing);
     }
     return listing;
   };
 
-  const confirmed: { jpg: typeof selectedJpgs[number]; raw: string; sidecar: string | null }[] = [];
+  const confirmed: Confirmed[] = [];
   const confirmedRawPaths = new Map<string, Set<string>>();
   for (const { jpg, source, parent, shoot } of sources) {
     if (await options.shouldCancel?.()) return result;
@@ -167,7 +209,7 @@ export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, option
       const matches = preferred?.length ? preferred : (await candidatesIn(shoot, true)).get(key) ?? [];
       if (await options.shouldCancel?.()) return result;
       if (matches.length > 1) {
-        report(jpg, "duplicate", matches.map((raw) => path.relative(shoot, raw)).join(" · "));
+        report(jpg, "duplicate", matches.map((raw) => path.relative(shoot, raw)).sort().join(" · "));
         continue;
       }
       if (!matches.length) {
@@ -193,16 +235,60 @@ export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, option
     }
   }
 
-  for (const [index, { jpg, raw, sidecar }] of confirmed.entries()) {
-    if (await options.shouldCancel?.()) break;
-    await refreshProgress(selectedJpgs.length - confirmed.length + index, `${jpg.name} RAW를 복사하는 중`);
+  const eligible: Confirmed[] = [];
+  for (const candidate of confirmed) {
+    const { jpg } = candidate;
     const paths = confirmedRawPaths.get(fileKey(jpg.name))!;
     if (paths.size > 1) {
-      report(jpg, "duplicate", [...paths].map((candidate) => path.relative(outputRoot, candidate)).join(" · "));
+      report(jpg, "duplicate", [...paths].map((candidate) => path.relative(outputRoot, candidate)).sort().join(" · "));
       continue;
     }
+    eligible.push(candidate);
+  }
+
+  let copyPlan = eligible;
+  if (checked) {
+    const existing = await resolveExistingDestinationDirectory(outputRoot, outputFolder, "RAW 결과 폴더");
+    const planHash = createHash("sha256").update(outputPath!.normalize("NFC"));
+    copyPlan = [];
+    let alreadyCopied = 0;
+    let found = 0;
+    for (const [index, candidate] of eligible.entries()) {
+      if (await options.shouldCancel?.()) return result;
+      const { jpg, raw, sidecar } = candidate;
+      await refreshProgress(checked.mode === "preview" ? selectedJpgs.length - eligible.length + index : 0, jpg.name + " 복사 대상을 확인하는 중");
+      try {
+        const already = existing !== null && await checkExistingPreservedCopy(raw, existing);
+        const sidecarExists = existing !== null && sidecar !== null && await checkExistingPreservedCopy(sidecar, existing);
+        const files = await Promise.all([rawFileIdentity(raw), rawFileIdentity(sidecar)]);
+        planHash.update(JSON.stringify([jpg.relativePath, files, already, sidecarExists]));
+        copyPlan.push(candidate);
+        if (already) alreadyCopied += 1;
+        else found += 1;
+      } catch (error) {
+        report(jpg, "error", error instanceof Error ? error.message : "결과 폴더를 확인하지 못했습니다.");
+      }
+    }
+    const key = planHash.update(JSON.stringify(issues)).digest("hex");
+    if (checked.mode === "preview") {
+      await refreshProgress(selectedJpgs.length, "RAW 매칭 미리 확인 완료");
+      return {
+        ...result, alreadyCopied, outputDir: outputPath!,
+        preview: {
+          found, key,
+          parentFolders: [...new Set(sources.map(({ parent }) => parent))],
+          shootFolders: [...new Set(sources.map(({ shoot }) => shoot))],
+        },
+      };
+    }
+    if (key !== checked.previewKey) throw new Error("미리 확인한 뒤 파일이나 결과 위치가 바뀌었습니다. 미리 확인을 다시 눌러 주세요.");
+  }
+
+  for (const [index, { jpg, raw, sidecar }] of copyPlan.entries()) {
+    if (await options.shouldCancel?.()) break;
+    await refreshProgress(selectedJpgs.length - copyPlan.length + index, `${jpg.name} RAW를 복사하는 중`);
     try {
-      const output = result.outputDir ?? await resolveDestinationDirectory(outputRoot, OUTPUT, "RAW 결과 폴더");
+      const output = result.outputDir ?? await resolveDestinationDirectory(outputRoot, outputFolder, "RAW 결과 폴더");
       result.outputDir = output;
       const copied = await copyOrMovePreservingMetadata({ source: raw, destinationDirectory: output, move: false, strictAttributes: true });
       if (copied.alreadyExisted) result.alreadyCopied += 1;
@@ -214,4 +300,15 @@ export async function executeBridgeRawCopy(payload: BridgeRawCopyPayload, option
   }
   if (!await options.shouldCancel?.()) await refreshProgress(selectedJpgs.length, "RAW 매칭 결과 확인 완료");
   return result;
+}
+
+export async function openBridgeRawOutput(outputDir: string) {
+  if (process.platform !== "darwin") throw new Error("Finder가 있는 Mac에서 결과 폴더를 열 수 있습니다.");
+  if (!path.isAbsolute(outputDir)) throw new Error("확인된 RAW 결과 폴더가 없습니다.");
+  const canonical = await realpath(outputDir).catch(() => null);
+  if (!canonical || canonical.normalize("NFC") !== outputDir.normalize("NFC") || !(await lstat(canonical)).isDirectory()) {
+    throw new Error("RAW 결과 폴더를 찾지 못했습니다. 연결 상태를 확인해 주세요.");
+  }
+  await execFileAsync("/usr/bin/open", [canonical]);
+  return { ok: true };
 }

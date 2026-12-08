@@ -17,9 +17,10 @@ import {
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
-import type { JpgPrepCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
+import type { PhotoToolCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
 import { queryBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
+import { PhotoToolButton } from "./PhotoToolTheme";
 import styles from "./WorkspaceSurface.module.css";
 
 type Phase = "idle" | "scanning" | "ready" | "running" | "stopped" | "done" | "failed";
@@ -49,7 +50,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   initialRemoteSelection?: RemoteNasSelection;
   previewOnOpen?: boolean;
   autoRunFolderKey?: string;
-  chatCommandRef?: JpgPrepCommandSlot;
+  chatCommandRef?: PhotoToolCommandSlot;
   localFolderPath?: string;
   chat?: BridgeChatTaskHandoff;
   onPrepared?: (result: PrepPlan) => void;
@@ -169,7 +170,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     void preview();
   }, [preview, previewOnOpen, remoteSelection, root]);
 
-  const run = useCallback(async (commandTask?: BridgeChatTaskHandoff) => {
+  const run = useCallback(async (commandTask: BridgeChatTaskHandoff | undefined = chat) => {
     if (remote) {
       if (!remoteSelection) return;
       setRunProgress(null);
@@ -357,9 +358,9 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
             <p className={styles.sectionDescription}>{bridgeEmbedded ? "이 창에 표시된 촬영 폴더를 사용합니다." : "RAW와 JPG가 섞여 있는 촬영 폴더 하나를 선택합니다."}</p>
             <div className={styles.folderSelection}>
               <span><FolderOpen size={16} aria-hidden="true" />{selectedName ?? "폴더가 선택되지 않았습니다."}</span>
-              {!bridgeEmbedded ? <button type="button" className={styles.secondary} onClick={() => void chooseFolder()} disabled={busy || (!remote && !supported)}>
+              {!bridgeEmbedded ? <PhotoToolButton onClick={() => void chooseFolder()} disabledReason={busy ? "JPG 작업을 처리하고 있습니다." : !remote && !supported ? "폴더 선택을 지원하는 브라우저에서 열어 주세요." : null}>
                 {selectedName ? "폴더 바꾸기" : "폴더 선택"}
-              </button> : null}
+              </PhotoToolButton> : null}
             </div>
             {pickerError ? <p className={styles.inlineError}>{pickerError}</p> : null}
           </section>
@@ -393,7 +394,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
                 <span>건너뜀 {runProgress.skipped.toLocaleString("ko-KR")}</span>
                 <span>충돌 {runProgress.conflicts.toLocaleString("ko-KR")}</span>
               </div>
-              {phase === "running" ? <button type="button" className={styles.stopButton} onClick={() => { stopRequestedRef.current = true; }}><Square size={11} fill="currentColor" />중지</button> : null}
+              {phase === "running" && !remote ? <PhotoToolButton variant="cancel" onClick={() => { stopRequestedRef.current = true; }}><Square size={11} fill="currentColor" />중지</PhotoToolButton> : null}
               {phase === "failed" ? <div className={`${styles.message} ${styles.messageError}`}><TriangleAlert size={15} aria-hidden="true" /><span>{message}</span></div> : null}
             </div>
           ) : (
@@ -430,11 +431,15 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
         <span>{remote ? "Mac Studio는 기존 PHOTO_PREPARE_SOURCE 워커 경로를 사용합니다." : "RAW는 세기만 하며 이동·복사·삭제하지 않습니다."}</span>
         <div>
           {!remote && destination ? (
-            <button type="button" className={styles.primary} onClick={onOpenPhotoSelect}>사진 셀렉으로 이동</button>
+            <PhotoToolButton variant="primary" onClick={onOpenPhotoSelect}>{bridgeEmbedded ? "Bridge로" : "사진 셀렉으로 이동"}</PhotoToolButton>
           ) : (
             <>
-              <button type="button" className={styles.secondary} onClick={() => void preview()} disabled={busy || !(remote ? remoteSelection : root)}>미리보기</button>
-              <button type="button" className={styles.primary} onClick={() => void run()} disabled={busy || (phase !== "ready" && phase !== "stopped") || (!remote && !plan) || !(remote ? remoteSelection : root)}>JPG정리 실행</button>
+              <PhotoToolButton onClick={() => void preview()} disabledReason={busy ? "JPG 작업을 처리하고 있습니다." : !(remote ? remoteSelection : root) ? "작업 폴더를 선택해 주세요." : null}>미리보기</PhotoToolButton>
+              <PhotoToolButton variant="primary" onClick={() => void run()}
+                disabledReason={busy ? "JPG 작업을 처리하고 있습니다."
+                  : !(remote ? remoteSelection : root) ? "작업 폴더를 선택해 주세요."
+                  : phase !== "ready" && phase !== "stopped" || !remote && !plan ? "미리보기에서 정리할 파일을 확인해 주세요."
+                  : !remote && !plan?.rows.some(({ status }) => status === "move") ? "옮길 JPG가 없습니다." : null}>JPG정리 실행</PhotoToolButton>
             </>
           )}
         </div>

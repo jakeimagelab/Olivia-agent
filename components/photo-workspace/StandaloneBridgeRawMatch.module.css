@@ -1,0 +1,54 @@
+.workspace {
+  display: grid;
+  gap: 12px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: clamp(12px, 3vw, 24px);
+  color: var(--tool-text);
+  font-size: 13px;
+}
+.card {
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 2.5vw, 20px);
+  border: 1px solid var(--tool-line);
+  border-radius: 12px;
+  background: var(--tool-card);
+}
+.card h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--tool-accent); font-size: 18px; overflow-wrap: anywhere; }
+.card h3 { margin: 0; font-size: 13px; }
+.card p { margin: 0; color: var(--tool-muted); font-size: 12px; line-height: 1.5; }
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 10px;
+}
+.settings > * {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--tool-line);
+  border-radius: 8px;
+  background: var(--tool-bg);
+}
+.scope { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.output > input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--tool-line);
+  border-radius: 6px;
+  background: var(--tool-card);
+  color: var(--tool-text);
+  font: inherit;
+}
+.output span { color: var(--tool-muted); font-size: 11px; }
+.path, .files { overflow-wrap: anywhere; }
+.files { max-height: 220px; overflow: auto; padding-inline-start: 18px; }
+.card summary { cursor: pointer; font-size: 12px; color: var(--tool-accent); }
+.card li { font-size: 12px; }
+.actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.error { padding: 12px; margin: 0; border-radius: 8px; background: var(--tool-warning-bg); color: var(--tool-text); }

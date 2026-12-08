@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Link2, LoaderCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Link2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
@@ -10,6 +10,8 @@ import { readJpgCaptureTime } from "@/lib/selectMatch/captureTimeReader";
 import type { RemoteBridgeRawMatchResult } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
 import { C } from "@/lib/theme";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { RawMatchProgress } from "./RawMatchStatus";
 
 type MatchJpg = Pick<BridgeJpgFile, "name" | "relativePath" | "size" | "captureTimestamp" | "timestampSource" | "file">;
 
@@ -123,7 +125,6 @@ export default function RemoteBridgeRawMatchWorkspace({
   const failureCount = result?.failures.length ?? 0;
   const progressCurrent = job?.progress?.current ?? 0;
   const progressTotal = job?.progress?.total ?? selectedJpgs.length;
-  const progressPercent = progressTotal > 0 ? Math.round((progressCurrent / progressTotal) * 100) : 0;
   const textColor = `var(--tool-text, ${C.txt})`;
   const mutedColor = `var(--tool-muted, ${C.muted})`;
   const borderColor = `var(--tool-line, ${C.border})`;
@@ -184,15 +185,17 @@ export default function RemoteBridgeRawMatchWorkspace({
           <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>결과 폴더</span><b style={{ display: "block", marginTop: 6, fontSize: 13, overflowWrap: "anywhere" }}>{outputDisplayPath}</b></div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-          <button type="button" disabled={Boolean(disabledReason) || busy} onClick={() => void run()} style={{ border: Boolean(disabledReason) || busy ? `1px solid ${borderColor}` : 0, borderRadius: 9, padding: "10px 18px", background: Boolean(disabledReason) || busy ? "transparent" : warningColor, color: Boolean(disabledReason) || busy ? mutedColor : "var(--tool-on-accent, #fff)", fontWeight: 600, cursor: Boolean(disabledReason) || busy ? "not-allowed" : "pointer" }}>
+          <PhotoToolButton variant="primary" disabledReason={busy ? "RAW 매칭 작업을 처리하고 있습니다." : disabledReason
+            ?? (!payloadShapeValid ? "촬영 폴더와 JPG 하위 경로를 확인해 주세요." : null)} onClick={() => void run()}>
             {busy ? "RAW 매칭 실행 중…" : `RAW 매칭 실행 (${selectedJpgs.length.toLocaleString("ko-KR")}장)`}
-          </button>
-          {disabledReason ? <span style={{ color: warningColor, fontSize: 12 }}>{disabledReason}</span> : null}
-          <button type="button" disabled={busy || Boolean(workerDisabledReason)} onClick={onChangeFolder} style={{ border: `1px solid ${borderColor}`, borderRadius: 9, padding: "9px 14px", background: "transparent", color: mutedColor, font: "inherit", fontSize: 12 }}>폴더 변경</button>
+          </PhotoToolButton>
+          <PhotoToolButton disabledReason={busy ? "RAW 매칭 작업을 처리하고 있습니다." : workerDisabledReason} onClick={onChangeFolder}>폴더 변경</PhotoToolButton>
         </div>
       </div>
 
-      {job && (job.status === "QUEUED" || job.status === "RUNNING") ? <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 16 }} role="status"><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><LoaderCircle size={16} className="spin" />{job.progress?.message || "Mac Studio 작업 대기 중"}</span><b>{progressPercent}%</b></div><div style={{ height: 8, marginTop: 10, borderRadius: 99, overflow: "hidden", background: borderColor }}><div style={{ width: `${progressPercent}%`, height: "100%", background: accentColor }} /></div></div> : null}
+      {job && (job.status === "QUEUED" || job.status === "RUNNING") ? <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 16 }}>
+        <RawMatchProgress message={job.progress?.message || "Mac Studio 작업 대기 중"} current={progressCurrent} total={progressTotal} />
+      </div> : null}
       {error ? <div role="alert" style={{ border: "1px solid rgba(229,138,113,.7)", borderRadius: 12, background: "var(--tool-warning-bg, #fff0ea)", color: warningColor, padding: 16, whiteSpace: "pre-wrap" }}><strong style={{ display: "flex", gap: 8, alignItems: "center" }}><AlertTriangle size={17} />RAW 매칭 실패</strong><p style={{ margin: "8px 0 0", fontSize: 12, lineHeight: 1.6 }}>{error}</p></div> : null}
       {result ? (
         <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 16 }}>

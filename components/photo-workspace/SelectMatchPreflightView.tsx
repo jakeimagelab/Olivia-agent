@@ -1,12 +1,14 @@
 "use client";
 
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import { ScanSearch } from "lucide-react";
 
 import { captureMatchSummaryTotal, type CaptureMatchPreflight } from "@/lib/selectMatch/captureMatch";
 import { formatCaptureTime } from "@/lib/selectMatch/captureTime";
 import { remoteRawMatchRunDisabledReason } from "@/lib/selectMatch/remoteRawMatch";
-import { SelectMatchButton, type SelectMatchControlColors } from "./SelectMatchControls";
+import type { SelectMatchControlColors } from "./SelectMatchControls";
+import { PhotoToolButton } from "./PhotoToolTheme";
+import { RawMatchCounts } from "./RawMatchStatus";
 import type { RawDiscoveryState } from "./useSelectMatchPreflight";
 
 export function SelectMatchPreflightView({
@@ -56,7 +58,6 @@ export function SelectMatchPreflightView({
   const runDisabledReason = localRawMatch && approvedMatchCount > 0
     ? targetCountMatches ? null : "JPG 폴더와 매칭 대상 수를 확인해 주세요."
     : remoteRawMatchRunDisabledReason(approvedMatchCount, workerOnline);
-  const runDisabled = runDisabledReason !== null;
 
   return (
     <div style={{ maxWidth: 960, margin: "28px auto", padding: "0 24px" }}>
@@ -78,20 +79,16 @@ export function SelectMatchPreflightView({
           </div>
         ) : (
           <div style={{ padding: 20 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 8, marginBottom: 18 }}>
-              {[
+            <RawMatchCounts
+              style={{ "--raw-count-bg": colors.inputSurface, "--raw-count-label": colors.uiHint, marginBottom: 18 } as CSSProperties}
+              counts={[
                 { label: "확정", value: preflight.confirmed, color: colors.uiAccent },
                 { label: "촬영시각 불일치", value: preflight.timeMismatch, color: preflight.timeMismatch ? colors.uiWarning : colors.uiHint },
                 { label: "후보 여러 개", value: preflight.multipleCandidates, color: preflight.multipleCandidates ? colors.uiWarning : colors.uiHint },
                 { label: "촬영시각 없음", value: preflight.missingTime, color: preflight.missingTime ? colors.uiWarning : colors.uiHint },
                 { label: "RAW 없음", value: preflight.rawMissing, color: preflight.rawMissing ? colors.uiWarning : colors.uiHint },
-              ].map(({ label, value, color }) => (
-                <div key={label} style={{ background: colors.inputSurface, borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
-                  <div style={{ fontSize: 24, fontWeight: 600, color }}>{value}</div>
-                  <div style={{ fontSize: 10, color: colors.uiHint, marginTop: 2 }}>{label}</div>
-                </div>
-              ))}
-            </div>
+              ]}
+            />
             <div role="status" style={{ background: colors.groupedSurface, border: `1px solid ${colors.uiBorder}`, borderRadius: 9, padding: "10px 13px", color: colors.uiText, fontSize: 12, marginBottom: 16 }}>
               매칭 {preflight.items.length.toLocaleString("ko-KR")}장 = <strong style={{ color: colors.uiAccent }}>확정 {preflight.confirmed.toLocaleString("ko-KR")}장</strong>
               {` · 촬영시각 불일치 ${preflight.timeMismatch.toLocaleString("ko-KR")}장 · 후보 여러 개 ${preflight.multipleCandidates.toLocaleString("ko-KR")}장 · 촬영시각 없음 ${preflight.missingTime.toLocaleString("ko-KR")}장`}
@@ -177,9 +174,8 @@ export function SelectMatchPreflightView({
             </div> : null}
             {remoteExecutionError ? <div role="alert" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: colors.warningSurface, color: colors.uiWarning, fontSize: 11 }}>{remoteExecutionError}</div> : null}
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <SelectMatchButton variant="secondary" onClick={onCancel}>← 취소</SelectMatchButton>
-              <SelectMatchButton disabled={runDisabled} onClick={onRun}>RAW 매칭 실행 ({approvedMatchCount.toLocaleString("ko-KR")}장)</SelectMatchButton>
-              {runDisabledReason ? <span role="status" style={{ color: colors.uiWarning, fontSize: 11 }}>{runDisabledReason}</span> : null}
+              <PhotoToolButton variant="cancel" onClick={onCancel}>취소</PhotoToolButton>
+              <PhotoToolButton variant="primary" disabledReason={runDisabledReason} onClick={onRun}>RAW 매칭 실행 ({approvedMatchCount.toLocaleString("ko-KR")}장)</PhotoToolButton>
             </div>
           </div>
         )}

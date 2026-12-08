@@ -1,6 +1,7 @@
 "use client";
 
 import { usePhotoToolProgress } from "@/components/photo-workspace/usePhotoToolProgress";
+import { PhotoToolButton } from "@/components/photo-workspace/PhotoToolTheme";
 import { useBridgeChatAutostart } from "@/components/photo-workspace/useBridgeChatAutostart";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
@@ -166,11 +167,15 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount,
       <h3><Link2 size={17} aria-hidden="true" /> RAW 매칭 및 복사</h3>
       <p>{draft.source.displayPath} · 선택 {selectionCount}장</p>
       <p>JPG 상위 폴더에서 같은 파일명과 촬영시각의 RAW를 찾아 촬영 폴더의 Selected_RAW에 복사합니다.</p>
-      <button className="btn-run" type="button" disabled={!canStart} onClick={() => void start()}>
+      <PhotoToolButton variant="primary"
+        disabledReason={running ? "RAW 복사 작업을 처리하고 있습니다."
+          : !prepare && !draft.photos.length ? "선택된 JPG가 없습니다."
+          : (local ? localOnline : workerPresence.online) === false ? "사진을 읽는 Mac의 Olivia Worker를 연결해 주세요."
+          : !canStart ? "Olivia Worker 연결 확인 중" : null}
+        onClick={() => void start()}>
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : null}
         RAW 매칭 실행 ({selectionCount}장)
-      </button>
-      {local && localOnline === false ? <p role="status">이 Mac에서 파일 속성을 보존하려면 MacBook의 Olivia Worker를 연결해 주세요.</p> : null}
+      </PhotoToolButton>
     </div>
     {running ? <div className={styles.rawCopyCard} role="status">
       <p>{progress?.message ?? "RAW 매칭 준비 중"} · {current.toLocaleString("ko-KR")}/{total.toLocaleString("ko-KR")}장</p>

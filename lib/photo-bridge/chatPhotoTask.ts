@@ -24,6 +24,7 @@ export type BridgePhotoOptions = {
 
 export type BridgePhotoTask = {
   jpgPrepCommand?: "run";
+  runOpenTool?: true;
   task: BridgePhotoTaskKind;
   folder?: string;
   filter: BridgePhotoFilter;

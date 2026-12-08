@@ -6,6 +6,15 @@ const colors = { red: 6, yellow: 7, green: 8, blue: 9 } as const;
 export const bridgeChatColorNames = { red: "빨강", yellow: "노랑", green: "초록", blue: "파랑", purple: "보라" } as const;
 export const bridgeChatSourceNames = { adobe: "어도비", olivia: "올리비아", both: "올리비아·어도비" } as const;
 
+export function bridgeChatTargetLabel(filter: BridgePhotoFilter, source?: BridgeSelectionRow["source"], savedRating?: number | null) {
+  const rating = filter.rating;
+  return [
+    bridgeChatSourceNames[filter.source ?? source ?? "adobe"],
+    rating ? "★" + rating.value + (rating.atLeast ? " 이상" : "") : savedRating ? "★" + savedRating + " 이상" : "",
+    filter.color ? bridgeChatColorNames[filter.color] : "",
+  ].filter(Boolean).join(" ");
+}
+
 type AdobeMarks = { ratings: Record<string, number>; colors: BridgeColorLabels; purple: ReadonlySet<string> };
 
 export function bridgeChatFilterPaths(filter: BridgePhotoFilter, row: BridgeSelectionRow | null, adobe?: AdobeMarks): string[] {
