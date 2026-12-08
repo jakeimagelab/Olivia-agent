@@ -846,14 +846,19 @@ export default function OliviaBridgeWorkspace({
     return true;
   }, [closeDepartmentPicker, departmentPickerOpen, focusBridgePhoto]);
   const closeTool = useCallback(() => setToolKey(undefined), []);
+  const canSendFolder = Boolean(selectionDraft) && !awaitingFolderScan;
   const disabledReasonFor = useCallback((key: BridgeToolCommand) => {
-    if (awaitingFolderScan) return "사진 폴더를 읽고 있습니다.";
-    if (!selectionDraft) return "폴더를 먼저 열어 주세요.";
+    if (!canSendFolder) return undefined;
     if ((key === "select" || key === "classification") && !selectedIds.size) return "사진을 먼저 골라 주세요.";
     if ((key === "resize" || key === "rename" || key === "tcut") && !localSelectionKey) return "이 Mac에서 사진 폴더를 열어 주세요.";
     if (key !== "jpg-prep" && key !== "classification" && key !== "select" && !selectionMarksReady) return "Adobe 별점을 확인하는 중입니다.";
     return undefined;
-  }, [awaitingFolderScan, localSelectionKey, selectedIds.size, selectionDraft, selectionMarksReady]);
+  }, [canSendFolder, localSelectionKey, selectedIds.size, selectionMarksReady]);
+
+  const launchPhotoTool = useCallback((href: string) => {
+    if (desktopWindowMode) launchApp(href, undefined, { clientId, workflowRunId });
+    else window.location.assign(href);
+  }, [clientId, desktopWindowMode, launchApp, workflowRunId]);
 
   const openStandalone = useCallback(async (tool: BridgeStandaloneTool, wholeFolder = false, handoff?: string) => {
     const request = ++launchRequest.current;
@@ -865,9 +870,8 @@ export default function OliviaBridgeWorkspace({
       folderKey: row.folder_key, selectionId: row.id, localKey: remoteFolder ? undefined : localSelectionKey,
       wholeFolder, handoff,
     });
-    if (desktopWindowMode) launchApp(href, undefined, { clientId, workflowRunId });
-    else window.location.assign(href);
-  }, [clientId, desktopWindowMode, getFolderLoadGeneration, launchApp, localSelectionKey, remoteFolder, saveSelectionNow, workflowRunId]);
+    launchPhotoTool(href);
+  }, [getFolderLoadGeneration, launchPhotoTool, localSelectionKey, remoteFolder, saveSelectionNow]);
 
   const sendToTool = useCallback((key: BridgeStandaloneTool) => {
     const reason = disabledReasonFor(key);
@@ -929,6 +933,12 @@ export default function OliviaBridgeWorkspace({
 
   const openTool = useCallback((key: BridgeToolCommand) => {
     focusBridgePhoto();
+    if (!canSendFolder) {
+      launchRequest.current++;
+      setToolFailure(null);
+      launchPhotoTool(bridgePhotoToolHref(key));
+      return;
+    }
     if (key === "select") {
       selectionReviewStart.current = { focusedId, focusedPlainId, anchorId, scrollTop: fileAreaRef.current?.scrollTop ?? 0 };
       openSelectionReview();
@@ -941,7 +951,7 @@ export default function OliviaBridgeWorkspace({
       return;
     }
     sendToTool(key);
-  }, [anchorId, fileAreaRef, focusBridgePhoto, focusedId, focusedPlainId, openSelectionReview, remoteFolder, requestRemoteVisible, sceneAnalysisJpgs, sendToTool]);
+  }, [anchorId, canSendFolder, fileAreaRef, focusBridgePhoto, focusedId, focusedPlainId, launchPhotoTool, openSelectionReview, remoteFolder, requestRemoteVisible, sceneAnalysisJpgs, sendToTool]);
 
   const stageScenePlan = useCallback((plan: BridgeClassificationPlan) => {
     sceneHandoff.current = stageStandaloneBridgePlan(plan);

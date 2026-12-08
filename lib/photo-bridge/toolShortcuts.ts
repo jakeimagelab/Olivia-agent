@@ -11,7 +11,7 @@ export const BRIDGE_TOOL_COMMANDS = [
   { letter: "P", tool: "retouch", label: "사진 보정" },
   { letter: "G", tool: "gallery-send", label: "고객 셀렉 갤러리로 보내기" },
   { letter: "I", tool: "customer-import", label: "고객 선택 불러오기" },
-] as const satisfies ReadonlyArray<{ letter: string; tool: BridgeStandaloneTool | "select"; label: string }>;
+] as const satisfies ReadonlyArray<{ letter: string; tool: BridgeStandaloneTool; label: string }>;
 
 export type BridgeToolCommand = (typeof BRIDGE_TOOL_COMMANDS)[number]["tool"];
 

@@ -33,6 +33,7 @@ const GallerySend = dynamic(() => import("./StandaloneBridgeGallerySend"), { ssr
 const CustomerImport = dynamic(() => import("./StandaloneBridgeCustomerImport"), { ssr: false });
 const Sorting = dynamic(() => import("@/components/photo-classifier/PhotoSortingWorkspace"), { ssr: false });
 const RawMatch = dynamic(() => import("./StandaloneBridgeRawMatch"), { ssr: false });
+const SelectMatch = dynamic(() => import("./SelectMatchWorkspace").then(({ SelectMatchWorkspace }) => SelectMatchWorkspace), { ssr: false });
 const emptySelection: string[] = [];
 
 function normalizeFolderInput(value: string) {
@@ -85,7 +86,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
   const [canAutostart, setCanAutostart] = useState(false);
   const [checkedScope, setCheckedScope] = useState<{ paths: string[]; sizes: Record<string, number> }>();
   const { pick, supported } = usePhotoFolderPicker();
-  const requiresLocalHandle = tool === "resize" || tool === "rename" || tool === "tcut"
+  const requiresLocalHandle = tool === "select" || tool === "resize" || tool === "rename" || tool === "tcut"
     || Boolean(chat?.localKey) && (tool === "raw-match" && !chat?.selectedPaths || tool === "classification" || tool === "gallery-send" || tool === "retouch");
   const [jpgPrepAccess, setJpgPrepAccess] = useState<"manual" | "required" | "authorized">("manual");
   const folder = route.searchParams.get("folder");
@@ -217,7 +218,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
   const ready = !chat || !requiresLocalHandle || Boolean(canAutostart && checkedScope);
   const windowId = window?.id;
   useEffect(() => {
-    if (!windowId || !target || drop.isOpening || error) return;
+    if (tool === "select" || !windowId || !target || drop.isOpening || error) return;
     return registerOpenPhotoTool({
       context: {
         tool, sessionId, windowId, folderKey: target.folderKey, localKey: target.localKey,
@@ -263,6 +264,8 @@ function ToolSurface({ route, tool, onReturn, drop }: {
       <PhotoToolButton variant="primary" disabledReason={folderReason}>실행</PhotoToolButton>
     </div> : null}
     {toolReady ? <>
+      {tool === "select" ? <SelectMatch embedded initialView="manual" selectionOnly
+        selectedJpgNames={selectedPaths} onSelectionComplete={setSelectedJpgNames} /> : null}
       {tool === "jpg-prep" ? <>
         {jpgPrepAccess === "required" ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>JPG 정리 폴더 접근 허용</PhotoToolButton> : null}
         <JpgPrep

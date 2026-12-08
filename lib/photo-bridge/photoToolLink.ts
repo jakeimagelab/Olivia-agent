@@ -1,5 +1,5 @@
 export const BRIDGE_STANDALONE_TOOLS = [
-  "jpg-prep", "raw-match", "resize", "rename", "tcut", "classification",
+  "jpg-prep", "select", "raw-match", "resize", "rename", "tcut", "classification",
   "retouch", "gallery-send", "customer-import",
 ] as const;
 
@@ -13,6 +13,7 @@ export type BridgeStandaloneTool = typeof BRIDGE_STANDALONE_TOOLS[number];
 
 export const BRIDGE_STANDALONE_TOOL_TITLES: Record<BridgeStandaloneTool, string> = {
   "jpg-prep": "JPG 정리",
+  select: "사진 셀렉",
   "raw-match": "RAW 매칭",
   resize: "리사이즈",
   rename: "이름변경",
@@ -36,8 +37,9 @@ export function bridgePhotoToolWindowId(href: string) {
 
 export function bridgePhotoToolHref(
   tool: BridgeStandaloneTool,
-  target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string; chat?: string },
+  target?: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string; chat?: string },
 ) {
+  if (!target) return `/photo-tools/${tool}`;
   const query = new URLSearchParams({ folder: target.folderKey });
   if (target.selectionId) query.set("selection", target.selectionId);
   if (target.localKey) query.set("local", target.localKey);

@@ -154,7 +154,7 @@ export async function interpretBridgePhotoTurn(input: {
     }
     const explicitJpg = parseOpenJpgCommand(message);
     const current = context.photoTool;
-    const openRun: BridgePhotoRequest | undefined = current && openRunCommand.test(message.trim()) ? {
+    const openRun: BridgePhotoRequest | undefined = current && current.tool !== "select" && openRunCommand.test(message.trim()) ? {
       kind: "execute", tasks: [{ task: current.tool, runOpenTool: true, filter: { mode: "auto" }, options: {} }],
     } : undefined;
     const rules = openRun ?? (current?.tool === "jpg-prep" || explicitJpg?.tasks[0]?.jpgPrepCommand === "run" ? explicitJpg : undefined)

@@ -20,7 +20,8 @@ import {
 } from "@/lib/photo-bridge/toolLinkage";
 import { matchPersonSelectFileNames } from "@/lib/photo-bridge/personSelectImport";
 import { countOliviaBridgeFolderJpgs } from "@/components/olivia-bridge/useOliviaBridgeFolderCounts";
-import { bridgeToolShortcutFromEvent } from "@/lib/photo-bridge/toolShortcuts";
+import { bridgePhotoToolHref, bridgePhotoToolWindowId } from "@/lib/photo-bridge/photoToolLink";
+import { BRIDGE_TOOL_COMMANDS, bridgeToolShortcutFromEvent } from "@/lib/photo-bridge/toolShortcuts";
 
 describe("Olivia Bridge", () => {
   it("JPG·RAW·사이드카를 구분하고 숨김·기타 파일은 탐색 대상에서 제외한다", () => {
@@ -100,6 +101,15 @@ describe("Olivia Bridge", () => {
       expect(bridgeToolShortcutFromEvent(ime, true)).toBe(tool);
     }
     expect(bridgeToolShortcutFromEvent({ ...base, code: "KeyM", altKey: true }, true)).toBeNull();
+  });
+
+  it("폴더가 없는 Bridge에서도 모든 보내기 작업을 독립 창으로 연다", () => {
+    for (const { tool } of BRIDGE_TOOL_COMMANDS) {
+      const href = bridgePhotoToolHref(tool);
+      expect(href).toBe(`/photo-tools/${tool}`);
+      expect(bridgePhotoToolWindowId(href)).toBe(`photo-tool:${tool}`);
+      expect(getOliviaAppByRoute(href)?.id).toBe("photo-workspace");
+    }
   });
 
   it("Bridge와 사진 도구의 파일명·선택·별점을 같은 키로 연결한다", () => {

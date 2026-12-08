@@ -163,7 +163,7 @@ export const OliviaBridgeActionBar = memo(function OliviaBridgeActionBar({
   const selection = selectedCount
     ? `선택 ${selectedCount.toLocaleString("ko-KR")}장 (${source}${selectionRating ? ` ★${selectionRating}` : ""})`
     : "선택 없음 · 폴더 전체";
-  const target = folderName ? `${folderName} · ${selection}` : selection;
+  const target = folderName ? `${folderName} · ${selection}` : "작업 창에서 폴더를 선택하세요.";
   return <>
     <section ref={bar} className={styles.actionBar} aria-label="Bridge 사진 보내기">
       <p className={styles.selectionSaveSummary}><strong>선택 {selectedCount.toLocaleString("ko-KR")}장</strong> · 기준 {source}{saveStatus ? ` · ${saveStatus}` : null}</p>
