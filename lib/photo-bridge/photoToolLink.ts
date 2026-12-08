@@ -11,10 +11,26 @@ export function resolveBridgeStandaloneTool(segment: string): BridgeStandaloneTo
 
 export type BridgeStandaloneTool = typeof BRIDGE_STANDALONE_TOOLS[number];
 
-export function bridgePhotoToolWindowId(href: string) {
+export const BRIDGE_STANDALONE_TOOL_TITLES: Record<BridgeStandaloneTool, string> = {
+  "jpg-prep": "JPG 정리",
+  "raw-match": "RAW 매칭",
+  resize: "리사이즈",
+  rename: "이름변경",
+  tcut: "T컷 정리",
+  classification: "사진 분류",
+  retouch: "사진 보정",
+  "gallery-send": "고객 셀렉 갤러리로 보내기",
+  "customer-import": "고객 선택 불러오기",
+};
+
+export function bridgeStandaloneToolFromHref(href: string) {
   const path = new URL(href, "https://olivia.local").pathname;
   if (!path.startsWith("/photo-tools/")) return undefined;
-  const tool = resolveBridgeStandaloneTool(path.slice("/photo-tools/".length).replace(/\/$/, ""));
+  return resolveBridgeStandaloneTool(path.slice("/photo-tools/".length).replace(/\/$/, ""));
+}
+
+export function bridgePhotoToolWindowId(href: string) {
+  const tool = bridgeStandaloneToolFromHref(href);
   return tool ? `photo-tool:${tool}` : undefined;
 }
 

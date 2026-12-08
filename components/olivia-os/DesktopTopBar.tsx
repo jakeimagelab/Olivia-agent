@@ -11,23 +11,23 @@ import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { PhotoTaskStatusBar } from "./PhotoTaskStatusBar";
 import styles from "./OliviaDesktop.module.css";
 
-export type BridgeHeaderLocation = { folder: string; source: "local" | "nas" | null; error: boolean };
+export type BridgeHeaderLocation = { folder: string; source: "local" | "nas" | null; error: boolean; reviewTitle?: string };
 export const DesktopHeaderSlots = createContext<{ path: HTMLDivElement | null; actions: HTMLDivElement | null; bridge: BridgeHeaderLocation | null }>({
   path: null, actions: null, bridge: null,
 });
 
-export function DesktopTopBar({ pathRef, actionsRef, bridge }: {
+export function DesktopTopBar({ pathRef, actionsRef, bridge, appChatOpen, toggleAppChat }: {
   pathRef: (element: HTMLDivElement | null) => void;
   actionsRef: (element: HTMLDivElement | null) => void;
   bridge: BridgeHeaderLocation | null;
+  appChatOpen: boolean;
+  toggleAppChat: () => void;
 }) {
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
   const activeWindow = useOliviaDesktopStore((state) => activeWindowId ? state.windows[activeWindowId] : undefined);
 
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const setGlobalSearchOpen = useOliviaDesktopUtilityStore((state) => state.setGlobalSearchOpen);
-  const appChatOpen = useOliviaDesktopUtilityStore((state) => state.appChatOpen);
-  const toggleAppChat = useOliviaDesktopUtilityStore((state) => state.toggleAppChat);
   const { data: runtimeStatus, initialized: runtimeStatusInitialized } = useOliviaRuntimeStatus();
   const { nasTone } = useSharedPhotoWorkerStatus();
   const workerStatus = runtimeStatus?.diagnostics.items.find((item) => item.id === "worker");
@@ -65,7 +65,7 @@ export function DesktopTopBar({ pathRef, actionsRef, bridge }: {
         </div>
         <PhotoTaskStatusBar bridgeActive={bridgeActive} />
         <div className={styles.caseContextActions} ref={actionsRef} />
-        <button type="button" className={`${styles.topBarOliviaButton} ${appChatOpen ? styles.topBarOliviaButtonActive : ""}`} onClick={toggleAppChat} aria-label="Olivia 불러오기"><MessageCircle size={17} /><span>Olivia</span></button>
+        <button type="button" className={`${styles.topBarOliviaButton} ${appChatOpen ? styles.topBarOliviaButtonActive : ""}`} onClick={toggleAppChat} aria-label="Olivia 불러오기" aria-pressed={appChatOpen}><MessageCircle size={17} /><span>Olivia</span></button>
       </div>
     </header>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { ComponentProps, RefObject } from "react";
+import { useRef, type ComponentProps } from "react";
 
 import { BridgeFloatingWindow } from "@/components/olivia-bridge/BridgeFloatingWindow";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/components/olivia-bridge/OliviaBridgeDialogs";
 import type { BridgeFloatingWindowRect } from "@/lib/photo-bridge/floatingWindow";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
+import styles from "./OliviaBridgeWorkspace.module.css";
 
 const PhotoSourcePicker = dynamic(
   () => import("@/components/photo-classifier/PhotoSourcePicker"),
@@ -33,7 +34,6 @@ type SceneReviewWindow = {
 };
 
 export function OliviaBridgeViewLayer({
-  containerRef,
   sceneReview,
   selectionReview,
   fullscreenPreview,
@@ -44,7 +44,6 @@ export function OliviaBridgeViewLayer({
   nasLinkDialog,
   nasPicker,
 }: {
-  containerRef: RefObject<HTMLDivElement | null>;
   sceneReview: SceneReviewWindow | null;
   selectionReview: ComponentProps<typeof BridgeSelectionReview> | null;
   fullscreenPreview: ComponentProps<typeof BridgeFullscreenPreview> | null;
@@ -60,22 +59,25 @@ export function OliviaBridgeViewLayer({
     onSelectRemote: (selection: RemoteNasSelection) => void;
   } | null;
 }) {
-  return <>
-    {sceneReview ? <BridgeFloatingWindow
-      windowId="scene-review"
-      variant="scene"
-      title="AI Scene 분류 검토"
-      subtitle={sceneReview.subtitle}
-      ariaLabel="AI Scene 분류 검토"
-      containerRef={containerRef}
-      rect={sceneReview.rect}
-      onRectChange={sceneReview.onRectChange}
-      onClose={sceneReview.onClose}
-    >
-      <OliviaBridgeSceneReviewContent {...sceneReview.content} />
-    </BridgeFloatingWindow> : null}
+  const reviewArea = useRef<HTMLDivElement>(null);
 
-    {selectionReview ? <BridgeSelectionReview {...selectionReview} /> : null}
+  return <>
+    <div ref={reviewArea} className={styles.reviewSurface}>
+      {sceneReview ? <BridgeFloatingWindow
+        windowId="scene-review"
+        variant="scene"
+        title="AI Scene 분류 검토"
+        subtitle={sceneReview.subtitle}
+        ariaLabel="AI Scene 분류 검토"
+        containerRef={reviewArea}
+        rect={sceneReview.rect}
+        onRectChange={sceneReview.onRectChange}
+        onClose={sceneReview.onClose}
+      >
+        <OliviaBridgeSceneReviewContent {...sceneReview.content} />
+      </BridgeFloatingWindow> : null}
+      {selectionReview ? <BridgeSelectionReview {...selectionReview} /> : null}
+    </div>
     {fullscreenPreview ? <BridgeFullscreenPreview {...fullscreenPreview} /> : null}
     {folderSourceDialog ? <BridgeFolderSourceDialog {...folderSourceDialog} /> : null}
     {gallerySelectionDialog ? <BridgeGallerySelectionDialog {...gallerySelectionDialog} /> : null}

@@ -10,7 +10,7 @@ import { takeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
 import { normalizeBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { prepareStandaloneRawCopy } from "@/lib/photo-bridge/standaloneRawCopy";
 import { takeStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
-import { resolveBridgeStandaloneTool, type BridgePhotoToolTarget, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
+import { BRIDGE_STANDALONE_TOOL_TITLES, bridgeStandaloneToolFromHref, type BridgePhotoToolTarget, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import styles from "./PhotoWorkspace.module.css";
 import toolTheme from "./PhotoToolTheme.module.css";
@@ -24,12 +24,6 @@ const GallerySend = dynamic(() => import("./StandaloneBridgeGallerySend"), { ssr
 const CustomerImport = dynamic(() => import("./StandaloneBridgeCustomerImport"), { ssr: false });
 const Sorting = dynamic(() => import("@/components/photo-classifier/PhotoSortingWorkspace"), { ssr: false });
 
-const toolTitles: Record<BridgeStandaloneTool, string> = {
-  "jpg-prep": "JPG 정리", "raw-match": "RAW 매칭", resize: "리사이즈", rename: "이름변경",
-  tcut: "T컷 정리", classification: "사진 분류", retouch: "사진 보정",
-  "gallery-send": "고객 셀렉 갤러리로 보내기", "customer-import": "고객 선택 불러오기",
-};
-
 const noAction = () => undefined;
 
 function normalizeFolderInput(value: string) {
@@ -38,7 +32,7 @@ function normalizeFolderInput(value: string) {
 
 export function StandaloneBridgePhotoTool({ href, onReturn }: { href: string; onReturn: () => void }) {
   const route = useMemo(() => new URL(href, "https://olivia.local"), [href]);
-  const tool = resolveBridgeStandaloneTool(route.pathname.split("/").at(-1) ?? "");
+  const tool = bridgeStandaloneToolFromHref(href);
   if (!tool) return null;
   return <PhotoStudioExecutionProvider key={href}><ToolSurface route={route} tool={tool} onReturn={onReturn} /></PhotoStudioExecutionProvider>;
 }
@@ -111,7 +105,7 @@ function ToolSurface({ route, tool, onReturn }: { route: URL; tool: BridgeStanda
 
   return <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`}>
     <header className={toolTheme.titleBar}>
-      <div><strong>{toolTitles[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
+      <div><strong>{BRIDGE_STANDALONE_TOOL_TITLES[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
       <span className={toolTheme.titleScope}>{whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
       <button type="button" className={toolTheme.returnButton} onClick={onReturn}>ESC Bridge로</button>
     </header>

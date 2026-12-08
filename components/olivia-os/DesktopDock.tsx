@@ -20,7 +20,6 @@ import {
 import { getDockApps } from "./registry/oliviaAppRegistry";
 import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { createGeneralWindowContext } from "@/lib/olivia/desktop/windowContext";
-import { useOliviaDesktopUtilityStore } from "@/lib/store/useOliviaDesktopUtilityStore";
 import { resolveDockLayout, type DockIconSize } from "./dockLayout";
 import styles from "./OliviaDesktop.module.css";
 
@@ -45,7 +44,7 @@ const DOCK_LABELS: Record<string, string> = {
   documents: "문서함",
 };
 
-export function DesktopDock() {
+export function DesktopDock({ appChatOpen, toggleAppChat }: { appChatOpen: boolean; toggleAppChat: () => void }) {
   const dockRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<number | null>(null);
   const [layout, setLayout] = useState<{ iconSize: DockIconSize; scrollable: boolean }>({ iconSize: 48, scrollable: false });
@@ -54,8 +53,6 @@ export function DesktopDock() {
   const isGallery = useOliviaDesktopStore((state) => state.activeWindowId === "person-select" && state.windows["person-select"]?.context?.resourceType === "person-select-gallery");
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const toggleShowDesktop = useOliviaDesktopStore((state) => state.toggleShowDesktop);
-  const appChatOpen = useOliviaDesktopUtilityStore((state) => state.appChatOpen);
-  const toggleAppChat = useOliviaDesktopUtilityStore((state) => state.toggleAppChat);
   const apps = getDockApps();
 
   const cancelHide = useCallback(() => {
@@ -160,7 +157,7 @@ export function DesktopDock() {
           <span className={styles.dockLabel}>모든 앱</span>
         </button>
         <span className={styles.dockDivider} aria-hidden="true" />
-        <button type="button" className={`${styles.dockButton} ${appChatOpen ? styles.active : ""}`} onPointerUp={(event) => event.currentTarget.blur()} onClick={() => { toggleAppChat(); scheduleHide(900); }} aria-label="Olivia">
+        <button type="button" className={`${styles.dockButton} ${appChatOpen ? styles.active : ""}`} onPointerUp={(event) => event.currentTarget.blur()} onClick={() => { toggleAppChat(); scheduleHide(900); }} aria-label="Olivia" aria-pressed={appChatOpen}>
           <span className={styles.dockGlyph}><MessageCircle size={23} strokeWidth={1.75} /></span>
           <span className={styles.dockLabel}>Olivia</span>
         </button>

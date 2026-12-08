@@ -6,7 +6,7 @@ import type { BridgeToolKey } from "@/components/olivia-bridge/OliviaBridgeActio
 import type { BridgeGridDirection } from "@/lib/photo-bridge/gridNavigation";
 import type { BridgeColorLabel } from "@/lib/photo-bridge/labels";
 
-function isTypingTarget(target: EventTarget | null) {
+export function isTypingTarget(target: EventTarget | null) {
   return target instanceof HTMLInputElement
     || target instanceof HTMLTextAreaElement
     || target instanceof HTMLSelectElement

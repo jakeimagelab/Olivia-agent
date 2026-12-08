@@ -32,7 +32,7 @@ import { useOliviaBridgeFolderCatalog } from "@/components/olivia-bridge/useOliv
 import { useOliviaBridgeMarqueeSelection } from "@/components/olivia-bridge/useOliviaBridgeMarqueeSelection";
 import { useOliviaBridgeSelectionReview } from "@/components/olivia-bridge/useOliviaBridgeSelectionReview";
 import { useOliviaBridgeSelectionLabels } from "@/components/olivia-bridge/useOliviaBridgeSelectionLabels";
-import { useOliviaBridgeKeyboard } from "@/components/olivia-bridge/useOliviaBridgeKeyboard";
+import { isTypingTarget, useOliviaBridgeKeyboard } from "@/components/olivia-bridge/useOliviaBridgeKeyboard";
 import { useOliviaBridgeFolderRestore } from "@/components/olivia-bridge/useOliviaBridgeFolderRestore";
 import { useOliviaBridgePhotoNavigation } from "@/components/olivia-bridge/useOliviaBridgePhotoNavigation";
 import { useOliviaBridgeVisibleFiles } from "@/components/olivia-bridge/useOliviaBridgeVisibleFiles";
@@ -975,15 +975,32 @@ export default function OliviaBridgeWorkspace({
   const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
   const headerLocation = remoteFolder?.displayPath ?? activeFolderName;
   const headerSource = remoteFolder ? "nas" : activeFolder || localView ? "local" : null;
+  const reviewTitle = fullscreenPreviewOpen ? undefined : sceneReviewOpen ? "분류 검토" : selectionReviewOpen ? "사진 셀렉" : undefined;
   const firstSelectionRating = selectionDraft?.ratings[selectionDraft.selected_files[0]];
   const selectionRating = firstSelectionRating && selectionDraft?.selected_files.every((path) => selectionDraft.ratings[path] === firstSelectionRating)
     ? firstSelectionRating : undefined;
   const showReadFailureInNavigator = scanStatus === "error" && Boolean(folderTreeRoot || scan.jpgs.length || scan.raws.length || scan.sidecars.length);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("olivia-bridge-header", { detail: {
-      folder: headerLocation, source: headerSource, error: scanStatus === "error",
+      folder: headerLocation, source: headerSource, error: scanStatus === "error", reviewTitle,
     } }));
-  }, [headerLocation, headerSource, scanStatus]);
+  }, [headerLocation, headerSource, scanStatus, reviewTitle]);
+
+  useEffect(() => {
+    if (!bridgeActive || !reviewTitle) return;
+    const escapeChat = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "Escape" || event.isComposing || event.repeat) return;
+      if (!(event.target instanceof Element) || !event.target.closest("[data-desktop-tool-chat]")) return;
+      event.preventDefault();
+      if (isTypingTarget(event.target)) focusBridgePhoto();
+      else if (dialogOpen) closeDialogs();
+      else if (sceneReviewOpen) {
+        if (!closeSceneInput()) closeSceneReview();
+      } else closeSelectionReview();
+    };
+    window.addEventListener("keydown", escapeChat);
+    return () => window.removeEventListener("keydown", escapeChat);
+  }, [bridgeActive, closeDialogs, closeSceneInput, closeSceneReview, closeSelectionReview, dialogOpen, focusBridgePhoto, reviewTitle, sceneReviewOpen]);
   useEffect(() => () => {
     window.dispatchEvent(new CustomEvent("olivia-bridge-header", { detail: null }));
   }, []);
@@ -1215,7 +1232,6 @@ export default function OliviaBridgeWorkspace({
       />
 
       <OliviaBridgeViewLayer
-        containerRef={rootRef}
         sceneReview={sceneReviewOpen ? {
           subtitle: adobeSelectionLoading ? "Adobe Bridge 선택 동기화 중" : sceneState.stage,
           rect: floatingWindowRectsRef.current["scene-review"],

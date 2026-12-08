@@ -53,9 +53,9 @@ function BridgePhotoToolWindow({ href, windowId, launchRequestId }: { href: stri
       const target = event.target;
       event.preventDefault();
       event.stopPropagation();
-      if (target instanceof HTMLElement && frame.current?.contains(target)
+      if (target instanceof HTMLElement && (frame.current?.contains(target) || target.closest("[data-desktop-tool-chat]"))
         && (target.isContentEditable || target.matches('textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"])'))) {
-        frame.current.focus({ preventScroll: true });
+        frame.current?.focus({ preventScroll: true });
         return;
       }
       returnToBridge();

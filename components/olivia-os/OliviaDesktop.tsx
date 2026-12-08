@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadDesktopState, useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { useOliviaDesktopUtilityStore } from "@/lib/store/useOliviaDesktopUtilityStore";
 import { HomeDashboardDataProvider } from "@/components/dashboard/HomeDashboardData";
 import { clearOliviaRootLaunchParams, type OliviaRootLaunch } from "@/lib/olivia/navigation/clientRoute";
+import { BRIDGE_STANDALONE_TOOL_TITLES, bridgeStandaloneToolFromHref } from "@/lib/photo-bridge/photoToolLink";
 import { requestOliviaDesktopExitConfirmation } from "@/lib/olivia/desktopExitGuard";
 import { useOliviaDesktopContextBridge } from "./useOliviaDesktopContextBridge";
 import { DesktopHeaderSlots, DesktopTopBar, type BridgeHeaderLocation } from "./DesktopTopBar";
@@ -21,6 +22,7 @@ import styles from "./OliviaDesktop.module.css";
 
 function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLaunch | null }) {
   const [appChatMounted, setAppChatMounted] = useState(false);
+  const [closedToolChat, setClosedToolChat] = useState<string | null>(null);
   const [headerPath, setHeaderPath] = useState<HTMLDivElement | null>(null);
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [bridgeLocation, setBridgeLocation] = useState<BridgeHeaderLocation | null>(null);
@@ -86,7 +88,23 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
     window.history.replaceState(window.history.state, "", clearOliviaRootLaunchParams(window.location.href));
   }, [initialLaunch, launchApp]);
 
-  const showAppChat = Boolean(appChatOpen && activeWindowId !== "olivia-chat");
+  const toolHref = activeWindow?.appId === "photo-workspace" ? activeWindow.context?.routeHref : undefined;
+  const standaloneTool = toolHref ? bridgeStandaloneToolFromHref(toolHref) : undefined;
+  const reviewTitle = activeWindowId === "olivia-bridge" ? bridgeLocation?.reviewTitle : undefined;
+  const toolTitle = standaloneTool ? BRIDGE_STANDALONE_TOOL_TITLES[standaloneTool] : reviewTitle;
+  const toolChatScope = toolTitle ? `${activeWindowId}:${activeWindow?.context?.launchRequestId ?? ""}:${toolTitle}` : null;
+  const showToolChat = toolChatScope !== null && closedToolChat !== toolChatScope;
+  const showAppChat = Boolean(appChatOpen && !toolChatScope && activeWindowId !== "olivia-chat");
+
+  useEffect(() => {
+    if (closedToolChat !== null && closedToolChat !== toolChatScope) setClosedToolChat(null);
+  }, [closedToolChat, toolChatScope]);
+
+  const toggleAppChat = useCallback(() => {
+    if (toolChatScope) setClosedToolChat((current) => current === toolChatScope ? null : toolChatScope);
+    else useOliviaDesktopUtilityStore.getState().toggleAppChat();
+  }, [toolChatScope]);
+
   const chatScreenTitle = [
     activeWindow?.title ?? "홈",
     activeWindow?.context?.documentTitle ?? activeWindow?.context?.projectName ?? activeWindow?.context?.clientName,
@@ -98,16 +116,16 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
         event.preventDefault();
         if (useOliviaDesktopStore.getState().activeWindowId === "olivia-bridge") return;
-        setAppChatOpen(!useOliviaDesktopUtilityStore.getState().appChatOpen);
+        toggleAppChat();
         return;
       }
-      if (event.key === "Escape" && useOliviaDesktopUtilityStore.getState().appChatOpen) {
+      if (event.key === "Escape" && !toolChatScope && useOliviaDesktopUtilityStore.getState().appChatOpen) {
         setAppChatOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [setAppChatOpen]);
+  }, [setAppChatOpen, toggleAppChat, toolChatScope]);
 
   useEffect(() => {
     if (showAppChat) {
@@ -124,15 +142,27 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
         <HomeDashboardDataProvider>
           <div className={styles.desktopBody} data-chat-open={showAppChat} data-active-app={activeWindow?.appId ?? "home"}>
             <section className={styles.desktopStage}>
-              <DesktopTopBar pathRef={setHeaderPath} actionsRef={setHeaderActions} bridge={bridgeLocation} />
+              <DesktopTopBar
+                pathRef={setHeaderPath}
+                actionsRef={setHeaderActions}
+                bridge={bridgeLocation}
+                appChatOpen={showToolChat || showAppChat}
+                toggleAppChat={toggleAppChat}
+              />
               <DesktopHeaderSlots.Provider value={{ path: headerPath, actions: headerActions, bridge: bridgeLocation }}>
-                <DesktopSurface />
+                <DesktopSurface toolChat={toolTitle ? {
+                  mode: standaloneTool ? "standalone" : "review",
+                  open: showToolChat,
+                  title: toolTitle,
+                  onClose: () => setClosedToolChat(toolChatScope),
+                  onToggle: toggleAppChat,
+                } : undefined} />
               </DesktopHeaderSlots.Provider>
             </section>
-            {appChatMounted ? <DesktopAppChatPanel open={showAppChat} screenTitle={chatScreenTitle} onClose={() => setAppChatOpen(false)} /> : null}
+            {!toolChatScope && appChatMounted ? <DesktopAppChatPanel open={showAppChat} screenTitle={chatScreenTitle} onClose={() => setAppChatOpen(false)} /> : null}
           </div>
         </HomeDashboardDataProvider>
-        <div className={styles.dockArea}><DesktopDock /></div>
+        <div className={styles.dockArea}><DesktopDock appChatOpen={showToolChat || showAppChat} toggleAppChat={toggleAppChat} /></div>
         <DesktopGlobalSearch />
         <DesktopUtilityToast />
       </OliviaRuntimeStatusProvider>

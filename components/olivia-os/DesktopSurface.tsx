@@ -5,14 +5,17 @@ import { oliviaAppRegistry } from "./registry/oliviaAppRegistry";
 import { useOliviaDesktopStore, type OliviaWindowState } from "@/lib/store/useOliviaDesktopStore";
 import { AppWindow } from "./window/AppWindow";
 import { getDesktopContentKey } from "@/lib/olivia/desktopContentKey";
-import { DesktopCaseChrome } from "./DesktopCaseChrome";
+import { DesktopCaseChrome, type DesktopToolChat } from "./DesktopCaseChrome";
 import styles from "./OliviaDesktop.module.css";
 
 function keepsBridgeSurface(window: OliviaWindowState) {
   return window.appId === "olivia-bridge" || window.context?.routeHref?.startsWith("/photo-tools/") === true;
 }
 
-export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?: (x: number, y: number) => void }) {
+export function DesktopSurface({ onDesktopContextMenu, toolChat }: {
+  onDesktopContextMenu?: (x: number, y: number) => void;
+  toolChat?: DesktopToolChat;
+}) {
   const windows = useOliviaDesktopStore((state) => state.windows);
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
   const showDesktopStash = useOliviaDesktopStore((state) => state.showDesktopStash);
@@ -179,7 +182,7 @@ export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?
               minWidth={app.minSize?.width}
               minHeight={app.minSize?.height}
             >
-              <DesktopCaseChrome appId={win.appId} context={win.context} active={active}>
+              <DesktopCaseChrome appId={win.appId} context={win.context} active={active} toolChat={active ? toolChat : undefined}>
                 <Content
                   key={getDesktopContentKey({
                     windowId: win.id,

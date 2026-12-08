@@ -346,7 +346,7 @@ export function BridgeSelectionReview({
   );
 
   return (
-    <section className={styles.selectionReview} role="dialog" aria-modal="true" aria-label="선택 사진 리뷰">
+    <section className={styles.selectionReview} role="dialog" aria-label="선택 사진 리뷰">
       <header className={styles.reviewHeader}>
         <div><strong>선택 사진 리뷰</strong><span>{photos.length.toLocaleString("ko-KR")}장 · {layout === "deck" ? "로테이션" : layout === "grid" ? "비교 보기" : "한 장 보기"}</span></div>
         <button type="button" onClick={onClose} aria-label="리뷰 나가기"><small>ESC Bridge로</small><X size={17} /></button>

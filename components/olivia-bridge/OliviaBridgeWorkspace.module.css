@@ -651,6 +651,13 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .fullscreenActiveLabels > small { color: rgba(255, 255, 255, .4); font-size: var(--ui2-f1); white-space: nowrap; }
 .fullscreenActiveLabels .fullscreenRating { color: #ffd16d; }
 
+.reviewSurface {
+  position: absolute;
+  inset: 0 var(--bridge-review-chat-inline, 0px) var(--bridge-review-chat-block, 0px) 0;
+  pointer-events: none;
+}
+.reviewSurface > :is(.floatingWindow, .selectionReview) { pointer-events: auto; }
+
 .selectionReview {
   composes: lightTool from "../photo-workspace/PhotoToolTheme.module.css";
   position: absolute;
@@ -670,7 +677,7 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .reviewHeader small, .floatingWindow > header button small { font-size: var(--ui2-f1); white-space: nowrap; }
 .reviewHeader button:hover { color: #fff; background: rgba(255,255,255,.08); }
 .reviewStage { min-height: 0; background: var(--tool-photo); color: var(--tool-on-accent); position: relative; display: grid; place-items: center; overflow: hidden; padding: 22px; }
-.reviewStage[data-layout="single"] > .reviewPhotoCard { width: min(72vw, 1100px); height: 100%; max-height: 74vh; }
+.reviewStage[data-layout="single"] > .reviewPhotoCard { width: min(100%, 72vw, 1100px); height: 100%; max-height: 74vh; }
 .reviewPhotoCard { min-width: 0; min-height: 0; position: relative; display: grid; place-items: center; overflow: hidden; border: 2px solid transparent; border-radius: 8px; padding: 0; color: #fff; background: #202020; cursor: pointer; }
 .reviewPhotoCard[data-active="true"] { border-color: #4FD8B8; box-shadow: 0 0 0 2px rgba(79,216,184,.2); }
 .reviewPhotoCard > img { width: 100%; height: 100%; display: block; object-fit: contain; }

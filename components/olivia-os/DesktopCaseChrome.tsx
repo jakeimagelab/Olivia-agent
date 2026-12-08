@@ -28,6 +28,7 @@ import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { useDesktopCaseData } from "./useDesktopCaseData";
+import { DesktopAppChatPanel } from "./DesktopAppChatPanel";
 import { DesktopHeaderSlots } from "./DesktopTopBar";
 import { TodayWindowContent } from "./adapters/TodayWindowContent";
 import type { HomeFilter } from "./DesktopWidgets";
@@ -80,7 +81,21 @@ function todayLabel() {
   }).format(new Date()).replace(/\. /g, ".").replace(/\.$/, "");
 }
 
-export function DesktopCaseChrome({ appId, context, children, active = true }: { appId: string; context?: WindowContext; children?: ReactNode; active?: boolean }) {
+export type DesktopToolChat = {
+  mode: "standalone" | "review";
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  onToggle: () => void;
+};
+
+export function DesktopCaseChrome({ appId, context, children, active = true, toolChat }: {
+  appId: string;
+  context?: WindowContext;
+  children?: ReactNode;
+  active?: boolean;
+  toolChat?: DesktopToolChat;
+}) {
   const header = useContext(DesktopHeaderSlots);
   const [homeFilter, setHomeFilter] = useState<HomeFilter>("all");
   const launchHref = useDesktopAppLauncher();
@@ -231,7 +246,7 @@ export function DesktopCaseChrome({ appId, context, children, active = true }: {
 
   const appLabel = getOliviaApp(appId)?.title ?? APP_LABELS[appId] ?? appId;
   const isGallery = appId === "person-select" && context?.resourceType === "person-select-gallery";
-  const showSidePanel = panelOpen && !focusMode && !isGallery;
+  const showSidePanel = !toolChat && panelOpen && !focusMode && !isGallery;
   const contextTitle = appId === "conti" ? "콘티" : appLabel;
   const contiSummary = appId === "conti" ? selection?.contiSummary : undefined;
   const contextSubtitle = selection?.title
@@ -246,7 +261,11 @@ export function DesktopCaseChrome({ appId, context, children, active = true }: {
     <strong>{isGallery ? "사진공유" : contextTitle}</strong>
     {headerTarget ? <><ChevronRight size={13} aria-hidden="true" /><span title={headerTarget}>{headerTarget}</span></> : null}
   </>;
-  const headerActions = <>
+  const headerActions = toolChat ? (
+    <button type="button" data-active={!toolChat.open} onClick={toolChat.onToggle} aria-pressed={!toolChat.open}>
+      <Maximize size={15} /> 집중 보기
+    </button>
+  ) : <>
     <button type="button" data-active={panelOpen && !focusMode} onClick={() => {
       if (DEDICATED_INSPECTOR_APPS.has(appId)) {
         window.dispatchEvent(new CustomEvent("olivia-bridge-open-inspector"));
@@ -263,7 +282,7 @@ export function DesktopCaseChrome({ appId, context, children, active = true }: {
   </>;
 
   return (
-    <div className={styles.caseChrome} data-panel-open={showSidePanel} data-focus={focusMode} data-has-tabs={tabs.length > 1} data-gallery={isGallery || undefined}>
+    <div className={styles.caseChrome} data-panel-open={showSidePanel || toolChat?.open || false} data-tool-chat={toolChat?.mode} data-focus={focusMode} data-has-tabs={tabs.length > 1} data-gallery={isGallery || undefined}>
       {active && header.path ? createPortal(headerPath, header.path) : null}
       {active && header.actions && !isGallery ? createPortal(headerActions, header.actions) : null}
       <section className={styles.caseChromeStage}>
@@ -295,6 +314,7 @@ export function DesktopCaseChrome({ appId, context, children, active = true }: {
         ) : null}
         <div className={styles.caseChromeContent}>{currentChildren}</div>
       </section>
+      {toolChat?.open ? <DesktopAppChatPanel open tool screenTitle={toolChat.title} onClose={toolChat.onClose} /> : null}
       {showSidePanel ? (
         <aside className={styles.caseSidePanel}>
           <header className={styles.casePanelHeader}><strong>{PANEL_LABELS[appId] ?? "작업 정보"}</strong><button type="button" onClick={() => setPanelOpen(false)} aria-label="패널 닫기"><X size={16} /></button></header>
