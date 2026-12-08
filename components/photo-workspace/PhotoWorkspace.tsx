@@ -18,6 +18,7 @@ import {
   resolvePhotoWorkspaceToolState,
 } from "./photoWorkspaceToolState";
 import styles from "./PhotoWorkspace.module.css";
+import toolTheme from "./PhotoToolTheme.module.css";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 import RemoteUnsupportedNotice from "./RemoteUnsupportedNotice";
 import RemotePhotoOperationResultBanner from "./RemotePhotoOperationResultBanner";
@@ -96,7 +97,7 @@ export function PhotoWorkspaceEmbeddedTool({
   const { currentLocalFolder, selectedJpgNames } = usePhotoStudioExecution();
 
   return (
-    <WorkPanel tone="dark" className={styles.embeddedToolPanel}>
+    <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`}>
       {mode === "select" ? (
         <PhotoSelectWorkspace
           remote={false}
@@ -229,7 +230,8 @@ function PhotoWorkspaceContent({
           guide={remoteUnavailable ? undefined : <PhotoGuidePanel mode={mode} selectMode={selectMode} fileOpsMode={fileOpsMode} />}
         >
           <WorkPanel
-            tone="dark"
+            tone="light"
+            className={toolTheme.lightTool}
             role="tabpanel"
             id={`photo-workspace-panel-${mode}`}
             aria-labelledby={`photo-workspace-tab-${mode}`}

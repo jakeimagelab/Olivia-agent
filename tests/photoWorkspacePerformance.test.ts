@@ -58,7 +58,7 @@ describe("photo workspace rendering safeguards", () => {
   it("uses the shared dark underline tabs for file resize and rename", () => {
     const fileOps = source("components/photo-workspace/PhotoFileOpsWorkspace.tsx");
     expect(fileOps).toContain("WorkspaceSubTabs");
-    expect(fileOps).toContain('tone="dark"');
+    expect(fileOps).toContain('tone="light"');
     expect(fileOps).not.toContain("<SegmentedTabs");
   });
 });

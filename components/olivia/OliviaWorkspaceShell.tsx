@@ -8,6 +8,7 @@ import OliviaFloatingChatToggle from "@/components/olivia/OliviaFloatingChatTogg
 import { getWorkspaceTypeForPathname, shouldAutoCloseWorkspace } from "@/components/workspace/WorkspaceRegistry";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
 import { registerOliviaRouter } from "@/lib/olivia/features/navigationBridge";
+import { isOliviaShellRoute } from "@/lib/olivia/navigation/clientRoute";
 import { useOliviaChatDockStore } from "@/lib/store/useOliviaChatDockStore";
 import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
 import { isOliviaWorkspaceSplitActive, useOliviaLayoutStore } from "@/lib/store/useOliviaLayoutStore";
@@ -99,7 +100,7 @@ export default function OliviaWorkspaceShell() {
   // 갖는다(components/olivia-os/adapters/OliviaChatWindowContent.tsx가 더 높은 priority로
   // dock을 등록) — 그 창을 쓰지, 플로팅 버블을 겹쳐 보여주면 진입점이 두 개가 되어 혼란스럽다.
   // 이 창이 안 열려 있으면 등록된 dock이 없어 chatPortal은 화면에 아무것도 그리지 않는다.
-  const isOliviaOsRoute = pathname === "/" || pathname === "/desktop";
+  const isOliviaOsRoute = isOliviaShellRoute(pathname);
 
   // 홈: greeting/quick-prompt/드로어는 OliviaAdaptiveStage가 그대로 그린다 — 여기서는 그
   // 슬롯에 채팅만 꽂는다. 직접 워크스페이스 라우트: 70/30 스플릿 UI 자체(DynamicWorkspace +

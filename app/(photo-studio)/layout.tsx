@@ -29,8 +29,8 @@ function PhotoStudioRouteContent({ children }: { children: React.ReactNode }) {
 
 export default function PhotoStudioLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const unifiedWorkspace = pathname === "/photo-sorting" || pathname === "/olivia-bridge";
-  const bridgeWorkspace = pathname === "/olivia-bridge";
+  if (pathname === "/olivia-bridge") return <>{children}</>;
+  const unifiedWorkspace = pathname === "/photo-sorting";
   const meta = TITLE[pathname] ?? { title: "사진 작업실", description: "사진 분류·색감 체크·피부톤 DNA 비교·Photoshop 보정 가이드를 한 화면에서 관리합니다." };
 
   return (
@@ -39,10 +39,7 @@ export default function PhotoStudioLayout({ children }: { children: React.ReactN
         {!unifiedWorkspace ? <GlobalHeader title={meta.title} description={meta.description} /> : null}
 
         <PhotoStudioExecutionBar />
-        <div
-          className={unifiedWorkspace ? undefined : "pc-page-content"}
-          style={bridgeWorkspace ? { height: "calc(100dvh - 58px)", minHeight: 640, overflow: "hidden" } : undefined}
-        >
+        <div className={unifiedWorkspace ? undefined : "pc-page-content"}>
           <PhotoStudioRouteContent>{children}</PhotoStudioRouteContent>
         </div>
       </div>

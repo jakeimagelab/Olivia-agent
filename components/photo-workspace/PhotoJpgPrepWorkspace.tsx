@@ -15,6 +15,7 @@ import {
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
+import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import styles from "./WorkspaceSurface.module.css";
 
 type Phase = "idle" | "scanning" | "ready" | "running" | "stopped" | "done" | "failed";
@@ -80,6 +81,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const runPercent = runProgress && runProgress.total > 0
     ? Math.min(100, Math.round((runProgress.processed / runProgress.total) * 100))
     : 0;
+  usePhotoToolProgress("JPG 정리", !remote && phase === "running", runProgress?.processed ?? 0, runProgress?.total ?? 0, runProgress?.currentName);
 
   const chooseFolder = useCallback(async () => {
     if (remote) {

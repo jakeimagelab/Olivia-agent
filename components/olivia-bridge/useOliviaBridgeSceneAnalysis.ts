@@ -60,7 +60,9 @@ export function useOliviaBridgeSceneAnalysis({
   const [departmentLoading, setDepartmentLoading] = useState(false);
   const [departmentError, setDepartmentError] = useState("");
   const [departmentPickerOpen, setDepartmentPickerOpen] = useState(false);
+  const closeDepartmentPicker = useCallback(() => setDepartmentPickerOpen(false), []);
   const jpgsRef = useRef(jpgs);
+  const runningKey = useRef<string | null>(null);
   jpgsRef.current = jpgs;
   const folderContextKey = hasActiveFolder && scanStatus === "ready" ? folderPath : "";
   const analysisKey = useMemo(() => folderFingerprint(folderPath, jpgs.map((photo) => ({
@@ -68,6 +70,7 @@ export function useOliviaBridgeSceneAnalysis({
     size: photo.size,
     lastModified: photo.lastModified,
   }))), [folderPath, jpgs]);
+  const shouldAnalyze = enabled || runningKey.current === analysisKey;
 
   useEffect(() => {
     if (!folderContextKey) {
@@ -85,7 +88,7 @@ export function useOliviaBridgeSceneAnalysis({
   }, [folderContextKey]);
 
   useEffect(() => {
-    if (enabled) return;
+    if (shouldAnalyze) return;
     setSceneState((previous) => previous.status === "running" ? {
       status: "idle",
       stage: "사진 분류를 열면 선택한 JPG를 분석합니다",
@@ -94,10 +97,10 @@ export function useOliviaBridgeSceneAnalysis({
       scenes: [],
       analysis: null,
     } : previous);
-  }, [enabled]);
+  }, [shouldAnalyze]);
 
   useEffect(() => {
-    if (!enabled || !hasActiveFolder || scanStatus !== "ready") return;
+    if (!shouldAnalyze || !hasActiveFolder || scanStatus !== "ready") return;
     const targetJpgs = jpgsRef.current;
     if (!targetJpgs.length) {
       setSceneState({ status: "idle", stage: "분류할 JPG를 선택해 주세요", completed: 0, total: 0, scenes: [], analysis: null });
@@ -116,6 +119,7 @@ export function useOliviaBridgeSceneAnalysis({
       return;
     }
     const controller = new AbortController();
+    runningKey.current = analysisKey;
     let lastProgressAt = 0;
     let lastProgressStage = "";
     setSceneState({ status: "running", stage: "AI Scene 사전 분석 준비", completed: 0, total: targetJpgs.length, scenes: [], analysis: null });
@@ -133,15 +137,20 @@ export function useOliviaBridgeSceneAnalysis({
       },
     }).then((analysis) => {
       if (controller.signal.aborted) return;
+      runningKey.current = null;
       rememberSceneAnalysis(analysisKey, analysis);
       setSceneState({ status: "complete", stage: "Scene 분류 계획 준비됨", completed: targetJpgs.length, total: targetJpgs.length, scenes: analysis.scenes, analysis });
     })
       .catch((error) => {
         if (controller.signal.aborted) return;
+        runningKey.current = null;
         setSceneState({ status: "error", stage: "Scene 분석 오류", completed: 0, total: targetJpgs.length, scenes: [], analysis: null, error: error instanceof Error ? error.message : "Scene 분석에 실패했습니다." });
       });
-    return () => controller.abort();
-  }, [analysisKey, enabled, folderPath, hasActiveFolder, scanStatus, sceneRunKey]);
+    return () => {
+      controller.abort();
+      if (runningKey.current === analysisKey) runningKey.current = null;
+    };
+  }, [analysisKey, shouldAnalyze, folderPath, hasActiveFolder, scanStatus, sceneRunKey]);
 
   useEffect(() => {
     if (!hasActiveFolder || !folderPathSegments.length || scanStatus !== "ready") return;
@@ -190,6 +199,7 @@ export function useOliviaBridgeSceneAnalysis({
     chooseDepartment,
     retrySceneAnalysis,
     openDepartmentPicker,
+    closeDepartmentPicker,
     reportScenePlanError,
   };
 }

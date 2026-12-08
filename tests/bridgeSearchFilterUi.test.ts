@@ -27,8 +27,9 @@ describe("Bridge filename search and shared label shortcuts", () => {
       expect(source).toContain("useBridgeSearchFilterShortcuts");
       expect(source).toContain('type="search"');
       expect(source).toContain('aria-label="파일명 검색"');
-      expect(source).toContain("⌥⌘숫자 필터 · ⌥⌘A 전체 · ⌘F 검색");
     }
+    expect(adminActionBar).toContain("⌘K 작업 열기");
+    expect(customerBridgeUi).toContain("⌥⌘숫자 필터 · ⌥⌘A 전체 · ⌘F 검색");
     expect(adminBridge).toContain("useOliviaBridgeVisibleFiles");
     expect(adminPhotoView).toContain("matchesBridgeFilenameSearch");
     expect(adminPhotoView).toContain("matchesBridgeLabelFilters");

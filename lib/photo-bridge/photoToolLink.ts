@@ -11,6 +11,13 @@ export function resolveBridgeStandaloneTool(segment: string): BridgeStandaloneTo
 
 export type BridgeStandaloneTool = typeof BRIDGE_STANDALONE_TOOLS[number];
 
+export function bridgePhotoToolWindowId(href: string) {
+  const path = new URL(href, "https://olivia.local").pathname;
+  if (!path.startsWith("/photo-tools/")) return undefined;
+  const tool = resolveBridgeStandaloneTool(path.slice("/photo-tools/".length).replace(/\/$/, ""));
+  return tool ? `photo-tool:${tool}` : undefined;
+}
+
 export function bridgePhotoToolHref(
   tool: BridgeStandaloneTool,
   target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string },

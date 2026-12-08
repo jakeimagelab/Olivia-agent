@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { createPersonSelectRemoteDataSource, createRemoteWorkerNasDataSource, remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
@@ -35,6 +35,8 @@ export default function PhotoSourcePicker({
   purpose?: "raw-match" | "xmp-rating" | "nas-link";
   initialPath?: string;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => { dialog.current?.focus({ preventScroll: true }); }, []);
   const isMacBook = targetWorker === "jake-macbookpro-01";
   const scopedPicker = Boolean(purpose);
   const dataSource = useMemo(() => {
@@ -61,10 +63,18 @@ export default function PhotoSourcePicker({
   const title = purpose === "raw-match" ? "RAW 폴더 선택" : purpose === "nas-link" ? "같은 NAS 폴더 찾기" : "작업 폴더 선택";
   const picker = (
     <div
+      ref={dialog}
+      tabIndex={-1}
       className={`${styles.overlay} ${scopedPicker ? styles.scopedOverlay : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label={scopedPicker ? title : `${workerLabel} 작업 폴더 선택`}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
+      }}
     >
       <RemoteNasBrowser
         dataSource={dataSource}

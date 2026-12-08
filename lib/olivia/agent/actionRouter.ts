@@ -11,16 +11,17 @@ import { contextFromHref } from "@/lib/olivia/desktop/windowContext";
 import { attachOliviaChatToDocumentWindow, closeOliviaDesktopWindow, isChatLinkedDocumentWindow } from "@/lib/olivia/desktop/windowLifecycle";
 
 import { authorizeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
+import { isBridgeWindowRoute } from "@/lib/olivia/navigation/clientRoute";
 
 const HOME_PREFIX = "/admin/dashboard/home";
 
 // OLIVIA OS Chat → Desktop Window Routing Fix(P0) — OS의 canonical route에서는 채팅 명령이
-// legacy full-page route로 이동하면 안 된다(대신 AppWindow open/focus). "/desktop"과 "/"만
-// 대상이다 — /admin/dashboard/home은 여전히 legacy 홈이라 기존 인라인 스플릿 동작을 그대로 쓴다.
+// legacy full-page route로 이동하면 안 된다(대신 AppWindow open/focus).
+// /admin/dashboard/home은 기존 인라인 스플릿 동작을 그대로 쓴다.
 const OLIVIA_OS_PATHS = new Set(["/", "/desktop"]);
 
 function isOliviaOsRoute() {
-  return typeof window !== "undefined" && OLIVIA_OS_PATHS.has(window.location.pathname);
+  return typeof window !== "undefined" && (OLIVIA_OS_PATHS.has(window.location.pathname) || isBridgeWindowRoute(window.location.pathname));
 }
 
 // Workspace 타입 → Desktop App. title/width/height는 oliviaAppRegistry를 단일 진실 공급원으로

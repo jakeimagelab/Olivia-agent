@@ -3,10 +3,10 @@
   gap: 10px;
   margin-top: 10px;
   padding: 13px 14px;
-  border: 1px solid rgba(21, 88, 85, .14);
+  border: 1px solid var(--tool-line, rgba(21, 88, 85, .14));
   border-radius: 11px;
-  background: #f2f8f6;
-  color: #155855;
+  background: var(--tool-card, #f2f8f6);
+  color: var(--tool-accent, #155855);
 }
 
 .heading, .heading > span, .reconnecting, .steps li { display: flex; align-items: center; }

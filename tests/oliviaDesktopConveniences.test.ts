@@ -61,6 +61,21 @@ describe("Olivia desktop convenience controls", () => {
     expect(useOliviaDesktopStore.getState().windows.two).toEqual(minimizedBefore);
   });
 
+  it("keeps distinct Bridge tools and the ordinary photo workspace in separate windows", () => {
+    open("photo-workspace");
+    const desktop = useOliviaDesktopStore.getState();
+    const context = { routeHref: "/photo-tools/raw-match?folder=nas%3Aroot%2Ftest" };
+    const input = { appId: "photo-workspace", title: "RAW 매칭", width: 900, height: 700, context };
+    desktop.openApp(input);
+    const firstRequest = useOliviaDesktopStore.getState().windows["photo-tool:raw-match"].context?.launchRequestId;
+    desktop.openApp({ ...input, context: { routeHref: "/photo-tools/resize?folder=nas%3Aroot%2Ftest" } });
+    expect(Object.keys(useOliviaDesktopStore.getState().windows)).toEqual(["photo-workspace", "photo-tool:raw-match", "photo-tool:resize"]);
+    desktop.openApp(input);
+    const current = useOliviaDesktopStore.getState();
+    expect(current.activeWindowId).toBe("photo-tool:raw-match");
+    expect(current.windows["photo-tool:raw-match"].context?.launchRequestId).not.toBe(firstRequest);
+  });
+
   it("drops the restore snapshot after a manual move, new window, or workspace resize", () => {
     open("one");
     useOliviaDesktopStore.getState().tileWindows();

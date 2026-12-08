@@ -79,19 +79,27 @@ describe("Olivia Bridge", () => {
       keyboard.indexOf("if (toolKey || sceneReviewOpen) return;"),
     );
     expect(keyboard).toContain("selectAllVisibleJpgs()");
-    expect(actionBar).toContain("⌘/Ctrl+A 전체 선택");
+    expect(actionBar).toContain("⌘K 작업 열기 · 드래그 영역 선택 · ⌘/Ctrl 클릭 추가 선택");
   });
 
-  it("Bridge 도구 단축키를 버튼과 같은 도구 키로 해석한다", () => {
-    const shortcut = (code: string, metaKey = false) => bridgeToolShortcutFromEvent({ code, metaKey, ctrlKey: false, altKey: false });
-
-    expect(shortcut("KeyJ", true)).toBe("jpg-prep");
-    expect(shortcut("KeyS", true)).toBe("select");
-    expect(shortcut("KeyM")).toBe("raw-match");
-    expect(shortcut("KeyR")).toBe("resize");
-    expect(shortcut("KeyT")).toBe("tcut");
-    expect(shortcut("KeyJ")).toBeNull();
-    expect(bridgeToolShortcutFromEvent({ code: "KeyM", metaKey: false, ctrlKey: false, altKey: true })).toBeNull();
+  it("Bridge 작업 팝업이 열려 있을 때만 물리키로 작업을 선택한다", () => {
+    const base = { metaKey: false, ctrlKey: false, altKey: false };
+    for (const commandKey of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(bridgeToolShortcutFromEvent({ ...base, ...commandKey, code: "KeyK" }, false)).toBe("toggle");
+      expect(bridgeToolShortcutFromEvent({ ...base, ...commandKey, code: "KeyK" }, true)).toBe("toggle");
+      expect(bridgeToolShortcutFromEvent({ ...base, ...commandKey, code: "KeyJ" }, false)).toBeNull();
+      expect(bridgeToolShortcutFromEvent({ ...base, ...commandKey, code: "KeyS" }, false)).toBeNull();
+    }
+    const keys = {
+      J: "jpg-prep", S: "select", C: "classification", M: "raw-match", R: "resize",
+      T: "tcut", N: "rename", P: "retouch", G: "gallery-send", I: "customer-import",
+    };
+    for (const [letter, tool] of Object.entries(keys)) {
+      const ime = { ...base, code: `Key${letter}`, key: "Process", isComposing: true };
+      expect(bridgeToolShortcutFromEvent(ime, false)).toBeNull();
+      expect(bridgeToolShortcutFromEvent(ime, true)).toBe(tool);
+    }
+    expect(bridgeToolShortcutFromEvent({ ...base, code: "KeyM", altKey: true }, true)).toBeNull();
   });
 
   it("Bridge와 사진 도구의 파일명·선택·별점을 같은 키로 연결한다", () => {
@@ -128,9 +136,9 @@ describe("Olivia Bridge", () => {
     const workspace = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.tsx", "utf8");
     const personSelectionImport = readFileSync("components/olivia-bridge/useOliviaBridgePersonSelectionImport.ts", "utf8");
     const personSelectionClient = readFileSync("components/olivia-bridge/oliviaBridgePersonSelectionClient.ts", "utf8");
-    const actionBar = readFileSync("components/olivia-bridge/OliviaBridgeActionBar.tsx", "utf8");
+    const commands = readFileSync("lib/photo-bridge/toolShortcuts.ts", "utf8");
     const dialogs = readFileSync("components/olivia-bridge/OliviaBridgeDialogs.tsx", "utf8");
-    expect(actionBar).toContain("고객 선택 불러오기");
+    expect(commands).toContain('letter: "I", tool: "customer-import", label: "고객 선택 불러오기"');
     expect(personSelectionClient).toContain('fetch("/api/person-select"');
     expect(personSelectionClient).toContain("/exports/selected");
     expect(personSelectionImport).toContain("지금 선택한 ${manualCount}장이 사라집니다. 계속할까요?");
@@ -181,7 +189,7 @@ describe("Olivia Bridge", () => {
     expect(sceneReview).toContain("계획 적용하고 Scene 검토");
     expect(workspace).toContain("stageBridgeClassificationPlan");
     expect(sceneReview).toContain("sceneApprovalSummary");
-    expect(styles).toMatch(/\.sceneWindow\s*\{\s*grid-template-rows:\s*54px minmax\(0, 1fr\) auto/);
+    expect(styles).toMatch(/\.sceneWindow\s*\{[^}]*grid-template-rows:\s*54px minmax\(0, 1fr\) auto/);
     expect(styles).toMatch(/\.sceneBody\s*\{[^}]*overflow:\s*hidden/);
     expect(styles).toMatch(/\.sceneGrid\s*\{[^}]*overflow:\s*auto/);
   });
@@ -405,16 +413,16 @@ describe("Olivia Bridge", () => {
 
   it("Space 미리보기는 브라우저 전체화면 대신 Olivia OS 창 내부와 contain 표시를 사용한다", () => {
     const workspace = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.tsx", "utf8");
-    const actionBar = readFileSync("components/olivia-bridge/OliviaBridgeActionBar.tsx", "utf8");
+    const keyboard = readFileSync("components/olivia-bridge/useOliviaBridgeKeyboard.ts", "utf8");
     const styles = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.module.css", "utf8");
 
     expect(workspace).not.toContain("requestFullscreen");
     expect(workspace).not.toContain("fullscreenchange");
     expect(workspace).not.toContain("exitFullscreen");
-    expect(actionBar).toContain("Space OS 창 미리보기");
-    expect(actionBar).not.toContain("Space 선택");
-    expect(actionBar).toContain("1–5 별점 · 0 해제");
-    expect(actionBar).toContain("6–9 컬러 · 같은 키 해제");
+    expect(keyboard).toContain('event.code === "Space"');
+    expect(keyboard).toContain("openFullscreenPreview()");
+    expect(keyboard).toContain("applyRating(Number(event.key)");
+    expect(keyboard).toContain("applyColorLabel(Number(event.key)");
     expect(styles).toMatch(/\.fullscreenPreview\s*\{[^}]*grid-template-rows:\s*minmax\(0, 1fr\) auto/);
     expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*object-fit:\s*contain/);
     expect(styles).toMatch(/\.fullscreenStage\s*>\s*img[^}]*width:\s*auto[^}]*height:\s*auto/);
@@ -435,7 +443,7 @@ describe("Olivia Bridge", () => {
     expect(workspaceRuntime).toContain("handleSearchFilterShortcut(event)");
     expect(shortcutHook).toContain("event.altKey && (event.metaKey || event.ctrlKey) && !event.shiftKey");
     expect(shortcutHook).toContain("bridgeLabelFilterCommandFromShortcutCode(event.code)");
-    expect(actionBar).toContain("⌥⌘숫자 필터 · ⌥⌘A 전체 · ⌘F 검색");
+    expect(actionBar).toContain("⌘K 작업 열기");
     expect(workspaceRuntime).toContain("setLabelFilters({ ...EMPTY_BRIDGE_LABEL_FILTERS })");
     expect(workspaceRuntime).toContain('setFileFilter("all")');
   });

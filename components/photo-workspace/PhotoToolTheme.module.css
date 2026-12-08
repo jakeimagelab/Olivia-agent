@@ -1,0 +1,61 @@
+.lightTool {
+  --tool-bg: #f1f4f0;
+  --tool-card: #ffffff;
+  --tool-line: #d6dfda;
+  --tool-text: #1f2a26;
+  --tool-muted: #7a8580;
+  --tool-accent: #1f4e46;
+  --tool-run: #d25a33;
+  --tool-on-accent: #ffffff;
+  --tool-selected: color-mix(in srgb, var(--tool-accent) 9%, var(--tool-card));
+  --tool-warning-bg: color-mix(in srgb, var(--tool-run) 10%, var(--tool-card));
+  --tool-photo: #2a2a2a;
+  --ui-workspace: var(--tool-bg);
+  --ui-surface: var(--tool-card);
+  --ui-border: var(--tool-line);
+  --ui-text: var(--tool-text);
+  --ui-text-secondary: var(--tool-muted);
+  --ui2-bg: var(--tool-bg);
+  --ui2-card: var(--tool-card);
+  --ui2-line: var(--tool-line);
+  --ui2-text: var(--tool-text);
+  --ui2-dim: var(--tool-muted);
+  --ui2-green: var(--tool-accent);
+  --ui2-run: var(--tool-run);
+  --ui2-ok: var(--tool-accent);
+  accent-color: var(--tool-accent);
+  background: var(--tool-bg);
+  color: var(--tool-text);
+  color-scheme: light;
+}
+
+.lightTool :global(.btn-run):not(:disabled) {
+  border-color: var(--tool-run);
+  background: var(--tool-run);
+  color: var(--tool-on-accent);
+}
+
+.frame { height: 100%; min-height: 0; overflow: auto; }
+.frame:focus { outline: none; }
+.titleBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--tool-line);
+  background: var(--tool-accent);
+  color: var(--tool-on-accent);
+}
+.titleBar > div { min-width: 0; }
+.titleBar strong { display: block; font-size: 15px; font-weight: 600; }
+.titleBar small { display: block; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.titleScope { margin-left: auto; font-size: 11px; }
+.returnButton { flex: none; margin-left: auto; border: 1px solid rgba(255, 255, 255, .52); border-radius: 6px; padding: 5px 8px; background: transparent; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.titleScope + .returnButton { margin-left: 0; }
+.returnButton:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .12); }
+
+@media (max-width: 540px) {
+  .titleScope { display: none; }
+  .titleScope + .returnButton { margin-left: auto; }
+}

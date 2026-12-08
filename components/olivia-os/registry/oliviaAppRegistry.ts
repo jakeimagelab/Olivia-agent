@@ -50,7 +50,7 @@ export type OliviaAppDefinition = {
   singleton?: boolean;
   desktopShortcutOrder?: number;
   dockOrder?: number;
-  component: ComponentType<{ context?: WindowContext }>;
+  component: ComponentType<{ context?: WindowContext; windowId?: string }>;
 };
 
 const appIcon = (name: IconName) => createElement(AppIcon, { name, size: 26, "aria-hidden": true, focusable: false });

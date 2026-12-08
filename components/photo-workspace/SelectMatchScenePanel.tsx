@@ -50,7 +50,7 @@ function SelectMatchScenePanelComponent({
       style={{ padding: "13px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", userSelect: "none" }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div style={{ width: 32, height: 32, borderRadius: 8, background: selectedCount > 0 ? colors.uiAccent : colors.uiBorder, display: "flex", alignItems: "center", justifyContent: "center", color: selectedCount > 0 ? "#103E36" : colors.uiMuted, fontSize: 12, fontWeight: 500, transition: "background .2s", flexShrink: 0 }}>{sourceSceneIndex + 1}</div>
+        <div style={{ width: 32, height: 32, borderRadius: 8, background: selectedCount > 0 ? colors.uiAccent : colors.uiBorder, display: "flex", alignItems: "center", justifyContent: "center", color: selectedCount > 0 ? "var(--tool-on-accent, #fff)" : colors.uiMuted, fontSize: 12, fontWeight: 500, transition: "background .2s", flexShrink: 0 }}>{sourceSceneIndex + 1}</div>
         <div><div style={{ fontSize: 13, fontWeight: 500, color: colors.uiText }}>{scene.name}</div><div style={{ fontSize: 10, color: colors.uiHint }}>{scene.photos.length}장</div></div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -88,7 +88,7 @@ function SelectMatchScenePanelComponent({
             style={{ position: "relative", cursor: "pointer", borderRadius: 7, overflow: "hidden", border: `1.5px solid ${colors.uiBorder}`, aspectRatio: "3/2", background: "#e5eeec" }}
           >
             {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.name} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : <div style={{ width: "100%", height: "100%", background: "#dde8e6" }} />}
-            {isSelected ? <div style={{ position: "absolute", top: 4, right: 4, width: 18, height: 18, borderRadius: "50%", background: colors.uiAccent, boxShadow: "0 0 0 2px rgba(255,255,255,.25)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "#103E36", fontWeight: 600 }}>✓</div> : null}
+            {isSelected ? <div style={{ position: "absolute", top: 4, right: 4, width: 18, height: 18, borderRadius: "50%", background: colors.uiAccent, boxShadow: "0 0 0 2px rgba(255,255,255,.25)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "var(--tool-on-accent, #fff)", fontWeight: 600 }}>✓</div> : null}
             {photo.rating !== null ? <div style={{ position: "absolute", top: 4, left: 4, background: "rgba(0,0,0,.6)", borderRadius: 4, padding: "1px 4px", fontSize: 8, color: "#FBBF24", letterSpacing: -1 }}>{"★".repeat(photo.rating)}{"☆".repeat(5 - photo.rating)}</div> : null}
             <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, background: "rgba(0,0,0,.5)", padding: "2px 4px", fontSize: 7, color: "rgba(255,255,255,.9)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{photo.name}</div>
           </div>;

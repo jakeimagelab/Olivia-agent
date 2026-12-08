@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { CheckCircle2, FolderOpen } from "lucide-react";
 
 import { rawMatchProgressPercent } from "@/lib/photo-bridge/rawMatchDelivery";
-import { C } from "@/lib/theme";
 import { SelectMatchButton, type SelectMatchControlColors } from "./SelectMatchControls";
 import type { RawMatchResult } from "./useSelectMatchExecution";
 import type { RawDiscoveryState } from "./useSelectMatchPreflight";
@@ -39,7 +38,7 @@ export function SelectMatchRawFolderView({
           {bridgeLinked ? <>선택 사진 1~2장을 기준으로 현재 폴더와 상위 2단계까지만 확인합니다.<br /></> : <>이제 RAW 파일이 들어있는 폴더를 선택하세요.<br /></>}
           매칭된 RAW 파일은 <strong>Selected_RAW/</strong> 폴더에 복사됩니다.
         </div>
-        {bridgeLinked ? <div role="status" style={{ background: colors.groupedSurface, border: `1px solid ${discoveryFailed ? "rgba(201,74,30,.55)" : colors.uiBorder}`, borderRadius: 8, padding: "10px 14px", fontSize: 11, color: discoveryFailed ? "#F0A98C" : colors.uiMuted, marginBottom: 14 }}>
+        {bridgeLinked ? <div role="status" style={{ background: colors.groupedSurface, border: `1px solid ${discoveryFailed ? "rgba(201,74,30,.55)" : colors.uiBorder}`, borderRadius: 8, padding: "10px 14px", fontSize: 11, color: discoveryFailed ? colors.uiWarning : colors.uiMuted, marginBottom: 14 }}>
           {discovery.message || "RAW 원본 위치를 확인할 준비가 됐습니다."}
         </div> : null}
         <div style={{ background: colors.groupedSurface, borderRadius: 8, padding: "10px 14px", fontSize: 11, color: colors.uiMuted, marginBottom: 18 }}>
@@ -129,7 +128,7 @@ export function SelectMatchProgressView({
       <div style={{ fontSize: 13, fontWeight: 500, color: colors.uiAccent, marginBottom: 12 }}>RAW 매칭 진행 중...</div>
       <div role="progressbar" aria-label="RAW 매칭 진행률" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} style={{ position: "relative", height: 24, background: colors.uiBorder, borderRadius: 7, overflow: "hidden", marginBottom: 10 }}>
         <div style={{ height: "100%", width: `${progressPercent}%`, background: colors.uiAccent, borderRadius: 7, transition: "width .2s" }} />
-        <strong style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: progressPercent >= 55 ? "#103E36" : colors.uiText, fontSize: 11, fontWeight: 600 }}>{progressPercent}%</strong>
+        <strong style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: progressPercent >= 55 ? "var(--tool-on-accent, #fff)" : colors.uiText, fontSize: 11, fontWeight: 600 }}>{progressPercent}%</strong>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, color: colors.uiHint, fontSize: 11 }}>
         <span>{progress.msg}</span>
@@ -162,14 +161,14 @@ export function SelectMatchDoneView({
   return (
     <div style={{ maxWidth: 560, margin: "40px auto", padding: "0 24px" }}>
       <div style={{ background: colors.surfaceCard, borderRadius: 16, border: `1px solid ${colors.uiBorder}`, overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "14px 20px", borderBottom: `1px solid ${colors.uiBorder}`, fontSize: 13, fontWeight: 600, color: result.cancelled ? "#D6BC7D" : C.green }}><CheckCircle2 size={17} aria-hidden="true" />{result.cancelled ? "매칭 중단됨" : "매칭 완료"}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "14px 20px", borderBottom: `1px solid ${colors.uiBorder}`, fontSize: 13, fontWeight: 600, color: result.cancelled ? colors.uiWarning : colors.uiAccent }}><CheckCircle2 size={17} aria-hidden="true" />{result.cancelled ? "매칭 중단됨" : "매칭 완료"}</div>
         <div style={{ padding: 20 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10, marginBottom: 20 }}>
             {[
               { label: "선택 JPG", value: result.selected, color: colors.uiAccent },
-              { label: "RAW 매칭", value: result.matched, color: C.green },
-              { label: "검증 제외", value: result.missing, color: result.missing > 0 ? "#D6BC7D" : colors.uiHint },
-              { label: "실패", value: result.failed, color: result.failed > 0 ? C.red : colors.uiHint },
+              { label: "RAW 매칭", value: result.matched, color: colors.uiAccent },
+              { label: "검증 제외", value: result.missing, color: result.missing > 0 ? colors.uiWarning : colors.uiHint },
+              { label: "실패", value: result.failed, color: result.failed > 0 ? colors.uiWarning : colors.uiHint },
             ].map(({ label, value, color }) => (
               <div key={label} style={{ background: colors.inputSurface, borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
                 <div style={{ fontSize: 24, fontWeight: 600, color }}>{value}</div>
@@ -193,7 +192,7 @@ export function SelectMatchDoneView({
             <summary>실패 상세</summary>
             <ul>{result.failedNames.map((name, index) => <li key={`${index}-${name}`}>{name}</li>)}</ul>
           </details> : null}
-          {result.moveNotice ? <div role="status" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: "rgba(214,188,125,.12)", border: "1px solid rgba(214,188,125,.36)", color: "#D6BC7D", fontSize: 11 }}>{result.moveNotice}</div> : null}
+          {result.moveNotice ? <div role="status" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: colors.warningSurface, border: `1px solid ${colors.uiBorder}`, color: colors.uiWarning, fontSize: 11 }}>{result.moveNotice}</div> : null}
           {rawOutputOpenError ? <div role="status" style={{ marginBottom: 12, color: colors.uiMuted, fontSize: 11 }}>{rawOutputOpenError}</div> : null}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <SelectMatchButton onClick={onOpenOutput} disabled={!rawOutputPath}><FolderOpen size={15} aria-hidden="true" />결과 경로 확인</SelectMatchButton>

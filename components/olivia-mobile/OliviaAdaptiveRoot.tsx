@@ -46,11 +46,12 @@ function readSurface(): OliviaSurface {
   });
 }
 
-export default function OliviaAdaptiveRoot() {
-  const [surface, setSurface] = useState<OliviaSurface | null>(null);
+export default function OliviaAdaptiveRoot({ desktopLaunch }: { desktopLaunch?: OliviaRootLaunch } = {}) {
+  const [surface, setSurface] = useState<OliviaSurface | null>(desktopLaunch ? "desktop" : null);
   const [initialLaunch, setInitialLaunch] = useState<OliviaRootLaunch | null>(null);
 
   useEffect(() => {
+    if (desktopLaunch) return;
     const viewportQuery = window.matchMedia("(max-width: 768px)");
     const coarseQuery = window.matchMedia("(pointer: coarse)");
     const update = () => {
@@ -66,7 +67,7 @@ export default function OliviaAdaptiveRoot() {
       coarseQuery.removeEventListener("change", update);
       window.removeEventListener("resize", update);
     };
-  }, []);
+  }, [desktopLaunch]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("olivia-mobile-os", surface === "mobile");
@@ -97,7 +98,7 @@ export default function OliviaAdaptiveRoot() {
           ? <OliviaMobileShell initialLaunch={initialLaunch} />
           : surface === "tablet"
             ? <OliviaTabletShell initialLaunch={initialLaunch} />
-            : <OliviaDesktop initialLaunch={initialLaunch} />}
+            : <OliviaDesktop initialLaunch={desktopLaunch ?? initialLaunch} />}
         <PersonSelectUploadStatus />
         </PersonSelectUploadProvider>
       </VoiceSessionProvider>

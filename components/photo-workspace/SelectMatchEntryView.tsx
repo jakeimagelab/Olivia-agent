@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { FolderInput, FolderOpen, MessageSquare } from "lucide-react";
 
 import { parseNamesFromFiles, parseNamesFromText } from "@/lib/selectMatch/nameParsing";
-import { C } from "@/lib/theme";
 import { SelectMatchButton, type SelectMatchControlColors } from "./SelectMatchControls";
 import type { SelectMatchClientInputController } from "./useSelectMatchClientInput";
 
@@ -88,8 +87,8 @@ export function SelectMatchEntryView({
         <div style={{ fontSize: 12, color: colors.uiMuted, lineHeight: 1.8, marginBottom: 18, textAlign: "center" }}>
           분류된 JPG 폴더를 선택하면 폴더 이름과 관계없이<br />하위 사진을 찾아 그룹별로 베스트컷을 선택할 수 있습니다.
         </div>
-        {!hasFileSystemAccess ? <div style={{ fontSize: 12, color: C.red, textAlign: "center" }}>Chrome 또는 Edge를 사용해주세요.</div> : (
-          <div style={{ textAlign: "center" }}><SelectMatchButton dark={embedded} onClick={() => void onLoadFolder()}><FolderOpen size={16} aria-hidden="true" />폴더 선택</SelectMatchButton></div>
+        {!hasFileSystemAccess ? <div style={{ fontSize: 12, color: colors.uiWarning, textAlign: "center" }}>Chrome 또는 Edge를 사용해주세요.</div> : (
+          <div style={{ textAlign: "center" }}><SelectMatchButton onClick={() => void onLoadFolder()}><FolderOpen size={16} aria-hidden="true" />폴더 선택</SelectMatchButton></div>
         )}
         <div style={{ marginTop: 16, background: colors.groupedSurface, borderRadius: 8, padding: "12px 14px", fontSize: 11, color: colors.uiMuted, lineHeight: 1.9 }}>
           {selectionOnly ? <>
@@ -123,7 +122,7 @@ export function SelectMatchEntryView({
           </div>;
         })() : null}
         <div style={{ marginTop: 14, textAlign: "center" }}>
-          <SelectMatchButton dark={embedded} onClick={() => confirmClientInput(parseNamesFromText(clientText))} disabled={!clientText.trim()}>
+          <SelectMatchButton onClick={() => confirmClientInput(parseNamesFromText(clientText))} disabled={!clientText.trim()}>
             {selectionOnly ? "선택 목록 저장" : "다음 — RAW 폴더 선택"}
           </SelectMatchButton>
         </div>
@@ -151,11 +150,11 @@ export function SelectMatchEntryView({
           <div style={{ fontSize: 12, fontWeight: 500, color: colors.uiAccent }}>폴더에서 확인한 파일 {uploadedClientFiles.length}개</div>
           <div style={{ marginTop: 5, maxHeight: 52, overflowY: "auto", fontSize: 10, color: colors.uiMuted, lineHeight: 1.65 }}>{uploadedClientFiles.map((file) => file.webkitRelativePath || file.name).join(", ")}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-            <SelectMatchButton dark={embedded} variant="secondary" onClick={() => confirmClientInput(parseNamesFromFiles(uploadedClientFiles))}>파일명 그대로 사용</SelectMatchButton>
-            <SelectMatchButton dark={embedded} variant="secondary" disabled={uploadOcrLoading} onClick={() => void analyzeUploadedFileNames()}>{uploadOcrLoading ? "🔎 이미지 분석 중..." : "🔎 이미지 속 파일명 분석"}</SelectMatchButton>
+            <SelectMatchButton variant="secondary" onClick={() => confirmClientInput(parseNamesFromFiles(uploadedClientFiles))}>파일명 그대로 사용</SelectMatchButton>
+            <SelectMatchButton variant="secondary" disabled={uploadOcrLoading} onClick={() => void analyzeUploadedFileNames()}>{uploadOcrLoading ? "🔎 이미지 분석 중..." : "🔎 이미지 속 파일명 분석"}</SelectMatchButton>
           </div>
         </div> : null}
-        {uploadOcrMessage ? <div style={{ marginTop: 12, borderRadius: 9, padding: "10px 12px", fontSize: 11, fontWeight: 500, color: uploadOcrMessage.ok ? (embedded ? "#A8F1DC" : C.green) : C.red, background: uploadOcrMessage.ok ? colors.groupedSurface : (embedded ? "rgba(232,93,44,.10)" : "#FEF2F2") }}>{uploadOcrMessage.text}</div> : null}
+        {uploadOcrMessage ? <div style={{ marginTop: 12, borderRadius: 9, padding: "10px 12px", fontSize: 11, fontWeight: 500, color: uploadOcrMessage.ok ? colors.uiAccent : colors.uiWarning, background: uploadOcrMessage.ok ? colors.groupedSurface : colors.warningSurface }}>{uploadOcrMessage.text}</div> : null}
         {uploadOcrNames.length > 0 ? <div style={{ marginTop: 12, border: `1px solid ${colors.uiBorder}`, borderRadius: 10, overflow: "hidden" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 12px", background: colors.groupedSurface, color: colors.uiAccent, fontSize: 11, fontWeight: 500 }}>
             <span>인식된 파일명 {uploadOcrNames.length}개</span><span>{selectedUploadOcrNames.size}개 선택</span>
@@ -175,7 +174,7 @@ export function SelectMatchEntryView({
             })}
           </div>
           <div style={{ padding: "0 12px 12px", textAlign: "right" }}>
-            <SelectMatchButton dark={embedded} disabled={selectedUploadOcrNames.size === 0} onClick={() => confirmClientInput(new Set(selectedUploadOcrNames))}>
+            <SelectMatchButton disabled={selectedUploadOcrNames.size === 0} onClick={() => confirmClientInput(new Set(selectedUploadOcrNames))}>
               {selectionOnly ? "선택한 인식 목록 저장" : `선택한 ${selectedUploadOcrNames.size}개로 RAW 매칭`}
             </SelectMatchButton>
           </div>

@@ -15,6 +15,7 @@ import {
   type TcutVisualAssessment,
 } from "@/lib/photoTcut/analysis";
 import styles from "./PhotoTcutWorkspace.module.css";
+import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 
 type TcutTab = "ai" | "manual";
@@ -168,8 +169,10 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState({ current: 0, total: 0, name: "" });
+  usePhotoToolProgress("T컷 정리", phase === "scanning" || phase === "moving", progress.current, progress.total, progress.name);
   const [preview, setPreview] = useState<{ name: string; source: string } | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const previewCloseRef = useRef<HTMLButtonElement>(null);
   const thumbnailUrlsRef = useRef(new Set<string>());
 
   const releasePhotoThumbnails = useCallback(() => {
@@ -192,6 +195,7 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
     releasePhotoThumbnails();
     releaseObjectUrl(previewUrlRef.current);
   }, [releasePhotoThumbnails]);
+  useEffect(() => { if (preview) previewCloseRef.current?.focus({ preventScroll: true }); }, [preview]);
 
   useEffect(() => {
     if (!folderPickerError) return;
@@ -330,7 +334,12 @@ export default function PhotoTcutWorkspace({ rootDir, selectedPaths }: { rootDir
         </section>
       </div>
       <footer className={styles.footer}><span>{selectedCount ? `선택한 ${selectedCount.toLocaleString("ko-KR")}장은 삭제하지 않고 Trash_JPG로 이동합니다.` : "이동할 사진을 선택하세요."}</span><button type="button" onClick={() => void moveToTrash()} disabled={!selectedCount || phase === "moving"}><MoveRight size={16} />선택 {selectedCount.toLocaleString("ko-KR")}장 Trash_JPG로 이동</button></footer>
-      {preview ? <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`${preview.name} 크게 보기`} onClick={closePreview}><div className={styles.lightboxContent} onClick={(event) => event.stopPropagation()}><button type="button" className={styles.lightboxClose} onClick={closePreview} aria-label="닫기"><X size={20} strokeWidth={2} /></button><img src={preview.source} alt={preview.name} /><strong>{preview.name}</strong></div></div> : null}
+      {preview ? <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label={`${preview.name} 크게 보기`} onClick={closePreview} onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closePreview();
+      }}><div className={styles.lightboxContent} onClick={(event) => event.stopPropagation()}><button ref={previewCloseRef} type="button" className={styles.lightboxClose} onClick={closePreview} aria-label="닫기"><X size={20} strokeWidth={2} /></button><img src={preview.source} alt={preview.name} /><strong>{preview.name}</strong></div></div> : null}
     </section>
   );
 }

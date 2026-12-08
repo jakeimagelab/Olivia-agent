@@ -2,10 +2,10 @@
   display: grid;
   gap: 9px;
   padding: 12px;
-  border: 1px solid rgba(21, 88, 85, .14);
+  border: 1px solid var(--tool-line, #d6dfda);
   border-radius: 12px;
-  background: linear-gradient(145deg, #f7fcfa, #edf7f3);
-  color: #173a34;
+  background: var(--tool-card, #ffffff);
+  color: var(--tool-text, #1f2a26);
 }
 
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -14,7 +14,7 @@
 .header small { overflow: hidden; color: #63817a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .header b { flex: 0 0 auto; color: #0e7964; font-size: 13px; font-variant-numeric: tabular-nums; }
 .gauge { display: block; height: 5px; overflow: hidden; border-radius: 99px; background: rgba(21,88,85,.12); }
-.gauge > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #0f8a73, #37caac); transition: width .25s ease; }
+.gauge > i { display: block; height: 100%; border-radius: inherit; background: var(--tool-accent, #1f4e46); transition: width .25s ease; }
 .current { margin: 0; color: #345b53; font-size: 11px; line-height: 1.5; }
 .metrics { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; color: #346b60; font-size: 10px; }
 .metrics span { padding: 3px 6px; border-radius: 99px; background: rgba(21, 88, 85, .08); }

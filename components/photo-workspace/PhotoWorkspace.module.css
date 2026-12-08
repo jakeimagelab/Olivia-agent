@@ -65,14 +65,12 @@
 .guideToggle:hover { background: #edf7f4; }
 .guideToggle:focus-visible { outline: 3px solid rgba(21, 88, 85, .18); outline-offset: 2px; }
 
-/* 사진 색을 판단하는 화면이라 아이보리 배경에서는 색이 따뜻하게 왜곡돼 보인다 — 작업
-   영역(사진이 실제로 표시되는 workPanel)만 중성 회색으로 바꾼다. guide(우측 안내 패널)는
-   사진이 아니라 텍스트 위주라 밝은 배경을 그대로 둔다. */
+/* 기능 화면은 밝은 바탕을 쓰고 사진 미리보기에는 중성 배경을 유지한다. */
 .workPanel {
   min-width: 0;
-  border: 1px solid rgba(255, 255, 255, .08);
+  border: 1px solid var(--tool-line);
   border-radius: 16px;
-  background: #2a2a2a;
+  background: var(--tool-bg);
   box-shadow: 0 16px 42px rgba(0, 0, 0, .18);
   overflow: hidden;
 }
@@ -92,14 +90,10 @@
   align-items: stretch;
   gap: 6px;
   padding: 0 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  border-bottom: 1px solid var(--tool-line);
   overflow-x: auto;
 }
 
-/* .selectTabs/.aiPanel은 항상 어두운 .workPanel 안에서만 쓰인다(PhotoSelectWorkspace/
-   AiPhotoSelectPanel) — 6단계에서 workPanel을 중성 회색으로 바꾸면서, 밝은 배경을 전제로
-   짙게 잡혀 있던 글자색들이 실질적으로 안 보이게 된 걸 브라우저 확인 중 발견해 여기서
-   같이 밝게 바꾼다. */
 .selectTabs button {
   position: relative;
   flex: 0 0 auto;
@@ -110,7 +104,7 @@
   border: 0;
   padding: 0 18px;
   background: transparent;
-  color: rgba(255, 255, 255, .5);
+  color: var(--tool-muted);
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
@@ -118,82 +112,82 @@
 }
 
 .selectTabs button::after { content: ""; position: absolute; right: 14px; bottom: 0; left: 14px; height: 2px; border-radius: 2px; background: transparent; }
-.selectTabs .selectTabActive { color: #fff; }
-.selectTabs .selectTabActive::after { background: #4fd8b8; }
+.selectTabs .selectTabActive { color: var(--tool-text); }
+.selectTabs .selectTabActive::after { background: var(--tool-accent); }
 
 .aiPanel { padding: 24px 26px 26px; }
-.aiIntro { padding-bottom: 22px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
-.aiIntro > p { margin: 0 0 14px; color: rgba(255, 255, 255, .55); font-size: 12px; line-height: 1.7; }
+.aiIntro { padding-bottom: 22px; border-bottom: 1px solid var(--tool-line); }
+.aiIntro > p { margin: 0 0 14px; color: var(--tool-muted); font-size: 12px; line-height: 1.7; }
 .searchRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
 .searchInput { min-height: 48px; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(21, 88, 85, .15); border-radius: 11px; padding: 0 14px; color: #8ca19c; background: #fff; }
 .searchInput:focus-within { border-color: #22876a; box-shadow: 0 0 0 3px rgba(34, 135, 106, .09); }
 .searchInput input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #1c2b28; font: inherit; font-size: 12.5px; }
 .searchInput input::placeholder { color: #9bada9; }
-.inlineNotice, .searchHint { margin: 9px 0 0 !important; color: rgba(255, 255, 255, .55) !important; font-size: 11px !important; }
+.inlineNotice, .searchHint { margin: 9px 0 0 !important; color: var(--tool-muted) !important; font-size: 11px !important; }
 
 .primaryButton, .secondaryButton, .mutedButton { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 10px; padding: 0 18px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: transform 220ms cubic-bezier(.32, .72, 0, 1), background 220ms cubic-bezier(.32, .72, 0, 1); }
-.primaryButton { border: 1px solid #37c39d; background: #37c39d; color: #103e36; }
-.secondaryButton { border: 1px solid rgba(255, 255, 255, .28); background: transparent; color: #fff; }
-.mutedButton { border: 0; background: transparent; color: rgba(255, 255, 255, .6); }
+.primaryButton { border: 1px solid var(--tool-run); background: var(--tool-run); color: var(--tool-on-accent); }
+.secondaryButton { border: 1px solid var(--tool-line); background: transparent; color: var(--tool-text); }
+.mutedButton { border: 0; background: transparent; color: var(--tool-muted); }
 .primaryButton:active:not(:disabled), .secondaryButton:active:not(:disabled), .mutedButton:active:not(:disabled) { transform: scale(.98); }
 .primaryButton:disabled, .secondaryButton:disabled, .mutedButton:disabled {
   cursor: not-allowed;
   background: transparent;
-  border-color: rgba(255, 255, 255, .14);
-  color: rgba(255, 255, 255, .30);
+  border-color: var(--tool-line);
+  color: var(--tool-muted);
   opacity: 1;
 }
 
 .aiSection { padding-top: 22px; }
-.aiSection h3 { margin: 0 0 13px; color: #fff; font-size: 13px; }
-.aiSection h3 span { color: #4fd8b8; }
-.folderRow { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid rgba(255,255,255,.10); border-radius: 11px; padding: 8px 11px 8px 15px; background: rgba(255,255,255,.04); }
-.folderState { min-width: 0; display: flex; align-items: center; gap: 10px; color: rgba(255,255,255,.72); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folderState svg { flex: 0 0 auto; color: #4fd8b8; }
-.folderRow .secondaryButton { border-color: rgba(255,255,255,.18); color: #d9f6ee; }
+.aiSection h3 { margin: 0 0 13px; color: var(--tool-text); font-size: 13px; }
+.aiSection h3 span { color: var(--tool-accent); }
+.folderRow { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 14px; border: 1px solid var(--tool-line); border-radius: 11px; padding: 8px 11px 8px 15px; background: var(--tool-card); }
+.folderState { min-width: 0; display: flex; align-items: center; gap: 10px; color: var(--tool-text); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folderState svg { flex: 0 0 auto; color: var(--tool-accent); }
+.folderRow .secondaryButton { border-color: var(--tool-line); color: var(--tool-accent); }
 .sectionHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.sectionHeading small { color: rgba(255, 255, 255, .45); font-size: 11px; }
-.emptyState { min-height: 220px; display: grid; place-items: center; align-content: center; gap: 14px; border: 1px solid rgba(255,255,255,.09); border-radius: 12px; background: rgba(255,255,255,.03); color: rgba(255,255,255,.45); }
-.emptyState p { margin: 0; color: rgba(255,255,255,.45); font-size: 12px; }
+.sectionHeading small { color: var(--tool-muted); font-size: 11px; }
+.emptyState { min-height: 220px; display: grid; place-items: center; align-content: center; gap: 14px; border: 1px solid var(--tool-line); border-radius: 12px; background: var(--tool-card); color: var(--tool-muted); }
+.emptyState p { margin: 0; color: var(--tool-muted); font-size: 12px; }
 .aiActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
 .aiActions > div { display: flex; gap: 9px; }
 .aiCandidateGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.aiCandidate { position: relative; min-width: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 9px; padding: 7px; border: 1px solid rgba(255,255,255,.10); border-radius: 11px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.82); text-align: left; cursor: pointer; font: inherit; }
-.aiCandidate:hover { border-color: rgba(79,216,184,.48); }
-.aiCandidateSelected { border-color: #4fd8b8; background: rgba(48,174,146,.14); box-shadow: 0 0 0 2px rgba(79,216,184,.12); }
+.aiCandidate { position: relative; min-width: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 9px; padding: 7px; border: 1px solid var(--tool-line); border-radius: 11px; background: var(--tool-card); color: var(--tool-text); text-align: left; cursor: pointer; font: inherit; }
+.aiCandidate:hover { border-color: var(--tool-line); }
+.aiCandidateSelected { border-color: var(--tool-accent); background: var(--tool-selected); box-shadow: 0 0 0 2px rgba(79,216,184,.12); }
 .aiCandidate img { width: 72px; height: 58px; object-fit: cover; border-radius: 7px; background: #3c3c3c; }
 .aiCandidate > span { min-width: 0; display: grid; align-content: center; gap: 4px; padding-right: 18px; }
-.aiCandidate strong { overflow: hidden; color: rgba(255,255,255,.85); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.aiCandidate small { display: -webkit-box; overflow: hidden; color: rgba(255,255,255,.52); font-size: 10px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.aiCandidate strong { overflow: hidden; color: var(--tool-text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.aiCandidate small { display: -webkit-box; overflow: hidden; color: var(--tool-muted); font-size: 10px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .aiCandidate i { position: absolute; top: 7px; right: 7px; min-width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.5); color: rgba(255,255,255,.72); font-size: 9px; font-style: normal; font-weight: 500; }
 .aiCandidateSelected i { background: #4fd8b8; color: #103e36; }
-.aiMoreButton { grid-column:1/-1; min-height:40px; border:1px solid rgba(255,255,255,.18); border-radius:9px; background:rgba(255,255,255,.04); color:#d9f6ee; font:500 11px/1 inherit; cursor:pointer; }
-.aiMoreButton:hover { border-color:rgba(79,216,184,.48); background:rgba(48,174,146,.10); }
+.aiMoreButton { grid-column:1/-1; min-height:40px; border:1px solid var(--tool-line); border-radius:9px; background:var(--tool-card); color:var(--tool-accent); font:500 11px/1 inherit; cursor:pointer; }
+.aiMoreButton:hover { border-color:var(--tool-line); background:var(--tool-selected); }
 
-.aiSurface { color: rgba(255,255,255,.88); background: #2A2A2A; }
-.aiHeader { display:flex; align-items:center; gap:12px; min-height:70px; padding:0 24px; border-bottom:1px solid rgba(255,255,255,.10); }
-.aiHeaderIcon { width:34px; height:34px; display:grid; place-items:center; border-radius:10px; color:#d8f7ee; background:rgba(73,212,180,.12); }
-.aiHeader h2 { margin:0; color:#fff; font-size:22px; font-weight:600; letter-spacing:-.04em; }
-.aiHeader p { margin:3px 0 0; color:rgba(255,255,255,.52); font-size:12px; }
-.aiFolderChip { display:inline-flex; align-items:center; gap:6px; margin-left:auto; padding:7px 10px; border:1px solid rgba(255,255,255,.11); border-radius:8px; color:rgba(255,255,255,.58); font-size:11px; }
-.aiFolderChip strong { max-width:180px; overflow:hidden; color:#d8f7ee; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.aiSurface { color: var(--tool-text); background: var(--tool-bg); }
+.aiHeader { display:flex; align-items:center; gap:12px; min-height:70px; padding:0 24px; border-bottom:1px solid var(--tool-line); }
+.aiHeaderIcon { width:34px; height:34px; display:grid; place-items:center; border-radius:10px; color:var(--tool-accent); background:var(--tool-selected); }
+.aiHeader h2 { margin:0; color:var(--tool-text); font-size:22px; font-weight:600; letter-spacing:-.04em; }
+.aiHeader p { margin:3px 0 0; color:var(--tool-muted); font-size:12px; }
+.aiFolderChip { display:inline-flex; align-items:center; gap:6px; margin-left:auto; padding:7px 10px; border:1px solid var(--tool-line); border-radius:8px; color:var(--tool-muted); font-size:11px; }
+.aiFolderChip strong { max-width:180px; overflow:hidden; color:var(--tool-accent); font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .aiLayout { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(340px,.82fr); min-height:510px; }
-.aiControls { padding:22px 24px; border-right:1px solid rgba(255,255,255,.10); }
-.aiPreview { min-width:0; padding:22px 18px; background:rgba(0,0,0,.12); }
+.aiControls { padding:22px 24px; border-right:1px solid var(--tool-line); }
+.aiPreview { min-width:0; padding:22px 18px; background:var(--tool-bg); }
 .aiSurface .aiIntro { padding-bottom:22px; }
 .aiSurface .aiSection { padding-top:22px; }
 .aiSurface .aiPreview .aiSection { padding-top:0; }
-.aiSurface .aiActions { min-height:70px; margin:0; padding:0 24px; border-top:1px solid rgba(255,255,255,.10); }
-@media (max-width:1100px) { .aiLayout { grid-template-columns:1fr; }.aiControls { border-right:0; border-bottom:1px solid rgba(255,255,255,.10); }.aiPreview { min-height:360px; }.aiFolderChip { display:none; } }
+.aiSurface .aiActions { min-height:70px; margin:0; padding:0 24px; border-top:1px solid var(--tool-line); }
+@media (max-width:1100px) { .aiLayout { grid-template-columns:1fr; }.aiControls { border-right:0; border-bottom:1px solid var(--tool-line); }.aiPreview { min-height:360px; }.aiFolderChip { display:none; } }
 
-.workspaceToolSurface { color:rgba(255,255,255,.88); background:#2A2A2A; }
-.workspaceToolHeader { min-height:70px; display:flex; align-items:center; gap:12px; padding:0 24px; border-bottom:1px solid rgba(255,255,255,.10); }
-.workspaceToolHeaderIcon { width:34px; height:34px; display:grid; place-items:center; flex:0 0 auto; border-radius:10px; color:#4FD8B8; background:rgba(79,216,184,.12); }
-.workspaceToolHeader strong { display:block; color:rgba(255,255,255,.88); font-size:18px; font-weight:600; line-height:1.2; }
-.workspaceToolHeader small { display:block; margin-top:3px; color:rgba(255,255,255,.52); font-size:12px; }
-.workspaceToolFolder { display:inline-flex; gap:5px; margin-left:auto; padding:7px 10px; border:1px solid rgba(255,255,255,.11); border-radius:8px; color:rgba(255,255,255,.58); font-size:11px; white-space:nowrap; }
-.workspaceToolFolder b { color:#D9F6EE; font-weight:500; }
-.workspaceToolActions { min-height:70px; display:flex; align-items:center; padding:0 24px; border-top:1px solid rgba(255,255,255,.10); color:rgba(255,255,255,.48); font-size:11px; }
+.workspaceToolSurface { color:var(--tool-text); background:var(--tool-bg); }
+.workspaceToolHeader { min-height:70px; display:flex; align-items:center; gap:12px; padding:0 24px; border-bottom:1px solid var(--tool-line); }
+.workspaceToolHeaderIcon { width:34px; height:34px; display:grid; place-items:center; flex:0 0 auto; border-radius:10px; color:var(--tool-accent); background:var(--tool-selected); }
+.workspaceToolHeader strong { display:block; color:var(--tool-text); font-size:18px; font-weight:600; line-height:1.2; }
+.workspaceToolHeader small { display:block; margin-top:3px; color:var(--tool-muted); font-size:12px; }
+.workspaceToolFolder { display:inline-flex; gap:5px; margin-left:auto; padding:7px 10px; border:1px solid var(--tool-line); border-radius:8px; color:var(--tool-muted); font-size:11px; white-space:nowrap; }
+.workspaceToolFolder b { color:var(--tool-accent); font-weight:500; }
+.workspaceToolActions { min-height:70px; display:flex; align-items:center; padding:0 24px; border-top:1px solid var(--tool-line); color:var(--tool-muted); font-size:11px; }
 .embeddedToolPanel { min-height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 
 .guide { position: sticky; top: 18px; padding: 26px 24px 24px; }
@@ -247,7 +241,7 @@
 /* Olivia Bridge 기능 창은 브라우저가 아니라 떠 있는 창 자체의 폭으로 재배치한다. */
 @container (max-width: 1100px) {
   .aiLayout { grid-template-columns: 1fr; }
-  .aiControls { border-right: 0; border-bottom: 1px solid rgba(255,255,255,.10); }
+  .aiControls { border-right: 0; border-bottom: 1px solid var(--tool-line); }
   .aiPreview { min-height: 360px; }
   .aiFolderChip { display: none; }
 }

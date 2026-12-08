@@ -5,7 +5,6 @@ import { useCallback, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { BridgeToolKey } from "@/components/olivia-bridge/OliviaBridgeActionBar";
 import type { BridgeGridDirection } from "@/lib/photo-bridge/gridNavigation";
 import type { BridgeColorLabel } from "@/lib/photo-bridge/labels";
-import { bridgeToolShortcutFromEvent } from "@/lib/photo-bridge/toolShortcuts";
 
 function isTypingTarget(target: EventTarget | null) {
   return target instanceof HTMLInputElement
@@ -37,8 +36,8 @@ type UseOliviaBridgeKeyboardOptions = {
   applyColorLabel: (label: BridgeColorLabel, focusedOnly?: boolean) => void;
   toggleExcluded: (focusedOnly?: boolean) => void;
   closeSceneReview: () => void;
+  closeSceneInput: () => boolean;
   closeTool: () => void;
-  openTool: (key: BridgeToolKey) => void;
   selectAllVisibleJpgs: () => void;
   moveGridFocus: (direction: BridgeGridDirection, extendRange?: boolean) => void;
   handleFolderShortcut: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
@@ -87,8 +86,8 @@ export function useOliviaBridgeKeyboard({
   applyColorLabel,
   toggleExcluded,
   closeSceneReview,
+  closeSceneInput,
   closeTool,
-  openTool,
   selectAllVisibleJpgs,
   moveGridFocus,
   handleFolderShortcut,
@@ -106,6 +105,10 @@ export function useOliviaBridgeKeyboard({
       return;
     }
     if (dialogOpen) return;
+    if (event.key === "Escape" && sceneReviewOpen && closeSceneInput()) {
+      event.preventDefault();
+      return;
+    }
     if (handleSearchFilterShortcut(event)) return;
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       if (event.code === "Equal" || event.key === "+" || event.key === "=") {
@@ -169,18 +172,12 @@ export function useOliviaBridgeKeyboard({
       return;
     }
     if (event.key === "Escape") {
-      if (sceneReviewOpen) closeSceneReview();
+      if (sceneReviewOpen) { event.preventDefault(); closeSceneReview(); }
       else if (toolKey) closeTool();
       return;
     }
     if (!toolKey && !sceneReviewOpen && handleFolderShortcut(event)) return;
     if (awaitingFolderScan) return;
-    const toolShortcut = bridgeToolShortcutFromEvent(event);
-    if (toolShortcut) {
-      event.preventDefault();
-      openTool(toolShortcut);
-      return;
-    }
     if (handleBridgeSelectAllShortcut(event, { toolKey, sceneReviewOpen, selectAllVisibleJpgs })) return;
     if (toolKey || sceneReviewOpen) return;
     if (event.key === "ArrowLeft") { event.preventDefault(); moveGridFocus("left", event.shiftKey); }
@@ -190,5 +187,5 @@ export function useOliviaBridgeKeyboard({
     else if (/^[0-5]$/.test(event.key)) applyRating(Number(event.key));
     else if (/^[6-9]$/.test(event.key)) applyColorLabel(Number(event.key) as BridgeColorLabel);
     else if (event.key.toLocaleLowerCase("en-US") === "x" || (event.altKey && event.key === "Delete")) { event.preventDefault(); toggleExcluded(); }
-  }, [applyColorLabel, applyRating, awaitingFolderScan, closeCompactFilters, closeDialogs, closeFullscreenPreview, closeSceneReview, closeSelectionReview, closeTool, compactFiltersOpen, dialogOpen, fullscreenPreviewOpen, handleFolderShortcut, handleSearchFilterShortcut, moveFullscreenPreview, moveGridFocus, moveReview, openFullscreenPreview, openSelectionReview, openTool, removeReviewPhoto, resizeThumbnails, restoreReviewPhoto, sceneReviewOpen, selectAllVisibleJpgs, selectionReviewOpen, toggleExcluded, toolKey]);
+  }, [applyColorLabel, applyRating, awaitingFolderScan, closeCompactFilters, closeDialogs, closeFullscreenPreview, closeSceneInput, closeSceneReview, closeSelectionReview, closeTool, compactFiltersOpen, dialogOpen, fullscreenPreviewOpen, handleFolderShortcut, handleSearchFilterShortcut, moveFullscreenPreview, moveGridFocus, moveReview, openFullscreenPreview, openSelectionReview, removeReviewPhoto, resizeThumbnails, restoreReviewPhoto, sceneReviewOpen, selectAllVisibleJpgs, selectionReviewOpen, toggleExcluded, toolKey]);
 }

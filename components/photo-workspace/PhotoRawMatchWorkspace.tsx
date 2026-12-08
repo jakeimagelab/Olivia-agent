@@ -23,7 +23,7 @@ import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 
 const PhotoSourcePicker = dynamic(() => import("@/components/photo-classifier/PhotoSourcePicker"), { ssr: false });
 
-const noticeStyle = { marginBottom: 14, border: "1px solid rgba(79,216,184,.20)", borderRadius: 9, padding: "10px 12px", background: "rgba(79,216,184,.08)", color: "rgba(255,255,255,.68)", fontSize: 11.5, lineHeight: 1.6 };
+const noticeStyle = { marginBottom: 14, border: "1px solid var(--tool-line)", borderRadius: 9, padding: "10px 12px", background: "var(--tool-selected)", color: "var(--tool-text)", fontSize: 11.5, lineHeight: 1.6 };
 
 type Props = {
   selectedJpgNames: readonly string[];
@@ -97,7 +97,7 @@ function BridgeRawMatch({
     <>
       <div style={noticeStyle}>
         {linkedNasSource || bridgeTargetMode === "active-selection" ? "Bridge에서 고른 작업 대상" : "사진 셀렉에서 확정한 JPG"}{" "}
-        <strong style={{ color: "#a8f1dc" }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.
+        <strong style={{ color: "var(--tool-accent)" }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.
       </div>
       {pickerDisabledReason && onUseLocal ? <div style={{ padding: "0 16px 14px" }}>
         <button type="button" className="btn-run" onClick={onUseLocal}>이 Mac에서 RAW 매칭</button>
@@ -108,7 +108,6 @@ function BridgeRawMatch({
           remoteSelection={selection}
           selectedJpgs={selectedJpgs}
           rawOnly
-          dark
           linkedJpgSourcePath={linkedNasSource?.selection.path}
           onChangeFolder={() => setPickerOpen(true)}
         />
@@ -117,7 +116,7 @@ function BridgeRawMatch({
           <button type="button" className="btn-run" disabled={Boolean(pickerDisabledReason)} onClick={() => setPickerOpen(true)}>
             <HardDrive size={16} aria-hidden="true" /> RAW 폴더 선택
           </button>
-          {pickerDisabledReason ? <span role="status" style={{ color: "#F0A98C", fontSize: 12 }}>{pickerDisabledReason}</span> : null}
+          {pickerDisabledReason ? <span role="status" style={{ color: "var(--tool-run)", fontSize: 12 }}>{pickerDisabledReason}</span> : null}
         </div>
       )}
       {pickerOpen && !pickerDisabledReason ? (
@@ -163,7 +162,7 @@ export default function PhotoRawMatchWorkspace(props: Props) {
     <div>
       <div style={noticeStyle}>
         {props.selectedJpgNames.length ? (
-          <>사진 셀렉에서 확정한 JPG <strong style={{ color: "#a8f1dc" }}>{props.selectedJpgNames.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.</>
+          <>사진 셀렉에서 확정한 JPG <strong style={{ color: "var(--tool-accent)" }}>{props.selectedJpgNames.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.</>
         ) : (
           <>사진 셀렉을 거치지 않아도 됩니다. 아래에서 매칭할 JPG 폴더·파일명 목록을 직접 지정하세요.</>
         )}

@@ -17,6 +17,8 @@ export type SelectMatchControlColors = {
   uiMuted: string;
   uiHint: string;
   uiAccent: string;
+  uiWarning: string;
+  warningSurface: string;
 };
 
 export function SelectMatchButton({
@@ -24,14 +26,12 @@ export function SelectMatchButton({
   onClick,
   disabled,
   variant,
-  dark = false,
   style,
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   variant?: "secondary";
-  dark?: boolean;
   style?: CSSProperties;
 }) {
   return (
@@ -41,10 +41,10 @@ export function SelectMatchButton({
       style={{
         display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
         padding: "9px 20px", fontSize: 13, fontWeight: 500, borderRadius: 10,
-        border: variant === "secondary" ? `1px solid ${dark ? "rgba(255,255,255,.18)" : C.border}` : "none",
+        border: variant === "secondary" ? `1px solid var(--tool-line, ${C.border})` : "none",
         cursor: disabled ? "not-allowed" : "pointer", fontFamily: "inherit",
-        background: disabled ? "transparent" : variant === "secondary" ? "rgba(255,255,255,.06)" : "#37C39D",
-        color: disabled ? "rgba(255,255,255,.30)" : variant === "secondary" ? "#D9F6EE" : "#103E36",
+        background: disabled ? "transparent" : variant === "secondary" ? `var(--tool-card, ${C.white})` : `var(--tool-run, ${C.orange})`,
+        color: disabled ? `var(--tool-muted, ${C.muted})` : variant === "secondary" ? `var(--tool-accent, ${C.teal})` : "var(--tool-on-accent, #fff)",
         opacity: disabled ? 0.6 : 1, transition: "opacity .15s", ...style,
       }}
     >{children}</button>
@@ -111,7 +111,7 @@ export function RawMatchCriteriaPanel({
               type="button"
               aria-pressed={criteria.source === source}
               onClick={() => onChange({ ...criteria, source })}
-              style={{ minHeight: 36, padding: "0 14px", border: 0, borderRight: source !== "both" ? `1px solid ${colors.uiBorder}` : 0, background: criteria.source === source ? colors.uiAccent : "transparent", color: criteria.source === source ? "#103E36" : colors.uiMuted, font: "inherit", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
+              style={{ minHeight: 36, padding: "0 14px", border: 0, borderRight: source !== "both" ? `1px solid ${colors.uiBorder}` : 0, background: criteria.source === source ? colors.uiAccent : "transparent", color: criteria.source === source ? "var(--tool-on-accent, #fff)" : colors.uiMuted, font: "inherit", fontSize: 11, fontWeight: 600, cursor: "pointer" }}
             >{label}</button>
           ))}
         </div>

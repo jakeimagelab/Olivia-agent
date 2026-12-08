@@ -180,8 +180,8 @@
   justify-content: center;
   gap: 7px;
   border: 0;
-  background: #37c39d;
-  color: #103e36;
+  background: var(--tool-run, #37c39d);
+  color: var(--tool-on-accent, #103e36);
 }
 
 .primary:disabled,

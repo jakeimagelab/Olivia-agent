@@ -94,14 +94,12 @@ export default function RemoteBridgeRawMatchWorkspace({
   remoteSelection,
   selectedJpgs,
   rawOnly,
-  dark = false,
   linkedJpgSourcePath,
   onChangeFolder,
 }: {
   remoteSelection: RemoteNasSelection;
   selectedJpgs: readonly MatchJpg[];
   rawOnly: true;
-  dark?: boolean;
   linkedJpgSourcePath?: string;
   onChangeFolder: () => void;
 }) {
@@ -126,12 +124,13 @@ export default function RemoteBridgeRawMatchWorkspace({
   const progressCurrent = job?.progress?.current ?? 0;
   const progressTotal = job?.progress?.total ?? selectedJpgs.length;
   const progressPercent = progressTotal > 0 ? Math.round((progressCurrent / progressTotal) * 100) : 0;
-  const textColor = dark ? "rgba(255,255,255,.88)" : C.txt;
-  const mutedColor = dark ? "rgba(255,255,255,.52)" : C.muted;
-  const borderColor = dark ? "rgba(255,255,255,.13)" : C.border;
-  const cardColor = dark ? "rgba(255,255,255,.04)" : C.light;
-  const insetColor = dark ? "rgba(0,0,0,.16)" : C.bg;
-  const accentColor = dark ? "#4FD8B8" : C.teal;
+  const textColor = `var(--tool-text, ${C.txt})`;
+  const mutedColor = `var(--tool-muted, ${C.muted})`;
+  const borderColor = `var(--tool-line, ${C.border})`;
+  const cardColor = `var(--tool-card, ${C.white})`;
+  const insetColor = `var(--tool-bg, ${C.bg})`;
+  const accentColor = `var(--tool-accent, ${C.teal})`;
+  const warningColor = `var(--tool-run, ${C.orange})`;
   const outputDisplayPath = `${remoteSelection.displayPath.replace(/[\\/]+$/u, "") || remoteSelection.rootName}/Selected_RAW`;
 
   const run = useCallback(async () => {
@@ -180,21 +179,21 @@ export default function RemoteBridgeRawMatchWorkspace({
           <div><strong style={{ fontSize: 15 }}>RAW 매칭 실행</strong><p style={{ margin: "4px 0 0", color: mutedColor, fontSize: 12 }}>{linkedJpgSourcePath ? "Mac Studio가 선택한 JPG에 맞는 RAW를 찾아 Selected_RAW 폴더에 복사합니다." : "Mac Studio가 선택한 RAW 폴더에서 파일명과 촬영시각을 확인합니다."}</p></div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginTop: 16 }}>
-          <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>확정 셀렉</span><b style={{ display: "block", marginTop: 4, color: dark ? accentColor : C.orange, fontSize: 22 }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</b></div>
+          <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>확정 셀렉</span><b style={{ display: "block", marginTop: 4, color: accentColor, fontSize: 22 }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</b></div>
           <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>선택한 RAW 폴더</span><b style={{ display: "block", marginTop: 6, fontSize: 13 }}>{remoteSelection.displayPath}</b></div>
           <div style={{ borderRadius: 10, background: insetColor, padding: 14 }}><span style={{ display: "block", color: mutedColor, fontSize: 11 }}>결과 폴더</span><b style={{ display: "block", marginTop: 6, fontSize: 13, overflowWrap: "anywhere" }}>{outputDisplayPath}</b></div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-          <button type="button" disabled={Boolean(disabledReason) || busy} onClick={() => void run()} style={{ border: Boolean(disabledReason) || busy ? `1px solid ${borderColor}` : 0, borderRadius: 9, padding: "10px 18px", background: Boolean(disabledReason) || busy ? "transparent" : dark ? "#37C39D" : C.orange, color: Boolean(disabledReason) || busy ? mutedColor : dark ? "#103E36" : "white", fontWeight: 600, cursor: Boolean(disabledReason) || busy ? "not-allowed" : "pointer" }}>
+          <button type="button" disabled={Boolean(disabledReason) || busy} onClick={() => void run()} style={{ border: Boolean(disabledReason) || busy ? `1px solid ${borderColor}` : 0, borderRadius: 9, padding: "10px 18px", background: Boolean(disabledReason) || busy ? "transparent" : warningColor, color: Boolean(disabledReason) || busy ? mutedColor : "var(--tool-on-accent, #fff)", fontWeight: 600, cursor: Boolean(disabledReason) || busy ? "not-allowed" : "pointer" }}>
             {busy ? "RAW 매칭 실행 중…" : `RAW 매칭 실행 (${selectedJpgs.length.toLocaleString("ko-KR")}장)`}
           </button>
-          {disabledReason ? <span style={{ color: "#b4472a", fontSize: 12 }}>{disabledReason}</span> : null}
+          {disabledReason ? <span style={{ color: warningColor, fontSize: 12 }}>{disabledReason}</span> : null}
           <button type="button" disabled={busy || Boolean(workerDisabledReason)} onClick={onChangeFolder} style={{ border: `1px solid ${borderColor}`, borderRadius: 9, padding: "9px 14px", background: "transparent", color: mutedColor, font: "inherit", fontSize: 12 }}>폴더 변경</button>
         </div>
       </div>
 
       {job && (job.status === "QUEUED" || job.status === "RUNNING") ? <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 16 }} role="status"><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><LoaderCircle size={16} className="spin" />{job.progress?.message || "Mac Studio 작업 대기 중"}</span><b>{progressPercent}%</b></div><div style={{ height: 8, marginTop: 10, borderRadius: 99, overflow: "hidden", background: borderColor }}><div style={{ width: `${progressPercent}%`, height: "100%", background: accentColor }} /></div></div> : null}
-      {error ? <div role="alert" style={{ border: "1px solid rgba(229,138,113,.7)", borderRadius: 12, background: dark ? "rgba(201,74,30,.12)" : "#fff0ea", color: dark ? "#F0A98C" : "#a13c20", padding: 16, whiteSpace: "pre-wrap" }}><strong style={{ display: "flex", gap: 8, alignItems: "center" }}><AlertTriangle size={17} />RAW 매칭 실패</strong><p style={{ margin: "8px 0 0", fontSize: 12, lineHeight: 1.6 }}>{error}</p></div> : null}
+      {error ? <div role="alert" style={{ border: "1px solid rgba(229,138,113,.7)", borderRadius: 12, background: "var(--tool-warning-bg, #fff0ea)", color: warningColor, padding: 16, whiteSpace: "pre-wrap" }}><strong style={{ display: "flex", gap: 8, alignItems: "center" }}><AlertTriangle size={17} />RAW 매칭 실패</strong><p style={{ margin: "8px 0 0", fontSize: 12, lineHeight: 1.6 }}>{error}</p></div> : null}
       {result ? (
         <div style={{ border: `1px solid ${borderColor}`, borderRadius: 12, background: cardColor, padding: 16 }}>
           <div role="status">
@@ -208,7 +207,7 @@ export default function RemoteBridgeRawMatchWorkspace({
             <p style={{ margin: "6px 0 0", color: mutedColor, fontSize: 12, overflowWrap: "anywhere" }}>결과 폴더 {outputDisplayPath}</p>
           </div>
           {failureCount ? (
-            <ul aria-label="실패한 사진" style={{ paddingInlineStart: 20, color: dark ? "#F0A98C" : "#a13c20", fontSize: 12 }}>
+            <ul aria-label="실패한 사진" style={{ paddingInlineStart: 20, color: warningColor, fontSize: 12 }}>
               {result.failures.map(({ fileName, error, stage }, index) => <li key={`${stage}-${index}`}>{fileName} · {error}</li>)}
             </ul>
           ) : null}

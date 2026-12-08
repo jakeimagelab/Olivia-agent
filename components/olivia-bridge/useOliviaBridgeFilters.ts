@@ -20,6 +20,7 @@ import {
 import { useBridgeSearchFilterShortcuts } from "@/lib/photo-bridge/useBridgeSearchFilterShortcuts";
 
 export function useOliviaBridgeFilters({
+  active,
   searchInputRef,
   compactFilterButtonRef,
   folderPanelRef,
@@ -27,6 +28,7 @@ export function useOliviaBridgeFilters({
   closeFullscreenPreview,
   resetComparisonFilter,
 }: {
+  active: boolean;
   searchInputRef: RefObject<HTMLInputElement | null>;
   compactFilterButtonRef: RefObject<HTMLButtonElement | null>;
   folderPanelRef: RefObject<HTMLElement | null>;
@@ -66,13 +68,14 @@ export function useOliviaBridgeFilters({
   });
 
   useEffect(() => {
+    if (!active) return;
     const handleUnfocusedBridgeShortcut = (event: KeyboardEvent) => {
       if (event.target !== document.body && event.target !== document.documentElement) return;
       handleSearchFilterShortcut(event);
     };
     window.addEventListener("keydown", handleUnfocusedBridgeShortcut);
     return () => window.removeEventListener("keydown", handleUnfocusedBridgeShortcut);
-  }, [handleSearchFilterShortcut]);
+  }, [active, handleSearchFilterShortcut]);
 
   const openCompactFilters = useCallback(() => setCompactFiltersOpen(true), []);
   const closeCompactFilters = useCallback(() => {

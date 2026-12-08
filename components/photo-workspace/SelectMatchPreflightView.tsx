@@ -6,7 +6,6 @@ import { ScanSearch } from "lucide-react";
 import { captureMatchSummaryTotal, type CaptureMatchPreflight } from "@/lib/selectMatch/captureMatch";
 import { formatCaptureTime } from "@/lib/selectMatch/captureTime";
 import { remoteRawMatchRunDisabledReason } from "@/lib/selectMatch/remoteRawMatch";
-import { C } from "@/lib/theme";
 import { SelectMatchButton, type SelectMatchControlColors } from "./SelectMatchControls";
 import type { RawDiscoveryState } from "./useSelectMatchPreflight";
 
@@ -81,11 +80,11 @@ export function SelectMatchPreflightView({
           <div style={{ padding: 20 }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 8, marginBottom: 18 }}>
               {[
-                { label: "확정", value: preflight.confirmed, color: C.green },
-                { label: "촬영시각 불일치", value: preflight.timeMismatch, color: preflight.timeMismatch ? C.red : colors.uiHint },
-                { label: "후보 여러 개", value: preflight.multipleCandidates, color: preflight.multipleCandidates ? "#D6BC7D" : colors.uiHint },
-                { label: "촬영시각 없음", value: preflight.missingTime, color: preflight.missingTime ? "#D6BC7D" : colors.uiHint },
-                { label: "RAW 없음", value: preflight.rawMissing, color: preflight.rawMissing ? C.red : colors.uiHint },
+                { label: "확정", value: preflight.confirmed, color: colors.uiAccent },
+                { label: "촬영시각 불일치", value: preflight.timeMismatch, color: preflight.timeMismatch ? colors.uiWarning : colors.uiHint },
+                { label: "후보 여러 개", value: preflight.multipleCandidates, color: preflight.multipleCandidates ? colors.uiWarning : colors.uiHint },
+                { label: "촬영시각 없음", value: preflight.missingTime, color: preflight.missingTime ? colors.uiWarning : colors.uiHint },
+                { label: "RAW 없음", value: preflight.rawMissing, color: preflight.rawMissing ? colors.uiWarning : colors.uiHint },
               ].map(({ label, value, color }) => (
                 <div key={label} style={{ background: colors.inputSurface, borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
                   <div style={{ fontSize: 24, fontWeight: 600, color }}>{value}</div>
@@ -94,27 +93,27 @@ export function SelectMatchPreflightView({
               ))}
             </div>
             <div role="status" style={{ background: colors.groupedSurface, border: `1px solid ${colors.uiBorder}`, borderRadius: 9, padding: "10px 13px", color: colors.uiText, fontSize: 12, marginBottom: 16 }}>
-              매칭 {preflight.items.length.toLocaleString("ko-KR")}장 = <strong style={{ color: C.green }}>확정 {preflight.confirmed.toLocaleString("ko-KR")}장</strong>
+              매칭 {preflight.items.length.toLocaleString("ko-KR")}장 = <strong style={{ color: colors.uiAccent }}>확정 {preflight.confirmed.toLocaleString("ko-KR")}장</strong>
               {` · 촬영시각 불일치 ${preflight.timeMismatch.toLocaleString("ko-KR")}장 · 후보 여러 개 ${preflight.multipleCandidates.toLocaleString("ko-KR")}장 · 촬영시각 없음 ${preflight.missingTime.toLocaleString("ko-KR")}장`}
               {preflight.rawMissing ? ` · RAW 없음 ${preflight.rawMissing.toLocaleString("ko-KR")}장` : ""}
               {manualCount ? <strong style={{ color: colors.uiAccent }}> · 직접 선택 {manualCount.toLocaleString("ko-KR")}장</strong> : null}
             </div>
             {!targetCountMatches ? (
-              <div role="alert" style={{ background: "#FEF2F2", border: "1px solid rgba(201,74,30,.35)", borderRadius: 8, padding: "12px 14px", fontSize: 12, color: C.red, marginBottom: 16 }}>
+              <div role="alert" style={{ background: colors.warningSurface, border: "1px solid rgba(201,74,30,.35)", borderRadius: 8, padding: "12px 14px", fontSize: 12, color: colors.uiWarning, marginBottom: 16 }}>
                 대상 수가 맞지 않습니다. 매칭 기준 {expectedTargetCount.toLocaleString("ko-KR")}장 · 사전 확인 {preflight.items.length.toLocaleString("ko-KR")}장 · 상태 합계 {summaryTotal.toLocaleString("ko-KR")}장입니다. 폴더를 다시 확인해 주세요.
               </div>
             ) : preflight.items.length === 0 ? (
-              <div role="alert" style={{ background: "#FEF2F2", borderRadius: 8, padding: "12px 14px", fontSize: 12, color: C.red, marginBottom: 16 }}>촬영시각을 확인할 JPG 원본 파일을 찾지 못했습니다. 파일명 목록만으로는 안전하게 매칭하지 않습니다. JPG가 들어 있는 촬영 폴더를 다시 열어 주세요.</div>
+              <div role="alert" style={{ background: colors.warningSurface, borderRadius: 8, padding: "12px 14px", fontSize: 12, color: colors.uiWarning, marginBottom: 16 }}>촬영시각을 확인할 JPG 원본 파일을 찾지 못했습니다. 파일명 목록만으로는 안전하게 매칭하지 않습니다. JPG가 들어 있는 촬영 폴더를 다시 열어 주세요.</div>
             ) : preflight.rawFound === 0 ? (
-              <div style={{ background: "#FEF2F2", borderRadius: 8, padding: "12px 14px", fontSize: 12, color: C.red, marginBottom: 16 }}>RAW 파일을 찾지 못했습니다. 상단의 <strong>RAW 폴더 선택</strong> 버튼으로 올바른 폴더를 선택해주세요.</div>
+              <div style={{ background: colors.warningSurface, borderRadius: 8, padding: "12px 14px", fontSize: 12, color: colors.uiWarning, marginBottom: 16 }}>RAW 파일을 찾지 못했습니다. 상단의 <strong>RAW 폴더 선택</strong> 버튼으로 올바른 폴더를 선택해주세요.</div>
             ) : preflight.confirmed === 0 && manualCount === 0 ? (
-              <div style={{ background: "#FEF9C3", borderRadius: 8, padding: "12px 14px", fontSize: 12, color: "#92400E", marginBottom: 16 }}>자동 확정된 RAW가 없습니다. 아래 경로와 촬영시각을 확인하고 필요한 항목만 직접 선택해 주세요.</div>
+              <div style={{ background: colors.warningSurface, borderRadius: 8, padding: "12px 14px", fontSize: 12, color: colors.uiWarning, marginBottom: 16 }}>자동 확정된 RAW가 없습니다. 아래 경로와 촬영시각을 확인하고 필요한 항목만 직접 선택해 주세요.</div>
             ) : null}
             {unresolvedItems.length > 0 ? <div style={{ display: "grid", gap: 10, marginBottom: 18, maxHeight: 420, overflowY: "auto", paddingRight: 4 }}>
               {unresolvedItems.map((item) => {
                 const statusLabel = item.status === "time_mismatch" ? "촬영시각 불일치" : item.status === "multiple_candidates" ? "후보 여러 개" : item.status === "missing_time" ? "촬영시각 없음" : "RAW 없음";
                 return <div key={item.id} style={{ display: "grid", gridTemplateColumns: "112px minmax(0, .9fr) minmax(0, 1.5fr)", gap: 12, padding: 12, border: `1px solid ${colors.uiBorder}`, borderRadius: 10, background: colors.inputSurface }}>
-                  <div style={{ height: 82, borderRadius: 7, overflow: "hidden", background: "rgba(0,0,0,.28)", display: "grid", placeItems: "center" }}>
+                  <div style={{ height: 82, borderRadius: 7, overflow: "hidden", background: "var(--tool-photo, #2a2a2a)", display: "grid", placeItems: "center" }}>
                     {item.jpg.thumbUrl ? <>
                       {/* eslint-disable-next-line @next/next/no-img-element -- 로컬 FileSystemHandle에서 만든 blob 썸네일 */}
                       <img src={item.jpg.thumbUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
@@ -124,7 +123,7 @@ export function SelectMatchPreflightView({
                     <strong style={{ display: "block", color: colors.uiText, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>{item.jpg.name}</strong>
                     <span style={{ display: "block", color: colors.uiHint, fontSize: 10, marginTop: 4, overflowWrap: "anywhere" }}>{item.jpg.relativePath}</span>
                     <span style={{ display: "block", color: colors.uiMuted, fontSize: 10, marginTop: 6 }}>{formatCaptureTime(item.jpgCaptureTime)}</span>
-                    <span style={{ display: "inline-block", color: item.status === "time_mismatch" || item.status === "raw_missing" ? C.red : "#D6BC7D", fontSize: 10, marginTop: 6, fontWeight: 600 }}>{statusLabel}</span>
+                    <span style={{ display: "inline-block", color: colors.uiWarning, fontSize: 10, marginTop: 6, fontWeight: 600 }}>{statusLabel}</span>
                   </div>
                   <div style={{ minWidth: 0 }}>
                     {item.candidates.length > 0 ? <>
@@ -152,7 +151,7 @@ export function SelectMatchPreflightView({
                         onClick={() => setManualRawChoices((current) => ({ ...current, [item.id]: item.candidates[0].id }))}
                         style={{ marginTop: 8, minHeight: 34, border: `1px solid ${colors.uiBorder}`, borderRadius: 7, background: colors.groupedSurface, color: colors.uiAccent, padding: "0 10px", font: "inherit", fontSize: 10, cursor: "pointer" }}
                       >파일명만으로 매칭</button> : null}
-                    </> : <span style={{ color: C.red, fontSize: 10 }}>같은 파일명의 RAW 후보가 없습니다.</span>}
+                    </> : <span style={{ color: colors.uiWarning, fontSize: 10 }}>같은 파일명의 RAW 후보가 없습니다.</span>}
                   </div>
                 </div>;
               })}
@@ -176,11 +175,11 @@ export function SelectMatchPreflightView({
               </div>
               <p style={{ margin: "8px 0 0", color: colors.uiHint, fontSize: 10, lineHeight: 1.55 }}>RAW 복사가 성공한 JPG와 같은 이름의 XMP만 Mac Studio가 이동합니다. 같은 볼륨은 이름만 옮기고, 다른 볼륨은 ditto 복사·속성 확인 후 원본을 지웁니다.</p>
             </div> : null}
-            {remoteExecutionError ? <div role="alert" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: "#FEF2F2", color: C.red, fontSize: 11 }}>{remoteExecutionError}</div> : null}
+            {remoteExecutionError ? <div role="alert" style={{ marginBottom: 12, borderRadius: 8, padding: "10px 12px", background: colors.warningSurface, color: colors.uiWarning, fontSize: 11 }}>{remoteExecutionError}</div> : null}
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <SelectMatchButton variant="secondary" onClick={onCancel}>← 취소</SelectMatchButton>
               <SelectMatchButton disabled={runDisabled} onClick={onRun}>RAW 매칭 실행 ({approvedMatchCount.toLocaleString("ko-KR")}장)</SelectMatchButton>
-              {runDisabledReason ? <span role="status" style={{ color: C.red, fontSize: 11 }}>{runDisabledReason}</span> : null}
+              {runDisabledReason ? <span role="status" style={{ color: colors.uiWarning, fontSize: 11 }}>{runDisabledReason}</span> : null}
             </div>
           </div>
         )}

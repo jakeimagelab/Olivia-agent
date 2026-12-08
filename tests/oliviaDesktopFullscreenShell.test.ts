@@ -2,14 +2,16 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("Olivia OS full-screen app shell", () => {
-  it("renders only the active app and leaves the window manager files available for rollback", () => {
+  it("shows only the active app while retaining previously opened Bridge surfaces", () => {
     const surface = readFileSync("components/olivia-os/DesktopSurface.tsx", "utf8");
     const appWindow = readFileSync("components/olivia-os/window/AppWindow.tsx", "utf8");
     const snapOverlay = readFileSync("components/olivia-os/window/SnapZoneOverlay.tsx", "utf8");
     const interactions = readFileSync("components/olivia-os/window/useWindowInteractions.ts", "utf8");
 
     expect(surface).toContain("const activeWindow = activeWindowId ? windows[activeWindowId] : undefined");
-    expect(surface).not.toContain("Object.values(windows).map");
+    expect(surface).toContain('window.appId === "olivia-bridge"');
+    expect(surface).toContain("if (!active && !retained) return null");
+    expect(surface).toContain("inert={!active}");
     expect(surface).not.toContain("<SnapZoneOverlay");
     expect(appWindow).toContain("styles.fullScreen");
     expect(appWindow).not.toContain("<WindowHeader");

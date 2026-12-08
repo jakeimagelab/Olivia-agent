@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { StandaloneBridgePhotoTool } from "@/components/photo-workspace/StandaloneBridgePhotoTool";
+import OliviaAdaptiveRoot from "@/components/olivia-mobile/OliviaAdaptiveRoot";
 import { resolveBridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 
 export default async function PhotoToolPage({ params, searchParams }: {
@@ -14,5 +15,7 @@ export default async function PhotoToolPage({ params, searchParams }: {
     const value = input[name];
     if (typeof value === "string") query.set(name, value);
   }
-  return <StandaloneBridgePhotoTool href={`/photo-tools/${tool}?${query}`} />;
+  return <Suspense fallback={null}>
+    <OliviaAdaptiveRoot desktopLaunch={{ appId: "photo-workspace", routeHref: `/photo-tools/${tool}?${query}` }} />
+  </Suspense>;
 }

@@ -184,7 +184,7 @@ export function BridgeFloatingWindow({
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => { event.stopPropagation(); onClose(); }}
           aria-label={`${title} 닫기`}
-        ><X size={19} /></button>
+        ><small>ESC Bridge로</small><X size={17} /></button>
       </header>
       {children}
       <div className={`${styles.resizeHandle} ${styles.resizeEast}`} onPointerDown={(event) => beginInteraction(event, "east")} aria-hidden="true" />

@@ -16,6 +16,7 @@ import { DesktopAppChatPanel } from "./DesktopAppChatPanel";
 import { oliviaAppRegistry } from "./registry/oliviaAppRegistry";
 import { DesktopShellErrorBoundary } from "./DesktopShellErrorBoundary";
 import { OliviaRuntimeStatusProvider } from "./OliviaRuntimeStatusProvider";
+import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import styles from "./OliviaDesktop.module.css";
 
 function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLaunch | null }) {
@@ -23,6 +24,7 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
   const [headerPath, setHeaderPath] = useState<HTMLDivElement | null>(null);
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [bridgeLocation, setBridgeLocation] = useState<BridgeHeaderLocation | null>(null);
+  const launchApp = useDesktopAppLauncher();
 
   useEffect(() => {
     const receive = (event: Event) => setBridgeLocation((event as CustomEvent<BridgeHeaderLocation | null>).detail);
@@ -30,6 +32,7 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
     return () => window.removeEventListener("olivia-bridge-header", receive);
   }, []);
   const handledInitialLaunchRef = useRef<OliviaRootLaunch | null>(null);
+  const desktopLoadedRef = useRef(false);
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
   const activeWindow = useOliviaDesktopStore((state) => activeWindowId ? state.windows[activeWindowId] : undefined);
   const appChatOpen = useOliviaDesktopUtilityStore((state) => state.appChatOpen);
@@ -49,7 +52,10 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
     document.body.style.overflow = "hidden";
     // 일반 실행·재실행은 저장된 작업 창을 보존하되 활성 창을 복원하지 않아 홈에서 시작한다.
     // 명시적인 initialLaunch는 다음 effect가 정확한 앱을 다시 활성화한다.
-    loadDesktopState(new Set(oliviaAppRegistry.map((app) => app.id)), { startAtHome: true });
+    if (!desktopLoadedRef.current) {
+      desktopLoadedRef.current = true;
+      loadDesktopState(new Set(oliviaAppRegistry.map((app) => app.id)), { startAtHome: true });
+    }
     return () => {
       document.documentElement.style.overflow = previousHtmlOverflow;
       document.body.style.overflow = previousBodyOverflow;
@@ -59,6 +65,10 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
   useEffect(() => {
     if (!initialLaunch || handledInitialLaunchRef.current === initialLaunch) return;
     handledInitialLaunchRef.current = initialLaunch;
+    if (initialLaunch.appId !== "customer" && initialLaunch.routeHref) {
+      launchApp(initialLaunch.routeHref);
+      return;
+    }
     const app = oliviaAppRegistry.find((candidate) => candidate.id === initialLaunch.appId);
     if (!app) return;
     useOliviaDesktopStore.getState().openApp({
@@ -74,7 +84,7 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
       },
     });
     window.history.replaceState(window.history.state, "", clearOliviaRootLaunchParams(window.location.href));
-  }, [initialLaunch]);
+  }, [initialLaunch, launchApp]);
 
   const showAppChat = Boolean(appChatOpen && activeWindowId !== "olivia-chat");
   const chatScreenTitle = [
@@ -84,9 +94,10 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.key === "Process") return;
+      if (event.defaultPrevented || event.isComposing || event.key === "Process") return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
         event.preventDefault();
+        if (useOliviaDesktopStore.getState().activeWindowId === "olivia-bridge") return;
         setAppChatOpen(!useOliviaDesktopUtilityStore.getState().appChatOpen);
         return;
       }

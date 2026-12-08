@@ -18,6 +18,7 @@ type BridgeFocusedFile = {
 };
 
 export function useOliviaBridgeWorkspaceSync({
+  active,
   focusedIndex,
   visibleJpgs,
   focusedPhoto,
@@ -39,6 +40,7 @@ export function useOliviaBridgeWorkspaceSync({
   setFocusedPlainId,
   setPreviewSize,
 }: {
+  active: boolean;
   focusedIndex: number;
   visibleJpgs: readonly BridgeFocusedFile[];
   focusedPhoto: BridgeFocusedFile | null;
@@ -74,13 +76,14 @@ export function useOliviaBridgeWorkspaceSync({
   }, [focusedPlainFile, setFocusedPlainId, visiblePlainFiles]);
 
   useEffect(() => {
+    if (!active) return;
     const context = useOliviaContextStore.getState();
     context.setWorkspace("photo-sort", folderPath || undefined);
     context.setSelection(
       focusedPhoto ? "file" : focusedPlainFile ? "file" : undefined,
       focusedPhoto?.id ?? focusedPlainFile?.id,
     );
-  }, [focusedPhoto, focusedPlainFile, folderPath]);
+  }, [active, focusedPhoto, focusedPlainFile, folderPath]);
 
   useEffect(() => {
     if (!bridgeContext) return;
@@ -92,6 +95,7 @@ export function useOliviaBridgeWorkspaceSync({
   }, [bridgeContext]);
 
   useEffect(() => {
+    if (!active) return;
     const focused = focusedPhoto ?? focusedPlainFile;
     if (!focused && !bridgeContext) {
       emitShellSelection({ clear: true, sourceAppId: "olivia-bridge", sourceWindowId: "olivia-bridge" });
@@ -116,7 +120,7 @@ export function useOliviaBridgeWorkspaceSync({
       },
       featureItemId: focused?.id,
     });
-  }, [bridgeContext, clientId, focusedPhoto, focusedPlainFile, folderPath, selectedJpgCount, workflowRunId]);
+  }, [active, bridgeContext, clientId, focusedPhoto, focusedPlainFile, folderPath, selectedJpgCount, workflowRunId]);
 
   useEffect(() => {
     if (!folderPath || !scanReady) return;

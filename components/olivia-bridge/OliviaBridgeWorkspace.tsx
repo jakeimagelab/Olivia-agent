@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -61,6 +62,8 @@ import {
 } from "@/components/olivia-bridge/useOliviaBridgeMarkSync";
 import { OliviaBridgeViewLayer } from "@/components/olivia-bridge/OliviaBridgeViewLayer";
 import { bridgePhotoToolHref, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
+import type { BridgeToolCommand } from "@/lib/photo-bridge/toolShortcuts";
+import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { stageStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
 import type { BridgeClassificationPlan } from "@/lib/photo-bridge/classificationPlan";
 import { parentRemoteNasPath } from "@/lib/remote-nas/path";
@@ -74,6 +77,7 @@ import {
   normalizePhotoToolFileKey,
 } from "@/lib/photo-bridge/toolLinkage";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
+import { usePhotoToolProgress } from "@/components/photo-workspace/usePhotoToolProgress";
 import { useDesktopWindowMode, useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
@@ -83,6 +87,7 @@ const THUMBNAIL_SIZE_MIN = 96;
 const THUMBNAIL_SIZE_MAX = 240;
 const THUMBNAIL_SIZE_STEP = 18;
 const THUMBNAIL_SIZE_DEFAULT = 156;
+const SCENE_PROGRESS_TARGET = { id: "bridge-scene-review", returnPath: "/olivia-bridge" };
 
 export default function OliviaBridgeWorkspace({
   clientId,
@@ -93,6 +98,8 @@ export default function OliviaBridgeWorkspace({
 } = {}) {
   const sp = useSearchParams();
   const desktopWindowMode = useDesktopWindowMode();
+  const bridgeWindowActive = useOliviaDesktopStore((state) => state.activeWindowId === "olivia-bridge");
+  const bridgeActive = !desktopWindowMode || bridgeWindowActive;
   const launchApp = useDesktopAppLauncher();
   const { routeHref } = useDesktopWindowRoute();
   const {
@@ -175,6 +182,7 @@ export default function OliviaBridgeWorkspace({
   const [jpgSortMode, setJpgSortMode] = useState<BridgeJpgSortMode>("filename");
   const [focusedPlainId, setFocusedPlainId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const selectionReviewStart = useRef<{ focusedId: string | null; focusedPlainId: string | null; anchorId: string | null; scrollTop: number } | null>(null);
   const workspaceRef = useRef<HTMLElement>(null);
   const folderPanelRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -311,6 +319,7 @@ export default function OliviaBridgeWorkspace({
     chooseFileFilter,
     handleSearchFilterShortcut,
   } = useOliviaBridgeFilters({
+    active: bridgeActive,
     searchInputRef,
     compactFilterButtonRef,
     folderPanelRef,
@@ -364,6 +373,7 @@ export default function OliviaBridgeWorkspace({
     chooseDepartment,
     retrySceneAnalysis,
     openDepartmentPicker,
+    closeDepartmentPicker,
     reportScenePlanError,
   } = useOliviaBridgeSceneAnalysis({
     enabled: sceneReviewOpen && (!remoteFolder || sceneAnalysisJpgs.every((photo) => photo.thumbnailUrl)),
@@ -376,6 +386,7 @@ export default function OliviaBridgeWorkspace({
     workflowRunId,
     setDepartmentResolution: setPhotoDepartmentResolution,
   });
+  usePhotoToolProgress("분류 검토", sceneState.status === "running", sceneState.completed, sceneState.total, sceneState.stage, SCENE_PROGRESS_TARGET);
   const { effectiveRatings, effectiveColorLabels } = useOliviaBridgeEffectiveMarks({
     jpgs: scan.jpgs,
     selectionSource,
@@ -479,7 +490,7 @@ export default function OliviaBridgeWorkspace({
     reviewActivePhoto,
     focusReviewPhoto,
     openSelectionReview,
-    closeSelectionReview,
+    closeSelectionReview: exitSelectionReview,
     moveReview,
     removeReviewPhoto,
     restoreReviewPhoto,
@@ -658,6 +669,7 @@ export default function OliviaBridgeWorkspace({
   } : undefined, [scopeSegments, localSelectionKey, selectionDraft?.selected_files.length,
     selectionFolderKey, selectionMarksReady, selectionNasPath, selectionSource, sharedSelection?.id]);
   useOliviaBridgeWorkspaceSync({
+    active: bridgeActive,
     focusedIndex,
     visibleJpgs,
     focusedPhoto,
@@ -792,14 +804,46 @@ export default function OliviaBridgeWorkspace({
     closeGallerySelectImport();
     rootRef.current?.focus();
   }, [closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
-  const closeSceneReview = useCallback(() => setSceneReviewOpen(false), []);
+  const focusBridgePhoto = useCallback((photoId = focusedId) => {
+    const root = rootRef.current;
+    const photo = photoId ? root?.querySelector<HTMLElement>(`[data-bridge-photo-id="${CSS.escape(photoId)}"]`) : null;
+    (photo ?? root)?.focus({ preventScroll: true });
+  }, [focusedId]);
+  const closeSelectionReview = useCallback(() => {
+    exitSelectionReview();
+    const previous = selectionReviewStart.current;
+    selectionReviewStart.current = null;
+    if (!previous) return;
+    setFocusedId(previous.focusedId);
+    setFocusedPlainId(previous.focusedPlainId);
+    setAnchorId(previous.anchorId);
+    if (fileAreaRef.current) fileAreaRef.current.scrollTop = previous.scrollTop;
+    focusBridgePhoto(previous.focusedId);
+  }, [exitSelectionReview, fileAreaRef, focusBridgePhoto]);
+  const wasBridgeActive = useRef(bridgeActive);
+  useLayoutEffect(() => {
+    if (bridgeActive && !wasBridgeActive.current) focusBridgePhoto();
+    wasBridgeActive.current = bridgeActive;
+  }, [bridgeActive, focusBridgePhoto]);
+  const closeSceneReview = useCallback(() => {
+    setSceneReviewOpen(false);
+    focusBridgePhoto();
+  }, [focusBridgePhoto]);
+  const closeSceneInput = useCallback(() => {
+    if (!departmentPickerOpen) return false;
+    closeDepartmentPicker();
+    focusBridgePhoto();
+    return true;
+  }, [closeDepartmentPicker, departmentPickerOpen, focusBridgePhoto]);
   const closeTool = useCallback(() => setToolKey(undefined), []);
-  const disabledReasonFor = useCallback((key: ToolKey | BridgeStandaloneTool) => {
-    if (!selectionDraft) return "사진 폴더를 먼저 선택해 주세요.";
-    if (key === "select" && !scan.jpgs.length) return "현재 화면에 선택할 JPG가 없습니다.";
+  const disabledReasonFor = useCallback((key: BridgeToolCommand) => {
+    if (awaitingFolderScan) return "사진 폴더를 읽고 있습니다.";
+    if (!selectionDraft) return "폴더를 먼저 열어 주세요.";
+    if ((key === "select" || key === "classification") && !selectedIds.size) return "사진을 먼저 골라 주세요.";
+    if ((key === "resize" || key === "rename" || key === "tcut") && !localSelectionKey) return "이 Mac에서 사진 폴더를 열어 주세요.";
     if (key !== "jpg-prep" && key !== "classification" && key !== "select" && !selectionMarksReady) return "Adobe 별점을 확인하는 중입니다.";
     return undefined;
-  }, [scan.jpgs.length, selectionDraft, selectionMarksReady]);
+  }, [awaitingFolderScan, localSelectionKey, selectedIds.size, selectionDraft, selectionMarksReady]);
 
   const openStandalone = useCallback(async (tool: BridgeStandaloneTool, wholeFolder = false, handoff?: string) => {
     const request = ++launchRequest.current;
@@ -829,8 +873,10 @@ export default function OliviaBridgeWorkspace({
     });
   }, [disabledReasonFor, localView?.id, openStandalone, selectionDraft?.selected_files.length]);
 
-  const openTool = useCallback((key: ToolKey) => {
+  const openTool = useCallback((key: BridgeToolCommand) => {
+    focusBridgePhoto();
     if (key === "select") {
+      selectionReviewStart.current = { focusedId, focusedPlainId, anchorId, scrollTop: fileAreaRef.current?.scrollTop ?? 0 };
       openSelectionReview();
       return;
     }
@@ -840,7 +886,7 @@ export default function OliviaBridgeWorkspace({
       return;
     }
     sendToTool(key);
-  }, [openSelectionReview, remoteFolder, requestRemoteVisible, sceneAnalysisJpgs, sendToTool]);
+  }, [anchorId, fileAreaRef, focusBridgePhoto, focusedId, focusedPlainId, openSelectionReview, remoteFolder, requestRemoteVisible, sceneAnalysisJpgs, sendToTool]);
 
   const stageScenePlan = useCallback((plan: BridgeClassificationPlan) => {
     sceneHandoff.current = stageStandaloneBridgePlan(plan);
@@ -852,10 +898,11 @@ export default function OliviaBridgeWorkspace({
       .catch((error: unknown) => showTopNotice(error instanceof Error ? error.message : "사진 분류 작업을 열지 못했습니다."));
   }, [openStandalone, showTopNotice]);
 
+  const dialogOpen = folderSourceOpen || nasPickerOpen || nasLinkPickerOpen || Boolean(visibleNasLinkCandidates) || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen;
   const handleKeyboard = useOliviaBridgeKeyboard({
     compactFiltersOpen,
     closeCompactFilters,
-    dialogOpen: folderSourceOpen || nasPickerOpen || nasLinkPickerOpen || Boolean(visibleNasLinkCandidates) || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen,
+    dialogOpen,
     closeDialogs,
     handleSearchFilterShortcut,
     resizeThumbnails,
@@ -875,8 +922,8 @@ export default function OliviaBridgeWorkspace({
     applyColorLabel,
     toggleExcluded,
     closeSceneReview,
+    closeSceneInput,
     closeTool,
-    openTool,
     selectAllVisibleJpgs,
     moveGridFocus,
     handleFolderShortcut,
@@ -928,6 +975,9 @@ export default function OliviaBridgeWorkspace({
   const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
   const headerLocation = remoteFolder?.displayPath ?? activeFolderName;
   const headerSource = remoteFolder ? "nas" : activeFolder || localView ? "local" : null;
+  const firstSelectionRating = selectionDraft?.ratings[selectionDraft.selected_files[0]];
+  const selectionRating = firstSelectionRating && selectionDraft?.selected_files.every((path) => selectionDraft.ratings[path] === firstSelectionRating)
+    ? firstSelectionRating : undefined;
   const showReadFailureInNavigator = scanStatus === "error" && Boolean(folderTreeRoot || scan.jpgs.length || scan.raws.length || scan.sidecars.length);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("olivia-bridge-header", { detail: {
@@ -1151,10 +1201,14 @@ export default function OliviaBridgeWorkspace({
       </main>
 
       <OliviaBridgeActionBar
-        onSend={sendToTool}
+        active={bridgeActive}
+        blocked={dialogOpen || sceneReviewOpen || selectionReviewOpen || fullscreenPreviewOpen || Boolean(toolKey)}
+        onRun={openTool}
         disabledReasonFor={disabledReasonFor}
+        folderName={hasActiveFolder ? activeFolderName : undefined}
         selectedCount={selectionDraft?.selected_files.length ?? 0}
         selectionSource={selectionSource}
+        selectionRating={selectionRating}
         saveStatus={saveStatus}
         unreadableFolderCount={localView ? 0 : scan.unreadableFolderCount}
         ignoredCount={scan.ignoredCount}
@@ -1166,7 +1220,7 @@ export default function OliviaBridgeWorkspace({
           subtitle: adobeSelectionLoading ? "Adobe Bridge 선택 동기화 중" : sceneState.stage,
           rect: floatingWindowRectsRef.current["scene-review"],
           onRectChange: (rect) => updateFloatingWindowRect("scene-review", rect),
-          onClose: () => setSceneReviewOpen(false),
+          onClose: closeSceneReview,
           content: {
             sceneState,
             departmentLoading,

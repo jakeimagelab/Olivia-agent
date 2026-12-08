@@ -191,10 +191,10 @@ export function SelectMatchReadyView({
       })}
 
       {selected.size > 0 ? <div style={{ position: "sticky", bottom: 16, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
-        <div style={{ pointerEvents: "all", background: colors.uiAccent, color: "#103E36", borderRadius: 999, padding: "10px 12px 10px 22px", display: "flex", alignItems: "center", gap: 14, boxShadow: "0 4px 20px rgba(21,88,85,.35)" }}>
+        <div style={{ pointerEvents: "all", background: colors.uiAccent, color: "var(--tool-on-accent, #fff)", borderRadius: 999, padding: "10px 12px 10px 22px", display: "flex", alignItems: "center", gap: 14, boxShadow: "0 4px 20px rgba(21,88,85,.35)" }}>
           <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: "nowrap" }}>{selected.size}장 선택됨</span>
-          <button onClick={() => setSelected(new Set())} style={{ padding: "7px 16px", background: "transparent", border: "1px solid rgba(16,62,54,.4)", borderRadius: 999, color: "#103E36", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>전체 해제</button>
-          <button onClick={() => void onRunPreflight()} style={{ padding: "7px 18px", background: "rgba(16,62,54,.12)", border: "1px solid rgba(16,62,54,.4)", borderRadius: 999, color: "#103E36", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>RAW 매칭 확인</button>
+          <button onClick={() => setSelected(new Set())} style={{ padding: "7px 16px", background: "transparent", border: "1px solid rgba(255,255,255,.48)", borderRadius: 999, color: "inherit", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>전체 해제</button>
+          <button onClick={() => void onRunPreflight()} style={{ padding: "7px 18px", background: colors.uiWarning, border: `1px solid ${colors.uiWarning}`, borderRadius: 999, color: "inherit", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>RAW 매칭 확인</button>
         </div>
       </div> : null}
     </div>

@@ -12,6 +12,7 @@ import {
 } from "@/lib/photoRename/renamePlan";
 import type { RenameMode } from "@/lib/photoRename/naming";
 import styles from "./PhotoRenameWorkspace.module.css";
+import { usePhotoToolProgress } from "./usePhotoToolProgress";
 
 type Phase = "idle" | "previewing" | "ready" | "running" | "done" | "failed";
 
@@ -75,6 +76,7 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootD
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState({ current: 0, total: 0, name: "" });
+  usePhotoToolProgress("이름변경", phase === "running", progress.current, progress.total, progress.name);
 
   const settings = useMemo<RenameSettings>(() => ({
     mode: renameMode,

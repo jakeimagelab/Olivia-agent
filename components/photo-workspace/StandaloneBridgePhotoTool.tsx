@@ -13,6 +13,7 @@ import { takeStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
 import { resolveBridgeStandaloneTool, type BridgePhotoToolTarget, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import styles from "./PhotoWorkspace.module.css";
+import toolTheme from "./PhotoToolTheme.module.css";
 
 const JpgPrep = dynamic(() => import("./PhotoJpgPrepWorkspace"), { ssr: false });
 const Resize = dynamic(() => import("./PhotoResizeWorkspace"), { ssr: false });
@@ -35,14 +36,14 @@ function normalizeFolderInput(value: string) {
   return value.startsWith("nas:") || value.startsWith("local:") ? normalizeBridgeSelectionKey(value) : nasBridgeSelectionKey(value);
 }
 
-export function StandaloneBridgePhotoTool({ href }: { href: string }) {
+export function StandaloneBridgePhotoTool({ href, onReturn }: { href: string; onReturn: () => void }) {
   const route = useMemo(() => new URL(href, "https://olivia.local"), [href]);
   const tool = resolveBridgeStandaloneTool(route.pathname.split("/").at(-1) ?? "");
   if (!tool) return null;
-  return <PhotoStudioExecutionProvider key={href}><ToolSurface route={route} tool={tool} /></PhotoStudioExecutionProvider>;
+  return <PhotoStudioExecutionProvider key={href}><ToolSurface route={route} tool={tool} onReturn={onReturn} /></PhotoStudioExecutionProvider>;
 }
 
-function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }) {
+function ToolSurface({ route, tool, onReturn }: { route: URL; tool: BridgeStandaloneTool; onReturn: () => void }) {
   const { setCurrentLocalFolder, setRawMatchFolderPath, setSelectedJpgNames, setExecutionMode, stageBridgeClassificationPlan } = usePhotoStudioExecution();
   const [target, setTarget] = useState<BridgePhotoToolTarget | null>(null);
   const [error, setError] = useState("");
@@ -108,10 +109,11 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
   const selectedPaths = whole ? undefined : target?.row?.selected_files;
   const showScope = tool === "resize" || tool === "rename" || tool === "tcut";
 
-  return <WorkPanel tone="dark" className={styles.embeddedToolPanel}>
-    <header className={styles.workspaceToolHeader}>
-      <span><strong>{toolTitles[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></span>
-      <span className={styles.workspaceToolFolder}>{whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
+  return <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`}>
+    <header className={toolTheme.titleBar}>
+      <div><strong>{toolTitles[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
+      <span className={toolTheme.titleScope}>{whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
+      <button type="button" className={toolTheme.returnButton} onClick={onReturn}>ESC Bridge로</button>
     </header>
     {error ? <div className={styles.workspaceLoading} role="alert">{error}</div> : null}
     {!target && !error ? <div className={styles.workspaceLoading} role="status">작업 폴더와 셀렉을 불러오고 있습니다.</div> : null}
@@ -124,7 +126,7 @@ function ToolSurface({ route, tool }: { route: URL; tool: BridgeStandaloneTool }
           bridgeEmbedded initialRemoteSelection={remote}
           previewOnOpen={jpgPrepAccess !== "required" && route.searchParams.has("run")}
           autoRunFolderKey={jpgPrepAccess === "authorized" ? target.folderKey : undefined}
-          onOpenPhotoSelect={() => { window.location.assign("/olivia-bridge"); }}
+          onOpenPhotoSelect={onReturn}
         />
       </> : null}
       {tool === "retouch" ? <Retouch target={target} whole={whole} /> : null}

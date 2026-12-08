@@ -43,7 +43,7 @@ export default function PhotoSelectWorkspace({ value, onChange, onStartRawMatch,
     <div>
       <WorkspaceSubTabs
         ariaLabel="사진 셀렉 방식"
-        tone="dark"
+        tone="light"
         value={value}
         onChange={onChange}
         items={SELECT_TABS.map(({ mode, label, icon: Icon }) => ({

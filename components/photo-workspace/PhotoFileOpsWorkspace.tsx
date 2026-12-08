@@ -30,7 +30,7 @@ export default function PhotoFileOpsWorkspace({ value, onChange }: {
     <div>
       <WorkspaceSubTabs
         ariaLabel="파일 정리 방식"
-        tone="dark"
+        tone="light"
         value={value}
         onChange={onChange}
         items={FILE_OPS_TABS.map(({ mode, label, icon: Icon }) => ({

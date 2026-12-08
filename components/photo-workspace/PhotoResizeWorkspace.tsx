@@ -12,6 +12,7 @@ import {
 import styles from "./PhotoWorkspace.module.css";
 import surfaceStyles from "./WorkspaceSurface.module.css";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
+import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 
 type Phase = "idle" | "counting" | "running" | "stopping" | "completed";
@@ -33,8 +34,8 @@ function ChipRow({ label, hint, value, options, custom, onSelect, onCustom }: {
   const isCustomActive = custom && !options.includes(value as (typeof options)[number]);
   return (
     <div style={{ marginBottom: 20 }}>
-      <div style={{ fontSize: 11.5, color: "rgba(255,255,255,.5)", marginBottom: 9 }}>
-        {label} {hint ? <em style={{ fontStyle: "normal", color: "rgba(255,255,255,.32)", marginLeft: 6 }}>{hint}</em> : null}
+      <div style={{ fontSize: 11.5, color: "var(--tool-muted)", marginBottom: 9 }}>
+        {label} {hint ? <em style={{ fontStyle: "normal", color: "var(--tool-muted)", marginLeft: 6 }}>{hint}</em> : null}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {options.map((option) => (
@@ -44,9 +45,9 @@ function ChipRow({ label, hint, value, options, custom, onSelect, onCustom }: {
             onClick={() => onSelect(option)}
             style={{
               padding: "9px 16px", borderRadius: 9, fontSize: 13, cursor: "pointer",
-              border: `1px solid ${value === option ? "#37C39D" : "rgba(255,255,255,.14)"}`,
-              background: value === option ? "#37C39D" : "rgba(255,255,255,.04)",
-              color: value === option ? "#103E36" : "rgba(255,255,255,.7)",
+              border: `1px solid ${value === option ? "var(--tool-accent)" : "var(--tool-line)"}`,
+              background: value === option ? "var(--tool-accent)" : "var(--tool-card)",
+              color: value === option ? "var(--tool-on-accent)" : "var(--tool-text)",
               fontWeight: value === option ? 600 : 500,
             }}
           >
@@ -56,9 +57,9 @@ function ChipRow({ label, hint, value, options, custom, onSelect, onCustom }: {
         {onCustom ? (
           <label style={{
             display: "flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 9, fontSize: 13,
-            border: `1px solid ${isCustomActive ? "#37C39D" : "rgba(255,255,255,.14)"}`,
-            background: isCustomActive ? "#37C39D" : "rgba(255,255,255,.04)",
-            color: isCustomActive ? "#103E36" : "rgba(255,255,255,.7)",
+            border: `1px solid ${isCustomActive ? "var(--tool-accent)" : "var(--tool-line)"}`,
+            background: isCustomActive ? "var(--tool-accent)" : "var(--tool-card)",
+            color: isCustomActive ? "var(--tool-on-accent)" : "var(--tool-text)",
             whiteSpace: "nowrap",
           }}>
             직접 입력
@@ -76,10 +77,10 @@ function ChipRow({ label, hint, value, options, custom, onSelect, onCustom }: {
 }
 
 function StatBox({ label, value, tone }: { label: string; value: number; tone: "ok" | "skip" | "fail" }) {
-  const color = tone === "ok" ? "#fff" : tone === "skip" ? "#D9B36A" : "#E88A80";
+  const color = tone === "ok" ? "var(--tool-text)" : tone === "skip" ? "var(--tool-run)" : "var(--tool-run)";
   return (
-    <div style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.1)", borderRadius: 11, padding: "16px 18px" }}>
-      <div style={{ fontSize: 11, color: "rgba(255,255,255,.4)", marginBottom: 6 }}>{label}</div>
+    <div style={{ background: "var(--tool-card)", border: "1px solid var(--tool-line)", borderRadius: 11, padding: "16px 18px" }}>
+      <div style={{ fontSize: 11, color: "var(--tool-muted)", marginBottom: 6 }}>{label}</div>
       <div style={{ fontSize: 26, fontWeight: 500, letterSpacing: "-.02em", color }}>{value.toLocaleString("ko-KR")}</div>
     </div>
   );
@@ -101,6 +102,7 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
   const [preview, setPreview] = useState<{ path: string; url: string }[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const stopFlagRef = useRef(false);
+  usePhotoToolProgress("리사이즈", phase === "counting" || phase === "running" || phase === "stopping", stats.completed + stats.skipped + stats.failed, total ?? 0, currentPath);
 
   useEffect(() => () => { preview?.forEach((entry) => URL.revokeObjectURL(entry.url)); }, [preview]);
 
@@ -185,7 +187,7 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
       <section className={surfaceStyles.surface}>
         {header}
         <div className={styles.aiPanel}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "40px 0", justifyContent: "center", color: "rgba(255,255,255,.6)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "40px 0", justifyContent: "center", color: "var(--tool-muted)" }}>
           <Loader2 size={18} className="spin-icon" />
           <span style={{ fontSize: 13 }}>폴더를 살펴보는 중…</span>
         </div>
@@ -201,18 +203,18 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
       <section className={surfaceStyles.surface}>
         {header}
         <div className={styles.aiPanel}>
-        <div style={{ fontSize: 11.5, color: "rgba(255,255,255,.5)", marginBottom: 14 }}>
+        <div style={{ fontSize: 11.5, color: "var(--tool-muted)", marginBottom: 14 }}>
           {phase === "stopping" ? "중지하는 중…" : `변환 중 · ${percent}%${total ? ` (${done.toLocaleString("ko-KR")}/${total.toLocaleString("ko-KR")})` : ""}`}
         </div>
-        <div style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.1)", borderRadius: 11, padding: 18, marginBottom: 16 }}>
-          <div style={{ fontSize: 11, color: "rgba(255,255,255,.4)", marginBottom: 7 }}>현재 처리</div>
+        <div style={{ background: "var(--tool-card)", border: "1px solid var(--tool-line)", borderRadius: 11, padding: 18, marginBottom: 16 }}>
+          <div style={{ fontSize: 11, color: "var(--tool-muted)", marginBottom: 7 }}>현재 처리</div>
           <div style={{
-            fontSize: 13.5, color: "#fff", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+            fontSize: 13.5, color: "var(--tool-text)", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", direction: "rtl", textAlign: "left",
           }}>{currentPath || "폴더를 검색하는 중…"}</div>
-          <div style={{ height: 6, background: "rgba(255,255,255,.1)", borderRadius: 3, marginTop: 16, overflow: "hidden" }}>
+          <div style={{ height: 6, background: "var(--tool-line)", borderRadius: 3, marginTop: 16, overflow: "hidden" }}>
             <div style={{
-              height: "100%", width: `${percent}%`, background: "#2E9186", borderRadius: 3,
+              height: "100%", width: `${percent}%`, background: "var(--tool-accent)", borderRadius: 3,
               transition: "width 220ms ease",
             }} />
           </div>
@@ -243,13 +245,13 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
           <div style={{
             width: 52, height: 52, borderRadius: "50%", margin: "0 auto 14px", display: "flex",
-            alignItems: "center", justifyContent: "center", color: "#fff",
-            background: stopped ? "#6B7A78" : "#2E9186",
+            alignItems: "center", justifyContent: "center", color: "var(--tool-on-accent)",
+            background: stopped ? "#6B7A78" : "var(--tool-accent)",
           }}>
             {stopped ? <OctagonMinus size={24} /> : <CheckCircle2 size={24} />}
           </div>
-          <div style={{ fontSize: 20, fontWeight: 500, color: "#fff" }}>{stopped ? "작업이 중지되었습니다" : "변환 완료"}</div>
-          <div style={{ fontSize: 12.5, color: "rgba(255,255,255,.5)", marginTop: 6 }}>{longEdge}px · 품질 {quality}%</div>
+          <div style={{ fontSize: 20, fontWeight: 500, color: "var(--tool-text)" }}>{stopped ? "작업이 중지되었습니다" : "변환 완료"}</div>
+          <div style={{ fontSize: 12.5, color: "var(--tool-muted)", marginTop: 6 }}>{longEdge}px · 품질 {quality}%</div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 16 }}>
           <StatBox label="완료" value={stats.completed} tone="ok" />
@@ -257,11 +259,11 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
           <StatBox label="실패" value={stats.failed} tone="fail" />
         </div>
         <div style={{
-          display: "flex", gap: 10, alignItems: "center", background: "rgba(255,255,255,.04)",
-          border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, padding: "13px 16px", marginBottom: preview ? 10 : 16,
+          display: "flex", gap: 10, alignItems: "center", background: "var(--tool-card)",
+          border: "1px solid var(--tool-line)", borderRadius: 10, padding: "13px 16px", marginBottom: preview ? 10 : 16,
         }}>
-          <FolderOpen size={16} color="rgba(255,255,255,.5)" />
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: "#fff", fontFamily: "ui-monospace, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <FolderOpen size={16} color="var(--tool-muted)" />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--tool-text)", fontFamily: "ui-monospace, Menlo, monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {rootDir?.name}/{resultFolderName({ longEdge, quality })}
           </span>
           <button type="button" className={styles.mutedButton} onClick={() => void openResultPreview()} disabled={previewLoading}>
@@ -272,7 +274,7 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
         {preview ? (
           <div style={{ marginBottom: 16 }}>
             {preview.length === 0 ? (
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,.4)", padding: "10px 2px" }}>결과 폴더가 비어 있어요.</div>
+              <div style={{ fontSize: 12, color: "var(--tool-muted)", padding: "10px 2px" }}>결과 폴더가 비어 있어요.</div>
             ) : (
               <>
                 <div style={{
@@ -280,14 +282,14 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
                   maxHeight: 260, overflowY: "auto", padding: 2,
                 }}>
                   {preview.map((entry) => (
-                    <div key={entry.path} style={{ borderRadius: 8, overflow: "hidden", background: "rgba(255,255,255,.06)", aspectRatio: "1 / 1" }} title={entry.path}>
+                    <div key={entry.path} style={{ borderRadius: 8, overflow: "hidden", background: "var(--tool-photo)", aspectRatio: "1 / 1" }} title={entry.path}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- FSA API가 준 로컬 blob URL이라 next/image 최적화 대상이 아니다 */}
                       <img src={entry.url} alt={entry.path} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                     </div>
                   ))}
                 </div>
                 {preview.length >= PREVIEW_LIMIT ? (
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,.35)", marginTop: 8 }}>
+                  <div style={{ fontSize: 11, color: "var(--tool-muted)", marginTop: 8 }}>
                     처음 {PREVIEW_LIMIT}장만 미리 보여드려요. 전체 파일은 실제 폴더에서 확인해주세요.
                   </div>
                 ) : null}
@@ -299,16 +301,16 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
           <div style={{ border: "1px solid rgba(212,87,75,.35)", borderRadius: 10, overflow: "hidden", marginBottom: 16 }}>
             <div
               onClick={() => setErrOpen((v) => !v)}
-              style={{ background: "rgba(212,87,75,.12)", padding: "10px 15px", fontSize: 12.5, color: "#E88A80", display: "flex", cursor: "pointer" }}
+              style={{ background: "var(--tool-warning-bg)", padding: "10px 15px", fontSize: 12.5, color: "var(--tool-run)", display: "flex", cursor: "pointer" }}
             >
-              실패한 파일 {stats.failures.length}개 <span style={{ marginLeft: "auto", color: "rgba(255,255,255,.35)" }}>{errOpen ? "숨기기" : "보기"}</span>
+              실패한 파일 {stats.failures.length}개 <span style={{ marginLeft: "auto", color: "var(--tool-muted)" }}>{errOpen ? "숨기기" : "보기"}</span>
             </div>
             {errOpen ? (
               <div style={{ padding: "6px 15px 12px" }}>
                 {stats.failures.map((f) => (
-                  <div key={f.path} style={{ padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,.08)", fontSize: 12, color: "rgba(255,255,255,.6)" }}>
-                    <b style={{ fontWeight: 400, color: "rgba(255,255,255,.7)", fontFamily: "ui-monospace, Menlo, monospace" }}>{f.path}</b>
-                    <i style={{ fontStyle: "normal", color: "rgba(255,255,255,.4)", marginLeft: 10 }}>{f.reason}</i>
+                  <div key={f.path} style={{ padding: "8px 0", borderBottom: "1px solid var(--tool-line)", fontSize: 12, color: "var(--tool-muted)" }}>
+                    <b style={{ fontWeight: 400, color: "var(--tool-text)", fontFamily: "ui-monospace, Menlo, monospace" }}>{f.path}</b>
+                    <i style={{ fontStyle: "normal", color: "var(--tool-muted)", marginLeft: 10 }}>{f.reason}</i>
                   </div>
                 ))}
               </div>
@@ -342,7 +344,7 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
             <ChipRow label="해상도" hint="긴 변 기준" value={longEdge} options={RESOLUTIONS} custom onSelect={setLongEdge} onCustom={setLongEdge} />
             <ChipRow label="JPEG 품질" value={quality} options={QUALITIES} onSelect={setQuality} />
           </section>
-          <p style={{ fontSize: 11.5, color: "rgba(255,255,255,.4)", lineHeight: 1.8, margin: 0 }}>
+          <p style={{ fontSize: 11.5, color: "var(--tool-muted)", lineHeight: 1.8, margin: 0 }}>
             하위 폴더의 사진도 자동으로 처리합니다. 원본 사진은 변경되지 않습니다.<br />
             원본보다 작은 사진은 확대하지 않고 품질만 적용합니다.<br />
             이미 변환된 사진은 건너뜁니다.

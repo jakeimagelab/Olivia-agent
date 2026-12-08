@@ -2,6 +2,9 @@ import { create } from "zustand";
 import { resolveSnapBounds, type SnapMode } from "@/components/olivia-os/window/snapZones";
 import { followDockedParent, type WindowDockLayout } from "@/components/olivia-os/window/windowDocking";
 import { calculateWindowTileBounds } from "@/lib/olivia/desktop/windowTiling";
+import { createWindowLaunchRequestId } from "@/lib/olivia/desktop/windowContext";
+import { bridgePhotoToolWindowId } from "@/lib/photo-bridge/photoToolLink";
+import { useBackgroundJobsStore } from "./useBackgroundJobsStore";
 
 // OLIVIA OS Phase 0/1/2 — Desktop Shell의 Window Manager 상태. 기존 lib/store/*.ts 컨벤션(순수
 // zustand 싱글턴, 하위 폴더 없음)을 그대로 따른다. 기존 lib/store/workspaceStore.ts(Olivia Chat
@@ -200,14 +203,19 @@ export const useOliviaDesktopStore = create<OliviaDesktopState>((set, get) => ({
   workspaceWidth: 0,
   workspaceHeight: 0,
 
-  // 앱당 창 하나(singleton) 모델 — 창 id는 appId를 그대로 쓴다. 이미 열려 있으면 새로 만들지
-  // 않고 focus/restore만 한다(Dock/Shortcut 클릭 시 "열림→focus, minimized→restore" 동작,
-  // 스펙 1-5/1-27).
+  // 일반 앱은 앱 ID를 쓰고, Bridge 도구는 작업마다 독립된 창 ID를 쓴다.
   openApp: (input) => {
-    const existing = get().windows[input.appId];
+    const route = input.context?.routeHref;
+    const toolWindowId = input.appId === "photo-workspace" && route ? bridgePhotoToolWindowId(route) : undefined;
+    const id = toolWindowId ?? input.appId;
+    const context = toolWindowId && input.context
+      ? { ...input.context, launchRequestId: input.context.launchRequestId ?? createWindowLaunchRequestId() }
+      : input.context;
+    const existing = get().windows[id];
     if (existing) {
-      if (input.context) {
-        set((state) => ({ windows: { ...state.windows, [existing.id]: { ...state.windows[existing.id], title: input.title, context: input.context } } }));
+      const running = toolWindowId && useBackgroundJobsStore.getState().jobs[id]?.status === "running";
+      if (context && !running) {
+        set((state) => ({ windows: { ...state.windows, [existing.id]: { ...state.windows[existing.id], title: input.title, context } } }));
       }
       if (existing.minimized) get().restoreWindow(existing.id);
       else get().focusWindow(existing.id);
@@ -238,9 +246,9 @@ export const useOliviaDesktopStore = create<OliviaDesktopState>((set, get) => ({
       : desiredY;
     const zIndex = get().nextZIndex + 1;
     const win: OliviaWindowState = {
-      id: input.appId, appId: input.appId, title: input.title,
+      id, appId: input.appId, title: input.title,
       x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height),
-      minimized: false, snapMode: "none", zIndex, context: input.context ?? { contextScope: "none" },
+      minimized: false, snapMode: "none", zIndex, context: context ?? { contextScope: "none" },
     };
     set((state) => ({
       windows: { ...state.windows, [win.id]: win },
@@ -594,7 +602,7 @@ export function saveDesktopState() {
   if (typeof window === "undefined") return;
   try {
     const { windows, activeWindowId } = useOliviaDesktopStore.getState();
-    const top = Object.values(windows).sort((a, b) => a.zIndex - b.zIndex).slice(-MAX_RESTORED_WINDOWS);
+    const top = Object.values(windows).filter((win) => win.id === win.appId).sort((a, b) => a.zIndex - b.zIndex).slice(-MAX_RESTORED_WINDOWS);
     const payload: PersistedState = {
       version: DESKTOP_STATE_VERSION,
       windows: top.map((win) => ({

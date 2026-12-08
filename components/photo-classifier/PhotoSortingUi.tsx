@@ -1,18 +1,18 @@
 "use client";
 
 export const C = {
-  teal: "#4FD8B8",
-  orange: "#C94A1E",
-  green: "#A8F1DC",
-  surface: "rgba(255,255,255,.025)",
-  border: "rgba(255,255,255,.13)",
-  muted: "rgba(255,255,255,.52)",
-  hint: "rgba(255,255,255,.42)",
-  txt: "rgba(255,255,255,.88)",
-  light: "rgba(255,255,255,.045)",
-  bg: "rgba(0,0,0,.16)",
-  red: "#ED8177",
-  yellow: "#D97706",
+  teal: "var(--tool-accent, #4FD8B8)",
+  orange: "var(--tool-run, #C94A1E)",
+  green: "var(--tool-accent, #A8F1DC)",
+  surface: "var(--tool-card, rgba(255,255,255,.025))",
+  border: "var(--tool-line, rgba(255,255,255,.13))",
+  muted: "var(--tool-muted, rgba(255,255,255,.52))",
+  hint: "var(--tool-muted, rgba(255,255,255,.42))",
+  txt: "var(--tool-text, rgba(255,255,255,.88))",
+  light: "var(--tool-selected, rgba(255,255,255,.045))",
+  bg: "var(--tool-bg, rgba(0,0,0,.16))",
+  red: "var(--tool-run, #ED8177)",
+  yellow: "var(--tool-run, #D97706)",
   purple: "#7C3AED",
   darkPanel: "#2A2A2A",
   darkAction: "#37C39D",
@@ -39,8 +39,8 @@ export function Btn({ onClick, disabled, children, variant = "primary", style }:
     transition: "background .15s, border-color .15s, color .15s",
   };
   const variants = {
-    primary: { background: "#37C39D", color: "#103E36" },
-    secondary: { background: C.surface, color: C.teal, borderColor: "rgba(255,255,255,.18)" },
+    primary: { background: "var(--tool-run, #37C39D)", color: "var(--tool-on-accent, #103E36)" },
+    secondary: { background: C.surface, color: C.teal, borderColor: C.border },
     danger: { background: C.red, color: "rgba(255,255,255,.92)" },
   };
   const disabledStyle: React.CSSProperties = disabled
@@ -81,7 +81,7 @@ export function ProgressBar({ cur, total, msg }: { cur: number; total: number; m
 
 export function SectionPill({ label, count, color }: { label: string; count: number; color: string }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: color + "18", borderRadius: 20, border: `1px solid ${color}30` }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 12px", background: `color-mix(in srgb, ${color} 9%, transparent)`, borderRadius: 20, border: `1px solid color-mix(in srgb, ${color} 19%, transparent)` }}>
       <span style={{ fontSize: 11, fontWeight: 500, color }}>{label}</span>
       <span style={{ fontSize: 11, fontWeight: 500, color: C.muted }}>{count}장</span>
     </div>

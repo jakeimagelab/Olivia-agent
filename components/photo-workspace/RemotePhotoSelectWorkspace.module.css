@@ -1,4 +1,5 @@
 .workspace {
+  composes: lightTool from "./PhotoToolTheme.module.css";
   display: grid;
   gap: 16px;
   color: #17332e;
@@ -13,11 +14,10 @@
 }
 
 .panel {
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--tool-line);
   border-radius: 16px;
-  background: #2a2a2a;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
-  color: #fff;
+  background: var(--tool-card);
+  color: var(--tool-text);
 }
 
 .intro {
@@ -97,7 +97,7 @@
 .panel .ocrHeading strong,
 .panel .ocrName,
 .panel .targetInfo strong {
-  color: #fff;
+  color: var(--tool-text);
 }
 
 .panel .sectionHeading p,
@@ -108,44 +108,44 @@
 .panel .ocrName small,
 .panel .targetInfo small,
 .panel .safetyNote {
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--tool-muted);
 }
 
 .panel .fileSummary,
 .panel .group,
 .panel .ocrResults,
 .panel .targetRow {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--tool-line);
+  background: var(--tool-bg);
 }
 
 .panel .groupHeader,
 .panel .ocrName {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--tool-card);
 }
 
 .panel .ocrHeading {
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: var(--tool-line);
 }
 
 .panel .primaryButton {
-  border-color: #37c39d;
-  background: #37c39d;
-  color: #103e36;
+  border-color: var(--tool-run);
+  background: var(--tool-run);
+  color: var(--tool-on-accent);
 }
 
 .panel .secondaryButton {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: transparent;
-  color: #fff;
+  border-color: var(--tool-line);
+  background: var(--tool-card);
+  color: var(--tool-accent);
 }
 
 .panel .primaryButton:disabled,
 .panel .secondaryButton:disabled,
 .panel .dangerButton:disabled {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: var(--tool-line);
   background: transparent;
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--tool-muted);
   opacity: 1;
 }
 

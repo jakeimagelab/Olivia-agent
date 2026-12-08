@@ -80,7 +80,7 @@ function todayLabel() {
   }).format(new Date()).replace(/\. /g, ".").replace(/\.$/, "");
 }
 
-export function DesktopCaseChrome({ appId, context, children }: { appId: string; context?: WindowContext; children?: ReactNode }) {
+export function DesktopCaseChrome({ appId, context, children, active = true }: { appId: string; context?: WindowContext; children?: ReactNode; active?: boolean }) {
   const header = useContext(DesktopHeaderSlots);
   const [homeFilter, setHomeFilter] = useState<HomeFilter>("all");
   const launchHref = useDesktopAppLauncher();
@@ -116,6 +116,7 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
   }, [appId, context?.contextScope, context?.documentId, context?.launchRequestId, context?.resourceId, clientId, workflowRunId]);
 
   useEffect(() => {
+    if (!active) return;
     const updateSelection = (event: Event) => {
       const next = (event as CustomEvent<ShellSelectionEventDetail>).detail;
       const expectedWindowId = appId === "home" ? "home" : appId;
@@ -132,7 +133,7 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
     };
     window.addEventListener("olivia-shell-selection", updateSelection);
     return () => window.removeEventListener("olivia-shell-selection", updateSelection);
-  }, [appId, updateWindowContext]);
+  }, [active, appId, updateWindowContext]);
 
   useEffect(() => {
     if (appId !== "quote" || selectedEntityType !== "quote-item" || !selectedEntityId) return;
@@ -263,8 +264,8 @@ export function DesktopCaseChrome({ appId, context, children }: { appId: string;
 
   return (
     <div className={styles.caseChrome} data-panel-open={showSidePanel} data-focus={focusMode} data-has-tabs={tabs.length > 1} data-gallery={isGallery || undefined}>
-      {header.path ? createPortal(headerPath, header.path) : null}
-      {header.actions && !isGallery ? createPortal(headerActions, header.actions) : null}
+      {active && header.path ? createPortal(headerPath, header.path) : null}
+      {active && header.actions && !isGallery ? createPortal(headerActions, header.actions) : null}
       <section className={styles.caseChromeStage}>
         {!isGallery && tabs.length > 1 ? (
           <div className={styles.desktopScreenToolbar}>

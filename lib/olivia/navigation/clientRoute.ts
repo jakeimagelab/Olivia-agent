@@ -1,7 +1,16 @@
 export const OLIVIA_ROOT_APP_PARAM = "oliviaApp";
+const OLIVIA_SHELL_ROUTES = new Set(["/", "/desktop", "/admin/dashboard/home"]);
+
+export function isBridgeWindowRoute(pathname: string | null | undefined) {
+  return pathname === "/olivia-bridge" || pathname?.startsWith("/photo-tools/") === true;
+}
+
+export function isOliviaShellRoute(pathname: string | null | undefined) {
+  return Boolean(pathname && (OLIVIA_SHELL_ROUTES.has(pathname) || isBridgeWindowRoute(pathname)));
+}
 
 export type OliviaRootLaunch = {
-  appId: "customer";
+  appId: "customer" | "olivia-bridge" | "photo-workspace";
   clientId?: string;
   workflowRunId?: string;
   routeHref?: string;

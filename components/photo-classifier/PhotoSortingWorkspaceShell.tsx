@@ -9,6 +9,7 @@ import { DEPARTMENT_DISPLAY } from "@/lib/photo-classifier/types";
 import type { StudioSubMode } from "@/lib/photo-classifier/studioGrouping";
 import type { PhotoShootingMode } from "./PhotoShootingModeControl";
 import { C } from "./PhotoSortingUi";
+import toolTheme from "@/components/photo-workspace/PhotoToolTheme.module.css";
 
 export function PhotoSortingWorkspaceShell({
   children,
@@ -51,12 +52,12 @@ export function PhotoSortingWorkspaceShell({
       ) : null}
 
       <section
-        className="photo-sorting-surface"
+        className={`photo-sorting-surface${embedded ? ` ${toolTheme.lightTool}` : ""}`}
         data-photo-sorting-surface={embedded ? "workspace" : "standalone"}
         style={{
-          background: embedded ? "#2A2A2A" : C.bg,
+          background: embedded ? "var(--tool-bg)" : C.bg,
           minHeight: modal || embedded ? undefined : "100vh",
-          color: embedded ? "rgba(255,255,255,.88)" : C.txt,
+          color: embedded ? "var(--tool-text)" : C.txt,
           paddingBottom: embedded ? 24 : 0,
         }}
       >
@@ -71,7 +72,7 @@ export function PhotoSortingWorkspaceShell({
           {children}
         </div>
         {embedded ? (
-          <footer style={{ minHeight: 70, display: "flex", alignItems: "center", padding: "0 20px", borderTop: "1px solid rgba(255,255,255,.10)", color: "rgba(255,255,255,.48)", fontSize: 11 }}>
+          <footer style={{ minHeight: 70, display: "flex", alignItems: "center", padding: "0 20px", borderTop: "1px solid var(--tool-line)", color: "var(--tool-muted)", fontSize: 11 }}>
             {step === 0 ? "작업 폴더와 분류 기준을 선택하세요." : "분류 결과를 확인하고 다음 단계를 진행하세요."}
           </footer>
         ) : null}
@@ -82,16 +83,16 @@ export function PhotoSortingWorkspaceShell({
 
 function EmbeddedWorkspaceHeader({ rootFolderName }: { rootFolderName: string }) {
   return (
-    <header style={{ minHeight: 70, display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", borderBottom: "1px solid rgba(255,255,255,.10)" }}>
-      <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, display: "grid", placeItems: "center", background: "rgba(79,216,184,.12)", color: "#4FD8B8", flexShrink: 0 }}>
+    <header style={{ minHeight: 70, display: "flex", alignItems: "center", gap: 12, padding: "14px 20px", borderBottom: "1px solid var(--tool-line)" }}>
+      <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, display: "grid", placeItems: "center", background: "var(--tool-selected)", color: "var(--tool-accent)", flexShrink: 0 }}>
         <FolderTree size={18} strokeWidth={1.8} />
       </span>
       <span style={{ minWidth: 0 }}>
-        <strong style={{ display: "block", fontSize: 18, fontWeight: 600, color: "rgba(255,255,255,.88)" }}>사진 분류</strong>
-        <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "rgba(255,255,255,.52)" }}>사진을 분석해 장면별 폴더 구조로 정리합니다.</span>
+        <strong style={{ display: "block", fontSize: 18, fontWeight: 600, color: "var(--tool-text)" }}>사진 분류</strong>
+        <span style={{ display: "block", marginTop: 2, fontSize: 12, color: "var(--tool-muted)" }}>사진을 분석해 장면별 폴더 구조로 정리합니다.</span>
       </span>
-      <span style={{ marginLeft: "auto", maxWidth: "42%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.13)", borderRadius: 999, padding: "7px 10px", color: "rgba(255,255,255,.65)", fontSize: 11 }}>
-        현재 작업 폴더: <strong style={{ color: "rgba(255,255,255,.88)", fontWeight: 500 }}>{rootFolderName || "선택 안 됨"}</strong>
+      <span style={{ marginLeft: "auto", maxWidth: "42%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", border: "1px solid var(--tool-line)", borderRadius: 999, padding: "7px 10px", color: "var(--tool-muted)", fontSize: 11 }}>
+        현재 작업 폴더: <strong style={{ color: "var(--tool-text)", fontWeight: 500 }}>{rootFolderName || "선택 안 됨"}</strong>
       </span>
     </header>
   );
@@ -102,16 +103,16 @@ function EmbeddedWorkspaceStyles() {
     [data-photo-sorting-surface="workspace"] select,
     [data-photo-sorting-surface="workspace"] textarea,
     [data-photo-sorting-surface="workspace"] input:not([type="checkbox"]):not([type="radio"]) {
-      background: rgba(0,0,0,.16) !important;
-      border-color: rgba(255,255,255,.15) !important;
-      color: rgba(255,255,255,.88) !important;
-      color-scheme: dark;
+      background: var(--tool-card) !important;
+      border-color: var(--tool-line) !important;
+      color: var(--tool-text) !important;
+      color-scheme: light;
     }
     [data-photo-sorting-surface="workspace"] select:focus,
     [data-photo-sorting-surface="workspace"] textarea:focus,
     [data-photo-sorting-surface="workspace"] input:focus {
-      border-color: #4FD8B8 !important;
-      box-shadow: 0 0 0 3px rgba(79,216,184,.10);
+      border-color: var(--tool-accent) !important;
+      box-shadow: 0 0 0 3px var(--tool-selected);
       outline: none;
     }
     @container (max-width: 700px) {

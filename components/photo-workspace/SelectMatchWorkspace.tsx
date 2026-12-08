@@ -33,6 +33,7 @@ import { useSelectMatchClientInput } from "@/components/photo-workspace/useSelec
 import { useSelectMatchSceneThumbnails } from "@/components/photo-workspace/useSelectMatchSceneThumbnails";
 import {
   RawMatchCriteriaPanel,
+  type SelectMatchControlColors,
   SelectMatchFeatureTabs,
   type SelectMatchFeature,
 } from "@/components/photo-workspace/SelectMatchControls";
@@ -57,6 +58,19 @@ type Step = "idle" | "loading" | "ready" | "preflight" | "matching" | "done" | "
 export type SelectMatchInitialView = "raw" | "manual" | "client";
 
 const EMPTY_JPG_NAMES: readonly string[] = [];
+
+const controlColors: SelectMatchControlColors = {
+  surfaceCard: `var(--tool-card, ${C.white})`,
+  groupedSurface: `var(--tool-selected, ${C.light})`,
+  inputSurface: `var(--tool-bg, ${C.bg})`,
+  uiBorder: `var(--tool-line, ${C.border})`,
+  uiText: `var(--tool-text, ${C.txt})`,
+  uiMuted: `var(--tool-muted, ${C.muted})`,
+  uiHint: `var(--tool-muted, ${C.hint})`,
+  uiAccent: `var(--tool-accent, ${C.teal})`,
+  uiWarning: `var(--tool-run, ${C.orange})`,
+  warningSurface: "var(--tool-warning-bg, #fff0ea)",
+};
 
 export function SelectMatchWorkspace({
   embedded = false,
@@ -153,17 +167,6 @@ export function SelectMatchWorkspace({
   // 마운트 전엔 false — 서버 렌더와 클라이언트 첫 렌더를 동일하게 유지해 hydration mismatch를 피한다
   const [hasFS, setHasFS] = useState(false);
   useEffect(() => { setHasFS("showDirectoryPicker" in window); }, []);
-
-  // 같은 도구가 단독 화면에서도 쓰이므로, 사진작업실 안에서만 중성 다크 토큰을 켠다.
-  // 선택·파일 처리·매칭 상태에는 관여하지 않는 표시 전용 값이다.
-  const surfaceCard = "rgba(255,255,255,.025)";
-  const groupedSurface = embedded ? "rgba(255,255,255,.045)" : C.light;
-  const inputSurface = embedded ? "rgba(0,0,0,.16)" : C.bg;
-  const uiBorder = embedded ? "rgba(255,255,255,.13)" : C.border;
-  const uiText = embedded ? "rgba(255,255,255,.88)" : C.txt;
-  const uiMuted = embedded ? "rgba(255,255,255,.52)" : C.muted;
-  const uiHint = embedded ? "rgba(255,255,255,.42)" : C.hint;
-  const uiAccent = embedded ? "#4FD8B8" : C.teal;
 
   /* ── 기능 선택: RAW 매칭 vs 파일명 이동 vs 순서 검토 vs 프로그램 아카이브 ── */
   const [feature, setFeature] = useState<SelectMatchFeature>("raw_match");
@@ -440,16 +443,6 @@ export function SelectMatchWorkspace({
 
   const totalPhotos = scenes.reduce((a, s) => a + s.photos.length, 0);
 
-  const controlColors = {
-    surfaceCard,
-    groupedSurface,
-    inputSurface,
-    uiBorder,
-    uiText,
-    uiMuted,
-    uiHint,
-    uiAccent,
-  };
   const featureTabs = (
     <SelectMatchFeatureTabs
       embedded={embedded}

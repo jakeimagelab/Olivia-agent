@@ -1,12 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { oliviaAppRegistry } from "./registry/oliviaAppRegistry";
-import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
+import { useOliviaDesktopStore, type OliviaWindowState } from "@/lib/store/useOliviaDesktopStore";
 import { AppWindow } from "./window/AppWindow";
 import { getDesktopContentKey } from "@/lib/olivia/desktopContentKey";
 import { DesktopCaseChrome } from "./DesktopCaseChrome";
 import styles from "./OliviaDesktop.module.css";
+
+function keepsBridgeSurface(window: OliviaWindowState) {
+  return window.appId === "olivia-bridge" || window.context?.routeHref?.startsWith("/photo-tools/") === true;
+}
 
 export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?: (x: number, y: number) => void }) {
   const windows = useOliviaDesktopStore((state) => state.windows);
@@ -22,10 +26,13 @@ export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?
   const lastActiveWindowIdRef = useRef<string | null>(null);
   const pendingHistoryTargetRef = useRef<string | null>(null);
   const activeWindow = activeWindowId ? windows[activeWindowId] : undefined;
-  const activeApp = activeWindow && !activeWindow.minimized
-    ? oliviaAppRegistry.find((candidate) => candidate.id === activeWindow.appId)
-    : undefined;
-  const ActiveContent = activeApp?.component;
+  const [retainedIds, setRetainedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const activeIsBridgeSurface = activeWindow ? keepsBridgeSurface(activeWindow) : false;
+
+  useLayoutEffect(() => {
+    if (!activeWindowId || !activeIsBridgeSurface) return;
+    setRetainedIds((previous) => previous.has(activeWindowId) ? previous : new Set([...previous, activeWindowId]));
+  }, [activeIsBridgeSurface, activeWindowId]);
 
   // WindowLayer 자체를 측정해 모든 창 좌표를 viewport가 아닌 DesktopSurface 기준으로 통일한다.
   useEffect(() => {
@@ -38,9 +45,7 @@ export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?
     return () => observer.disconnect();
   }, [setWorkspaceSize]);
 
-  // 기존 windows 컬렉션은 닫기 전까지 방문한 앱을 보존한다. 렌더는 활성 앱 하나만 하고,
-  // 이 순서만 별도로 기억해 브라우저처럼 뒤로/앞으로 이동한다. 스토어의 외부 API와
-  // 앱별 openApp 호출부는 그대로 둔다.
+  // 방문한 창의 순서로 뒤로/앞으로 이동한다.
   useEffect(() => {
     const availableIds = new Set(Object.keys(windows));
     const previousHistory = visitHistoryRef.current;
@@ -160,29 +165,35 @@ export function DesktopSurface({ onDesktopContextMenu }: { onDesktopContextMenu?
       }}
     >
       <div className={styles.windowLayer}>
-        {activeWindow && activeApp && ActiveContent ? (
-          <div key={activeWindow.id} className={styles.surfaceAppSlot} data-active="true">
+        {Object.values(windows).map((win) => {
+          const active = win.id === activeWindowId && !win.minimized;
+          const retained = retainedIds.has(win.id) && keepsBridgeSurface(win);
+          if (!active && !retained) return null;
+          const app = oliviaAppRegistry.find((candidate) => candidate.id === win.appId);
+          const Content = app?.component;
+          if (!app || !Content) return null;
+          return <div key={win.id} className={styles.surfaceAppSlot} data-active={active} data-retained={retained} inert={!active}>
             <AppWindow
-              windowId={activeWindow.id}
+              windowId={win.id}
               workspaceRef={surfaceRef}
-              minWidth={activeApp.minSize?.width}
-              minHeight={activeApp.minSize?.height}
+              minWidth={app.minSize?.width}
+              minHeight={app.minSize?.height}
             >
-              <DesktopCaseChrome appId={activeWindow.appId} context={activeWindow.context}>
-                <ActiveContent
+              <DesktopCaseChrome appId={win.appId} context={win.context} active={active}>
+                <Content
                   key={getDesktopContentKey({
-                    windowId: activeWindow.id,
-                    appId: activeWindow.appId,
-                    context: activeWindow.context,
+                    windowId: win.id,
+                    appId: win.appId,
+                    context: win.context,
                   })}
-                  context={activeWindow.context}
+                  windowId={win.id}
+                  context={win.context}
                 />
               </DesktopCaseChrome>
             </AppWindow>
-          </div>
-        ) : (
-          <DesktopCaseChrome appId="home" />
-        )}
+          </div>;
+        })}
+        {!activeWindow || activeWindow.minimized ? <DesktopCaseChrome appId="home" /> : null}
       </div>
     </main>
   );

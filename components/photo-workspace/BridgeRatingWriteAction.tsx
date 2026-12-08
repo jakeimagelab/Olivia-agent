@@ -93,12 +93,12 @@ export default function BridgeRatingWriteAction({
           <p style={{ overflowWrap: "anywhere" }}>{confirmFolder.displayPath}</p>
           {originalStorage ? <p><strong>원본 JPG에 기록됩니다</strong></p> : null}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-            <SelectMatchButton variant="secondary" dark onClick={() => setConfirmFolder(null)}>취소</SelectMatchButton>
-            <SelectMatchButton variant="secondary" dark disabled={Boolean(disabledReason)} onClick={() => void writeRating(confirmFolder)}>별점 쓰기</SelectMatchButton>
+            <SelectMatchButton variant="secondary" onClick={() => setConfirmFolder(null)}>취소</SelectMatchButton>
+            <SelectMatchButton variant="secondary" disabled={Boolean(disabledReason)} onClick={() => void writeRating(confirmFolder)}>별점 쓰기</SelectMatchButton>
           </div>
         </div>
       ) : (
-        <SelectMatchButton variant="secondary" dark disabled={Boolean(disabledReason || progress)} onClick={() => {
+        <SelectMatchButton variant="secondary" disabled={Boolean(disabledReason || progress)} onClick={() => {
           if (workFolder && /^root-\d+(?:\/|$)/u.test(workFolder.path)) setConfirmFolder(workFolder);
           else setPickerOpen(true);
         }}>
@@ -108,7 +108,7 @@ export default function BridgeRatingWriteAction({
 
       {disabledReason ? <div role="status">{disabledReason}</div> : null}
       {progress ? <div role="status">{progress}</div> : null}
-      {error ? <div role="alert" style={{ color: "#F0A98C" }}>{error}</div> : null}
+      {error ? <div role="alert" style={{ color: "var(--tool-run, #d25a33)" }}>{error}</div> : null}
       {result ? (
         <div role="status">
           <strong>{hasErrors
