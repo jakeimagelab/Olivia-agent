@@ -1,4 +1,4 @@
-import { getHermesConfig } from "./client";
+import { getHermesConfig } from "./config";
 
 type Failure = "HERMES_NOT_CONFIGURED" | "HERMES_UNAVAILABLE" | "TIMEOUT" | "SCHEMA_ERROR" | `API_ERROR(${number})`;
 
@@ -43,7 +43,8 @@ export async function requestHermesText(input: { instructions: string; text: str
 
 export function trimHermesText(text: string, instructions: string) {
   // The Mac reader accepts at most 128 KiB, including JSON escapes and UTF-8.
-  const size = (end: number) => Buffer.byteLength(JSON.stringify({ instructions, text: text.slice(0, end) }));
+  const encoder = new TextEncoder();
+  const size = (end: number) => encoder.encode(JSON.stringify({ instructions, text: text.slice(0, end) })).byteLength;
   let limit = text.length;
   while (limit > 0 && size(limit) > 128 * 1024) limit = Math.floor(limit * 0.85);
   return text.slice(0, limit).trim();
