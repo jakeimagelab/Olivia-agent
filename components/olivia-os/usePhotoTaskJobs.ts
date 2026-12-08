@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
 
 export const PHOTO_TASK_JOBS_CHANGED = "olivia:photo-task-jobs-changed";
 
@@ -28,6 +29,7 @@ export type PhotoTaskJob = {
 const PHOTO_TASK_ACTIONS = new Set([
   "PHOTO_SORT",
   "PHOTO_PREPARE_SOURCE",
+  FIRST_ROUND_JPG_ACTION,
   "PHOTO_STAGE_JPG",
   "PHOTO_CLASSIFY_WORK",
   "PERSON_SELECT_IMPORT",

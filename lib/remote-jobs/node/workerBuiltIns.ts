@@ -25,6 +25,8 @@ import {
   toPersonSelectVirtualPath,
 } from "@/lib/person-select/sourceRoots";
 import { executeRemoteRawMatchCopy } from "@/lib/selectMatch/node/rawMatchCopy";
+import { FIRST_ROUND_JPG_ACTION, type FirstRoundJpgPayload } from "@/lib/photo-workspace/firstRoundJpg";
+import { moveFirstRoundJpgsOnWorker } from "@/lib/photo-workspace/node/firstRoundJpgWorker";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 import { executeBridgeRawCopy, openBridgeRawOutput } from "@/lib/selectMatch/node/bridgeRawCopy";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload, type CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
@@ -228,6 +230,12 @@ export async function executeWorkerBuiltIn(
   }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
+  if (job.action === FIRST_ROUND_JPG_ACTION) {
+    return moveFirstRoundJpgsOnWorker(job.payload as FirstRoundJpgPayload, {
+      shouldCancel: options.shouldCancel,
+      onProgress: async (current, total, message) => options.onProgress?.({ stage: "ORGANIZING", current, total, message }),
+    });
+  }
   if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
     const { mode, outputDir } = job.payload;
     if (mode === "open" && typeof outputDir === "string") return openBridgeRawOutput(outputDir);

@@ -5,7 +5,8 @@ import { normalizePhotoColorRequestPayload } from "./photoColorRequestPayload";
 import { normalizeRawMatchCopyRequestPayload } from "./rawMatchCopyRequestPayload";
 import { normalizeBridgeRawCopyRequestPayload, normalizeBridgeRawMatchRequestPayload, normalizeCheckedBridgeRawCopyRequestPayload } from "./bridgeRawMatchRequestPayload";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
-import type { RemoteJobAction } from "./requestValidation";
+import { safeFileNames, safeProjectSubpath, type RemoteJobAction } from "./requestValidation";
+import { FIRST_ROUND_JPG_ACTION, FIRST_ROUND_JPG_LIMIT, isFirstRoundJpgName } from "@/lib/photo-workspace/firstRoundJpg";
 import { normalizePhotoXmpRatingWritePayload } from "./photoXmpRatingWriteRequestPayload";
 import { normalizeVideoRequestPayload } from "./videoRequestPayload";
 
@@ -15,6 +16,12 @@ export function normalizeRemoteJobRequestPayload(
   action: RemoteJobAction,
   requested: RemoteJobPayload,
 ): RemoteJobPayload {
+  if (action === FIRST_ROUND_JPG_ACTION) {
+    const names = safeFileNames(requested.reference_names, { required: true, max: FIRST_ROUND_JPG_LIMIT });
+    if (!names || names.some((name) => name.length > 255 || !isFirstRoundJpgName(name))) throw new Error("1차작업본의 JPG 파일명을 확인해 주세요.");
+    return { source_relative_path: safeProjectSubpath(requested.source_relative_path, ""), reference_names: names };
+  }
+
   const photoBrowse = normalizePhotoBrowseRequestPayload(action, requested);
   if (photoBrowse !== null) return photoBrowse;
 

@@ -39,7 +39,7 @@ function localFolderKey(folder: ResolvedBridgePhotoFolder) {
   return folder.localKey;
 }
 
-export function openBridgeTaskTool(request: BridgePhotoTask, scope: BridgePhotoScope, confirmWhole: boolean, prepareFirst = false): BridgePhotoRun {
+export function openBridgeTaskTool(request: BridgePhotoTask, scope: BridgePhotoScope, confirmWhole: boolean, prepareFirst = false, jpgPrepProjectId?: string): BridgePhotoRun {
   const { folder, paths, sizes, count } = scope;
   const task = request.task;
   const id = randomUUID();
@@ -50,6 +50,7 @@ export function openBridgeTaskTool(request: BridgePhotoTask, scope: BridgePhotoS
     ...(scope.needsLocalMarks ? { localMarks: true } : {}),
     ...(confirmWhole ? { confirmWhole: true } : {}),
     ...(prepareFirst ? { prepareFirst: true } : {}),
+    ...(jpgPrepProjectId ? { jpgPrepProjectId } : {}),
     clientId: folder.clientId, workflowRunId: folder.workflowRunId, nasPath: folder.nasPath, localKey,
     updatedAt: folder.row?.updated_at, sourceTool: folder.sourceTool,
   };
@@ -61,7 +62,7 @@ export function openBridgeTaskTool(request: BridgePhotoTask, scope: BridgePhotoS
       ...(task === "jpg-prep" ? { run: id } : {}),
     });
   return {
-    action: { type: "OPEN_FEATURE", href, bridgeChatTask: chat, ...(task === "jpg-prep" ? { authorizeLocalJpgPrep: true } : {}) },
+    action: { type: "OPEN_FEATURE", href, bridgeChatTask: chat, ...(task === "jpg-prep" && !jpgPrepProjectId ? { authorizeLocalJpgPrep: true } : {}) },
     job: { kind: "local", id, task, count, label: bridgePhotoTaskTitles[task] },
   };
 }
@@ -93,7 +94,8 @@ export async function startBridgePhotoTask(
   const label = bridgePhotoTaskTitles[task];
   if (task === "jpg-prep" && folder.nasPath && !folder.localPath) {
     const project = await startPhotoSourcePreparation(db, { folderName: folder.projectPath ?? folder.nasPath, jpgCount: count });
-    return { message: "JPG 정리 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };
+    const opened = openBridgeTaskTool(request, scope, decisions.whole, false, project.id);
+    return { ...opened, message: "JPG 정리 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };
   }
   if (task === "classification" && folder.nasPath && !scope.needsLocalMarks && !folder.localPath) {
     const projectPath = folder.projectPath ?? folder.nasPath;

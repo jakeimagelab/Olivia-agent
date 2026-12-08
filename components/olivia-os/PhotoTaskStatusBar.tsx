@@ -9,6 +9,7 @@ import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhoto
 import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
 import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
 import { StatusPanelButton } from "./StatusPanelButton";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import styles from "./OliviaDesktop.module.css";
@@ -46,6 +47,7 @@ function operationLabel(job: PhotoTaskJob): string {
     return job.payload?.mode === "preview" ? "RAW 미리 확인" : job.payload?.mode === "open" ? "RAW 결과 폴더 열기" : "RAW 복사";
   }
   if (job.action === "PHOTO_PREPARE_SOURCE") return "JPG정리";
+  if (job.action === FIRST_ROUND_JPG_ACTION) return "1차보정본 이동";
   if (job.action === "PHOTO_STAGE_JPG") return "JPG정리";
   if (job.payload?.only === "연출" || job.payload?.only === "프로필" || job.payload?.only === "인테리어") return `${job.payload.only}정리`;
   if (job.action === "PHOTO_SORT" || job.action === "PHOTO_CLASSIFY_WORK") return "분류";

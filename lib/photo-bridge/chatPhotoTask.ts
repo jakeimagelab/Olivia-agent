@@ -67,6 +67,7 @@ export type BridgeChatTaskHandoff = {
   sourceTool?: import("./openPhotoTool").OpenPhotoToolContext;
   confirmWhole?: true;
   prepareFirst?: true;
+  jpgPrepProjectId?: string;
 };
 
 const prefix = "olivia-bridge:chat-task:";

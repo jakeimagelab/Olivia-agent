@@ -21,6 +21,7 @@ import type { PhotoToolCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
 import { queryBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import { PhotoToolButton } from "./PhotoToolTheme";
+import { JpgPrepFirstRound, type FirstRoundJpgTarget } from "./JpgPrepFirstRound";
 import styles from "./WorkspaceSurface.module.css";
 
 type Phase = "idle" | "scanning" | "ready" | "running" | "stopped" | "done" | "failed";
@@ -32,6 +33,8 @@ type RunProgress = {
   skipped: number;
   conflicts: number;
 };
+
+type RemotePrep = { id: string; selection: RemoteNasSelection };
 
 const RESULT_ROW_LIMIT = 40;
 const LOCAL_MOVE_CONCURRENCY = 3;
@@ -63,12 +66,17 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const [remotePickerOpen, setRemotePickerOpen] = useState(false);
   const [includeSubdirectories, setIncludeSubdirectories] = useState(true);
   const [preserveStructure, setPreserveStructure] = useState(false);
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [message, setMessage] = useState(bridgeEmbedded
+  const [remotePrep, setRemotePrep] = useState<RemotePrep | null>(() => chat?.jpgPrepProjectId && initialRemoteSelection
+    ? { id: chat.jpgPrepProjectId, selection: initialRemoteSelection } : null);
+  const [phase, setPhase] = useState<Phase>(remotePrep ? "running" : "idle");
+  const [message, setMessage] = useState(remotePrep ? "Mac Studio에서 JPG 정리 완료를 기다리고 있습니다." : bridgeEmbedded
     ? "현재 작업 폴더를 미리보기로 확인한 뒤 JPG정리를 실행하세요."
     : "폴더를 선택한 뒤 미리보기로 JPG와 RAW를 확인하세요.");
   const [plan, setPlan] = useState<PrepPlan | null>(null);
   const [destination, setDestination] = useState<FileSystemDirectoryHandle | null>(null);
+  const [existingJpg, setExistingJpg] = useState<{ root: FileSystemDirectoryHandle; directory: FileSystemDirectoryHandle }>();
+  const [completedRemote, setCompletedRemote] = useState<RemoteNasSelection | null>(null);
+  const [firstRoundOpen, setFirstRoundOpen] = useState(false);
   const [runProgress, setRunProgress] = useState<RunProgress | null>(null);
   const stopRequestedRef = useRef(false);
   const commandBusy = useRef(false);
@@ -76,6 +84,56 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   useEffect(() => {
     if (!root && currentLocalFolder) setRoot(currentLocalFolder);
   }, [currentLocalFolder, root]);
+
+  useEffect(() => {
+    if (!remotePrep) return;
+    const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/photo-storage/projects?projectId=" + encodeURIComponent(remotePrep.id), {
+          cache: "no-store", signal: controller.signal,
+        });
+        const body = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 404) {
+          setPhase("failed");
+          setMessage(body?.error ?? "JPG 정리 작업을 찾지 못했습니다.");
+          setRemotePrep(null);
+          return;
+        }
+        if (!response.ok || !body?.project) throw new Error("JPG 정리 상태를 다시 확인하고 있습니다.");
+        const { status, merge_error: mergeError, job } = body.project;
+        if (status === "MERGE_COMPLETED") {
+          setPhase("done");
+          setMessage("JPG정리가 끝났습니다.");
+          setCompletedRemote(remotePrep.selection);
+          setFirstRoundOpen(true);
+          setRemotePrep(null);
+          return;
+        }
+        if (/^(?:CLASSIFY_|COPY_)/u.test(status)) {
+          setPhase("done");
+          setMessage("JPG정리가 끝났습니다. 촬영 건의 분류 작업 상태를 확인해 주세요.");
+          setRemotePrep(null);
+          return;
+        }
+        if (["MERGE_FAILED", "ERROR", "REVIEW_REQUIRED"].includes(status)) {
+          setPhase("failed");
+          setMessage(mergeError ?? "Mac Studio에서 JPG 정리를 마치지 못했습니다.");
+          setRemotePrep(null);
+          return;
+        }
+        setMessage(job?.progress?.message || "Mac Studio에서 JPG 정리 완료를 기다리고 있습니다.");
+      } catch {
+        if (controller.signal.aborted) return;
+        setMessage("Mac Studio의 JPG 정리 상태를 다시 확인하고 있습니다.");
+      }
+      retry = setTimeout(poll, 2_500);
+    };
+    void poll();
+    return () => { controller.abort(); clearTimeout(retry); };
+  }, [remotePrep]);
 
   const stats = useMemo(() => jpgPrepStats(plan), [plan]);
   const visibleRows = useMemo(() => {
@@ -91,6 +149,19 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const parentFolderName = localFolderNames?.at(-2);
   const alreadyPrepared = Boolean(root && (isJpgIntegratedRoot(root.name) || localFolderNames?.some(isJpgIntegratedRoot)));
   const busy = phase === "scanning" || phase === "running";
+  useEffect(() => {
+    if (!root || remote || alreadyPrepared || destination || onPrepared) return;
+    let active = true;
+    void root.getDirectoryHandle(JPG_INTEGRATED_DIRECTORY).then((directory) => {
+      if (active) setExistingJpg({ root, directory });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [alreadyPrepared, destination, onPrepared, remote, root]);
+
+  const localJpg = destination ?? (existingJpg?.root === root ? existingJpg.directory : null);
+  const firstRoundTarget: FirstRoundJpgTarget | null = busy || onPrepared ? null
+    : remote ? completedRemote && { kind: "nas", path: completedRemote.path, label: completedRemote.displayPath }
+    : root && localJpg ? { kind: "local", jpgFolder: localJpg, label: root.name } : null;
   const showRunProgress = !remote && runProgress !== null && (phase === "running" || phase === "failed");
   const runPercent = runProgress && runProgress.total > 0
     ? Math.min(100, Math.round((runProgress.processed / runProgress.total) * 100))
@@ -117,6 +188,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     setCurrentLocalFolder(picked);
     setPlan(null);
     setDestination(null);
+    setFirstRoundOpen(false);
     setRunProgress(null);
     if (isJpgIntegratedRoot(picked.name)) {
       setPhase("failed");
@@ -165,10 +237,10 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
 
   const previewStarted = useRef(false);
   useEffect(() => {
-    if (!previewOnOpen || previewStarted.current || (!root && !remoteSelection)) return;
+    if (!previewOnOpen || phase !== "idle" || previewStarted.current || (!root && !remoteSelection)) return;
     previewStarted.current = true;
     void preview();
-  }, [preview, previewOnOpen, remoteSelection, root]);
+  }, [phase, preview, previewOnOpen, remoteSelection, root]);
 
   const run = useCallback(async (commandTask: BridgeChatTaskHandoff | undefined = chat) => {
     if (remote) {
@@ -186,10 +258,13 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
         const body: unknown = await response.json().catch(() => null);
         const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
         if (!response.ok || record.ok !== true) throw new Error(typeof record.error === "string" ? record.error : "Mac Studio JPG정리를 시작하지 못했습니다.");
-        const project = record.project as { id?: string } | undefined;
-        if (commandTask && project?.id) trackBridgeChatProject(commandTask.id, project.id);
-        setPhase("done");
-        setMessage("PHOTO_PREPARE_SOURCE 작업을 시작했습니다. 진행 상태는 오른쪽 상단 작업표시줄에서 확인할 수 있습니다.");
+        const project = record.project as { id?: string; sourceRelativePath?: string } | undefined;
+        if (!project?.id) throw new Error("Mac Studio JPG 정리 작업을 찾지 못했습니다.");
+        if (commandTask) trackBridgeChatProject(commandTask.id, project.id);
+        setCompletedRemote(null);
+        setFirstRoundOpen(false);
+        setRemotePrep({ id: project.id, selection: { ...remoteSelection, path: project.sourceRelativePath ?? remoteSelection.path } });
+        setMessage("Mac Studio에서 JPG 정리 완료를 기다리고 있습니다.");
       } catch (error) {
         setPhase("failed");
         const detail = error instanceof Error ? error.message : "Mac Studio JPG정리를 시작하지 못했습니다.";
@@ -282,6 +357,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setCurrentLocalFolder(resultDirectory);
       const failures = completedRows.filter((row) => row.status === "conflict").length;
       setPhase(failures ? "failed" : "done");
+      if (!failures && !onPrepared) setFirstRoundOpen(true);
       reportBridgeChatJob(commandTask, failures ? "error" : "done",
         `JPG 정리 ${progressSnapshot.moved}장 · 이미 정리됨 ${progressSnapshot.skipped}장${failures ? ` · 충돌 ${failures}장` : ""}`,
         progressSnapshot.processed, total);
@@ -430,9 +506,10 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       <footer className={styles.actions}>
         <span>{remote ? "Mac Studio는 기존 PHOTO_PREPARE_SOURCE 워커 경로를 사용합니다." : "RAW는 세기만 하며 이동·복사·삭제하지 않습니다."}</span>
         <div>
+          {firstRoundTarget ? <JpgPrepFirstRound open={firstRoundOpen} setOpen={setFirstRoundOpen} target={firstRoundTarget} /> : null}
           {!remote && destination ? (
-            <PhotoToolButton variant="primary" onClick={onOpenPhotoSelect}>{bridgeEmbedded ? "Bridge로" : "사진 셀렉으로 이동"}</PhotoToolButton>
-          ) : (
+            <PhotoToolButton onClick={onOpenPhotoSelect}>{bridgeEmbedded ? "Bridge로" : "사진 셀렉으로 이동"}</PhotoToolButton>
+          ) : completedRemote ? null : (
             <>
               <PhotoToolButton onClick={() => void preview()} disabledReason={busy ? "JPG 작업을 처리하고 있습니다." : !(remote ? remoteSelection : root) ? "작업 폴더를 선택해 주세요." : null}>미리보기</PhotoToolButton>
               <PhotoToolButton variant="primary" onClick={() => void run()}
@@ -454,6 +531,8 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
             setPhase("idle");
             setPlan(null);
             setRunProgress(null);
+            setCompletedRemote(null);
+            setFirstRoundOpen(false);
             setMessage("미리보기를 눌러 Mac Studio JPG정리를 준비하세요.");
           }}
         />

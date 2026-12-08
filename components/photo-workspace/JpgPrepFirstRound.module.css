@@ -1,0 +1,25 @@
+.trigger { display: contents; }
+.body { display: grid; gap: 12px; background: transparent; font-size: 12px; }
+.scope { margin: 0; color: var(--tool-muted); overflow-wrap: anywhere; }
+.scope strong { color: var(--tool-text); font-weight: 600; }
+.dropZone {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px 12px;
+  border: 1px dashed var(--tool-line);
+  border-radius: 10px;
+  background: var(--tool-card);
+  color: var(--tool-accent);
+  text-align: center;
+}
+.dropZone[data-dragging="true"] { border-color: var(--tool-accent); background: var(--tool-selected); }
+.dropZone p, .error { margin: 0; line-height: 1.5; }
+.dropZone p { color: var(--tool-muted); }
+.dropZone > span { align-items: center; }
+.progress, .result { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.progress progress { width: 100%; accent-color: var(--tool-accent); }
+.result summary { cursor: pointer; color: var(--tool-accent); }
+.result ul { max-height: 140px; overflow: auto; margin: 6px 0 0; padding-inline-start: 18px; }
+.error { color: var(--tool-run); }
+.actions { display: flex; justify-content: flex-end; }
