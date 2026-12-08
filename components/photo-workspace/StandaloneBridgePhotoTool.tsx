@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { WorkPanel } from "@/components/workspace-shell/WorkPanel";
 import { OliviaBridgeRawCopy } from "@/components/olivia-bridge/OliviaBridgeRawCopy";
 import { PhotoStudioExecutionProvider, usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
@@ -11,6 +11,8 @@ import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import { bridgeLocalShootingRoot, readLocalChatScope } from "@/lib/photo-bridge/chatPhotoLocalScope";
 import { photoToolFolderPermission, usePhotoToolFolderDrop } from "./usePhotoToolFolderDrop";
+import { findOpenPhotoTool, registerOpenPhotoTool, type JpgPrepCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
+import { PhotoToolProgressTarget } from "./usePhotoToolProgress";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import { takeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
 import { normalizeBridgeSelectionPath, normalizeBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
@@ -72,6 +74,9 @@ function ToolSurface({ route, tool, onReturn, drop }: {
   route: URL; tool: BridgeStandaloneTool; onReturn: () => void; drop: ReturnType<typeof usePhotoToolFolderDrop>;
 }) {
   const { setCurrentLocalFolder, setRawMatchFolderPath, setSelectedJpgNames, setExecutionMode, stageBridgeClassificationPlan } = usePhotoStudioExecution();
+  const window = useContext(PhotoToolProgressTarget);
+  const [sessionId] = useState(() => crypto.randomUUID());
+  const jpgCommand = useRef<JpgPrepCommandSlot>({ current: null }).current;
   const [target, setTarget] = useState<BridgePhotoToolTarget | null>(null);
   const [error, setError] = useState("");
   const [preparedPaths, setPreparedPaths] = useState<string[]>();
@@ -117,7 +122,9 @@ function ToolSurface({ route, tool, onReturn, drop }: {
       const row = body?.selection ?? null;
       if (id && row?.id !== id) throw new Error("작업 폴더와 셀렉 목록이 일치하지 않습니다.");
       if (chat?.updatedAt && row?.updated_at !== chat.updatedAt) throw new Error("확인한 뒤 Bridge 셀렉이 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
-      const savedRoot = localMatch && (tool !== "raw-match" || chat) ? await readBridgeFolderHandle(localMatch[1]).catch(() => null) : null;
+      const sourceRoot = chat?.sourceTool && chat.sourceTool.folderKey === folderKey && chat.sourceTool.localKey === localKey
+        ? findOpenPhotoTool(chat.sourceTool)?.root : null;
+      const savedRoot = sourceRoot ?? (localMatch && (tool !== "raw-match" || chat) ? await readBridgeFolderHandle(localMatch[1]).catch(() => null) : null);
       const root = chat && tool === "jpg-prep" && savedRoot ? await bridgeLocalShootingRoot(savedRoot) : savedRoot;
       const nasPath = chat?.nasPath ?? row?.nas_path ?? (folderKey.startsWith("nas:") ? folderKey.slice(4) : undefined);
       const localPath = localMatch?.[2];
@@ -140,7 +147,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
       setSelectedJpgNames(whole ? [] : scoped?.selected_files ?? []);
       setExecutionMode(localPath ? "LOCAL_DIRECT" : "REMOTE_WORKER");
       if (plan) stageBridgeClassificationPlan(plan);
-      setTarget({ folderKey, row: scoped, root: directory, nasPath: nasPath ?? undefined, localPath });
+      setTarget({ folderKey, row: scoped, root: directory, nasPath: nasPath ?? undefined, localPath, localKey: localMatch ? localKey : undefined });
     };
     void resolve().catch((cause: unknown) => {
       if (!abort.signal.aborted) {
@@ -208,6 +215,18 @@ function ToolSurface({ route, tool, onReturn, drop }: {
     setCurrentLocalFolder(workingTarget.root);
   };
   const ready = !chat || !requiresLocalHandle || Boolean(canAutostart && checkedScope);
+  const windowId = window?.id;
+  useEffect(() => {
+    if (!windowId || !target || drop.isOpening || error) return;
+    return registerOpenPhotoTool({
+      context: {
+        tool, sessionId, windowId, folderKey: target.folderKey, localKey: target.localKey,
+        label: target.root?.name ?? target.row?.local_label ?? target.nasPath?.split("/").at(-1) ?? target.folderKey,
+        selectionId: target.row?.id || undefined,
+      },
+      root: target.root, onReturn, jpgCommand,
+    });
+  }, [drop.isOpening, error, jpgCommand, onReturn, sessionId, target, tool, windowId]);
   const readingScope = Boolean(chat && requiresLocalHandle && target?.root && canAutostart && !checkedScope && !error);
   const showScope = tool === "resize" || tool === "rename" || tool === "tcut";
 
@@ -244,6 +263,7 @@ function ToolSurface({ route, tool, onReturn, drop }: {
           previewOnOpen={jpgPrepAccess !== "required" && previewOnOpen}
           autoRunFolderKey={jpgPrepAccess === "authorized" ? workingTarget.folderKey : undefined}
           chat={chat}
+          chatCommandRef={jpgCommand}
           onOpenPhotoSelect={onReturn}
         />
       </> : null}

@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { HBD_CHANNEL_CRITERIA } from "@/lib/hospitalBrandDiagnosis/channelCriteria";
@@ -23,7 +24,6 @@ function normalizeScore(raw: any, evidenceIds: string[]): ScoreValue {
 }
 
 async function analyzeSingleChannel(
-  apiKey: string,
   diagnosisId: string,
   channel: DiagnosisChannel,
   hospitalName: string,
@@ -77,11 +77,7 @@ ${evidenceList}
   "unavailableChecks": ["확인하지 못한 항목과 이유"]
 }`;
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1800, messages: [{ role: "user", content: prompt }] }),
-  });
+  const res = await requestOliviaTextMessages({ model: "claude-sonnet-4-6", max_tokens: 1800, messages: [{ role: "user", content: prompt }] });
   const data = await res.json();
   if (data.error) throw new Error(data.error.message || "채널 분석 API 오류");
   const text: string = data.content?.[0]?.text ?? "";
@@ -114,8 +110,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "channel 값이 올바르지 않습니다." }, { status: 400 });
     }
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
 
     const supabase = getSupabaseAdmin();
     const { data: diagnosis, error: diagnosisError } = await supabase
@@ -165,7 +159,7 @@ export async function POST(req: NextRequest) {
 
       try {
         const analyzed = await analyzeSingleChannel(
-          apiKey, diagnosisId, channel, diagnosis.hospital_name, diagnosis.specialty,
+          diagnosisId, channel, diagnosis.hospital_name, diagnosis.specialty,
           source.snapshot_json, channelAssets, channelEvidence,
         );
         const row = { diagnosis_id: diagnosisId, ...analyzed };

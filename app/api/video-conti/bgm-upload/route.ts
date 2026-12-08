@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminSession } from "@/lib/passkey";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -6,7 +7,7 @@ import { analyzeWav, type BgmSection, VIDEO_CONTI_BGM_BUCKET } from "@/lib/video
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function enrichSectionsWithClaude(sections: BgmSection[], brandAnalysis: { brandName?: unknown; oneLiner?: unknown; shootingDirection?: unknown } | null, apiKey: string): Promise<BgmSection[]> {
+async function enrichSectionsWithAI(sections: BgmSection[], brandAnalysis: { brandName?: unknown; oneLiner?: unknown; shootingDirection?: unknown } | null): Promise<BgmSection[]> {
   const energyProfile = sections.map((section) => `구간 ${section.index + 1} (${section.startSec}s-${section.endSec}s): 에너지=${section.energyLevel}, RMS=${section.rmsEnergy}`).join("\n");
   const brandContext = brandAnalysis
     ? `브랜드명: ${brandAnalysis.brandName ?? ""}\n한줄요약: ${brandAnalysis.oneLiner ?? ""}\n촬영방향: ${brandAnalysis.shootingDirection ?? ""}`
@@ -25,7 +26,7 @@ ${energyProfile}
   ...
 ]`;
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 1024, messages: [{ role: "user", content: prompt }] }) });
+    const response = await requestOliviaTextMessages({ model: "claude-haiku-4-5", max_tokens: 1024, messages: [{ role: "user", content: prompt }] });
     const payload = await response.json() as { content?: Array<{ text?: string }> };
     const match = (payload.content?.[0]?.text ?? "").match(/\[[\s\S]*\]/);
     if (!match) return sections;
@@ -61,10 +62,9 @@ export async function POST(request: NextRequest) {
       sections = analyzed.sections;
       durationSeconds = analyzed.durationSeconds;
       note = analyzed.note;
-      const apiKey = process.env.ANTHROPIC_API_KEY ?? "";
-      if (apiKey && sections.length) {
+      if (sections.length) {
         const { data: row } = await supabase.from("video_conti").select("brand_analysis").eq("id", videoContiId).single();
-        sections = await enrichSectionsWithClaude(sections, row?.brand_analysis ?? null, apiKey);
+        sections = await enrichSectionsWithAI(sections, row?.brand_analysis ?? null);
       }
     } else {
       note = "WAV 파일만 상세 분석이 가능합니다";

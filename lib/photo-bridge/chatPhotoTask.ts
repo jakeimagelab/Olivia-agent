@@ -27,6 +27,7 @@ export type BridgeChatTaskHandoff = {
   nasPath?: string;
   localKey?: string;
   updatedAt?: string;
+  sourceTool?: import("./openPhotoTool").OpenPhotoToolContext;
   confirmWhole?: true;
   prepareFirst?: true;
 };

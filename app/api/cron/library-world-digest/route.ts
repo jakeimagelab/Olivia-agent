@@ -1,3 +1,4 @@
+import { requireAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -10,7 +11,7 @@ export async function GET() {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY!,
+      "x-api-key": requireAnthropicApiKey(),
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({

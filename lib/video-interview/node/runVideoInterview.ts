@@ -1,3 +1,4 @@
+import { requireAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_CLAUDE_MODEL } from "@/lib/ai/claudeModel";
 import type { Message, MessageCreateParamsBase } from "@anthropic-ai/sdk/resources/messages";
@@ -153,7 +154,7 @@ export async function runVideoInterviewAnalyze(input: {
     // 4) Claude 분석
     const model = process.env.OLIVIA_VIDEO_INTERVIEW_MODEL?.trim() || DEFAULT_CLAUDE_MODEL;
     onProgress({ stage: "analyze", percent: 78, message: "Q&A 분리·핵심 정리·릴스 추천 중 (1~3분)" });
-    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 15 * 60 * 1000 });
+    const client = new Anthropic({ apiKey: requireAnthropicApiKey(), timeout: 15 * 60 * 1000 });
     const requested = await requestInterviewAnalysisMessage(client.messages, {
       model,
       system: VIDEO_INTERVIEW_SYSTEM_PROMPT,

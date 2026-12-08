@@ -30,13 +30,13 @@ export function DesktopTopBar({ pathRef, actionsRef, bridge, appChatOpen, toggle
   const setGlobalSearchOpen = useOliviaDesktopUtilityStore((state) => state.setGlobalSearchOpen);
   const { data: runtimeStatus, initialized: runtimeStatusInitialized } = useOliviaRuntimeStatus();
   const { nasTone } = useSharedPhotoWorkerStatus();
-  const workerStatus = runtimeStatus?.diagnostics.items.find((item) => item.id === "worker");
-  const workerOnline = workerStatus?.level === "ok";
+  const hermes = runtimeStatus?.diagnostics.items.find((item) => item.id === "hermes_health");
+  const macTone = hermes?.level === "error" ? "error" : hermes?.level === "ok" ? "ok" : "offline";
+  const hermesLabel = hermes?.level === "ok" ? "Hermes 연결" : hermes?.level === "error" ? "Hermes 미연결" : "Hermes 확인 중";
 
   const bridgeActive = activeWindow?.appId === "olivia-bridge";
   const location = bridgeActive ? bridge : null;
   const local = location?.source === "local";
-  const sourceTone = location?.error ? "error" : local || workerOnline ? "ok" : workerStatus?.level === "error" ? "error" : "offline";
   const openWorkspace = () => {
     const app = getOliviaApp("all-apps");
     if (!app) return;
@@ -60,7 +60,8 @@ export function DesktopTopBar({ pathRef, actionsRef, bridge, appChatOpen, toggle
       </div>
       <div className={styles.topBarRight}>
         <div className={styles.headerWorkspaceStatus} role="status" aria-label="파일 연결 상태">
-          <span><i data-tone={runtimeStatusInitialized || location?.source ? sourceTone : "offline"} />{local ? "MacBook 로컬" : "Mac Studio"}</span>
+          {local ? <span><i data-tone={location?.error ? "error" : "ok"} />MacBook 로컬</span> : null}
+          <span title={hermesLabel} aria-label={`Mac Studio · ${hermesLabel}`}><i data-tone={runtimeStatusInitialized ? macTone : "offline"} />Mac Studio</span>
           <span><i data-tone={nasTone} />NAS {nasTone === "ok" ? "연결" : "미연결"}</span>
         </div>
         <PhotoTaskStatusBar bridgeActive={bridgeActive} />

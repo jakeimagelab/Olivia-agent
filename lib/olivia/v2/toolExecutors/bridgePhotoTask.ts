@@ -52,7 +52,7 @@ export function openBridgeTaskTool(request: BridgePhotoTask, scope: BridgePhotoS
     ...(confirmWhole ? { confirmWhole: true } : {}),
     ...(prepareFirst ? { prepareFirst: true } : {}),
     clientId: folder.clientId, workflowRunId: folder.workflowRunId, nasPath: folder.nasPath, localKey,
-    updatedAt: folder.row?.updated_at,
+    updatedAt: folder.row?.updated_at, sourceTool: folder.sourceTool,
   };
   const bridgeView = task === "classification-review";
   const href = bridgeView

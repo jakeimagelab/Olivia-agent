@@ -44,7 +44,6 @@ type HermesTurnInput = {
   requestClass: string;
   selectedToolCount: number;
   signal: AbortSignal;
-  legacyModel?: string | null;
   messageId: string;
   send: (event: OliviaStreamEvent) => void;
   saveTurnAssistant: (content: string, metadata: Record<string, unknown>) => Promise<unknown>;
@@ -69,7 +68,7 @@ export type HermesTurnResult = {
   fallbackReason?: string;
 };
 
-/** Runs the complete Hermes/MCP turn and returns only when a legacy fallback is required. */
+/** Runs the Hermes turn. Only a failure before output or tools can return to local rules. */
 export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnResult> {
   const {
     db,
@@ -89,7 +88,6 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     requestClass,
     selectedToolCount,
     signal,
-    legacyModel,
     messageId,
     send,
     saveTurnAssistant,
@@ -315,9 +313,8 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     if (
       signal.aborted
       || hermesStartedOutput
+      || anyLiveDeltaSent
       || !isBrainFallbackSafe(hermesError)
-      || !process.env.OPENAI_API_KEY
-      || !legacyModel
     ) {
       throw hermesError;
     }
@@ -330,10 +327,9 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     console.warn("[CHAT ROUTE] FALLBACK", {
       requestId,
       requestedEngine: "hermes",
-      actualEngine: "legacy",
+      actualEngine: "rules",
       fallbackReason,
     });
-    send({ type: "agent_status", status: "클라우드 Olivia로 연결을 전환하는 중…" });
     return { handled: false, fallbackReason };
   }
 }

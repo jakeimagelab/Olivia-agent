@@ -1,3 +1,5 @@
+import { sharedHermesHealth } from "@/lib/hermes/client";
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversations/service";
 import type { BridgePhotoRequest } from "@/lib/olivia/capabilities/photoTaskKeywords";
@@ -35,6 +37,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     send({ type: "text_delta", messageId, delta });
   };
   const blocks: OliviaMessageBlock[] = [];
+  const health = sharedHermesHealth();
   try {
     const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim });
     if (!turn) return false;
@@ -56,6 +59,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     console.error("[bridge-photo] task failed", error);
     emit(error instanceof Error ? error.message : "사진 작업을 준비하지 못했습니다. 폴더와 연결을 확인해 주세요.");
   }
+  if (!(await health).online) emit(HERMES_OFFLINE_NOTICE);
   await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK" });
   return true;
 }

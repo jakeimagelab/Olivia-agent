@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import Anthropic from "@anthropic-ai/sdk";
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,7 +29,6 @@ async function buildDirectorPrompt(params: {
   usage: string;
   extraRequest: string;
 }): Promise<string> {
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
 
   const systemPrompt = `You are a professional Korean hospital photography director working for Photoclinic (포토클리닉).
 Your job is to create detailed image generation prompts that produce HIGHLY REALISTIC hospital brand photography - NOT AI illustrations.
@@ -64,14 +63,16 @@ Requirements:
 End the prompt with these technical tags:
 photorealistic, DSLR photography, hospital brand shoot, natural lighting, Photoclinic style, 85mm lens, f/2.8 aperture, soft bokeh background, editorial medical photography, NOT AI-generated, NOT illustration, NOT CGI`;
 
-  const response = await anthropic.messages.create({
+  const response = await requestOliviaTextMessages({
     model: "claude-sonnet-4-6",
     max_tokens: 600,
     messages: [{ role: "user", content: userMsg }],
     system: systemPrompt,
   });
 
-  return ((response.content[0] as { type: string; text?: string }).text ?? "").trim();
+  if (!response.ok) throw new Error("이미지 프롬프트를 생성하지 못했습니다.");
+  const result = await response.json();
+  return (result.content?.[0]?.text ?? "").trim();
 }
 
 export async function POST(req: NextRequest) {

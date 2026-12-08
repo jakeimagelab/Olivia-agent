@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 // Olivia OS 2.0 — 이 파일은 "Vision observation adapter"다(요청서 §8). 최종 split/merge/review
 // 판단은 여기서 하지 않는다 — boundary-score.ts의 decideBoundary/forcedReasons가 순수 로컬
 // 로직으로 담당하고, 이 파일이 반환하는 SceneFrameAnalysis/PhotoSceneAnalysisOutput은 그
@@ -454,8 +455,8 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export async function analyzeProfilePhoto(thumbnail: string): Promise<ProfileAnalysis> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY not set");
+  const apiKey = getAnthropicApiKey();
+  if (!apiKey) throw new Error(ANTHROPIC_UNAVAILABLE);
   const prompt = `이 사진이 병원 프로필(인물) 사진인지 판단하세요. 반드시 아래 기준을 그대로 적용하세요.
 
 1. personCount: 사진에 보이는 사람 수를 정확히 세세요 (0, 1, 2, 3 이상 중 하나).

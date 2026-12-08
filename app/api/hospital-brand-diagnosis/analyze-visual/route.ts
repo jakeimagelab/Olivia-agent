@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { downloadAssetAsBase64 } from "@/lib/hospitalBrandDiagnosis/storage";
@@ -46,8 +47,8 @@ export async function POST(req: NextRequest) {
     const diagnosisId = String(body.diagnosisId || "");
     if (!isUuid(diagnosisId)) return NextResponse.json({ ok: false, error: "diagnosisId가 올바르지 않습니다." }, { status: 400 });
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
+    const apiKey = getAnthropicApiKey();
+    if (!apiKey) return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
 
     const supabase = getSupabaseAdmin();
     let assetQuery = supabase.from("hospital_brand_diagnosis_assets").select("*").eq("diagnosis_id", diagnosisId);

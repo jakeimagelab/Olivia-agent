@@ -1,7 +1,7 @@
 export const PHOTO_TASK_KEYWORDS = {
   jpg: ["jpg", "jpeg", "제이피지", "제피지"],
   raw: ["raw", "로우", "러우", "알로우", "원본"],
-  organize: ["정리", "분류", "모아", "빼", "분리"],
+  organize: ["정리", "분류", "모아", "빼", "분리", "나눠"],
   match: ["매칭", "찾", "뽑", "복사", "옮", "가져", "빼"],
   resize: ["리사이즈", "resize", "사이즈", "줄여", "축소", "용량", "크기줄"],
   rename: ["이름", "파일명", "리네임", "rename", "넘버링", "번호"],
@@ -51,6 +51,7 @@ export type BridgePhotoOptions = {
 };
 
 export type BridgePhotoTask = {
+  jpgPrepCommand?: "run";
   task: BridgePhotoTaskKind;
   folder?: string;
   filter: BridgePhotoFilter;
@@ -117,15 +118,16 @@ const startNumberExpression = /(?:시작\s*번호|번호\s*시작)\s*[:=]?\s*(\d
 function detectTasks(message: string): BridgePhotoTaskKind[] {
   const value = compact(message);
   const has = (aliases: readonly string[]) => matches(value, aliases);
-  const isJpg = has(words.jpg) && has(words.organize);
+  const isJpg = has(words.jpg) && has(words.organize)
+    || has(["사진파일", "촬영파일"]) && has(["정리", "분리", "나눠"]);
   const isReview = !isJpg && has(["분류", "씬", "장면"]) && has(words.review);
-  const isRaw = has(words.raw) && has(words.match);
+  const isRaw = !isJpg && has(words.raw) && has(words.match);
   const isTcut = has(words.tcut);
   const isImport = has(words.customer) && has(["고른", "선택", "셀렉"]) && has(words.importSelection);
   const isGallery = !isImport && (has(words.customer) || has(["셀렉"])) && has(words.gallery)
     && (!isRaw || has(["갤러리", "공유", "보내", "링크"]));
   return [
-    [isJpg, "jpg-prep", words.jpg],
+    [isJpg, "jpg-prep", [...words.jpg, ...words.organize]],
     [isReview, "classification-review", words.review],
     [!isJpg && !isReview && has(words.classification), "classification", words.classification],
     [isRaw, "raw-match", words.raw],
@@ -141,34 +143,46 @@ function detectTasks(message: string): BridgePhotoTaskKind[] {
   }] : []).sort((a, b) => a.index - b.index).map(({ task }) => task);
 }
 
-const taskOperands: Record<BridgePhotoTaskKind, readonly string[]> = {
-  "jpg-prep": [...words.jpg, ...words.organize],
-  "raw-match": [...words.raw, ...words.match],
-  resize: words.resize,
-  rename: [...words.rename, ...words.change],
-  classification: [...words.classification, "연출", "프로필", "정리"],
-  "classification-review": [...words.classification, ...words.review],
-  tcut: [...words.tcut, "정리"],
-  retouch: words.retouch,
-  "gallery-send": [...words.customer, ...words.gallery, "셀렉"],
-  "customer-import": [...words.customer, ...words.importSelection, "고른", "선택", "셀렉"],
-};
+const optionNoise = [
+  "사진작업실", "작업실", "워크스테이션", "브릿지", "bridge", "폴더", "파일들", "파일", "사진", "촬영",
+  "선택", "셀렉", "컬러", "라벨", "색상", "별점", "별", "스타", "이상", "짜리", "픽셀", "품질", "긴변",
+  "어도비", "adobe", "올리비아", "olivia", "둘 다", "둘다", "연출", "프로필", "미리보기", "실행",
+  "따로", "그대로", "두고", "놔두고", "분리하여", "나누어", "분류하여", "정리하여", "다시", "지금", "현재", "마지막",
+];
+const particles = [
+  "에게서", "한테서", "님한테", "님에게", "에서는", "으로만", "해달라", "해주라", "해 줘", "해 주세요", "해줄래",
+  "해줘", "해주세요", "시켜줘", "부탁해", "하고", "이랑", "이후", "부터", "까지", "에서", "한테", "에게",
+  "으로", "와줘", "아줘", "어줘", "해봐", "하자", "해야", "합니다", "주라", "주세요", "그리고", "좀",
+  "님", "과", "와", "랑", "을", "를", "이", "가", "은", "는", "에", "의", "만", "도", "로", "해", "줘",
+  "아", "어", "고", "다", "후", "것", "거", "그", "그거", "내", "먼저", "다음", "제발", "부탁",
+];
+const commandWords = Object.entries(words)
+  .filter(([key]) => key !== "recent" && key !== "colors")
+  .flatMap(([, values]) => values as readonly string[]);
+const aliasWithEndings = new RegExp(
+  `(?:${aliasExpression([...commandWords, ...Object.values(words.colors).flat(), ...optionNoise])})(?:${aliasExpression(particles)})*`, "giu",
+);
+const looseEndings = new RegExp(`(?<![\\p{L}\\p{N}])(?:${aliasExpression(particles)})+(?![\\p{L}\\p{N}])`, "gu");
+const hasFolderSubject = (text: string) => /(?<!\d)(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)|[가-힣]{2}/u.test(text);
 
-function extractFolder(message: string, tasks: BridgePhotoTaskKind[], optionPatterns: RegExp[]) {
+function extractFolder(message: string, optionPatterns: RegExp[]) {
   const quoted = message.match(/["“「]([^"”」]+)["”」]/u)?.[1]?.trim();
-  if (quoted && !optionPatterns.some((pattern) => pattern.exec(message)?.[0].includes(quoted))) return quoted;
-  const recent = message.match(new RegExp(`(?:^|\\s)(${aliasExpression(words.recent)})(?:\\s|폴더|에|$)`, "u"))?.[1];
+  if (quoted && /[\p{L}\p{N}]{2}/u.test(quoted) && !optionPatterns.some((pattern) => pattern.exec(message)?.[0].includes(quoted))) return quoted;
   let remainder = message;
   for (const pattern of optionPatterns) remainder = remainder.replace(new RegExp(pattern.source, pattern.flags + "g"), " ");
-  const aliases = [...tasks.flatMap((task) => taskOperands[task]), ...words.selection, ...words.all, ...Object.values(words.colors).flat(),
-    "사진작업실", "작업실", "워크스테이션", "브릿지", "bridge", "폴더에서", "폴더에", "폴더", "사진", "파일들", "파일",
-    "라벨", "어도비", "adobe", "올리비아", "olivia", "둘다", "둘 다", "다시", "지금"];
-  remainder = remainder.replace(new RegExp(`(${aliasExpression(aliases)})(?:해\\s*줘|해\\s*주세요|해|하자|하고|고|님한테|님에게|님|아줘|어줘|와줘|와|아|어|이|을|를|에게|한테|에서|만|으로|좀|까지|도)*`, "giu"), " ");
-  remainder = remainder.replace(/(?:^|\s)(?:것|거|그|그거|내|현재|이|지금|마지막|로|후|이후|먼저|다음|해줘|해|줘|주세요|제발|부탁|주라|해줄래|해주세요|하고|그리고|다|좀|으로|이랑|랑|부터|까지|뚜렷하게|용량을)(?=\s|$)/gu, " ")
-    .replace(/(\S+)(?:으로|에게|한테|에서)(?=\s|$)/gu, "$1")
-    .replace(/^[\s:,.!?·/]+|[\s:,.!?·/]+$/gu, "").replace(/\s+/g, " ");
-  if (recent && (!remainder || remainder === recent || remainder === `${recent} 연` || remainder === `${recent} 촬영`)) return recent;
-  return /[\p{L}\p{N}]/u.test(remainder) ? remainder : undefined;
+  remainder = remainder.replace(aliasWithEndings, " ").replace(looseEndings, " ")
+    .replace(/(\S+?)(?:으로|에게|한테|에서)(?=[\s,.!?]|$)/gu, "$1")
+    .replace(/^[\s:,.!?·/]+|[\s:,.!?·/]+$/gu, "").replace(/\s+/gu, " ");
+  return hasFolderSubject(remainder) ? remainder : undefined;
+}
+
+export function parseOpenJpgCommand(input: string): BridgePhotoRequest | undefined {
+  const command = compact(input.normalize("NFC"));
+  if (!["미리보기", "jpg정리실행"].includes(command) || /[?？]\s*$/u.test(input)) return;
+  return { kind: "execute", tasks: [{
+    task: "jpg-prep", filter: { mode: "auto" }, options: {},
+    ...(command === "jpg정리실행" ? { jpgPrepCommand: "run" as const } : {}),
+  }] };
 }
 
 export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefined {
@@ -194,14 +208,13 @@ export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefi
     ...(selectedColor ? { color: selectedColor } : {}),
     ...(source ? { source } : {}),
   };
-  const optionPatterns = [ratingExpression];
+  const optionPatterns = [ratingExpression, sizeExpression, qualityExpression];
   const resize: BridgePhotoOptions = {};
   if (tasks.includes("resize")) {
     const size = message.match(sizeExpression);
     const quality = message.match(qualityExpression);
     resize.longEdge = size ? Number(size[1] ?? size[2]) : 4000;
     resize.quality = quality ? Number(quality[1]) : 95;
-    optionPatterns.push(sizeExpression, qualityExpression);
   }
   const rename: BridgePhotoOptions = {};
   if (tasks.includes("rename")) {
@@ -220,7 +233,7 @@ export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefi
     }
     optionPatterns.push(namedSequenceExpression, patternExpression, prefixExpression, startNumberExpression);
   }
-  const folder = extractFolder(message, tasks, optionPatterns);
+  const folder = extractFolder(message, optionPatterns);
   const request = tasks.map((task): BridgePhotoTask => ({
     task, ...(folder ? { folder } : {}), filter,
     options: task === "resize" ? resize : task === "rename" ? rename : task === "classification"

@@ -41,7 +41,7 @@ export function isHermesFallbackSafe(error: unknown): boolean {
 }
 
 export function getOliviaAgentEngine(): "legacy" | "hermes" {
-  return process.env.OLIVIA_AGENT_ENGINE?.trim().toLowerCase() === "hermes" ? "hermes" : "legacy";
+  return "hermes";
 }
 
 // Secure Tunnel 전환(Olivia↔Hermes network topology 개편) — HERMES_API_SECRET을 새 표준
@@ -141,6 +141,18 @@ export async function checkHermesHealth(): Promise<HermesHealthResult> {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+let lastHealth: { at: number; result: HermesHealthResult } | undefined;
+let pendingHealth: Promise<HermesHealthResult> | undefined;
+
+export function sharedHermesHealth(): Promise<HermesHealthResult> {
+  if (lastHealth && Date.now() - lastHealth.at < 15_000) return Promise.resolve(lastHealth.result);
+  pendingHealth ??= checkHermesHealth().then((result) => {
+    lastHealth = { at: Date.now(), result };
+    return result;
+  }).finally(() => { pendingHealth = undefined; });
+  return pendingHealth;
 }
 
 // 문서/파일/일정 등 다른 검색 대상이 함께 언급되면 "찾아/검색/조회"가 있어도 고객 검색이 아니다

@@ -65,7 +65,7 @@ export async function executeBridgePhotoTaskTool(name: string, input: Record<str
   const blocked = [...PHOTO_TASK_KEYWORDS.question, ...PHOTO_TASK_KEYWORDS.cancel].some((word) => compact.includes(word)) || /[?？]\s*$/u.test(raw);
   const namedByUser = !validated.data.folder || compact.toLowerCase().includes(validated.data.folder.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""));
   if (blocked || !raw || !namedByUser || parsed && (parsed.kind !== "execute" || parsed.tasks.length !== 1 || parsed.tasks[0].task !== validated.data.task)
-    || !parsed && (!context.bridgeSelection && !/사진|촬영|브릿지|jpg|raw/iu.test(raw) || !/해|줘|하자|부탁|시작|진행|실행/u.test(raw))) {
+    || !parsed && (!context.bridgeSelection && !context.photoTool && !/사진|촬영|브릿지|jpg|raw/iu.test(raw) || !/해|줘|하자|부탁|시작|진행|실행/u.test(raw))) {
     throw new Error("실행할 사진 작업을 명확히 요청해 주세요.");
   }
   const request: BridgePhotoTask = parsed?.tasks[0] ?? validated.data;

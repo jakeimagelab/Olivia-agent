@@ -5,7 +5,7 @@ import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeChatChoice, BridgeChatJob } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgePhotoFolderCandidates, bridgeRawJpgFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
 import { photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
-import { BRIDGE_TASK_HELP, bridgeGalleryCustomers, bridgeGalleryLinkedCustomer, bridgePhotoClassificationState, bridgePhotoTaskTitles, startBridgePhotoTask, type BridgePhotoRun } from "./bridgePhotoTask";
+import { BRIDGE_TASK_HELP, openBridgeTaskTool, bridgeGalleryCustomers, bridgeGalleryLinkedCustomer, bridgePhotoClassificationState, bridgePhotoTaskTitles, startBridgePhotoTask, type BridgePhotoRun } from "./bridgePhotoTask";
 import { callOliviaApi } from "./http";
 
 const flowLifetime = 15 * 60_000;
@@ -103,8 +103,24 @@ async function prepareFlow(db: SupabaseClient, context: OliviaContextSnapshot, f
   )) return { message: "이름 패턴에는 번호 자리 {n}을 한 번만 넣어 주세요. 예를 들어 서울온안과_{n}을 사용할 수 있습니다." };
   if (!request) return { message: "요청한 사진 작업을 마쳤습니다." };
   const label = bridgePhotoTaskTitles[request.task];
+  const current = context.photoTool;
+  if (request.jpgPrepCommand === "run" && current?.tool !== "jpg-prep") {
+    return { message: "JPG 정리 창을 열고 그 폴더의 미리보기를 먼저 확인해 주세요." };
+  }
   const available = flow.folder ? [flow.folder] : await bridgePhotoFolderCandidates(db, context, request);
-  const candidates = request.task === "raw-match" && available.length === 1
+  if (current && available.length === 1 && current.folderKey === available[0].key && current.tool === request.task) {
+    const sameScope = request.filter.mode === "auto" && !request.filter.color && !request.filter.rating
+      && !request.filter.source && !Object.values(request.options).some((value) => value !== undefined && value !== "all");
+    if (request.task === "jpg-prep" || sameScope) {
+      const command = request.task === "jpg-prep" ? request.jpgPrepCommand ?? "preview" : "focus";
+      const message = command === "preview" ? `“${current.label}” 폴더 JPG 정리 미리보기를 시작합니다.`
+        : command === "run" ? `“${current.label}” 폴더의 JPG 정리 실행을 요청했습니다.`
+        : `“${current.label}” 폴더의 열린 ${label} 창으로 이동합니다.`;
+      return { message, start: async () => ({ action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command } }) };
+    }
+  }
+  if (request.jpgPrepCommand === "run") return { message: "JPG 정리 창을 열고 그 폴더의 미리보기를 먼저 확인해 주세요." };
+  const candidates = request.task === "raw-match" && available.length === 1 && !available[0].sourceTool?.localKey
     ? await bridgeRawJpgFolderCandidates(available[0]) : available;
   if (!candidates.length) return { message: `${request.folder ? `“${request.folder}” 폴더를` : "작업 폴더를"} 못 찾았어요. Bridge에서 폴더를 열어 주세요.` };
   if (candidates.length > 1) return ask(flow, "촬영 폴더가 여러 곳입니다. 작업할 폴더를 골라 주세요.",
@@ -150,7 +166,9 @@ async function prepareFlow(db: SupabaseClient, context: OliviaContextSnapshot, f
   return {
     message: `${heading}${settings}${opensTool ? " 창을 엽니다." : " 작업을 시작합니다."}`,
     flow,
-    start: () => startBridgePhotoTask(db, request, scope, decision),
+    start: () => current && current.tool !== request.task && request.task !== "classification-review"
+      ? Promise.resolve(openBridgeTaskTool(request, scope, decision.whole, decision.prepare))
+      : startBridgePhotoTask(db, request, scope, decision),
   };
 }
 

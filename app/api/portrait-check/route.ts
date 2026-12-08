@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeProfilePhoto } from "@/lib/photo-classifier/server/sceneAi";
 
@@ -9,8 +10,8 @@ export async function POST(request: NextRequest) {
   if (!body.thumbnail) {
     return NextResponse.json({ ok: false, error: "thumbnail required" }, { status: 400 });
   }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY not set" }, { status: 500 });
+  if (!getAnthropicApiKey()) {
+    return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
   }
 
   try {

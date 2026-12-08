@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { scenesForRequestedOnly } from "@/lib/photo-classifier/photoSceneScope";
 import { constants as fsConstants } from "node:fs";
 import {
@@ -771,11 +772,11 @@ async function organizeWorkCopy(input: {
         ]);
         continue;
       }
-      if (!process.env.ANTHROPIC_API_KEY) {
+      if (!getAnthropicApiKey()) {
         input.warnings.push({
           stage: "PROFILE_ANALYSIS",
           fileName: entry.name,
-          message: "ANTHROPIC_API_KEY가 없어 프로필 판정을 건너뛰었습니다.",
+          message: ANTHROPIC_UNAVAILABLE,
         });
         continue;
       }

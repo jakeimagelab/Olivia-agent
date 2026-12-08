@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { SCENE_TYPES } from "@/lib/conti-library/config";
@@ -57,8 +58,8 @@ async function setFailed(db: ReturnType<typeof getSupabaseAdmin>, id: string, me
 
 export async function POST(_req: NextRequest, { params }: Params) {
   const { id } = await params;
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
+  const apiKey = getAnthropicApiKey();
+  if (!apiKey) return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
 
   const db = getSupabaseAdmin();
   const { data: doc, error: docError } = await db.from("conti_case_documents").select("*").eq("id", id).maybeSingle();

@@ -1,10 +1,10 @@
+import { requireAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 export async function POST(req: NextRequest) {
   const { thumbnails, originalName } = await req.json() as {
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
   ];
 
   try {
+    const client = new Anthropic({ apiKey: requireAnthropicApiKey() });
     const res = await client.messages.create({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 200,

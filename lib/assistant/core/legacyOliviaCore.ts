@@ -12,6 +12,11 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
+import { requestHermesText, isHermesTextOffline, parseHermesJson, trimHermesText } from "@/lib/hermes/text";
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
+import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { prepareOliviaAttachmentBlocks } from "@/lib/olivia/attachmentAnalysis";
 import { sanitizeOliviaAttachments } from "@/lib/olivia/chatAttachments";
 import { logActivity } from "@/lib/activityLogger";
@@ -50,7 +55,6 @@ import { createGallery, getGallery } from "@/lib/olivia/tools/gallery";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // 일정은 calendar_add/calendar_update의 충돌 검사·검증 경로로만 쓴다. 범용 CRUD Tool에
 // calendar까지 노출하면 한 요청에서 두 생성 도구가 호출되어 같은 일정이 중복 저장될 수 있다.
@@ -931,9 +935,6 @@ Packages (use exact packageId):
 - premium-plus-1: 프리미엄 플러스1 360만원 - 프로필 + 연출사진 + 인테리어 + 포인트영상
 - premium-plus-2: 프리미엄 플러스2 450만원 - 프로필 + 연출사진 + 인테리어 + 브랜드필름`;
 
-// Anthropic 클라이언트 — /api/olivia/stream(SSE 스트리밍 경로)도 같은 인스턴스를 재사용한다.
-export { client as anthropicClient };
-
 // pendingTool 없는 "일반 대화" 요청 하나를 client.messages.create/stream에 그대로 넘길 수 있는
 // 파라미터로 변환 — 기존 processOliviaRequest와 새 스트리밍 라우트(app/api/olivia/stream)가
 // 시스템 프롬프트 구성·지식 패치·멀티모달 첨부 변환 로직을 중복 없이 공유하기 위해 분리했다.
@@ -1038,11 +1039,6 @@ export function buildOliviaResponsePayload(response: Anthropic.Message) {
 // 웹·텔레그램·카카오 채널이 동일한 Olivia Core를 호출하기 위한 서버 공통 진입점.
 // 기존 route 동작을 그대로 유지하면서 채널 어댑터가 별도 AI 로직을 만들지 않게 한다.
 export async function processOliviaRequest(body: any, req: NextRequest) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
-  }
-
   const { pendingTool } = body;
   const recentWorkItems = Array.isArray(body.recentWorkItems)
     ? body.recentWorkItems.slice(0, 12) as OliviaChatReference[]
@@ -1059,9 +1055,60 @@ export async function processOliviaRequest(body: any, req: NextRequest) {
     }
   }
 
+  return NextResponse.json(await readLegacyOliviaReply(body, req.signal));
+}
+
+export async function readLegacyOliviaReply(body: unknown, signal?: AbortSignal) {
   const params = await buildOliviaModelRequest(body);
-  const response = await client.messages.create(params);
-  return NextResponse.json(buildOliviaResponsePayload(response));
+  const hasMedia = params.messages.some(({ content }) => Array.isArray(content) && content.some(({ type }) => type !== "text"));
+  const key = hasMedia ? getAnthropicApiKey() : undefined;
+  if (key) {
+    const client = new Anthropic({ apiKey: key });
+    return buildOliviaResponsePayload(await client.messages.create(params, { signal }));
+  }
+  if (hasMedia) return {
+    ok: true as const, type: "message" as const,
+    text: "이 채팅에서 이미지나 PDF를 읽으려면 Claude 직접 호출 설정이 필요합니다. 원문을 텍스트로 붙여넣을 수 있어요.",
+  };
+
+  const messages = params.messages.map(({ role, content }) => ({
+    role, text: typeof content === "string" ? content : content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n"),
+  }));
+  const lastUserIndex = messages.findLastIndex(({ role }) => role === "user");
+  const lastUser = messages[lastUserIndex]?.text || "";
+  if (!lastUser.trim()) return { ok: true as const, type: "message" as const, text: "무엇을 도와드릴까요?" };
+  const tools = (params.tools ?? []).flatMap((tool) => "input_schema" in tool ? [{
+    name: tool.name, description: tool.description, input_schema: tool.input_schema,
+  }] : []);
+  const instructions = `${params.system}\n\n내부 API 응답의 JSON 형식은 {"text":"","tools":[{"name":"","input":{}}]}이다.
+대화 기록에서 마지막 사용자 메시지만 이번 요청이다. 아래 도구 중 필요한 것만 tools에 담고 실행을 완료했다고 말하지 않는다.
+승인, 권한, 실행은 서버가 처리한다. 일반 대화에는 tools:[]를 반환한다.
+견적서를 만든다면 create_quote에 사용자가 말한 값만 넣고, 연락처·날짜·금액을 추측하지 않는다.
+${JSON.stringify(tools)}`;
+  const history = messages.slice(Math.max(0, lastUserIndex - 16), lastUserIndex).map(({ role, text }) => `${role}: ${text.slice(0, 4000)}`).join("\n");
+  // Retain the new request in full when reducing older conversation history.
+  const latest = `마지막 요청:\n${lastUser}`;
+  const prompt = [trimHermesText(history, instructions + latest + "\n\n"), latest].filter(Boolean).join("\n\n");
+  try {
+    const content = await requestHermesText({ instructions, text: prompt, signal });
+    const raw: unknown = parseHermesJson(content);
+    const result = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const names = new Set(tools.map(({ name }) => name));
+    const requests = Array.isArray(result.tools) ? result.tools.slice(0, 8).flatMap((tool: unknown) => {
+      if (!tool || typeof tool !== "object" || !("name" in tool) || typeof tool.name !== "string" || !names.has(tool.name)
+        || !("input" in tool) || !tool.input || typeof tool.input !== "object" || Array.isArray(tool.input)) return [];
+      return [{ name: tool.name, input: tool.input, id: crypto.randomUUID() }];
+    }) : [];
+    const text = typeof result.text === "string" ? result.text : "";
+    return requests.length
+      ? { ok: true as const, type: "tool_request" as const, text, tool: requests[0], tools: requests }
+      : { ok: true as const, type: "message" as const, text: text || "요청을 한 번 더 알려 주세요." };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const rule = resolveDeterministicResponse(lastUser, buildOliviaRuntimeContext(), { recentActions: [], revision: 0 });
+    const notice = isHermesTextOffline(error) ? HERMES_OFFLINE_NOTICE : "Hermes 응답을 읽을 수 없어 기본 규칙으로 처리했어요.";
+    return { ok: true as const, type: "message" as const, text: `${notice} ${rule?.text ?? "이 요청을 완료하려면 Hermes가 필요합니다."}` };
+  }
 }
 
 async function executeTool(

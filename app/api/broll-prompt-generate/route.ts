@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 type BrollStylePreset = "PHOTO" | "MEDICAL_ILLUSTRATION" | "INFOGRAPHIC" | "DIAGRAM" | "CINEMATIC_BROLL" | "STYLIZED_ILLUSTRATION";
 
@@ -57,13 +56,15 @@ export async function POST(req: NextRequest) {
     : `이미지화할 구간: ${targetSnippet}`;
 
   try {
-    const res = await client.messages.create({
+    const res = await requestOliviaTextMessages({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 300,
       system: buildSystemPrompt(style),
       messages: [{ role: "user", content: userMessage }],
     });
-    const prompt = res.content[0].type === "text" ? res.content[0].text.trim() : "";
+    if (!res.ok) throw new Error("프롬프트를 생성하지 못했습니다.");
+    const result = await res.json();
+    const prompt = result.content?.[0]?.text?.trim() ?? "";
     if (!prompt) return NextResponse.json({ ok: false, error: "프롬프트 생성 결과가 비어있습니다." });
     return NextResponse.json({ ok: true, prompt, style });
   } catch (e: any) {

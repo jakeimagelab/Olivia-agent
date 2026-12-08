@@ -79,7 +79,7 @@ ANTHROPIC_API_KEY=
 ANTHROPIC_MODEL=claude-sonnet-4-6
 ```
 
-`ANTHROPIC_API_KEY`가 없으면 리뷰 콘텐츠 생성은 테스트용 예시 결과로 동작합니다.
+리뷰 콘텐츠는 기본적으로 Hermes가 작성하며 연결 실패 시 예시 결과를 사용합니다. Claude 직접 호출은 `OLIVIA_ALLOW_ANTHROPIC=1`과 `ANTHROPIC_API_KEY`를 설정했을 때만 사용할 수 있습니다.
 
 ## 로컬 실행
 

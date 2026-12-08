@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { parseBridgePhotoTask, type BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import { parseBridgePhotoTask, parseOpenJpgCommand, type BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { findNamedBridgePhotoFolders, matchBridgePhotoFolders, type BridgePhotoFolder } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFolders";
 import { bridgeWholeFolderConfirmation, prepareBridgePhotoTurn } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { handleBridgePhotoTurn } from "@/lib/olivia/v2/stream/bridgePhotoTurn";
+import type { OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import { bridgeChatFilterPaths } from "@/lib/photo-bridge/chatPhotoScope";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { createRunnerInvocation } from "@/lib/remote-jobs/node/workerRunnerInvocation";
@@ -24,6 +27,77 @@ const nasFolder = (label: string, year: number, suffix = ""): BridgePhotoFolder 
 const namedRequest = (folder: string): BridgePhotoTask => ({ task: "raw-match", folder, filter: { mode: "selection" }, options: {} });
 
 describe("Bridge photo chat target resolution", () => {
+  const photoTool: NonNullable<OliviaContextSnapshot["photoTool"]> = {
+    windowId: "photo-tool:jpg-prep", sessionId: "1de124a0-1d2f-4fc2-8362-405e569b98ba",
+    tool: "jpg-prep", folderKey: "local:2db98470-f09a-43e0-a091-3367bb64a2b5/김대식", label: "김대식",
+  };
+  const context: OliviaContextSnapshot = {
+    recentActions: [], revision: 0, photoTool,
+    bridgeSelection: { folderKey: original.folder_key, source: "adobe", selectedCount: 1 },
+  };
+
+  it("previews the open tool folder without searching catalogs or opening a new window", async () => {
+    const from = vi.fn();
+    const reply = "로우파일과 JPG 분리해줘";
+    const turn = await prepareBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context, request: parseBridgePhotoTask(reply), reply });
+    expect(turn?.message).toBe("“김대식” 폴더 JPG 정리 미리보기를 시작합니다.");
+    await expect(turn?.start?.()).resolves.toEqual({
+      action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "preview" },
+    });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("uses the existing window for the explicit run command and does not resolve other folders", async () => {
+    const from = vi.fn();
+    const reply = "JPG정리 실행";
+    const turn = await prepareBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context, request: parseOpenJpgCommand(reply), reply });
+    await expect(turn?.start?.()).resolves.toEqual({
+      action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "run" },
+    });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("rejects the old run request after the JPG tool is closed", async () => {
+    const from = vi.fn();
+    const reply = "JPG정리 실행";
+    const turn = await prepareBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context: { ...context, photoTool: undefined },
+      request: parseOpenJpgCommand(reply), reply });
+    expect(turn?.start).toBeUndefined();
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("prefers a named project to the open tool and Bridge folders", async () => {
+    const name = "1201 벨라비타 jpg 분리";
+    // Use a local saved path so this assertion does not read the NAS for inventory.
+    const local = { ...original, folder_key: "local:766b7bb4-b82b-43f3-b86a-cb0b84b671d9/1201_벨라비타", nas_path: null };
+    const catalog = { order: () => catalog, range: async () => ({ data: [local], error: null }),
+      eq: () => catalog, maybeSingle: async () => ({ data: local, error: null }) };
+    const db = { from: () => ({ select: () => catalog }) } as unknown as SupabaseClient;
+    const turn = await prepareBridgePhotoTurn({ db, context, request: parseBridgePhotoTask(name), reply: name });
+    expect(turn?.message).toContain("1201_벨라비타");
+    const started = await turn?.start?.();
+    expect(started?.action).toMatchObject({ type: "OPEN_FEATURE", bridgeChatTask: { folderKey: local.folder_key } });
+  });
+
+  it("still previews locally during an outage and reports it with no direct Claude call", async () => {
+    vi.stubEnv("HERMES_BASE_URL", "https://hermes.example.test");
+    vi.stubEnv("HERMES_API_SECRET", "test-secret");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-legacy");
+    const fetcher = vi.fn(async () => { throw new Error("Hermes unavailable"); });
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const send = vi.fn<(event: OliviaStreamEvent) => void>();
+      const save = vi.fn();
+      const reply = "raw랑 jpg 나눠줘";
+      await expect(handleBridgePhotoTurn({ db: {} as SupabaseClient, context, metadata: {}, reply,
+        request: parseBridgePhotoTask(reply), ownerId: "owner", conversationId: "conversation", messageId: "message", send, save })).resolves.toBe(true);
+      expect(send).toHaveBeenCalledWith({ type: "ui_action", action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "preview" } });
+      expect(save.mock.calls[0][0]).toContain(HERMES_OFFLINE_NOTICE);
+      expect(fetcher.mock.calls).toHaveLength(1);
+      expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/health", expect.anything());
+    } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+  });
+
   it("returns no candidates when all three catalogs miss", async () => {
     const sources = { saved: vi.fn(async () => []), nas: vi.fn(async () => []), linked: vi.fn(async () => []) };
     expect(await findNamedBridgePhotoFolders(namedRequest("없는 촬영"), sources)).toEqual([]);

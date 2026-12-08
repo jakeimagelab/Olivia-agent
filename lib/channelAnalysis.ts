@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { isIP } from "node:net";
 import { lookup } from "node:dns/promises";
 import { CHANNELS, type ChannelAnalysisResult, type ChannelKey, type ChannelResult, type ChannelUrls, type Finding } from "@/lib/channelAnalysisTypes";
@@ -185,15 +186,9 @@ function scoreInstagram(snapshot: InstagramSnapshot | null): ChannelResult {
 }
 
 async function polishSummary(hospitalName: string, result: ChannelAnalysisResult) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return result;
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST", signal: AbortSignal.timeout(20_000),
-      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514", max_tokens: 500,
-        messages: [{ role: "user", content: `${hospitalName}의 병원 채널 분석 결과를 대표가 바로 이해할 수 있도록 한국어 2문장으로 요약하세요. 점수 ${result.overall_score}, 채널 결과 ${JSON.stringify(result.channels)}` }] }),
-    });
+    const response = await requestOliviaTextMessages({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-20250514", max_tokens: 500,
+        messages: [{ role: "user", content: `${hospitalName}의 병원 채널 분석 결과를 대표가 바로 이해할 수 있도록 한국어 2문장으로 요약하세요. 점수 ${result.overall_score}, 채널 결과 ${JSON.stringify(result.channels)}` }] }, { signal: AbortSignal.timeout(20_000) });
     if (!response.ok) return result;
     const json = await response.json();
     const text = cleanText(json.content?.find((item: any) => item.type === "text")?.text, 700);

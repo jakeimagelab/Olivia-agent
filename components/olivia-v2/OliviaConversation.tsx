@@ -7,6 +7,8 @@ import { MarkdownText, OliviaIcon } from "@/components/olivia/OliviaChatPrimitiv
 import { messageText, type OliviaMessageBlock } from "@/lib/olivia/v2/types";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
 import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
+import { currentOpenPhotoTool, useOpenPhotoTools } from "@/lib/photo-bridge/openPhotoTool";
+import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { useOliviaChatDockStore } from "@/lib/store/useOliviaChatDockStore";
 import { useOliviaLayoutStore } from "@/lib/store/useOliviaLayoutStore";
 import { buildConversationExchanges } from "@/lib/olivia/conversationTimeline";
@@ -98,7 +100,10 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   // Desktop 앱이 있으면 그 앱 전용 제안으로 바꾼다. Desktop 밖(다른 라우트)에서는 이 값이 항상
   // null이라 기존 기본값 그대로 나온다.
   const effectiveDesktopApp = useOliviaDesktopEffectiveActiveApp();
-  const suggestions = activeDockId === "desktop-home"
+  const tools = useOpenPhotoTools((state) => state.tools);
+  const photoTool = useOliviaDesktopStore((state) => currentOpenPhotoTool(tools, state.windows));
+  const jpgTool = variant !== "mobile" && photoTool?.context.tool === "jpg-prep" ? photoTool : undefined;
+  const suggestions = jpgTool ? ["미리보기", "JPG정리 실행", "Bridge로"] : activeDockId === "desktop-home"
     ? DESKTOP_HOME_SUGGESTIONS
     : variant === "mobile"
       ? MOBILE_SUGGESTIONS
@@ -110,6 +115,12 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   const hydrate = useOliviaConversationStore((state) => state.hydrate);
   const refreshConversation = useOliviaConversationStore((state) => state.refreshConversation);
   const sendMessage = useOliviaConversationStore((state) => state.sendMessage);
+  const useSuggestion = (prompt: string) => {
+    if (jpgTool && prompt === "Bridge로") {
+      useOliviaDesktopStore.getState().focusWindow(jpgTool.context.windowId);
+      jpgTool.onReturn();
+    } else void sendMessage(prompt);
+  };
   const stopResponse = useOliviaConversationStore((state) => state.stopResponse);
   const retryLast = useOliviaConversationStore((state) => state.retryLast);
   const startNewConversation = useOliviaConversationStore((state) => state.startNewConversation);
@@ -478,11 +489,11 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             <h1>무엇을 도와드릴까요?</h1><p>{isMobile ? "Olivia에게 업무를 지시하세요." : "업무 질문, 요약, 계획, 문서 작성까지 무엇이든 물어보세요."}</p>
             {/* home variant는 칩을 컴포저 "아래"로 옮긴다(레퍼런스 순서: 제목→입력창→칩) —
                 다른 variant(drawer/workspace)는 기존 순서(제목→칩→입력창) 그대로 유지. */}
-            <div className="olivia-conversation__suggestions">
+            {jpgTool ? null : <div className="olivia-conversation__suggestions">
               {suggestions.map((prompt) => (
-                <button key={prompt} type="button" onClick={() => void sendMessage(prompt)}>{prompt}</button>
+                <button key={prompt} type="button" onClick={() => useSuggestion(prompt)}>{prompt}</button>
               ))}
-            </div>
+            </div>}
           </div>
         ) : null}
         {messages.map((message, messageIndex) => {
@@ -568,10 +579,10 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
         </button>
       ) : null}
 
-      {activeDockId === "desktop-panel" && !isEmpty ? (
+      {activeDockId === "desktop-panel" && (!isEmpty || jpgTool) ? (
         <div className="olivia-conversation__suggestions olivia-conversation__suggestions--desktop-panel">
           {suggestions.slice(0, 3).map((prompt) => (
-            <button key={prompt} type="button" onClick={() => void sendMessage(prompt)}>{prompt}</button>
+            <button key={prompt} type="button" onClick={() => useSuggestion(prompt)}>{prompt}</button>
           ))}
         </div>
       ) : null}

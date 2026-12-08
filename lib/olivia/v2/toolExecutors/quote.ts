@@ -1,3 +1,4 @@
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { executeOliviaCrud } from "@/lib/olivia/crud/executor";
 import { formatIncludedService, type QuoteIncludedService } from "@/lib/quote/agentQuote";
@@ -269,7 +270,8 @@ async function readQuoteForApproval(requestText: string) {
     });
     return {
       reading: quoteReadingFromParsedRequest(parsed, now),
-      fallbackNotice: `Hermes 판독에 실패해 기본 규칙으로 읽었어요 (사유: ${failure.label})`,
+      fallbackNotice: ["HERMES_NOT_CONFIGURED", "HERMES_UNAVAILABLE", "TIMEOUT"].includes(failure.code) || (failure.status ?? 0) >= 500
+        ? HERMES_OFFLINE_NOTICE : `기본 규칙으로 견적을 읽었어요. Hermes ${failure.label}.`,
     };
   }
 }

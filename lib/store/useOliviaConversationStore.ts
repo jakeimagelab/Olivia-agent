@@ -3,6 +3,8 @@
 import { parseBridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { flushBridgeSelectionWrites } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
 import { create } from "zustand";
+import { findOpenPhotoTool, sendOpenPhotoToolCommand } from "@/lib/photo-bridge/openPhotoTool";
+import { useOliviaDesktopStore } from "./useOliviaDesktopStore";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
 import { buildOliviaPageContext, clearOliviaChatContextLink, getOliviaContextSnapshot, useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
@@ -621,6 +623,22 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
             const jobs = useBackgroundJobsStore.getState();
             const job = jobs.jobs[event.action.jobId];
             if (job?.status === "running" && job.cancelable) jobs.cancelJob(job.id);
+          } else if (event.action.type === "OPEN_PHOTO_TOOL_COMMAND") {
+            const { target, command } = event.action;
+            const desktop = useOliviaDesktopStore.getState();
+            const conversation = get().conversationId;
+            const report = (text?: string) => {
+              if (!text || get().conversationId !== conversation) return;
+              get().appendMessage({
+                id: crypto.randomUUID(), role: "assistant", content: text, blocks: [{ type: "text", text }],
+                createdAt: new Date().toISOString(), status: "complete",
+              });
+            };
+            if (findOpenPhotoTool(target) && desktop.windows[target.windowId] && !desktop.windows[target.windowId].minimized) {
+              if (desktop.activeWindowId !== target.windowId) desktop.focusWindow(target.windowId);
+              if (command !== "focus") void sendOpenPhotoToolCommand(target, command).then(report)
+                .catch(() => report("작업 창에서 JPG 정리 상태를 확인해 주세요."));
+            } else report("작업 창이 닫혔거나 폴더가 바뀌었습니다. 작업 폴더를 확인해 주세요.");
           } else if (event.action.type === "BRIDGE_PHOTO_FEEDBACK") {
             const { blocks } = event.action;
             set((state) => ({ messages: state.messages.map((message) => message.id === responseId

@@ -29,8 +29,24 @@ describe("Bridge photo chat keywords", () => {
     expect(parseBridgePhotoTask(message)).toMatchObject({ kind: "execute", tasks: [{ task }] });
   });
 
+  it.each([
+    "로우파일과 JPG 분리해줘",
+    "raw랑 jpg 나눠줘",
+    "jpg만 따로 빼",
+    "사진 파일 정리해",
+    "로우 파일과 제이피지 파일을 분리해 주세요",
+    "JPG 를 분리 해 줘",
+    "원본은 그대로 두고 JPG만 분리해줘",
+  ])("uses the current folder for %s", (message) => {
+    const request = parseBridgePhotoTask(message);
+    expect(request).toMatchObject({ kind: "execute", tasks: [{ task: "jpg-prep" }] });
+    expect(request?.tasks).toHaveLength(1);
+    expect(request?.tasks[0].folder).toBeUndefined();
+  });
+
   it("keeps the parameters separate from folder names", () => {
     expect(parseBridgePhotoTask("1201 벨라비타 jpg 정리좀")?.tasks[0].folder).toBe("1201 벨라비타");
+    expect(parseBridgePhotoTask("1201 벨라비타 jpg 분리")?.tasks[0].folder).toBe("1201 벨라비타");
     expect(parseBridgePhotoTask("어제 폴더 제이피지 분류")?.tasks[0].folder).toBe("어제");
     expect(parseBridgePhotoTask("서울온안과 사진 RAW 매칭해")?.tasks[0].folder).toBe("서울온안과");
     expect(parseBridgePhotoTask("고른거 로우 뽑아")?.tasks[0]).not.toHaveProperty("folder");

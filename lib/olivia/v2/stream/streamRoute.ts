@@ -1,6 +1,4 @@
-import { confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
-import { parseBridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
-import { isBridgePhotoReply } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { handleBridgePhotoTurn } from "./bridgePhotoTurn";
 import {
   getWholeBridgeFolderConfirmation, planBridgePhotoOperation, resolveBridgePhotoTarget,
@@ -18,9 +16,9 @@ import { isAdminSession } from "@/lib/passkey";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { executeAgentTool } from "@/lib/olivia/v2/toolExecutor";
 import { TRANSACTION_STATEMENT_TOOL } from "@/lib/olivia/v2/toolExecutors/transactionStatement";
-import { statementChatRequest, statementChoiceFromHistory, statementQuoteNumberReply } from "@/lib/olivia/v2/transactionStatementIntent";
-import { classifyOliviaRequest, routeOliviaModel } from "@/lib/olivia/v2/modelRouter";
-import { isDirectToolExecutionEnabled, resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
+import { statementChatRequest, statementChoiceFromHistory } from "@/lib/olivia/v2/transactionStatementIntent";
+import { classifyOliviaRequest } from "@/lib/olivia/v2/modelRouter";
+import { resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
 import type { BridgePhotoMessageBlock, OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
@@ -34,7 +32,7 @@ import { createAgentRun } from "@/lib/olivia/agentRuns/service";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
 import { OLIVIA_FALLBACK_MESSAGES } from "@/lib/olivia/output/errorMessages";
 import { resolveDocumentBrand } from "@/lib/olivia/brandResolver";
-import { getOliviaAgentEngine, isMutationIntent, isUiExecutionIntent } from "@/lib/hermes/client";
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import type { AssistantChannel } from "@/lib/assistant/types";
 import { sanitizeOliviaAttachments } from "@/lib/olivia/chatAttachments";
 import {
@@ -76,7 +74,6 @@ import { buildAssistantEngineMetadata } from "@/lib/olivia/v2/fallbackMetadata";
 import { buildExecutedToolsContext, withExecutedToolsMetadata } from "@/lib/olivia/v2/executionEvidence";
 import { handlePendingActionTurn } from "@/lib/olivia/v2/stream/pendingAction";
 import { runHermesTurn, type ChatRouteLabel } from "@/lib/olivia/v2/stream/hermesTurn";
-import { runLegacyTurn } from "@/lib/olivia/v2/stream/legacyTurn";
 import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadata";
 import { isDirectQuoteCandidate, isQuoteCreationTurn, resolveDirectQuoteRequest } from "@/lib/olivia/v2/stream/directQuoteRequest";
 import { createRemoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
@@ -98,9 +95,7 @@ function isInternalServerRequest(req: NextRequest): boolean {
 export async function handleOliviaStreamPost(req: NextRequest) {
   const requestStartedAt = performance.now();
   const requestId = crypto.randomUUID();
-  // 관리자 세션(브라우저 쿠키) 또는 내부 서버 호출(Telegram의 Anthropic 크레딧 소진 시
-  // 대체 경로, app/api/telegram/route.ts와 동일한 x-internal-key 패턴) 둘 중 하나만
-  // 통과하면 된다 — Telegram은 브라우저 쿠키가 없다.
+  // 관리자 브라우저 세션 또는 Telegram 등의 인증된 내부 호출만 허용한다.
   const internalRequest = isInternalServerRequest(req);
   const authenticated = isAdminSession(req) || internalRequest;
   const authMs=performance.now()-requestStartedAt;
@@ -111,8 +106,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const body = await req.json() as Record<string, unknown>;
   const rawMessage = String(body.message || "").trim();
   if (!rawMessage) return Response.json({ ok: false, error: "메시지를 입력해주세요." }, { status: 400 });
-  const configuredAgentEngine = getOliviaAgentEngine();
-  const requestedBridgePhoto = parseBridgePhotoTask(rawMessage);
   const messageChannel: AssistantChannel = internalRequest && body.channel === "telegram" ? "telegram" : "web";
   const persistedUserMessageId = internalRequest ? optionalString(body.persistedUserMessageId) : undefined;
   const assistantExternalMessageId = internalRequest
@@ -142,6 +135,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   // 수정 없이 그 혜택을 받는다(도구는 여전히 기존처럼 clientName 문자열을 받아 fuzzy 검색만
   // 한다 — 여기서 하는 일은 "히어"를 "히어산부인과"로 바꿔주는 것뿐). 애매하면(별칭/지시어
   // 자체가 없거나, 풀 수 있는 대상이 없으면) 원문을 그대로 두고 기존처럼 LLM이 처리한다.
+  const jpgCommand = parseOpenJpgCommand(rawMessage);
+  const requestedBridgePhoto = (context.photoTool?.tool === "jpg-prep" || jpgCommand?.tasks[0].jpgPrepCommand === "run" ? jpgCommand : undefined)
+    ?? parseBridgePhotoTask(rawMessage);
   const aliasRewrite = applyAliasRewrite(context.aliases, rawMessage);
   const referentRewrite = applyReferentRewrite(aliasRewrite.text, context);
   const message = referentRewrite.text;
@@ -153,9 +149,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
     console.info("[OliviaContext] resolved", { rawMessage, message, resolutionApplied });
   }
 
-  // Olivia Orchestrator: GPT를 부르기 전에 먼저 "코드가 사실을 확실히 아는" 두 가지 경우
-  // (오늘/지금이 언제인지, 존재가 확실한 화면을 여는 것)를 결정적으로 처리할 수 있는지 확인한다.
-  // 여기서 처리되면 OpenAI를 아예 호출하지 않는다 — 그래서 OPENAI_API_KEY 없이도 동작한다.
+  // 오늘 날짜와 확정된 화면 이동은 코드에서 직접 처리한다.
   const oliviaRuntime = buildOliviaRuntimeContext();
   const requestKind = classifyRequestKind(message);
   const deterministic = resolveDeterministicResponse(message, oliviaRuntime, context);
@@ -166,7 +160,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const directQuoteCandidate = isDirectQuoteCandidate(rawMessage);
   const statementCommand = statementChatRequest(rawMessage);
   const quoteCreationTurn = isQuoteCreationTurn(rawMessage);
-  const model = routeOliviaModel(requestClass);
   const persistentAgentRun = shouldCreatePersistentAgentRun(message, requestClass);
   const recentUserText = optionalString(body.recentUserText);
   let selectedTools = selectOliviaTools({ requestClass, message, context, recentText: recentUserText });
@@ -180,23 +173,11 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const memoryScopes = getOliviaToolDomains(message, context, recentUserText);
   const databaseFastPath = hasDatabaseFastPath(message, messageChannel === "web");
   const removedFeatureNotice = resolveRemovedChatFeatureNotice(rawMessage);
-  const engineRoute = resolveOliviaEngineRoute({
-    configuredEngine: configuredAgentEngine,
-    requestClass,
-    directToolExecutionEnabled: isDirectToolExecutionEnabled(),
-    deterministicAction: Boolean(deterministic),
-    databaseFastPath,
-    uiExecutionIntent: isUiExecutionIntent(message),
-  });
-  const useHermes = engineRoute.useHermes;
-  if (!requestedBridgePhoto && !isBridgePhotoReply(rawMessage) && !confirmsWholeBridgeFolder(rawMessage) && !systemStatusChatRequest && !removedFeatureNotice && !directQuoteCandidate && !statementCommand && !statementQuoteNumberReply(rawMessage) && !useHermes && !deterministic && !databaseFastPath && !persistentAgentRun && (!process.env.OPENAI_API_KEY || !model)) {
-    return Response.json({ ok: false, error: "Olivia GPT 환경변수 설정을 확인해주세요." }, { status: 503 });
-  }
+  const engineRoute = resolveOliviaEngineRoute({ deterministicAction: Boolean(deterministic), databaseFastPath });
 
   console.info("[OliviaRouter]", {
     requestKind,
-    routeDecision: deterministic?.routeDecision ?? "GPT_FALLBACK",
-    model: deterministic ? null : model,
+    routeDecision: deterministic?.routeDecision ?? "HERMES",
     requestClass,
     clientId: context.activeClientId,
     projectId: context.activeProjectId,
@@ -215,12 +196,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const responseStream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let activeAgentEngine: "hermes" | "legacy" = engineRoute.actualEngine;
-      // [임시 진단] 이번 요청이 실제로 어떤 Brain으로 처리됐는지 — Hermes 성공/폴백/애초에
-      // 레거시 GPT로 시작(=Hermes 시도조차 안 함) 셋을 명확히 구분한다. 사용자에게는 이 구분이
-      // 전혀 보이지 않으므로 개발/디버깅 전용이다(운영 로그 + non-production message_complete에만 노출).
+      // 직접 처리, Hermes 응답, 연결 장애를 진단용 메타데이터로 기록한다.
       let chatRouteLabel: ChatRouteLabel | undefined;
-      // Secure Tunnel 개편 §6 — Hermes가 요청됐지만(requestedEngine) 실제로는 legacy로
-      // 처리됐을 때(actualEngine) 그 이유를 diagnostics에 남긴다.
+      // 기존 메시지 메타데이터의 legacy 값은 코드에서 직접 처리한 경우에도 사용한다.
       let fallbackReason: string | undefined;
       let closed = false;
       let firstEventMs: number | undefined;
@@ -483,7 +461,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
 
         const documentRename = requestedBridgePhoto?.tasks.every(({ task, folder }) => task === "rename" && !folder)
           && Boolean(effectiveContext.currentDocumentId) && !/사진|파일|브릿지|bridge/iu.test(rawMessage);
-        if (messageChannel === "web" && !documentRename
+        if (messageChannel === "web" && !documentRename && !directQuoteCandidate && !statementCommand
           && await handleBridgePhotoTurn({ db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
             context: effectiveContext, request: requestedBridgePhoto, reply: rawMessage, messageId, send, save: saveTurnAssistant })) return;
 
@@ -861,59 +839,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           }
         }
 
-        if (useHermes) {
-          const hermesTurn = await runHermesTurn({
-            db,
-            ownerId: owner.id,
-            conversationId: conversation.id,
-            effectiveContext,
-            messageChannel,
-            today: oliviaRuntime.todayISO,
-            message,
-            history,
-            historyHint,
-            replyContext,
-            taughtMemories,
-            compactSummary,
-            photoDirectTurn,
-            requestId,
-            requestClass,
-            selectedToolCount: selectedTools.length,
-            signal: req.signal,
-            legacyModel: model,
-            messageId,
-            send,
-            saveTurnAssistant,
-            onRouteState: (state) => {
-              activeAgentEngine = state.activeAgentEngine;
-              chatRouteLabel = state.chatRouteLabel;
-              fallbackReason = state.fallbackReason;
-            },
-            onResolvedContext: (resolved) => {
-              resolvedContextForMessage = {
-                clientId: resolved.clientId,
-                clientName: resolved.clientName,
-                clientSelectedAt: resolved.clientSelectedAt,
-                clientSource: resolved.clientSource,
-                projectId: resolved.projectId,
-                projectName: resolved.projectName,
-              };
-            },
-            onFirstToken: (elapsedMs) => { modelFirstTokenMs ??= elapsedMs; },
-          });
-          if (hermesTurn.handled) return;
-        }
-
-        if (fallbackReason && (requestClass === "TOOL_ACTION" || isMutationIntent(message) || isUiExecutionIntent(message))) {
-          const text = `지금 헤르메스 연결이 안 돼서 실행하지 못했어요. 잠시 후 다시 보내주세요. (사유: ${fallbackReason})`;
-          await flushTextAsDeltas(text, send, messageId);
-          await saveTurnAssistant(text, {
-            blocks: [{ type: "text", text }],
-            routeDecision: "HERMES_EXECUTION_FALLBACK_BLOCKED",
-          });
-          return;
-        }
-
         if (databaseFastPath) {
           const fastText=await resolveDatabaseFastPath(db,message,effectiveContext,oliviaRuntime.todayISO,messageChannel === "web");
           if(fastText){
@@ -943,7 +868,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           return;
         }
 
-        // ── Deterministic bypass: 오늘/지금 질문이나 고신뢰 화면 이동은 GPT를 거치지 않는다 ──
+        // 정해진 규칙으로 답할 수 있는 요청은 먼저 처리한다.
         if (deterministic) {
           send({ type: "text_delta", messageId, delta: deterministic.text });
           for (const action of deterministic.uiActions) send({ type: "ui_action", action });
@@ -951,43 +876,49 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           return;
         }
 
-        if (!model) throw new Error("Olivia GPT 모델을 확인해주세요.");
-
-        // [임시 진단] Hermes를 아예 시도하지 않고(useHermes=false) 바로 레거시 GPT로 시작한
-        // 경우만 여기서 라벨을 정한다 — 폴백으로 도달했으면 위 catch에서 이미 "FALLBACK"으로
-        // 정해져 있으므로 덮어쓰지 않는다.
-        if (!chatRouteLabel) {
-          chatRouteLabel = "LEGACY_GPT";
-          console.info(`[CHAT ROUTE] ${chatRouteLabel}`, { requestId });
-        }
-
-        await runLegacyTurn({
+        activeAgentEngine = "hermes";
+        const hermesTurn = await runHermesTurn({
           db,
           ownerId: owner.id,
           conversationId: conversation.id,
-          model,
-          requestClass,
-          runtime: oliviaRuntime,
-          message,
           effectiveContext,
+          messageChannel,
+          today: oliviaRuntime.todayISO,
+          message,
           history,
-          pageContext,
           historyHint,
-          compactSummary,
+          replyContext,
           taughtMemories,
-          selectedTools: fallbackReason ? [] : selectedTools,
-          requiredFollowupTool: fallbackReason ? undefined : requiredFollowupTool,
+          compactSummary,
+          photoDirectTurn,
           requestId,
+          requestClass,
+          selectedToolCount: selectedTools.length,
           signal: req.signal,
           messageId,
           send,
           saveTurnAssistant,
-          onFirstToken: () => {
-            if (modelFirstTokenMs === undefined) modelFirstTokenMs = performance.now() - requestStartedAt;
+          onRouteState: (state) => {
+            activeAgentEngine = state.activeAgentEngine;
+            chatRouteLabel = state.chatRouteLabel;
+            fallbackReason = state.fallbackReason;
           },
-          onToolRound: (rounds) => { toolRounds = rounds; },
-          onToolExecution: (elapsedMs) => { toolExecutionMs += elapsedMs; },
+          onResolvedContext: (resolved) => {
+            resolvedContextForMessage = {
+              clientId: resolved.clientId,
+              clientName: resolved.clientName,
+              clientSelectedAt: resolved.clientSelectedAt,
+              clientSource: resolved.clientSource,
+              projectId: resolved.projectId,
+              projectName: resolved.projectName,
+            };
+          },
+          onFirstToken: (elapsedMs) => { modelFirstTokenMs ??= elapsedMs; },
         });
+        if (hermesTurn.handled) return;
+        const text = `${HERMES_OFFLINE_NOTICE} 이 요청을 완료하려면 Hermes가 필요합니다.`;
+        await flushTextAsDeltas(text, send, messageId);
+        await saveTurnAssistant(text, { blocks: [{ type: "text", text }], routeDecision: "HERMES_RULE_FALLBACK" });
       } catch (error) {
         if (req.signal.aborted) {
           console.info("[olivia-v2] response cancelled");
@@ -1011,11 +942,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           modelFirstTokenMs: modelFirstTokenMs === undefined ? null : Math.round(modelFirstTokenMs),
           toolExecutionMs: Math.round(toolExecutionMs),
           totalMs: Math.round(performance.now() - requestStartedAt),
-          model: activeAgentEngine === "hermes"
-            ? "hermes-agent"
-            : deterministic || persistentAgentRun || chatRouteLabel === "DIRECT_TOOL"
-              ? null
-              : model,
+          model: activeAgentEngine === "hermes" ? "hermes-agent" : null,
           agentEngine: activeAgentEngine,
           // 요청된 기본 엔진과 실제 라우팅 결과를 함께 남긴다. 둘이 달라도 직접 실행 우회라면
           // 정상 동작이며, 실제 Hermes 장애 폴백일 때만 fallbackReason이 채워진다.

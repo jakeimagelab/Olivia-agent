@@ -1,3 +1,4 @@
+import { resolveBridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { folderKeySchema } from "@/lib/photo-bridge/node/sharedSelectionStorage";
 import type { ResponseInputItem } from "openai/resources/responses/responses";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
@@ -54,6 +55,12 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
   const bridge = input.bridgeSelection as Partial<NonNullable<OliviaContextSnapshot["bridgeSelection"]>> | undefined;
   const key = folderKeySchema.safeParse(bridge?.folderKey);
   const source = (["olivia", "adobe", "both"] as const).find((value) => value === bridge?.source);
+  const window = input.photoTool as Partial<NonNullable<OliviaContextSnapshot["photoTool"]>> | undefined;
+  const windowKey = folderKeySchema.safeParse(window?.folderKey);
+  const localKey = folderKeySchema.safeParse(window?.localKey);
+  const tool = typeof window?.tool === "string" ? resolveBridgeStandaloneTool(window.tool) : undefined;
+  const windowId = window?.windowId === `photo-tool:${tool}` ? window.windowId : undefined;
+  const sessionId = typeof window?.sessionId === "string" && /^[a-f0-9-]{36}$/iu.test(window.sessionId) ? window.sessionId : undefined;
   return {
     pathname: optionalString(input.pathname),
     activeClientId: optionalString(input.activeClientId),
@@ -65,6 +72,12 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
     activeWorkspace: optionalString(input.activeWorkspace),
     runningBridgePhotoJobs: Array.isArray(input.runningBridgePhotoJobs) ? input.runningBridgePhotoJobs
       .filter((id): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/u.test(id)).slice(0, 30) : undefined,
+    photoTool: windowKey.success && tool && windowId && sessionId ? {
+      tool, windowId, sessionId, folderKey: windowKey.data,
+      label: optionalString(window?.label)?.slice(0, 512) ?? windowKey.data.split("/").at(-1) ?? "",
+      localKey: localKey.success && localKey.data.startsWith("local:") ? localKey.data : undefined,
+      selectionId: optionalString(window?.selectionId)?.slice(0, 36),
+    } : undefined,
     bridgeSelection: key.success && source ? {
       folderKey: key.data, source,
       localPath: optionalString(bridge?.localPath),

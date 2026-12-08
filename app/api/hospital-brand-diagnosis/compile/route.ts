@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { HBD_CHANNEL_LABEL, HBD_CHANNEL_ROLE, HBD_SYSTEM_PRINCIPLES, stripForbiddenPhrases } from "@/lib/hospitalBrandDiagnosis/config";
@@ -33,8 +34,6 @@ export async function POST(req: NextRequest) {
     diagnosisId = String(body.diagnosisId || "");
     if (!isUuid(diagnosisId)) return NextResponse.json({ ok: false, error: "diagnosisId가 올바르지 않습니다." }, { status: 400 });
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
 
     const supabase = getSupabaseAdmin();
     const { data: diagnosis, error: diagnosisError } = await supabase
@@ -112,11 +111,7 @@ ${visualComposition.map((v) => `${v.category}: ${v.count}개 (${v.ratio}%)`).joi
   "limitations": ["분석 범위와 한계 — 정밀 분석/화면 기반 분석/확인하지 못한 항목 구분"]
 }`;
 
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2500, messages: [{ role: "user", content: prompt }] }),
-    });
+    const res = await requestOliviaTextMessages({ model: "claude-sonnet-4-6", max_tokens: 2500, messages: [{ role: "user", content: prompt }] });
     const data = await res.json();
     if (data.error) throw new Error(data.error.message || "통합 진단 API 오류");
     const text: string = data.content?.[0]?.text ?? "";

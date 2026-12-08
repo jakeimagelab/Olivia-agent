@@ -5,8 +5,7 @@ import { formatSystemStatusForChat } from "@/lib/system-status/format";
 import { readWorkerDiagnostics, workerDiagnosticsToRow } from "@/lib/system-status/workerDiagnostics";
 
 vi.mock("@/lib/hermes/client", () => ({
-  checkHermesHealth: vi.fn(async () => ({ online: true, httpStatus: 200, elapsedMs: 24 })),
-  getOliviaAgentEngine: vi.fn(() => "hermes"),
+  sharedHermesHealth: vi.fn(async () => ({ online: true, httpStatus: 200, elapsedMs: 24 })),
 }));
 
 type FakeOptions = {

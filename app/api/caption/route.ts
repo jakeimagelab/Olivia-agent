@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { PC_STYLE } from "@/lib/photoclinic-style";
 
@@ -8,8 +9,6 @@ export async function POST(req: NextRequest) {
   try {
     const { contentType, dept, customNote, tone } = await req.json();
 
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return NextResponse.json({ ok: true, mock: true, ...getMock(contentType, dept) });
 
     const fixedTags = PC_STYLE.fixedHashtags.join(" ");
     const topicTags = (PC_STYLE.topicHashtags[contentType as keyof typeof PC_STYLE.topicHashtags] || PC_STYLE.topicHashtags.portfolio).join(" ");
@@ -51,24 +50,16 @@ export async function POST(req: NextRequest) {
   "hashtags": "${fixedTags} ${topicTags} ${deptTags} #병원사진작가 #의료브랜딩"
 }`;
 
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
-        max_tokens: 1200,
-        messages: [{ role: "user", content: prompt }],
-      }),
+    const res = await requestOliviaTextMessages({
+      model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+      max_tokens: 1200,
+      messages: [{ role: "user", content: prompt }],
     });
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       const errMsg = errBody?.error?.message || JSON.stringify(errBody);
-      console.error(`Claude API ${res.status}: ${errMsg}`);
+      console.error(`AI 요청 HTTP ${res.status}: ${errMsg}`);
       return NextResponse.json({ ok: true, mock: true, ...getMock(contentType, dept) });
     }
     const data = await res.json();

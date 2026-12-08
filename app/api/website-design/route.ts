@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +12,8 @@ export async function POST(req: NextRequest) {
       designPrefs, customTheme
     } = body;
 
-    const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-    if (!ANTHROPIC_API_KEY) return NextResponse.json({ error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
+    const ANTHROPIC_API_KEY = getAnthropicApiKey();
+    if (!ANTHROPIC_API_KEY) return NextResponse.json({ error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
 
     // 디자인 프리퍼런스 정리
     const layoutLabel: Record<string, string> = {

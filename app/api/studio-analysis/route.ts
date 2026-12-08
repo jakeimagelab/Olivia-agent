@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -7,8 +8,8 @@ export async function POST(req: NextRequest) {
   const { thumbnail, lightingSensitivity = "medium" } = await req.json();
   if (!thumbnail) return NextResponse.json({ ok: false, error: "thumbnail required" }, { status: 400 });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY not set" }, { status: 500 });
+  const apiKey = getAnthropicApiKey();
+  if (!apiKey) return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
 
   const sensitivityNote = {
     loose:  "조명이 극도로 어두운(거의 검정) 경우만 ETC로 분류하세요.",

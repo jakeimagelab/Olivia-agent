@@ -68,17 +68,19 @@ describe("홈페이지 콘티 생성", () => {
     expect(contiShootTypesForScenes(["scene"], [{ name: "의료진 프로필", group_id: "g" }, { name: "하모니컷", group_id: null }], [])).toMatchObject({ shootTypes: ["scene", "profile", "group"] });
   });
 
-  it("의료진·시설 메뉴와 큰 진료항목을 고르고 붙여넣기에도 같은 Claude 추출을 사용한다", async () => {
+  it("의료진·시설 메뉴와 큰 진료항목을 고르고 붙여넣기에도 같은 Hermes 추출을 사용한다", async () => {
     const links = contiHomepageMenu('<nav><a href="/team">의료진소개</a><a href="/tour">둘러보기</a><a href="/retina">망막·녹내장</a><a href="/glaucoma">녹내장</a><a href="https://example.net/gear">장비소개</a></nav>', new URL("https://example.org/"));
     expect(links.map(({ label }) => label)).toEqual(["의료진소개", "둘러보기", "망막·녹내장"]);
-    vi.stubEnv("ANTHROPIC_API_KEY", "test-only");
+    vi.stubEnv("HERMES_BASE_URL", "https://hermes.example.test");
+    vi.stubEnv("HERMES_API_SECRET", "test-only");
     const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
-      content: [{ type: "text", text: JSON.stringify({ ...profile, treatments: [...profile.treatments, { category: "당뇨망막병증" }] }) }],
+      content: JSON.stringify({ ...profile, treatments: [...profile.treatments, { category: "당뇨망막병증" }] }),
     })));
     try {
       const result = await extractContiHomepage({ text: "붙여넣은 병원 소개" });
       expect(result.doctors).toHaveLength(4);
       expect(result.treatments).toHaveLength(5);
+      expect(request.mock.calls[0]?.[0]).toBe("https://hermes.example.test/olivia/quote-reader");
       expect(request.mock.calls[0]?.[1]?.body).toContain("붙여넣은 병원 소개");
     } finally { request.mockRestore(); vi.unstubAllEnvs(); }
   });

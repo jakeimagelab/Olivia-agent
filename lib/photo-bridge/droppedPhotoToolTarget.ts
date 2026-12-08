@@ -44,7 +44,7 @@ export async function droppedPhotoToolTarget(root: FileSystemDirectoryHandle, to
   const nasPath = nas?.childNames.reduce(joinRemoteNasPath, nas.selection.path);
   const folderKey = nasPath ? nasBridgeSelectionKey(nasPath) : localKey;
   const existing = snapshot || nas ? await savedScopeForFolder(folderKey).catch(() => null) : null;
-  const target = { folderKey, root, localPath, nasPath, row: existing };
+  const target = { folderKey, root, localPath, localKey, nasPath, row: existing };
   if (tool !== "raw-match" && tool !== "customer-import") return target;
 
   const empty: BridgeSelectionRow = {

@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { PC_STYLE } from "@/lib/photoclinic-style";
 import { isAdminSession } from "@/lib/passkey";
@@ -36,13 +37,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "콘텐츠로 만들 리뷰를 선택해주세요." }, { status: 400 });
   }
 
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) {
-    const output = mockContent(hospitalName || "병원", cleanReviews);
-    const contentId = await persistContent(reviews[0], output, "mock");
-    return NextResponse.json({ ok: true, mock: true, contentId, ...output });
-  }
-
   const fixedTags = PC_STYLE.fixedHashtags.join(" ");
   const prompt = `당신은 포토클리닉(@photoclinic_kr)의 인스타그램 콘텐츠 에디터입니다.
 포토클리닉은 병원 브랜딩 전문 사진·영상 스튜디오입니다.
@@ -70,18 +64,10 @@ ${cleanReviews.map((review, index) => `${index + 1}. ${review}`).join("\n")}
 }`;
 
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
-        max_tokens: 1600,
-        messages: [{ role: "user", content: prompt }]
-      })
+    const res = await requestOliviaTextMessages({
+      model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+      max_tokens: 1600,
+      messages: [{ role: "user", content: prompt }]
     });
 
     if (!res.ok) {
@@ -94,7 +80,7 @@ ${cleanReviews.map((review, index) => `${index + 1}. ${review}`).join("\n")}
     const start = text.indexOf("{");
     const end = text.lastIndexOf("}");
     const parsed = JSON.parse(text.slice(start, end + 1));
-    const contentId = await persistContent(reviews[0], parsed, "anthropic");
+    const contentId = await persistContent(reviews[0], parsed, data.model === "hermes-codex" ? "hermes" : "anthropic");
     return NextResponse.json({ ok: true, contentId, ...parsed });
   } catch {
     const output = mockContent(hospitalName || "병원", cleanReviews);

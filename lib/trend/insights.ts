@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 // Claude API로 수집된 트렌드 데이터를 분석해 인사이트 코멘트를 생성한다.
 // 기존 app/api/cron/weekly-report/route.ts 와 동일하게 Anthropic API를 직접 호출한다.
 
@@ -16,8 +17,6 @@ export interface TrendInsightResult {
 }
 
 export async function generateTrendInsight(input: TrendInsightInput): Promise<TrendInsightResult> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY 환경변수가 설정되지 않았습니다.");
 
   const prompt = `너는 병원 마케팅 트렌드 분석가야. 아래는 "${input.industry}" 업종의 ${input.periodStart} ~ ${input.periodEnd} 기간 수집 데이터야.
 
@@ -40,18 +39,10 @@ ${
   "highlights": ["실행 가능한 시사점 1", "실행 가능한 시사점 2", "실행 가능한 시사점 3"]
 }`;
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 800,
-      messages: [{ role: "user", content: prompt }],
-    }),
+  const res = await requestOliviaTextMessages({
+    model: "claude-sonnet-5",
+    max_tokens: 800,
+    messages: [{ role: "user", content: prompt }],
   });
 
   if (!res.ok) {
@@ -80,8 +71,6 @@ export interface KeywordInsightInput {
 
 /** 특정 키워드 하나에 대한 짧은 분석 코멘트를 생성한다. */
 export async function generateKeywordInsight(input: KeywordInsightInput): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY 환경변수가 설정되지 않았습니다.");
 
   const volumeText = input.searchVolumeTrend.length
     ? input.searchVolumeTrend.map((p) => `${p.date}: ${p.value}`).join(", ")
@@ -96,18 +85,10 @@ ${input.topPosts.map((p) => `- [${p.platform}] "${p.caption}" (좋아요 ${p.lik
 
 이 키워드가 지금 병원 콘텐츠 기획에 어떤 의미가 있는지, 어떤 콘텐츠 형태가 반응이 좋은지 위주로 답해줘.`;
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 400,
-      messages: [{ role: "user", content: prompt }],
-    }),
+  const res = await requestOliviaTextMessages({
+    model: "claude-sonnet-5",
+    max_tokens: 400,
+    messages: [{ role: "user", content: prompt }],
   });
 
   if (!res.ok) {

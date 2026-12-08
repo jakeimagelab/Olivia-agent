@@ -245,6 +245,7 @@ export function executeOliviaAction(action: OliviaUiAction) {
     case "REFINE_PHOTO_CLASSIFICATION":
       return;
     case "CANCEL_BRIDGE_PHOTO_JOB":
+    case "OPEN_PHOTO_TOOL_COMMAND":
     case "BRIDGE_PHOTO_FEEDBACK":
       return;
     case "OPEN_FEATURE": {

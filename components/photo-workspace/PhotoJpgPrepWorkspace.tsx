@@ -17,6 +17,8 @@ import {
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
+import type { JpgPrepCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
+import { queryBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
 import styles from "./WorkspaceSurface.module.css";
 
@@ -41,12 +43,13 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "sk
   );
 }
 
-export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey, chat, onPrepared }: {
+export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey, chat, onPrepared, chatCommandRef }: {
   onOpenPhotoSelect: () => void;
   bridgeEmbedded?: boolean;
   initialRemoteSelection?: RemoteNasSelection;
   previewOnOpen?: boolean;
   autoRunFolderKey?: string;
+  chatCommandRef?: JpgPrepCommandSlot;
   chat?: BridgeChatTaskHandoff;
   onPrepared?: (result: PrepPlan) => void;
 }) {
@@ -60,7 +63,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const [preserveStructure, setPreserveStructure] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState(bridgeEmbedded
-    ? "현재 Bridge 폴더를 미리보기로 확인한 뒤 JPG정리를 실행하세요."
+    ? "현재 작업 폴더를 미리보기로 확인한 뒤 JPG정리를 실행하세요."
     : "폴더를 선택한 뒤 미리보기로 JPG와 RAW를 확인하세요.");
   const [plan, setPlan] = useState<PrepPlan | null>(null);
   const [destination, setDestination] = useState<FileSystemDirectoryHandle | null>(null);
@@ -124,13 +127,13 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setRunProgress(null);
       setPhase("ready");
       setMessage("Mac Studio는 실행할 때 JPG·RAW를 확인하고 기존 워커 경로로 안전하게 정리합니다.");
-      return;
+      return "폴더를 확인했습니다. 계속하려면 [JPG정리 실행]을 누르세요.";
     }
     if (!root) return;
     if (isJpgIntegratedRoot(root.name)) {
       setPhase("failed");
       setMessage("이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.");
-      return;
+      return "이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.";
     }
     setPhase("scanning");
     setMessage("폴더를 훑어 JPG·RAW와 충돌을 확인하는 중입니다.");
@@ -143,9 +146,13 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
         `JPG ${nextPlan.rows.length.toLocaleString("ko-KR")}개를 확인했습니다. RAW ${nextPlan.rawUntouched.toLocaleString("ko-KR")}개는 그대로 둡니다.`,
         nextPlan.hiddenExcluded > 0 ? `맥 숨김파일 ${nextPlan.hiddenExcluded.toLocaleString("ko-KR")}개는 제외했습니다.` : null,
       ].filter(Boolean).join("\n"));
+      return nextPlan.rows.length
+        ? `JPG ${nextPlan.rows.length.toLocaleString("ko-KR")}장을 확인했습니다. 결과를 확인한 뒤 [JPG정리 실행]을 누르세요.`
+        : "정리할 JPG가 없습니다.";
     } catch (error) {
       setPhase("failed");
       setMessage(error instanceof Error ? error.message : "폴더를 확인하지 못했습니다.");
+      return "미리보기에 실패했습니다. 작업 창에서 폴더와 접근 권한을 확인해 주세요.";
     }
   }, [includeSubdirectories, preserveStructure, remote, remoteSelection, root]);
 
@@ -272,6 +279,36 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     }
   }, [chat, onPrepared, plan, remote, remoteSelection, root, setCurrentLocalFolder]);
 
+  const commandBusy = useRef(false);
+  useEffect(() => {
+    if (!chatCommandRef) return;
+    chatCommandRef.current = async (command, isCurrent) => {
+      if (busy || commandBusy.current) return "열린 작업 창에서 JPG를 처리하고 있습니다.";
+      if (remote ? !remoteSelection : !root) return "작업 창에서 폴더를 열어 주세요.";
+      commandBusy.current = true;
+      if (command === "preview" || phase !== "ready" || !remote && !plan) {
+        try { return await preview(); }
+        finally { commandBusy.current = false; }
+      }
+      if (root && await queryBridgeFolderTrailPermission([{ name: root.name, handle: root }], "readwrite").catch(() => "denied") !== "granted") {
+        commandBusy.current = false;
+        return "작업 창에서 [폴더 접근 허용]을 누른 뒤 다시 실행해 주세요.";
+      }
+      if (!isCurrent()) {
+        commandBusy.current = false;
+        return "작업 폴더가 바뀌었습니다. 폴더를 확인한 뒤 다시 요청해 주세요.";
+      }
+      if (!remote && !plan?.rows.some((row) => row.status === "move")) {
+        commandBusy.current = false;
+        return "옮길 JPG가 없습니다. 작업 창에서 미리보기 결과를 확인해 주세요.";
+      }
+      void run().finally(() => { commandBusy.current = false; });
+      return undefined;
+    };
+    chatCommandRef.ready?.();
+    return () => { chatCommandRef.current = null; };
+  }, [busy, chatCommandRef, phase, plan, preview, remote, remoteSelection, root, run]);
+
   const autoRunStarted = useRef(false);
   useEffect(() => {
     if (!autoRunFolderKey || autoRunStarted.current || phase !== "ready" || !plan) return;
@@ -297,8 +334,8 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       <div className={styles.layout}>
         <div className={styles.controls}>
           <section className={styles.section}>
-            <h3 className={styles.stepTitle}><span className={styles.stepNumber}>1</span> {bridgeEmbedded ? "현재 Bridge 폴더" : "폴더 선택"}</h3>
-            <p className={styles.sectionDescription}>{bridgeEmbedded ? "Bridge에서 열어 둔 촬영 폴더를 그대로 사용합니다." : "RAW와 JPG가 섞여 있는 촬영 폴더 하나를 선택합니다."}</p>
+            <h3 className={styles.stepTitle}><span className={styles.stepNumber}>1</span> {bridgeEmbedded ? "현재 작업 폴더" : "폴더 선택"}</h3>
+            <p className={styles.sectionDescription}>{bridgeEmbedded ? "이 창에 표시된 촬영 폴더를 사용합니다." : "RAW와 JPG가 섞여 있는 촬영 폴더 하나를 선택합니다."}</p>
             <div className={styles.folderSelection}>
               <span><FolderOpen size={16} aria-hidden="true" />{selectedName ?? "폴더가 선택되지 않았습니다."}</span>
               {!bridgeEmbedded ? <button type="button" className={styles.secondary} onClick={() => void chooseFolder()} disabled={busy || (!remote && !supported)}>

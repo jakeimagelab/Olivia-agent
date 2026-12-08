@@ -26,6 +26,7 @@ export type BridgePhotoFolder = {
   clientId?: string;
   workflowRunId?: string;
   searchNames?: string[];
+  sourceTool?: OliviaContextSnapshot["photoTool"];
 };
 
 export type ResolvedBridgePhotoFolder = BridgePhotoFolder & {
@@ -180,9 +181,17 @@ export async function findNamedBridgePhotoFolders(request: BridgePhotoTask, sour
 }
 
 export async function bridgePhotoFolderCandidates(db: SupabaseClient, context: OliviaContextSnapshot, request: BridgePhotoTask) {
+  const open = context.photoTool;
+  const openFolder: BridgePhotoFolder | undefined = open ? {
+    key: open.folderKey, label: open.label, selectionId: open.selectionId,
+    nasPath: open.folderKey.startsWith("nas:") ? open.folderKey.slice(4) : undefined, sourceTool: open,
+  } : undefined;
   if (request.folder?.trim()) {
     return findNamedBridgePhotoFolders(request, {
-      saved: () => listSavedFolders(db),
+      saved: async () => {
+        const saved = await listSavedFolders(db);
+        return openFolder && !saved.some(({ key }) => key === openFolder.key) ? [...saved, openFolder] : saved;
+      },
       nas: async (query) => {
         const [backups, current] = await Promise.allSettled([listNasProjects(query), workstation.listRoot({ foldersOnly: true })]);
         if (backups.status === "rejected") console.warn("[bridge-photo] backup catalog", backups.reason);
@@ -194,12 +203,15 @@ export async function bridgePhotoFolderCandidates(db: SupabaseClient, context: O
       linked: () => listLinkedFolders(db),
     });
   }
+  if (openFolder) return [openFolder];
   const live = context.bridgeSelection;
   const row = await readBridgeSelection(db, live ? { folderKey: live.folderKey } : { latest: true });
   if (live && ((!row && request.task !== "jpg-prep") || (live.selectionId && row?.id !== live.selectionId))) {
     throw new Error("현재 Bridge 셀렉을 확인할 수 없습니다. 폴더를 다시 열고 저장해 주세요.");
   }
-  return row ? [savedFolder(row)] : [];
+  if (row) return [savedFolder(row)];
+  return live ? [{ key: live.folderKey, nasPath: live.folderKey.startsWith("nas:") ? live.folderKey.slice(4) : undefined,
+    label: live.localPath?.split("/").at(-1) ?? live.nasPath?.split("/").at(-1) ?? live.folderKey }] : [];
 }
 
 export function bridgeNasFolderSource(path: string) {
@@ -223,6 +235,7 @@ export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: B
   const row = await readBridgeSelection(db, { folderKey: candidate.key });
   if (candidate.selectionId && row?.id !== candidate.selectionId) throw new Error("저장한 셀렉이 바뀌었습니다. 다시 요청해 주세요.");
   const live = context.bridgeSelection?.folderKey === candidate.key ? context.bridgeSelection : undefined;
+  const sourceTool = candidate.sourceTool ?? (context.photoTool?.folderKey === candidate.key ? context.photoTool : undefined);
   const folder = row ? { ...candidate, ...savedFolder(row) } : candidate;
   if (live?.syncPending && request.filter.mode !== "all" && !["jpg-prep", "classification-review", "customer-import"].includes(request.task)) {
     throw new Error("Bridge 셀렉을 저장하는 중입니다. 저장이 끝난 뒤 다시 요청해 주세요.");
@@ -233,9 +246,9 @@ export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: B
   }
   const nasPath = folder.nasPath;
   const projectPath = nasPath ? bridgeProjectPath(nasPath) : undefined;
-  const localPath = live?.localPath && row?.local_label.split(" / ").join("/") === live.localPath
-    ? live.localPath : /^local:[^/]+\/(.+)$/u.exec(candidate.key)?.[1];
-  const localKey = candidate.key.startsWith("local:") ? candidate.key
-    : localPath && live?.localFolderKey?.endsWith(`/${localPath}`) ? live.localFolderKey : undefined;
-  return { ...folder, nasPath, row, projectPath, localPath, localKey } satisfies ResolvedBridgePhotoFolder;
+  const localPath = /^local:[^/]+\/(.+)$/u.exec(sourceTool?.localKey ?? "")?.[1] ?? (live?.localPath && row?.local_label.split(" / ").join("/") === live.localPath
+    ? live.localPath : /^local:[^/]+\/(.+)$/u.exec(candidate.key)?.[1]);
+  const localKey = sourceTool?.localKey ?? (candidate.key.startsWith("local:") ? candidate.key
+    : localPath && live?.localFolderKey?.endsWith(`/${localPath}`) ? live.localFolderKey : undefined);
+  return { ...folder, sourceTool, nasPath, row, projectPath, localPath, localKey } satisfies ResolvedBridgePhotoFolder;
 }

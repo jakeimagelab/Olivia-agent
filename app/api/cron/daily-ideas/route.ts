@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import nodemailer from "nodemailer";
@@ -58,18 +59,10 @@ async function generateIdeas(dateStr: string) {
 - 계절/시기 반영 (지금이 ${dateStr}임을 고려)
 - 병원 개원 시즌, 의사 사진 리뉴얼 니즈, SNS 콘텐츠 트렌드 등 반영`;
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY!,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-6",
-      max_tokens: 2000,
-      messages: [{ role: "user", content: prompt }],
-    }),
+  const res = await requestOliviaTextMessages({
+    model: "claude-sonnet-4-6",
+    max_tokens: 2000,
+    messages: [{ role: "user", content: prompt }],
   });
 
   const data = await res.json();

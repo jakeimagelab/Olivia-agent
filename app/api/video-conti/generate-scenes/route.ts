@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -30,8 +31,6 @@ export async function POST(req: NextRequest) {
     const { id } = await req.json();
     if (!id) return NextResponse.json({ ok: false, error: "id 필요" }, { status: 400 });
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) return NextResponse.json({ ok: false, error: "API 키 없음" }, { status: 500 });
 
     const db = getSupabaseAdmin();
     const { data: row, error: fetchErr } = await db.from("video_conti").select("*").eq("id", id).single();
@@ -95,18 +94,10 @@ JSON 배열로만 응답하세요 (다른 텍스트 없이):
   }
 ]`;
 
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 4096,
-        messages: [{ role: "user", content: prompt }],
-      }),
+    const res = await requestOliviaTextMessages({
+      model: "claude-sonnet-4-6",
+      max_tokens: 4096,
+      messages: [{ role: "user", content: prompt }],
     });
 
     const aiData = await res.json();

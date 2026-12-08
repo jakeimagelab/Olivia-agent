@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null) as { text?: string } | null;
@@ -30,12 +29,14 @@ ${text}
 """`;
 
   try {
-    const res = await client.messages.create({
+    const res = await requestOliviaTextMessages({
       model: "claude-sonnet-5",
       max_tokens: 2000,
       messages: [{ role: "user", content: prompt }],
     });
-    const raw = res.content[0].type === "text" ? res.content[0].text : "[]";
+    if (!res.ok) throw new Error("AI 검토에 실패했습니다.");
+    const result = await res.json();
+    const raw = result.content?.[0]?.text ?? "[]";
     const jsonMatch = raw.match(/\[[\s\S]*\]/);
     const issues = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
     return NextResponse.json({ ok: true, issues });

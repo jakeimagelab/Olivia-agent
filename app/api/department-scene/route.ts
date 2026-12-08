@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { getDepartmentConfig } from "@/lib/photo-classifier/departments";
 import type { MedicalDepartment } from "@/lib/photo-classifier/types";
@@ -13,8 +14,8 @@ export async function POST(req: NextRequest) {
 
   if (!thumbnails?.length) return NextResponse.json({ ok: false, error: "thumbnails required" }, { status: 400 });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY not set" }, { status: 500 });
+  const apiKey = getAnthropicApiKey();
+  if (!apiKey) return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
 
   const config = getDepartmentConfig(department);
 

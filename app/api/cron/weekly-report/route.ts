@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import nodemailer from "nodemailer";
@@ -40,19 +41,12 @@ export async function GET(req: NextRequest) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
   // Claude로 인사이트 생성
-  const anthropicRes = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY!,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 600,
-      messages: [{
-        role: "user",
-        content: `포토클리닉 지난 주 업무 데이터:
+  const anthropicRes = await requestOliviaTextMessages({
+    model: "claude-haiku-4-5-20251001",
+    max_tokens: 600,
+    messages: [{
+      role: "user",
+      content: `포토클리닉 지난 주 업무 데이터:
 - 견적서: ${counts.create_quote}건, 콘티: ${counts.create_conti}건
 - 파일전송: ${counts.send_file}건, 계약서: ${counts.create_contract}건
 - 홈페이지: ${counts.create_website}건, AI대화: ${counts.olivia_chat}회
@@ -63,8 +57,7 @@ export async function GET(req: NextRequest) {
 2. 잘한 점
 3. 다음 주 집중할 점
 4. 응원 메시지`,
-      }],
-    }),
+    }],
   });
   const aiData = await anthropicRes.json();
   const insight = aiData.content?.[0]?.text || "이번 주도 수고하셨습니다! 🎉";

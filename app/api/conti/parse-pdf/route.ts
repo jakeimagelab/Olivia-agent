@@ -1,3 +1,4 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import { requestClaudeMessages } from "@/lib/ai/claudeMessages";
 
@@ -9,9 +10,9 @@ const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/we
 const SUPPORTED_TYPES = ["application/pdf", ...SUPPORTED_IMAGE_TYPES];
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = getAnthropicApiKey();
   if (!apiKey) {
-    return NextResponse.json({ ok: false, error: "ANTHROPIC_API_KEY 미설정" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: ANTHROPIC_UNAVAILABLE }, { status: 500 });
   }
 
   try {

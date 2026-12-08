@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -138,23 +139,12 @@ URL: ${body.url || ""}
 }
 
 async function callClaude(prompt: string) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new Error("ANTHROPIC_API_KEY 미설정");
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    signal: AbortSignal.timeout(15000),
-    headers: {
-      "x-api-key": key,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
+  const res = await requestOliviaTextMessages({
       model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
       max_tokens: 2200,
       messages: [{ role: "user", content: prompt }],
-    }),
-  });
-  if (!res.ok) throw new Error(`Claude API ${res.status}`);
+    }, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`AI 요청 HTTP ${res.status}`);
   const data = await res.json();
   const text = (data.content || []).map((block: any) => block.text || "").join("");
   return jsonFromText(text);

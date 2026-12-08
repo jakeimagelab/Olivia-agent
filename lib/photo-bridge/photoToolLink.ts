@@ -53,6 +53,7 @@ export type BridgePhotoToolTarget = {
   row: import("@/lib/photo-bridge/sharedSelection").BridgeSelectionRow | null;
   root: FileSystemDirectoryHandle | null;
   localPath?: string;
+  localKey?: string;
   nasPath?: string;
 };
 

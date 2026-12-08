@@ -1,3 +1,4 @@
+import { requestOliviaTextMessages } from "@/lib/ai/textMessages";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -127,8 +128,6 @@ export async function POST(req: NextRequest) {
   }
   if (!url) return NextResponse.json({ ok: false, error: "URL이 필요합니다" }, { status: 400 });
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: "API 키가 설정되지 않았습니다" }, { status: 500 });
 
   let targetUrl = url.trim();
   if (!targetUrl.startsWith("http")) targetUrl = "https://" + targetUrl;
@@ -223,18 +222,10 @@ photoConti는 최소 5개, 최대 8개 장면을 제안하세요.
 serviceCategories는 홈페이지에서 실제로 발견된 서비스/시술 카테고리만 포함하세요.`;
 
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: "claude-haiku-4-5-20251001",
-        max_tokens: 2500,
-        messages: [{ role: "user", content: prompt }],
-      }),
+    const res = await requestOliviaTextMessages({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 2500,
+      messages: [{ role: "user", content: prompt }],
     });
 
     const data = await res.json();

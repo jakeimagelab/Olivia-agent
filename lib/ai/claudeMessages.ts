@@ -1,6 +1,9 @@
+import { ANTHROPIC_UNAVAILABLE, getAnthropicApiKey } from "./anthropicPolicy";
+
 export function requestClaudeMessages(body: object, options?: { apiKey?: string; beta?: string; signal?: AbortSignal }) {
-  const apiKey = options?.apiKey ?? process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY 미설정");
+  const configuredKey = getAnthropicApiKey();
+  if (!configuredKey) throw new Error(ANTHROPIC_UNAVAILABLE);
+  const apiKey = options?.apiKey ?? configuredKey;
   return fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {

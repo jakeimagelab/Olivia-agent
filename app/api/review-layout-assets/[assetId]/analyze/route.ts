@@ -1,3 +1,4 @@
+import { getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { isAdminSession } from "@/lib/passkey";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ assetI
   }
 
   let layoutConfig = DEFAULT_CONFIG;
-  const key = process.env.ANTHROPIC_API_KEY;
+  const key = getAnthropicApiKey();
   if (key) {
     const { data: file, error: downloadError } = await db.storage.from(REVIEW_CONTENT_BUCKET).download(asset.reference_storage_path);
     if (downloadError || !file) return NextResponse.json({ ok: false, error: "레퍼런스를 읽지 못했습니다." }, { status: 500 });

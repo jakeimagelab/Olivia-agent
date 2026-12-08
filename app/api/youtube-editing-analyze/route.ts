@@ -1,3 +1,4 @@
+import { requireAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import {
@@ -11,7 +12,6 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const SYSTEM_PROMPT = `너는 병원 유튜브 영상 대본을 편집 콘티로 분석하는 도구야. 문장(또는 의미 단위)마다
 카메라, 자막, 자료화면, 효과음, 전환 효과, 디자인 템플릿을 추천해.
@@ -105,6 +105,7 @@ export async function POST(req: NextRequest) {
 ${numbered}`;
 
   try {
+    const client = new Anthropic({ apiKey: requireAnthropicApiKey() });
     const res = await client.messages.create({
       model: "claude-sonnet-5",
       max_tokens: 8000,

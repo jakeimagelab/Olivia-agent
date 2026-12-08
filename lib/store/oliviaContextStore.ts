@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { currentOpenPhotoTool, useOpenPhotoTools } from "@/lib/photo-bridge/openPhotoTool";
+import { useOliviaDesktopStore } from "./useOliviaDesktopStore";
 import type { OliviaBridgeSelectionContext } from "@/lib/photo-bridge/sharedSelection";
 import { deriveAlias } from "@/lib/olivia/intelligence/aliasResolver";
 import { useWorkspaceStore } from "@/lib/store/workspaceStore";
@@ -478,6 +480,7 @@ export function getOliviaContextSnapshot(pathname?: string) {
     activeProjectId: state.activeProjectId,
     activeProjectName: state.activeProjectName,
     activeWorkspace: state.activeWorkspace,
+    photoTool: currentOpenPhotoTool(useOpenPhotoTools.getState().tools, useOliviaDesktopStore.getState().windows)?.context,
     bridgeSelection: state.bridgeSelection,
     activeResourceId: state.activeResourceId,
     selectedEntityType: state.selectedEntityType,

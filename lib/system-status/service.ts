@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkHermesHealth, getOliviaAgentEngine } from "@/lib/hermes/client";
+import { sharedHermesHealth } from "@/lib/hermes/client";
+import { isAnthropicAllowed } from "@/lib/ai/anthropicPolicy";
 import { getConfiguredWorkerId } from "@/lib/remoteWorkerAuth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { HERMES_MCP_SIGNAL_KEY } from "./mcpSignal";
@@ -46,7 +47,6 @@ const REQUIRED_ENV = [
   "HERMES_API_SECRET",
   "HERMES_TOOL_SHARED_SECRET",
   "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
 ] as const;
 
 type SupabaseErrorLike = { code?: string; message?: string } | null;
@@ -90,9 +90,8 @@ function unknownItem(id: string, group: SystemStatusItem["group"], label: string
 }
 
 async function checkHermes(now: Date): Promise<SystemStatusItem[]> {
-  const health = await checkHermesHealth();
+  const health = await sharedHermesHealth();
   const url = process.env.HERMES_BASE_URL?.trim();
-  const engine = getOliviaAgentEngine();
   const items: SystemStatusItem[] = [
     health.online
       ? { id: "hermes_health", group: "cloud", label: "Hermes", level: "ok", state: "ONLINE", detail: `응답 ${health.elapsedMs}ms` }
@@ -102,16 +101,15 @@ async function checkHermes(now: Date): Promise<SystemStatusItem[]> {
       : privateHermesAddress(url)
         ? { id: "hermes_address", group: "cloud", label: "Hermes 주소", level: "error", state: "사설 IP", detail: "외부 Vercel 환경에서 도달할 수 없는 주소 형태입니다.", remedy: SYSTEM_STATUS_GUIDANCE.hermesPrivateUrl }
         : { id: "hermes_address", group: "cloud", label: "Hermes 주소", level: "ok", state: "공개 주소", detail: "주소 값은 보안을 위해 표시하지 않습니다." },
-    engine === "hermes"
-      ? { id: "agent_engine", group: "cloud", label: "Agent 엔진", level: "ok", state: "hermes" }
-      : { id: "agent_engine", group: "cloud", label: "Agent 엔진", level: "warning", state: "legacy", detail: "현재 채팅 기본 엔진이 legacy입니다.", remedy: SYSTEM_STATUS_GUIDANCE.legacyEngine },
+    { id: "agent_engine", group: "cloud", label: "Agent 엔진", level: "ok", state: "hermes" },
   ];
   void now;
   return items;
 }
 
 function checkEnvironment(): SystemStatusItem[] {
-  return REQUIRED_ENV.map((name) => {
+  const keys = isAnthropicAllowed() ? [...REQUIRED_ENV, "ANTHROPIC_API_KEY"] : REQUIRED_ENV;
+  return keys.map((name) => {
     const configured = Boolean(process.env[name]?.trim());
     return configured
       ? { id: `env_${name.toLowerCase()}`, group: "cloud" as const, label: name, level: "ok" as const, state: "설정됨" }

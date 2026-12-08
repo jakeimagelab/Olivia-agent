@@ -1,3 +1,4 @@
+import { getAnthropicApiKey, isAnthropicAllowed, requireAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
 import type { AiTrustProviderKey, AiTrustProviderStatus } from "./types";
 
 export type AiTrustProviderRequest = { question: string; region: string; department: string; model?: string };
@@ -30,9 +31,9 @@ export function getAiTrustProviderStatuses(): AiTrustProviderStatus[] {
   return PROVIDERS.map((item) => ({
     provider: item.provider,
     label: item.label,
-    status: env(item.envKey) ? "CONNECTED" : "NOT_CONNECTED",
+    status: (item.provider === "anthropic" ? getAnthropicApiKey() : env(item.envKey)) ? "CONNECTED" : "NOT_CONNECTED",
     envKey: item.envKey,
-    note: env(item.envKey) ? "연결됨" : "키 없음",
+    note: item.provider === "anthropic" && !isAnthropicAllowed() ? "직접 호출 비활성" : env(item.envKey) ? "연결됨" : "키 없음",
   }));
 }
 
@@ -130,8 +131,7 @@ async function runGemini(request: AiTrustProviderRequest): Promise<AiTrustProvid
 }
 
 async function runAnthropic(request: AiTrustProviderRequest): Promise<AiTrustProviderResponse> {
-  const apiKey = env("ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY가 없습니다.");
+  const apiKey = requireAnthropicApiKey();
   const model = getAiTrustModel("anthropic", request.model);
   const location = { country: "KR", city: "Seoul", region: "Seoul", timezone: "Asia/Seoul" };
   const requestParameters = { web_search: true, tool_version: "web_search_20250305", user_location: location };
