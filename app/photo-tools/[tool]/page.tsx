@@ -11,7 +11,7 @@ export default async function PhotoToolPage({ params, searchParams }: {
   if (!resolveBridgeStandaloneTool(tool)) notFound();
   const input = await searchParams;
   const query = new URLSearchParams();
-  for (const name of ["folder", "selection", "local", "whole", "run", "handoff"]) {
+  for (const name of ["folder", "selection", "local", "whole", "run", "handoff", "chat"]) {
     const value = input[name];
     if (typeof value === "string") query.set(name, value);
   }

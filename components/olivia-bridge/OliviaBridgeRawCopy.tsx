@@ -1,5 +1,9 @@
 "use client";
 
+import { usePhotoToolProgress } from "@/components/photo-workspace/usePhotoToolProgress";
+import { useBridgeChatAutostart } from "@/components/photo-workspace/useBridgeChatAutostart";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { Link2, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -69,11 +73,12 @@ const resultGroups = [
   { key: "error", label: "오류" },
 ] as const;
 
-export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount }: {
+export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount, chat }: {
   draft: BridgeRawCopyDraft;
   onComplete: () => void;
   prepare?: () => Promise<BridgeRawCopyPayload>;
   selectedCount?: number;
+  chat?: BridgeChatTaskHandoff;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const { workers } = useSharedPhotoWorkerStatus();
@@ -84,6 +89,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
   const local = draft.source.kind === "local";
   const activeJobId = job && (job.status === "QUEUED" || job.status === "RUNNING") ? job.id : undefined;
   const running = starting || Boolean(activeJobId);
+  usePhotoToolProgress("RAW 매칭", !chat && starting, 0, selectedCount ?? draft.photos.length, "RAW 복사 준비 중");
   const result = job?.status === "COMPLETED" ? job.result : undefined;
   const canStart = !running && (local ? localOnline === true : workerPresence.online === true) && (Boolean(prepare) || draft.photos.length > 0);
 
@@ -114,6 +120,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
   const start = async () => {
     if (!canStart) return;
     setStarting(true);
+    reportBridgeChatJob(chat, "running", "RAW 복사를 준비하고 있습니다.");
     setJob(null);
     setError("");
     try {
@@ -126,11 +133,28 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount 
       setJob(next);
       window.dispatchEvent(new Event(PHOTO_TASK_JOBS_CHANGED));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.");
+      const message = cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.";
+      setError(message);
+      reportBridgeChatJob(chat, "error", message);
     } finally {
       setStarting(false);
     }
   };
+
+  useBridgeChatAutostart(chat, canStart, start);
+  useEffect(() => {
+    if (!chat || !job) return;
+    if (job.status === "COMPLETED" && job.result) {
+      const result = job.result;
+      reportBridgeChatJob(chat, result.failed ? "error" : "done",
+        `선택 ${result.selected}장 · 복사 완료 ${result.copied}장 · RAW 못 찾음 ${result.missing}장 · 중복 ${result.duplicates}장 · 이미 있음 ${result.alreadyCopied}장`,
+        result.selected, result.selected);
+    } else if (job.status === "FAILED" || job.status === "CANCELED") {
+      reportBridgeChatJob(chat, job.status === "FAILED" ? "error" : "cancelled", job.error ?? job.message ?? "RAW 복사를 중단했습니다.");
+    } else {
+      reportBridgeChatJob(chat, "running", job.progress?.message ?? "RAW 복사 작업 대기 중", job.progress?.current ?? 0, job.progress?.total ?? selectedCount);
+    }
+  }, [chat, job, selectedCount]);
 
   const progress = job?.progress;
   const total = progress?.total ?? selectedCount ?? draft.photos.length;

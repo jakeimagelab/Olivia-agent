@@ -1,4 +1,7 @@
-import { bridgePhotoIntent, confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
+import { confirmsWholeBridgeFolder } from "@/lib/olivia/capabilities/bridgePhotoIntent";
+import { parseBridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import { isBridgePhotoReply } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { handleBridgePhotoTurn } from "./bridgePhotoTurn";
 import {
   getWholeBridgeFolderConfirmation, planBridgePhotoOperation, resolveBridgePhotoTarget,
 } from "@/lib/olivia/v2/toolExecutors/bridgePhotoOperations";
@@ -18,7 +21,7 @@ import { TRANSACTION_STATEMENT_TOOL } from "@/lib/olivia/v2/toolExecutors/transa
 import { statementChatRequest, statementChoiceFromHistory, statementQuoteNumberReply } from "@/lib/olivia/v2/transactionStatementIntent";
 import { classifyOliviaRequest, routeOliviaModel } from "@/lib/olivia/v2/modelRouter";
 import { isDirectToolExecutionEnabled, resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
-import type { OliviaStreamEvent } from "@/lib/olivia/v2/types";
+import type { BridgePhotoMessageBlock, OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { classifyRequestKind } from "@/lib/olivia/orchestrator/classifyRequest";
@@ -109,7 +112,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const rawMessage = String(body.message || "").trim();
   if (!rawMessage) return Response.json({ ok: false, error: "메시지를 입력해주세요." }, { status: 400 });
   const configuredAgentEngine = getOliviaAgentEngine();
-  const requestedBridgeIntent = bridgePhotoIntent(rawMessage);
+  const requestedBridgePhoto = parseBridgePhotoTask(rawMessage);
   const messageChannel: AssistantChannel = internalRequest && body.channel === "telegram" ? "telegram" : "web";
   const persistedUserMessageId = internalRequest ? optionalString(body.persistedUserMessageId) : undefined;
   const assistantExternalMessageId = internalRequest
@@ -186,7 +189,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
     uiExecutionIntent: isUiExecutionIntent(message),
   });
   const useHermes = engineRoute.useHermes;
-  if (!requestedBridgeIntent && !confirmsWholeBridgeFolder(rawMessage) && !systemStatusChatRequest && !removedFeatureNotice && !directQuoteCandidate && !statementCommand && !statementQuoteNumberReply(rawMessage) && !useHermes && !deterministic && !databaseFastPath && !persistentAgentRun && (!process.env.OPENAI_API_KEY || !model)) {
+  if (!requestedBridgePhoto && !isBridgePhotoReply(rawMessage) && !confirmsWholeBridgeFolder(rawMessage) && !systemStatusChatRequest && !removedFeatureNotice && !directQuoteCandidate && !statementCommand && !statementQuoteNumberReply(rawMessage) && !useHermes && !deterministic && !databaseFastPath && !persistentAgentRun && (!process.env.OPENAI_API_KEY || !model)) {
     return Response.json({ ok: false, error: "Olivia GPT 환경변수 설정을 확인해주세요." }, { status: 503 });
   }
 
@@ -226,7 +229,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
       let contextMs = 0;
       let toolExecutionMs = 0;
       let toolRounds = 0;
+      const fallbackBridgeBlocks: BridgePhotoMessageBlock[] = [];
       const send = (event: OliviaStreamEvent) => {
+        if (event.type === "ui_action" && event.action.type === "BRIDGE_PHOTO_FEEDBACK") fallbackBridgeBlocks.push(...event.action.blocks);
         if (!closed) {
           if (firstEventMs === undefined) firstEventMs = performance.now() - requestStartedAt;
           controller.enqueue(encoder.encode(encodeEvent(event)));
@@ -444,7 +449,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         // 호출부의 오래된 "cloud" 같은 표기가 실제 route 판정을 덮어쓰지 못하게 여기서 강제한다.
         const saveTurnAssistant = async (content: string, metadata: Record<string, unknown>) => {
           const enrichedMetadata = withExecutedToolsMetadata(
-            buildAssistantEngineMetadata(metadata, {
+            buildAssistantEngineMetadata(fallbackBridgeBlocks.length ? {
+              ...metadata, blocks: [...(Array.isArray(metadata.blocks) ? metadata.blocks : [{ type: "text", text: content }]), ...fallbackBridgeBlocks],
+            } : metadata, {
               agentEngine: activeAgentEngine,
               fallbackReason,
             }),
@@ -473,6 +480,12 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           });
           return saved.message;
         };
+
+        const documentRename = requestedBridgePhoto?.tasks.every(({ task, folder }) => task === "rename" && !folder)
+          && Boolean(effectiveContext.currentDocumentId) && !/사진|파일|브릿지|bridge/iu.test(rawMessage);
+        if (messageChannel === "web" && !documentRename
+          && await handleBridgePhotoTurn({ db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
+            context: effectiveContext, request: requestedBridgePhoto, reply: rawMessage, messageId, send, save: saveTurnAssistant })) return;
 
         const statementRequest = statementCommand ? rawMessage : statementChoiceFromHistory(rawMessage, history);
         if (statementRequest) {
@@ -727,20 +740,20 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         if (pendingResult.handled) return;
 
         const wholeBridgeFolder = getWholeBridgeFolderConfirmation(conversationMetadata.pendingBridgePhotoOperation, rawMessage);
-        const bridgeIntent = wholeBridgeFolder?.intent ?? requestedBridgeIntent;
+        const bridgeIntent = wholeBridgeFolder?.intent;
         if (messageChannel === "web" && bridgeIntent) {
           const bridgeScope = effectiveContext.bridgeSelection;
           // An unqualified rename must not intercept an active document rename.
           const documentRename = bridgeIntent === "rename" && Boolean(effectiveContext.currentDocumentId)
             && !/사진|파일/u.test(rawMessage) && !wholeBridgeFolder;
           if (!documentRename) {
-            const target = await resolveBridgePhotoTarget(db, effectiveContext, wholeBridgeFolder, bridgeIntent === "jpg-prep").catch((error: unknown) => {
+            const target = await resolveBridgePhotoTarget(db, effectiveContext, wholeBridgeFolder).catch((error: unknown) => {
               console.error("[bridge-photo] selection lookup failed", error);
               return null;
             });
             if (target || bridgeScope || wholeBridgeFolder) {
               const unavailable = "Bridge 셀렉이 최신 상태인지 확인할 수 없습니다. 폴더를 다시 열고 셀렉을 저장해 주세요.";
-              const tooRecent = bridgeScope && bridgeIntent !== "jpg-prep" && target?.selected_files.length !== bridgeScope.selectedCount;
+              const tooRecent = bridgeScope && target?.selected_files.length !== bridgeScope.selectedCount;
               const plan = target && !tooRecent
                 ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder), bridgeScope)
                 : { message: unavailable };

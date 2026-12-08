@@ -1,5 +1,9 @@
 "use client";
 
+import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
+import { useDesktopWindowMode } from "@/lib/desktopWindowContext";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import { useEffect, useRef, useState } from "react";
 import { BridgeGallerySelectionDialog, BridgePersonSelectionDialog } from "@/components/olivia-bridge/OliviaBridgeDialogs";
 import { useOliviaBridgeCustomerSelectionImport } from "@/components/olivia-bridge/useOliviaBridgeCustomerSelectionImport";
@@ -13,7 +17,9 @@ import styles from "./PhotoWorkspace.module.css";
 
 type Source = { name: string; path: string; size: () => Promise<number> };
 
-export default function StandaloneBridgeCustomerImport({ target, whole }: { target: BridgePhotoToolTarget; whole: boolean }) {
+export default function StandaloneBridgeCustomerImport({ target, whole, chat, allowNewFolder }: {
+  target: BridgePhotoToolTarget; whole: boolean; chat?: BridgeChatTaskHandoff; allowNewFolder?: boolean;
+}) {
   const [sources, setSources] = useState<Source[]>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -32,16 +38,24 @@ export default function StandaloneBridgeCustomerImport({ target, whole }: { targ
     void read().then((files) => {
       if (!controller.signal.aborted) setSources(files);
     }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "작업 폴더의 JPG를 읽지 못했습니다.");
+      if (!controller.signal.aborted) {
+        const message = cause instanceof Error ? cause.message : "작업 폴더의 JPG를 읽지 못했습니다.";
+        setError(message);
+        reportBridgeChatJob(chat, "error", message);
+      }
     });
     return () => controller.abort();
-  }, [target, whole]);
+  }, [chat, target, whole]);
 
   if (error || !sources) return <div className={styles.workspaceLoading} role={error ? "alert" : "status"}>{error || "비교할 JPG 목록을 읽는 중입니다."}</div>;
-  return <CustomerImport target={target} sources={sources} />;
+  return <CustomerImport target={target} sources={sources} chat={chat} allowNewFolder={allowNewFolder} />;
 }
 
-function CustomerImport({ target, sources }: { target: BridgePhotoToolTarget; sources: Source[] }) {
+function CustomerImport({ target, sources, chat, allowNewFolder }: {
+  target: BridgePhotoToolTarget; sources: Source[]; chat?: BridgeChatTaskHandoff; allowNewFolder?: boolean;
+}) {
+  const launch = useDesktopAppLauncher();
+  const desktop = useDesktopWindowMode();
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
@@ -60,8 +74,9 @@ function CustomerImport({ target, sources }: { target: BridgePhotoToolTarget; so
     try {
       const url = `/api/bridge/selections?folderKey=${encodeURIComponent(target.folderKey)}`;
       const { selection: latest } = await (await fetch(url, { cache: "no-store" })).json() as { selection?: BridgeSelectionRow | null };
-      if (!latest || latest.id !== target.row?.id) throw new Error("Bridge 폴더의 셀렉을 먼저 저장해 주세요.");
-      const excluded = new Set(latest.excluded);
+      const base = latest ?? ((chat || allowNewFolder) && !target.row?.id ? target.row : null);
+      if (!base || target.row?.id && base.id !== target.row.id) throw new Error("Bridge 폴더의 셀렉을 먼저 저장해 주세요.");
+      const excluded = new Set(base.excluded);
       const additions = sources.filter(({ path }) => {
         const key = normalizeBridgeSelectionPath(path);
         return chosen.has(key) && !excluded.has(key);
@@ -69,31 +84,40 @@ function CustomerImport({ target, sources }: { target: BridgePhotoToolTarget; so
       if (!additions.length) throw new Error("추가할 수 있는 사진이 없습니다. 제외한 사진과 파일명을 확인해 주세요.");
       const sizes = await Promise.all(additions.map(async ({ path, size }) => [normalizeBridgeSelectionPath(path), await size()] as const));
       const added = sizes.map(([path]) => path);
-      const previous = replace ? [] : latest.selection_state.manual;
-      const previousFiles = replace ? [] : latest.selected_files;
-      const { folder_key, id, ...fields } = latest;
-      const updatedAt = new Date(Math.max(Date.now(), Date.parse(latest.updated_at) + 1)).toISOString();
+      const previous = replace ? [] : base.selection_state.manual;
+      const previousFiles = replace ? [] : base.selected_files;
+      const { folder_key, id, ...fields } = base;
+      const updatedAt = new Date(Math.max(Date.now(), (Date.parse(base.updated_at) || 0) + 1)).toISOString();
       const body = {
-        ...fields, source: latest.source === "adobe" ? "both" : latest.source,
+        ...fields, source: base.source === "adobe" ? "both" : base.source,
         selected_files: [...new Set([...previousFiles, ...added])],
         selection_state: {
-          ...latest.selection_state,
+          ...base.selection_state,
           criteria: { rating: null, color: null, view: "all" },
           manual: [...new Set([...previous, ...added])],
-          removed: latest.selection_state.removed.filter((path) => !chosen.has(path)),
-          selectedSizes: { ...(replace ? {} : latest.selection_state.selectedSizes), ...Object.fromEntries(sizes) },
+          removed: base.selection_state.removed.filter((path) => !chosen.has(path)),
+          selectedSizes: { ...(replace ? {} : base.selection_state.selectedSizes), ...Object.fromEntries(sizes) },
         },
         updated_at: updatedAt,
       };
       const response = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const payload = await response.json() as { selection?: BridgeSelectionRow; error?: string };
-      if (!response.ok || payload.selection?.id !== id || payload.selection.folder_key !== folder_key
+      if (!response.ok || !payload.selection || id && payload.selection.id !== id || payload.selection.folder_key !== folder_key
         || Date.parse(payload.selection.updated_at) !== Date.parse(updatedAt)) throw new Error(payload.error ?? "셀렉이 바뀌었습니다. 다시 불러와 주세요.");
       ids.current = new Set(payload.selection.selection_state.manual);
       window.dispatchEvent(new CustomEvent(IMPORTED_BRIDGE_SELECTION, { detail: payload.selection }));
-      setFeedback(`${added.length.toLocaleString("ko-KR")}장을 Bridge 셀렉에 반영했습니다.`);
+      const message = `${added.length.toLocaleString("ko-KR")}장을 Bridge 셀렉에 반영했습니다.`;
+      setFeedback(message);
+      reportBridgeChatJob(chat, "done", message, added.length, added.length);
+      if (chat && target.nasPath && !target.localPath) {
+        const href = `/olivia-bridge?${new URLSearchParams({ remoteFolder: target.nasPath })}`;
+        if (desktop) launch(href);
+        else location.assign(href);
+      } else if (chat && desktop) launch("/olivia-bridge");
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "고객 선택을 저장하지 못했습니다.");
+      const message = error instanceof Error ? error.message : "고객 선택을 저장하지 못했습니다.";
+      setFeedback(message);
+      reportBridgeChatJob(chat, "error", message);
     } finally {
       setSaving(false);
     }
@@ -116,6 +140,13 @@ function CustomerImport({ target, sources }: { target: BridgePhotoToolTarget; so
       void apply(new Set(matching.filter((photo) => counts.get(photo.name.normalize("NFC")) === 1).map(({ id }) => id)), true);
     },
   });
+
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!chat || autoOpened.current) return;
+    autoOpened.current = true;
+    galleries.openGallerySelectImport();
+  }, [chat, galleries]);
 
   return <div ref={workspaceRef} tabIndex={-1} className={styles.workspaceLoading}>
     <button type="button" className={styles.secondaryButton} disabled={saving} onClick={galleries.openGallerySelectImport}>셀렉 갤러리 · 공유 프로젝트</button>

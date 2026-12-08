@@ -1,0 +1,251 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { BridgePhotoRequest, BridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
+import type { BridgeChatChoice, BridgeChatJob } from "@/lib/photo-bridge/chatPhotoTask";
+import { bridgePhotoFolderCandidates, bridgeRawJpgFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
+import { photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
+import { BRIDGE_TASK_HELP, bridgeGalleryCustomers, bridgeGalleryLinkedCustomer, bridgePhotoClassificationState, bridgePhotoTaskTitles, startBridgePhotoTask, type BridgePhotoRun } from "./bridgePhotoTask";
+import { callOliviaApi } from "./http";
+
+const flowLifetime = 15 * 60_000;
+const finishLifetime = 4 * 60 * 60_000;
+const replyExpression = /^사진 작업 (선택|이어서) ([a-f0-9-]{36})(?: (\d+))?$/u;
+const positive = /^(?:네|예|응|ㅇㅇ|ㅇㅋ|좋아|확인|진행|진행해|해줘|전체로 진행|그대로 해)[.! ]*$/u;
+const decline = /^(?:아니|아니요|취소|그만|하지 마|하지마|중지)[.! ]*$/u;
+
+type Decision = { whole: boolean; rename: boolean; prepare: boolean; signature?: string };
+const initialDecision: Decision = { whole: false, rename: false, prepare: false };
+
+export type BridgePhotoFlow = {
+  id: string;
+  expiresAt: number;
+  tasks: BridgePhotoTask[];
+  folder?: BridgePhotoFolder;
+  clientId?: string;
+  decision: Decision;
+  prompt?: { kind: "multiple" | "folder" | "scope" | "client" | "cancel"; folders?: BridgePhotoFolder[]; clients?: string[] };
+  waiting?: BridgeChatJob;
+};
+
+export type PreparedBridgeTurn = {
+  message: string;
+  flow?: BridgePhotoFlow;
+  choices?: BridgeChatChoice[];
+  start?: () => Promise<BridgePhotoRun>;
+  retainPrevious?: boolean;
+};
+
+const newFlow = (tasks: BridgePhotoTask[]): BridgePhotoFlow => ({
+  id: randomUUID(), expiresAt: Date.now() + flowLifetime, tasks, decision: initialDecision,
+});
+
+export function readBridgePhotoFlow(value: unknown): BridgePhotoFlow | undefined {
+  if (!value || typeof value !== "object") return;
+  const flow = value as BridgePhotoFlow;
+  if (typeof flow.id !== "string" || !Array.isArray(flow.tasks) || !flow.decision || flow.expiresAt <= Date.now()) return;
+  return flow;
+}
+
+export function isBridgePhotoReply(message: string) {
+  return replyExpression.test(message) || positive.test(message) || decline.test(message) || /^[1-9]\d?번?(?:으로)?$/u.test(message);
+}
+
+export function bridgePhotoReplyChoice(message: string, flow: BridgePhotoFlow): number | "resume" | undefined {
+  const reply = replyExpression.exec(message);
+  if (reply) {
+    if (reply[2] !== flow.id) return;
+    if (reply[1] === "이어서") return "resume";
+    return Number(reply[3]);
+  }
+  if (decline.test(message)) return 0;
+  if (flow.prompt?.kind !== "folder" && flow.prompt?.kind !== "client" && positive.test(message)) return 1;
+  if (/^[1-9]\d?번?(?:으로)?$/u.test(message)) return Number(message.match(/^\d+/u)?.[0]);
+}
+
+function ask(flow: BridgePhotoFlow, message: string, labels: readonly string[], prompt: BridgePhotoFlow["prompt"]): PreparedBridgeTurn {
+  const id = randomUUID();
+  const entries = labels.map((label, index) => ({ label, value: `사진 작업 선택 ${id} ${index + 1}` }));
+  return {
+    message, flow: { ...flow, id, prompt, expiresAt: Date.now() + flowLifetime },
+    choices: [...entries, { label: "취소", value: `사진 작업 선택 ${id} 0` }],
+  };
+}
+
+function scopeSignature(scope: BridgePhotoScope) {
+  return createHash("sha256").update(JSON.stringify([
+    scope.folder.key, scope.folder.row?.updated_at, scope.folder.nasPath, scope.count, scope.whole, scope.paths,
+  ])).digest("hex");
+}
+
+function scopeConfirmation(request: BridgePhotoTask, scope: BridgePhotoScope, prepare: boolean) {
+  const actions = [
+    prepare ? "JPG 정리부터 하고 이어서 분류" : undefined,
+    request.task === "rename" ? [
+      "파일 이름변경",
+      request.options.pattern ?? (request.options.prefix ? undefined : "사진_{n}"),
+      request.options.prefix ? `접두어 ${request.options.prefix}` : undefined,
+      request.options.startNumber !== undefined ? `${request.options.startNumber}번부터` : undefined,
+    ].filter(Boolean).join(" · ") : undefined,
+  ].filter(Boolean).join(" · ");
+  return actions || "폴더 전체로 진행";
+}
+
+export function bridgeWholeFolderConfirmation(scope: Pick<BridgePhotoScope, "whole" | "count" | "implicitWhole">, task: BridgePhotoTask["task"]) {
+  return task !== "customer-import" && task !== "classification-review"
+    && scope.whole && (scope.implicitWhole || scope.count === undefined || scope.count >= 500);
+}
+
+async function prepareFlow(db: SupabaseClient, context: OliviaContextSnapshot, flow: BridgePhotoFlow): Promise<PreparedBridgeTurn> {
+  const request = flow.tasks[0];
+  if (request?.task === "rename" && request.options.pattern && (
+    request.options.pattern.split("{n}").length !== 2 || /[\\/:?*"<>|]/u.test(request.options.pattern)
+  )) return { message: "이름 패턴에는 번호 자리 {n}을 한 번만 넣어 주세요. 예를 들어 서울온안과_{n}을 사용할 수 있습니다." };
+  if (!request) return { message: "요청한 사진 작업을 마쳤습니다." };
+  const label = bridgePhotoTaskTitles[request.task];
+  const available = flow.folder ? [flow.folder] : await bridgePhotoFolderCandidates(db, context, request);
+  const candidates = request.task === "raw-match" && available.length === 1
+    ? await bridgeRawJpgFolderCandidates(available[0]) : available;
+  if (!candidates.length) return { message: `${request.folder ? `“${request.folder}” 폴더를` : "작업 폴더를"} 못 찾았어요. Bridge에서 폴더를 열어 주세요.` };
+  if (candidates.length > 1) return ask(flow, "촬영 폴더가 여러 곳입니다. 작업할 폴더를 골라 주세요.",
+    candidates.map((candidate) => candidate.nasPath ?? candidate.label), { kind: "folder", folders: candidates });
+
+  const folder = await resolveChosenBridgeFolder(db, candidates[0], context, request);
+  const scope = await prepareBridgePhotoScope(folder, request);
+  const heading = photoScopeHeading(scope, label);
+  if (scope.count === 0) return { message: `“${folder.label}”에 ${scope.filterLabel === "폴더 전체" ? "JPG가" : "조건에 맞는 JPG가"} 없습니다.` };
+
+  let decision = flow.decision;
+  const signature = scopeSignature(scope);
+  if (decision.signature && decision.signature !== signature) decision = initialDecision;
+  flow = { ...flow, folder: candidates[0], decision };
+  const needsWhole = bridgeWholeFolderConfirmation(scope, request.task) && !decision.whole;
+  const needsRename = request.task === "rename" && !decision.rename;
+  const needsPrep = request.task === "classification" && !decision.prepare
+    && !(await bridgePhotoClassificationState(db, folder)).prepared;
+  if (needsWhole || needsRename || needsPrep) {
+    const confirmation = scopeConfirmation(request, scope, needsPrep);
+    const message = needsPrep ? `${heading}. JPG 정리부터 할까요?`
+      : scope.implicitWhole ? `${heading}. ${request.task === "jpg-prep" ? "JPG 정리는 촬영 폴더 전체를 대상으로 합니다." : "고른 사진이 없습니다."} 폴더 전체로 진행할까요?`
+      : `${heading}. ${confirmation}을 진행할까요?`;
+    return ask({ ...flow, decision: { whole: decision.whole || needsWhole, rename: decision.rename || needsRename,
+      prepare: decision.prepare || needsPrep, signature } }, message, [confirmation], { kind: "scope" });
+  }
+
+  if (request.task === "gallery-send") {
+    const clientId = flow.clientId ?? await bridgeGalleryLinkedCustomer(db, scope.folder);
+    if (!clientId) {
+      const clients = await bridgeGalleryCustomers(db, folder);
+      if (!clients.length) return { message: "갤러리를 연결할 고객을 찾지 못했습니다. 촬영 건에서 고객을 연결해 주세요." };
+      return ask(flow, "갤러리를 연결할 고객을 골라 주세요.", clients.map((client) => client.hospital_name), {
+        kind: "client", clients: clients.map((client) => client.id),
+      });
+    }
+    scope.folder.clientId = clientId;
+  }
+
+  const opensTool = request.task === "classification-review" || request.task === "tcut" || request.task === "retouch" || request.task === "customer-import";
+  const settings = request.task === "resize" ? ` (${request.options.longEdge ?? 4000}px · Q${request.options.quality ?? 95})`
+    : request.task === "classification" && request.options.classification && request.options.classification !== "all" ? ` (${request.options.classification}만)` : "";
+  return {
+    message: `${heading}${settings}${opensTool ? " 창을 엽니다." : " 작업을 시작합니다."}`,
+    flow,
+    start: () => startBridgePhotoTask(db, request, scope, decision),
+  };
+}
+
+export function nextBridgePhotoFlow(flow: BridgePhotoFlow | undefined, job: BridgeChatJob | undefined) {
+  if (!flow || !job) return;
+  const id = randomUUID();
+  if (flow.tasks.length > 1) job.next = `사진 작업 이어서 ${id}`;
+  return {
+    ...flow, id, tasks: flow.tasks.slice(1), decision: initialDecision,
+    prompt: undefined, waiting: job, expiresAt: Date.now() + finishLifetime,
+  };
+}
+
+export async function readBridgePhotoJobStatus(db: SupabaseClient, job: BridgeChatJob) {
+  if (job.kind === "local") return;
+  const statusQuery = job.kind === "remote" ? db.from("remote_jobs").select("status") : db.from("photo_storage_projects").select("status");
+  const { data, error } = await statusQuery.eq("id", job.id).maybeSingle();
+  if (error) throw error;
+  return data?.status as string | undefined;
+}
+
+export function bridgeJobFinished(job: BridgeChatJob, status: string | undefined): boolean {
+  if (job.kind === "remote") return status === "COMPLETED";
+  if (job.task === "jpg-prep") return Boolean(status && /^(?:MERGE_COMPLETED|CLASSIFY_|COPY_)/u.test(status));
+  return status === "CLASSIFY_COMPLETED";
+}
+
+export async function prepareBridgePhotoTurn(input: {
+  db: SupabaseClient;
+  context: OliviaContextSnapshot;
+  request?: BridgePhotoRequest;
+  previous?: BridgePhotoFlow;
+  reply: string;
+  claim?: (flow: BridgePhotoFlow) => Promise<boolean>;
+}): Promise<PreparedBridgeTurn | undefined> {
+  const { db, context, request, previous, reply } = input;
+  if (request?.kind === "question") return { message: request.tasks.map(({ task }) => BRIDGE_TASK_HELP[task]).join("\n") };
+  if (request?.kind === "invalid") return { message: request.message ?? "사진 작업 조건을 확인해 주세요." };
+  if (replyExpression.test(reply) && !previous) return { message: "사진 작업 선택이 만료되었습니다. 작업을 다시 요청해 주세요." };
+
+  const selected = previous ? bridgePhotoReplyChoice(reply, previous) : undefined;
+  if (previous && selected !== undefined) {
+    if (selected === 0) {
+      if (previous.prompt?.kind === "cancel" && previous.waiting) return { message: "현재 작업을 계속합니다.", flow: { ...previous, prompt: undefined } };
+      if (input.claim && !await input.claim(previous)) return { message: "이미 처리한 사진 작업입니다.", retainPrevious: true };
+      return { message: "대기 중인 사진 작업을 취소했습니다." };
+    }
+    if (selected === "resume" && previous.waiting) {
+      const status = await readBridgePhotoJobStatus(db, previous.waiting);
+      if (previous.waiting.kind !== "local" && !bridgeJobFinished(previous.waiting, status)) return { message: "앞 작업이 완료되면 다음 사진 작업을 이어갑니다.", flow: previous };
+      if (input.claim && !await input.claim(previous)) return { message: "이미 이어서 시작한 사진 작업입니다.", retainPrevious: true };
+      return prepareFlow(db, context, { ...previous, waiting: undefined, prompt: undefined });
+    }
+    const prompt = previous.prompt;
+    if (!prompt || typeof selected !== "number") return;
+    const folder = prompt.folders?.[selected - 1];
+    const clientId = prompt.clients?.[selected - 1];
+    if (prompt.kind === "folder" && !folder || prompt.kind === "client" && !clientId || selected !== 1 && !folder && !clientId) return;
+    if (input.claim && !await input.claim(previous)) return { message: "이미 처리한 사진 작업 선택입니다.", retainPrevious: true };
+    if (prompt.kind === "cancel" && previous.waiting) {
+      const job = previous.waiting;
+      if (job.kind === "local") return {
+        message: `${job.label} 중지를 요청합니다.`,
+        start: async () => ({ action: { type: "CANCEL_BRIDGE_PHOTO_JOB", jobId: job.id } }),
+      };
+      if (job.kind !== "remote") return { message: "이 작업의 중지는 머리줄의 작업 목록에서 확인해 주세요." };
+      return {
+        message: `${job.label} 중지를 요청합니다.`,
+        start: async () => {
+          await callOliviaApi(`/api/remote-jobs?id=${encodeURIComponent(job.id)}`, { method: "DELETE" });
+          return { message: "안전하게 중지할 수 있는 지점에서 작업이 멈춥니다." };
+        },
+      };
+    }
+    return prepareFlow(db, context, { ...previous, prompt: undefined, folder: folder ?? previous.folder,
+      clientId: clientId ?? previous.clientId });
+  }
+  if (replyExpression.test(reply)) return { message: "사진 작업 선택이 바뀌었습니다. 가장 최근의 버튼을 사용해 주세요.", flow: previous };
+  if (request?.kind === "cancel") {
+    if (previous?.prompt && previous.tasks.some((candidate) => request.tasks.some(({ task }) => task === candidate.task))) {
+      if (input.claim && !await input.claim(previous)) return { message: "이미 처리한 사진 작업입니다.", retainPrevious: true };
+      return { message: "대기 중인 사진 작업을 취소했습니다." };
+    }
+    if (previous?.waiting && request.tasks.some(({ task }) => task === previous.waiting?.task)) {
+      const status = await readBridgePhotoJobStatus(db, previous.waiting);
+      if (status && /^(?:RUNNING|QUEUED|MERGING|COPYING|CLASSIFYING|MERGE_APPROVED|CLASSIFY_APPROVED|COPY_QUEUED|CLASSIFY_QUEUED)$/u.test(status)
+        || context.runningBridgePhotoJobs?.includes(previous.waiting.id)) {
+        return ask(previous, `${previous.waiting.label}이 진행 중입니다. 중지할까요?`, ["중지 요청"], { kind: "cancel" });
+      }
+    }
+    return { message: "사진 작업을 시작하지 않았습니다.", retainPrevious: true };
+  }
+  if (request?.kind !== "execute") return;
+  const flow = newFlow(request.tasks);
+  if (request.tasks.length > 1) return ask(flow, `${request.tasks.map(({ task }) => bridgePhotoTaskTitles[task]).join(" → ")} 순서로 진행할까요?`,
+    ["이 순서로 진행"], { kind: "multiple" });
+  return prepareFlow(db, context, flow);
+}

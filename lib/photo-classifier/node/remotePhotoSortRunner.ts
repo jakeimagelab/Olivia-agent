@@ -1,3 +1,4 @@
+import { scenesForRequestedOnly } from "@/lib/photo-classifier/photoSceneScope";
 import { constants as fsConstants } from "node:fs";
 import {
   copyFile,
@@ -1010,16 +1011,6 @@ async function countPhotosRecursively(directory: string): Promise<number> {
     )) total += 1;
   }
   return total;
-}
-
-function scenesForRequestedOnly(scenes: NodePhotoScene[], only: RemotePhotoSortRunnerInput["only"]): NodePhotoScene[] {
-  if (!only || only === "all") return scenes;
-  return scenes.filter((scene) => {
-    if (only === "프로필") return scene.sceneType === "profile";
-    if (only === "인테리어") return scene.sceneType === "interior";
-    // 연출은 사람을 포함한 현장 컷의 기존 sceneType(상담/시술/피부관리)을 묶는다.
-    return scene.sceneType === "consultation" || scene.sceneType === "treatment" || scene.sceneType === "skin_care";
-  });
 }
 
 export async function runRemotePhotoSortRunner(

@@ -75,6 +75,7 @@ function inputFromArguments(values: CliValues): RemotePhotoSortRunnerOptions & {
   const gapMinutes = Number(values["gap-minutes"] ?? "3.5");
   const options = {
     department: departmentValue as MedicalDepartment,
+    only: values.only === "연출" || values.only === "프로필" ? values.only : undefined,
     gapMinutes,
     classificationUiMode,
     fastAnalyzeMode: booleanValue(values, "fast-analyze-mode", false),

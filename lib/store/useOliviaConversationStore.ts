@@ -1,10 +1,11 @@
 "use client";
 
-import { bridgePhotoIntent } from "@/lib/olivia/capabilities/bridgePhotoIntent";
+import { parseBridgePhotoTask } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { flushBridgeSelectionWrites } from "@/components/olivia-bridge/useOliviaBridgeSharedSelection";
 import { create } from "zustand";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
 import { buildOliviaPageContext, clearOliviaChatContextLink, getOliviaContextSnapshot, useOliviaContextStore } from "@/lib/store/oliviaContextStore";
+import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { useQuoteStore } from "@/lib/store/useQuoteStore";
 import { useContractPdfHandlerStore } from "@/lib/store/useContractPdfHandlerStore";
 import { usePhotoClassificationActionsStore } from "@/lib/store/usePhotoClassificationActionsStore";
@@ -474,8 +475,12 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
     }, OLIVIA_CHAT_REQUEST_TIMEOUT_MS);
     try {
       const pathname = typeof location !== "undefined" ? location.pathname : undefined;
-      const context = getOliviaContextSnapshot(pathname);
-      if (context.bridgeSelection && bridgePhotoIntent(content)) {
+      const context = {
+        ...getOliviaContextSnapshot(pathname),
+        runningBridgePhotoJobs: Object.values(useBackgroundJobsStore.getState().jobs)
+          .filter((job) => job.cancelable && job.status === "running").map((job) => job.id),
+      };
+      if (context.bridgeSelection && parseBridgePhotoTask(content)?.kind === "execute") {
         const synced = await flushBridgeSelectionWrites(context.bridgeSelection.folderKey);
         context.bridgeSelection = { ...context.bridgeSelection, syncPending: context.bridgeSelection.syncPending || !synced };
       }
@@ -608,8 +613,19 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
           } else if (event.success && event.tool === "pause_task_session") {
             set({ activeTaskSessionId: undefined });
           }
+        } else if (event.type === "bridge_photo_block") {
+          set((state) => ({ messages: state.messages.map((message) => message.id === responseId
+            ? { ...message, blocks: [...message.blocks, event.block] } : message) }));
         } else if (event.type === "ui_action") {
-          if (event.action.type === "REQUEST_APPROVAL") {
+          if (event.action.type === "CANCEL_BRIDGE_PHOTO_JOB") {
+            const jobs = useBackgroundJobsStore.getState();
+            const job = jobs.jobs[event.action.jobId];
+            if (job?.status === "running" && job.cancelable) jobs.cancelJob(job.id);
+          } else if (event.action.type === "BRIDGE_PHOTO_FEEDBACK") {
+            const { blocks } = event.action;
+            set((state) => ({ messages: state.messages.map((message) => message.id === responseId
+              ? { ...message, blocks: [...message.blocks, ...blocks] } : message) }));
+          } else if (event.action.type === "REQUEST_APPROVAL") {
             const approval = event.action;
             set((state) => ({ messages: state.messages.map((message) => message.id === responseId ? {
               ...message,

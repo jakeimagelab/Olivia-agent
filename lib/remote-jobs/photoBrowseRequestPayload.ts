@@ -70,7 +70,8 @@ function normalizePhotoXmpRatings(requested: RemoteJobPayload): RemoteJobPayload
     typeof requested.remote_path === "string" ? requested.remote_path : "",
   );
   if (!remotePath) throw new Error("NAS 촬영 폴더를 선택해 주세요.");
-  return { remote_path: remotePath, ...(requested.photo_paths !== undefined ? { photo_paths: normalizeBridgeNasPhotoPaths(requested.photo_paths, 400) } : {}) };
+  if (requested.bridge_jpg_only !== undefined && requested.bridge_jpg_only !== true) throw new Error("JPG 별점 조회 방식이 올바르지 않습니다.");
+  return { remote_path: remotePath, ...(requested.bridge_jpg_only === true ? { bridge_jpg_only: true } : {}), ...(requested.photo_paths !== undefined ? { photo_paths: normalizeBridgeNasPhotoPaths(requested.photo_paths, 400) } : {}) };
 }
 
 /** Returns null for actions outside folder browsing and lightweight photo inspection. */

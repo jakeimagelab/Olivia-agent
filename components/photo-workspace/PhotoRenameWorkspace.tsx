@@ -1,5 +1,8 @@
 "use client";
 
+import { useBridgeChatAutostart } from "./useBridgeChatAutostart";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FolderOpen, Loader2, PencilLine, ShieldCheck, TriangleAlert } from "lucide-react";
 import { executeRenamePlan } from "@/lib/photoRename/executeRenamePlan";
@@ -62,29 +65,33 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: "rea
   return <div className={`${styles.stat} ${styles[`stat${tone[0].toUpperCase()}${tone.slice(1)}`]}`}><small>{label}</small><strong>{value.toLocaleString("ko-KR")}</strong></div>;
 }
 
-export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[] }) {
+export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, canAutostart = false }: {
+  rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[]; chat?: BridgeChatTaskHandoff; canAutostart?: boolean;
+}) {
   // 이름변경은 항상 현재 작업 폴더 안에서만 안전하게 처리한다. T컷에서 임시로
   // 고른 폴더를 이 화면의 대상 폴더로 전파하지 않는다.
   const transferMode: RenameTransferMode = "same-folder";
-  const [renameMode, setRenameMode] = useState<RenameMode>("template");
-  const [templateText, setTemplateText] = useState("");
-  const [startNumber, setStartNumber] = useState(1);
-  const [digits, setDigits] = useState(3);
-  const [customText, setCustomText] = useState("");
+  const initialPattern = chat?.options.pattern;
+  const [pattern, setPattern] = useState(initialPattern);
+  const [renameMode, setRenameMode] = useState<RenameMode>(chat?.options.prefix && !initialPattern ? "custom-prefix" : "template");
+  const [templateText, setTemplateText] = useState(initialPattern ?? (chat ? "사진_" : ""));
+  const [startNumber, setStartNumber] = useState(chat?.options.startNumber ?? 1);
+  const [digits, setDigits] = useState(chat?.options.digits ?? 3);
+  const [customText, setCustomText] = useState(chat?.options.prefix ?? "");
   const [includeSubdirectories, setIncludeSubdirectories] = useState(true);
   const [plan, setPlan] = useState<RenamePlan | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState({ current: 0, total: 0, name: "" });
-  usePhotoToolProgress("이름변경", phase === "running", progress.current, progress.total, progress.name);
+  usePhotoToolProgress("이름변경", !chat && phase === "running", progress.current, progress.total, progress.name);
 
   const settings = useMemo<RenameSettings>(() => ({
     mode: renameMode,
-    template: { text: templateText, startNumber, digits },
+    template: { text: templateText, pattern, startNumber, digits },
     customText,
     includeSubdirectories,
     transferMode,
-  }), [customText, digits, includeSubdirectories, renameMode, startNumber, templateText]);
+  }), [customText, digits, includeSubdirectories, pattern, renameMode, startNumber, templateText]);
   const running = phase === "previewing" || phase === "running";
 
   const invalidate = () => {
@@ -120,24 +127,51 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootD
     }
   };
 
-  const execute = async () => {
-    if (!rootDir || !plan || plan.blocked || running) return;
-    const confirmed = window.confirm(`${plan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
+  const execute = async (approvedPlan = plan, fromChat = false) => {
+    if (!rootDir || !approvedPlan || approvedPlan.blocked || !fromChat && running) return;
+    const confirmed = fromChat || window.confirm(`${approvedPlan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
     if (!confirmed) return;
 
     setPhase("running");
     setMessage("");
-    setProgress({ current: 0, total: plan.readyCount, name: "" });
+    setProgress({ current: 0, total: approvedPlan.readyCount, name: "" });
     try {
       await ensureWritePermission(rootDir);
-      const result = await executeRenamePlan(plan, transferMode, (current, total, name) => setProgress({ current, total, name }));
+      if (fromChat) reportBridgeChatJob(chat, "running", "파일 이름을 변경하고 검증하는 중입니다.", 0, approvedPlan.readyCount);
+      const result = await executeRenamePlan(approvedPlan, transferMode, (current, total, name) => {
+        setProgress({ current, total, name });
+        if (fromChat) reportBridgeChatJob(chat, "running", name, current, total);
+      });
+      if (fromChat) reportBridgeChatJob(chat, "done", `이름변경 완료 ${result.changedCount}장 · 무결성 검사 완료`, result.changedCount, approvedPlan.readyCount);
       setMessage(`${result.changedCount.toLocaleString("ko-KR")}개 파일 이름 변경 완료 · SHA-256 무결성 검사 성공`);
       setPhase("done");
     } catch (error) {
+      if (fromChat) reportBridgeChatJob(chat, "error", errorMessage(error));
       setMessage(`${errorMessage(error)}\n원본 파일은 변경되지 않았습니다.`);
       setPhase("failed");
     }
   };
+
+  useBridgeChatAutostart(chat, Boolean(rootDir && canAutostart), async () => {
+    if (!rootDir) return;
+    setPhase("previewing");
+    reportBridgeChatJob(chat, "running", "변경할 파일명과 충돌을 확인하고 있습니다.");
+    try {
+      const checked = await buildRenamePlan({ root: rootDir, destination: null, settings, selectedPaths });
+      setPlan(checked);
+      if (checked.blocked) throw new Error("중복 또는 오류가 있어 이름을 변경하지 않았습니다. 미리보기에서 확인해 주세요.");
+      if (!checked.readyCount) {
+        setPhase("done");
+        reportBridgeChatJob(chat, "done", "이름을 변경할 파일이 없습니다.");
+        return;
+      }
+      await execute(checked, true);
+    } catch (error) {
+      setMessage(errorMessage(error));
+      setPhase("failed");
+      reportBridgeChatJob(chat, "error", errorMessage(error));
+    }
+  });
 
   const visibleRows = plan?.rows.slice(0, 16) ?? [];
 
@@ -162,7 +196,7 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootD
 
             {renameMode === "template" ? (
               <div className={styles.fields}>
-                <label>텍스트<input value={templateText} onChange={(event) => { setTemplateText(event.target.value); invalidate(); }} disabled={running} /></label>
+                <label>텍스트<input value={templateText} onChange={(event) => { setTemplateText(event.target.value); setPattern(undefined); invalidate(); }} disabled={running} /></label>
                 <label>시작 번호<input type="number" min={0} value={startNumber} onChange={(event) => { setStartNumber(Number(event.target.value)); invalidate(); }} disabled={running} /></label>
                 <label>번호 자릿수<select value={digits} onChange={(event) => { setDigits(Number(event.target.value)); invalidate(); }} disabled={running}>{[1, 2, 3, 4, 5].map((digit) => <option key={digit} value={digit}>{digit}자리</option>)}</select></label>
               </div>
@@ -197,7 +231,7 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths }: { rootD
 
       <footer className={styles.actions}>
         <span>{!rootDir ? "작업 폴더를 지정하면 파일 미리보기를 시작할 수 있습니다." : plan ? `${plan.discoveredCount.toLocaleString("ko-KR")}개 파일을 확인했습니다.` : "미리보기로 변경 대상과 중복을 확인하세요."}</span>
-        <div><button type="button" className={styles.secondary} onClick={preview} disabled={!rootDir || running}>{phase === "previewing" ? "미리보기 중…" : "미리보기"}</button><button type="button" className={styles.primary} onClick={execute} disabled={!rootDir || !plan || plan.blocked || plan.readyCount === 0 || running}>{phase === "running" ? "이름 변경 중…" : `이름 변경 (${plan?.readyCount ?? 0}개)`}</button></div>
+        <div><button type="button" className={styles.secondary} onClick={preview} disabled={!rootDir || running}>{phase === "previewing" ? "미리보기 중…" : "미리보기"}</button><button type="button" className={styles.primary} onClick={() => void execute()} disabled={!rootDir || !plan || plan.blocked || plan.readyCount === 0 || running}>{phase === "running" ? "이름 변경 중…" : `이름 변경 (${plan?.readyCount ?? 0}개)`}</button></div>
       </footer>
     </section>
   );

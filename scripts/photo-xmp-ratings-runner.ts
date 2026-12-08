@@ -7,7 +7,11 @@ import path from "node:path";
 import { JPG_INTEGRATED_DIRECTORY } from "@/lib/photo-classifier/node/storageLayout";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
-import { readBridgeMarkFromXmpText } from "@/lib/selectMatch/bridgeRating";
+import { hasPurpleAdobeLabel, readBridgeMarkFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
+
+function readMark(text: string) {
+  return { ...readBridgeMarkFromXmpText(text), purpleLabel: hasPurpleAdobeLabel(text) };
+}
 import { resolveSourceFile } from "@/lib/selectMatch/node/rawMatchPathResolution";
 import { normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
@@ -22,6 +26,7 @@ type Rating = {
   relativePath?: string;
   rating: number | null;
   colorLabel: 6 | 7 | 8 | 9 | null;
+  purpleLabel?: true;
   source: "sidecar" | "embedded";
 };
 
@@ -61,9 +66,9 @@ async function readEmbeddedMark(filePath: string) {
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     const text = buffer.subarray(0, bytesRead).toString("utf8");
     const start = text.indexOf("<x:xmpmeta");
-    if (start === -1) return { rating: null, colorLabel: null };
+    if (start === -1) return readMark("");
     const end = text.indexOf("</x:xmpmeta>", start);
-    return readBridgeMarkFromXmpText(text.slice(start, end === -1 ? start + 65_536 : end + 12));
+    return readMark(text.slice(start, end === -1 ? start + 65_536 : end + 12));
   } finally {
     await handle.close();
   }
@@ -75,14 +80,15 @@ async function readSidecarMark(directory: string, basename: string) {
     const metadata = await lstat(sidecar).catch(() => null);
     if (!metadata) continue;
     if (metadata.isSymbolicLink() || !metadata.isFile()) continue;
-    return readBridgeMarkFromXmpText(await readFile(sidecar, "utf8"));
+    return readMark(await readFile(sidecar, "utf8"));
   }
-  return { rating: null, colorLabel: null };
+  return readMark("");
 }
 
 export async function readPhotoXmpRatings(input: {
   remotePath: string;
   photoPaths?: string[];
+  jpgOnly?: boolean;
   onProgress?: (current: number, total: number, message: string) => void;
 }) {
   const remotePath = normalizeRemoteNasRelativePath(input.remotePath);
@@ -107,6 +113,20 @@ export async function readPhotoXmpRatings(input: {
       const name = path.basename(absolutePath);
       if (!/\.jpe?g$/iu.test(name)) throw new Error("Bridge JPG 파일 경로가 올바르지 않습니다.");
       files.push({ name, directory: path.dirname(absolutePath), absolutePath, relativePath });
+    }
+  } else if (input.jpgOnly) {
+    const pending = [canonicalSelected];
+    while (pending.length) {
+      const directory = pending.pop()!;
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
+        const absolutePath = path.join(directory, entry.name);
+        if (entry.isDirectory() && !/^(?:selected_raw|@eadir|#recycle)$/iu.test(entry.name) && !isDeliveredRoundFolder(entry.name)) pending.push(absolutePath);
+        else if (entry.isFile() && /\.jpe?g$/iu.test(entry.name)) {
+          const relativePath = path.relative(canonicalSelected, absolutePath).split(path.sep).join("/");
+          files.push({ name: entry.name, directory, absolutePath, relativePath });
+        }
+      }
     }
   } else {
     const jpgNames = (await readdir(canonicalJpgFolder, { withFileTypes: true }))
@@ -155,17 +175,20 @@ export async function readPhotoXmpRatings(input: {
       const basename = name.replace(/\.[^.]+$/, "");
       try {
         const sidecar = await readSidecarMark(directory, basename);
-        const embedded = sidecar.rating === null && sidecar.colorLabel === null ? await readEmbeddedMark(absolutePath) : { rating: null, colorLabel: null };
+        const hasSidecarMark = sidecar.rating !== null || sidecar.colorLabel !== null || sidecar.purpleLabel;
+        const embedded = !hasSidecarMark ? await readEmbeddedMark(absolutePath) : readMark("");
         const rating = sidecar.rating ?? embedded.rating;
         const colorLabel = sidecar.colorLabel ?? embedded.colorLabel;
-        if (rating !== null || colorLabel !== null) {
+        const purpleLabel = sidecar.purpleLabel || embedded.purpleLabel;
+        if (rating !== null || colorLabel !== null || purpleLabel) {
           found[index] = {
             key: toKey(name),
             name: name.normalize("NFC"),
             ...(relativePath ? { relativePath } : {}),
             rating,
             colorLabel,
-            source: sidecar.rating !== null || sidecar.colorLabel !== null ? "sidecar" : "embedded",
+            ...(purpleLabel ? { purpleLabel: true } : {}),
+            source: hasSidecarMark ? "sidecar" : "embedded",
           };
         }
       } catch {
@@ -178,7 +201,7 @@ export async function readPhotoXmpRatings(input: {
   await Promise.all(workers);
 
   const ratings = found.filter((item): item is Rating => item !== null);
-  return { ok: true as const, folder: remotePath, ratings, scanned: total, rated: ratings.length, ...(input.photoPaths ? { scoped: true } : {}) };
+  return { ok: true as const, folder: remotePath, ratings, scanned: total, rated: ratings.length, ...(input.photoPaths ? { scoped: true } : {}), ...(input.jpgOnly ? { jpgOnly: true } : {}) };
 }
 
 async function main() {
@@ -186,7 +209,7 @@ async function main() {
   const remotePath = values["remote-path"];
   if (!remotePath) throw new Error("--remote-path가 필요합니다.");
   const photoPaths = values["photo-paths-stdin"] ? normalizeBridgeNasPhotoPaths(JSON.parse(readFileSync(0, "utf8")), 400) : undefined;
-  const result = await readPhotoXmpRatings({ remotePath, photoPaths, onProgress: progress });
+  const result = await readPhotoXmpRatings({ remotePath, photoPaths, jpgOnly: values["bridge-jpg-only"] === "true", onProgress: progress });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 

@@ -1,3 +1,5 @@
+import type { BridgePhotoMessageBlock } from "@/lib/olivia/v2/types";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import type { WorkspaceType } from "@/lib/store/workspaceStore";
 
 // Olivia Agent 2.0 Agent Action Protocol(개편 요청서 17절) — AI 응답을 해석해 나온 "UI를
@@ -60,7 +62,9 @@ export type OliviaUiAction =
   // REFINE은 자연어를 화이트리스트 override로 파싱해 기존 결과를 다시 반영한다.
   | { type: "START_AI_PHOTO_CLASSIFICATION" }
   | { type: "REFINE_PHOTO_CLASSIFICATION"; message: string }
-  | { type: "OPEN_FEATURE"; href: string; authorizeLocalJpgPrep?: true }
+  | { type: "CANCEL_BRIDGE_PHOTO_JOB"; jobId: string }
+  | { type: "BRIDGE_PHOTO_FEEDBACK"; blocks: BridgePhotoMessageBlock[] }
+  | { type: "OPEN_FEATURE"; href: string; authorizeLocalJpgPrep?: true; bridgeChatTask?: BridgeChatTaskHandoff }
   | {
       type: "REQUEST_APPROVAL";
       approvalId: string;

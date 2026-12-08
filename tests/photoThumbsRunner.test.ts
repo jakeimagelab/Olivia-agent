@@ -136,6 +136,23 @@ describe("photo thumbs runner", () => {
     expect(result.ratings).toContainEqual({ key: "img_0003", name: "IMG_0003.CR3", rating: 5, colorLabel: 6, source: "sidecar" });
   });
 
+  it("reads exact nested JPG paths and purple Adobe labels for chat without reading RAW outputs", async () => {
+    const { root, folder } = await fixture();
+    const group = path.join(folder, "카메라");
+    const raw = path.join(root, "shoot", "Selected_RAW");
+    await Promise.all([mkdir(group), mkdir(raw)]);
+    await Promise.all([
+      writeFile(path.join(group, "R5K05250.JPG"), "fixture JPG"),
+      writeFile(path.join(group, "R5K05250.xmp"), '<rdf:Description xmp:Rating="4" xmp:Label="To Do" />'),
+      writeFile(path.join(raw, "Ignored.JPG"), "fixture excluded JPG"),
+      writeFile(path.join(folder, "DSC00909.CR3"), "fixture RAW"),
+    ]);
+    process.env.OLIVIA_PERSON_SELECT_ROOTS = JSON.stringify([root]);
+    await expect(readPhotoXmpRatings({ remotePath: "root-0/shoot", jpgOnly: true })).resolves.toMatchObject({
+      jpgOnly: true, scanned: 1, ratings: [{ relativePath: "JPG전체/카메라/R5K05250.JPG", rating: 4, purpleLabel: true }],
+    });
+  });
+
   it("keeps traversal and disconnected-drive errors blocked", async () => {
     const { root } = await fixture();
     process.env.SOURCE_ROOT = root;

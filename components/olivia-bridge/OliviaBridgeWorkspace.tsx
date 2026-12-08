@@ -1,5 +1,9 @@
 "use client";
 
+import { readBridgeChatTask } from "@/lib/photo-bridge/chatPhotoTask";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import { readBridgeFolderHandle, queryBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
+import { normalizeBridgeSelectionPath } from "@/lib/photo-bridge/sharedSelection";
 import { LayoutGrid, Search } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -174,6 +178,9 @@ export default function OliviaBridgeWorkspace({
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [toolKey, setToolKey] = useState<ToolKey>();
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
+  const [chatReviewScope, setChatReviewScope] = useState<ReadonlySet<string> | null | undefined>();
+  const loadedChatFolder = useRef<string | undefined>(undefined);
+  const openedChatReview = useRef<string | undefined>(undefined);
   const [thumbnailSize, setThumbnailSize] = useState(THUMBNAIL_SIZE_DEFAULT);
   const [localView, setLocalView] = useState<BridgeLocalFolderView | null>(null);
   const [toolFailure, setToolFailure] = useState<{ key: ToolKey | BridgeStandaloneTool; folderId: string | undefined; reason: string } | null>(null);
@@ -362,8 +369,10 @@ export default function OliviaBridgeWorkspace({
     publishRatingsForSource,
   });
   const sceneAnalysisJpgs = useMemo(
-    () => selectedIds.size ? scan.jpgs.filter((photo) => selectedIds.has(photo.id)) : [],
-    [scan.jpgs, selectedIds],
+    () => chatReviewScope === null ? scan.jpgs
+      : chatReviewScope ? scan.jpgs.filter((photo) => chatReviewScope.has(normalizeBridgeSelectionPath(photo.relativePath || photo.name)))
+        : selectedIds.size ? scan.jpgs.filter((photo) => selectedIds.has(photo.id)) : [],
+    [chatReviewScope, scan.jpgs, selectedIds],
   );
   const {
     sceneState,
@@ -661,6 +670,7 @@ export default function OliviaBridgeWorkspace({
   const bridgeContext = useMemo(() => selectionFolderKey ? {
     folderKey: selectionFolderKey,
     localPath: localSelectionKey ? scopeSegments.join("/") : undefined,
+    localFolderKey: localSelectionKey,
     nasPath: selectionNasPath,
     selectionId: sharedSelection?.id,
     source: selectionSource,
@@ -873,6 +883,50 @@ export default function OliviaBridgeWorkspace({
     });
   }, [disabledReasonFor, localView?.id, openStandalone, selectionDraft?.selected_files.length]);
 
+  const bridgeChatView = useMemo(() => {
+    const href = routeHref ?? `/olivia-bridge?${sp.toString()}`;
+    return readBridgeChatTask(new URL(href, "https://olivia.local"));
+  }, [routeHref, sp]);
+  useEffect(() => {
+    if (!bridgeChatView?.localKey || loadedChatFolder.current === bridgeChatView.id
+      || selectionFolderKey === bridgeChatView.folderKey) return;
+    const id = /^local:([^/]+)\//u.exec(bridgeChatView.localKey)?.[1];
+    if (!id) return;
+    let active = true;
+    void (async () => {
+      const directory = await readBridgeFolderHandle(id);
+      if (!directory) throw new Error("이 Mac에서 해당 폴더를 Bridge로 열어 주세요.");
+      const trail = [{ name: directory.name, handle: directory }];
+      const permission = await queryBridgeFolderTrailPermission(trail, "read");
+      if (!active) return;
+      loadedChatFolder.current = bridgeChatView.id;
+      if (permission === "granted") await loadDirectory(directory, trail);
+      else {
+        setRestoreTrail(trail);
+        setRestoreMessage("분류 검토에 사용할 폴더 접근을 허용해 주세요.");
+      }
+    })().catch((error: unknown) => {
+      if (active) reportBridgeChatJob(bridgeChatView, "error", error instanceof Error ? error.message : "작업 폴더를 열지 못했습니다.");
+    });
+    return () => { active = false; };
+  }, [bridgeChatView, loadDirectory, selectionFolderKey, setRestoreMessage, setRestoreTrail]);
+
+  useEffect(() => {
+    if (!bridgeChatView || openedChatReview.current === bridgeChatView.id || scanStatus !== "ready") return;
+    const localMatches = bridgeChatView.localKey && localView?.cacheIdentity === /^local:([^/]+)\//u.exec(bridgeChatView.localKey)?.[1];
+    if (selectionFolderKey !== bridgeChatView.folderKey && !localMatches) return;
+    openedChatReview.current = bridgeChatView.id;
+    setChatReviewScope(bridgeChatView.selectedPaths ? new Set(bridgeChatView.selectedPaths) : null);
+    setSceneReviewOpen(true);
+    reportBridgeChatJob(bridgeChatView, "done", "분류 검토 창을 열었습니다.");
+  }, [bridgeChatView, localView?.cacheIdentity, scanStatus, selectionFolderKey]);
+
+  useEffect(() => {
+    if (sceneReviewOpen && chatReviewScope !== undefined && remoteFolder) {
+      requestRemoteVisible(sceneAnalysisJpgs.map((photo) => photo.relativePath));
+    }
+  }, [chatReviewScope, remoteFolder, requestRemoteVisible, sceneAnalysisJpgs, sceneReviewOpen]);
+
   const openTool = useCallback((key: BridgeToolCommand) => {
     focusBridgePhoto();
     if (key === "select") {
@@ -881,6 +935,7 @@ export default function OliviaBridgeWorkspace({
       return;
     }
     if (key === "classification") {
+      setChatReviewScope(undefined);
       if (remoteFolder) requestRemoteVisible(sceneAnalysisJpgs.map((photo) => photo.relativePath));
       setSceneReviewOpen(true);
       return;

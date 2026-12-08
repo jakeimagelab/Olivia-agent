@@ -1,5 +1,7 @@
 "use client";
 
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FolderInput, FolderOpen, Loader2, Square, TriangleAlert } from "lucide-react";
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
@@ -39,12 +41,14 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "sk
   );
 }
 
-export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey }: {
+export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedded = false, initialRemoteSelection, previewOnOpen, autoRunFolderKey, chat, onPrepared }: {
   onOpenPhotoSelect: () => void;
   bridgeEmbedded?: boolean;
   initialRemoteSelection?: RemoteNasSelection;
   previewOnOpen?: boolean;
   autoRunFolderKey?: string;
+  chat?: BridgeChatTaskHandoff;
+  onPrepared?: (result: PrepPlan) => void;
 }) {
   const { executionMode, currentLocalFolder, setCurrentLocalFolder } = usePhotoStudioExecution();
   const remote = executionMode === "REMOTE_WORKER";
@@ -81,7 +85,16 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
   const runPercent = runProgress && runProgress.total > 0
     ? Math.min(100, Math.round((runProgress.processed / runProgress.total) * 100))
     : 0;
-  usePhotoToolProgress("JPG 정리", !remote && phase === "running", runProgress?.processed ?? 0, runProgress?.total ?? 0, runProgress?.currentName);
+  usePhotoToolProgress("JPG 정리", !chat && !remote && phase === "running", runProgress?.processed ?? 0, runProgress?.total ?? 0, runProgress?.currentName);
+
+  useEffect(() => {
+    if (!chat || remote) return;
+    if (phase === "running") reportBridgeChatJob(chat, "running", runProgress?.currentName || message, runProgress?.processed, runProgress?.total, stopRequestedRef);
+    if (phase === "done" && !onPrepared || phase === "failed" || phase === "stopped") reportBridgeChatJob(chat,
+      phase === "done" ? "done" : phase === "stopped" ? "cancelled" : "error",
+      phase === "done" && runProgress ? `JPG 정리 ${runProgress.moved}장 · 이미 정리됨 ${runProgress.skipped}장` : message,
+      runProgress?.processed, runProgress?.total);
+  }, [chat, message, onPrepared, phase, remote, runProgress]);
 
   const chooseFolder = useCallback(async () => {
     if (remote) {
@@ -168,6 +181,11 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
     }
 
     if (!root || !plan) return;
+    if (chat && !onPrepared && (chat.count !== undefined && plan.rows.length !== chat.count || !chat.confirmWhole && plan.rows.length >= 500)) {
+      setPhase("failed");
+      setMessage("확인한 뒤 폴더의 사진 수가 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
+      return;
+    }
     if (isJpgIntegratedRoot(root.name)) {
       setPhase("failed");
       setMessage("이미 정리된 폴더입니다. 촬영 폴더를 선택하세요.");
@@ -241,6 +259,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setCurrentLocalFolder(resultDirectory);
       const failures = completedRows.filter((row) => row.status === "conflict").length;
       setPhase(failures ? "failed" : "done");
+      if (!failures) onPrepared?.(resultPlan);
       setMessage([
         failures
           ? `${progressSnapshot.moved.toLocaleString("ko-KR")}개를 옮겼고 ${failures.toLocaleString("ko-KR")}개는 충돌로 남겼습니다.`
@@ -251,7 +270,7 @@ export default function PhotoJpgPrepWorkspace({ onOpenPhotoSelect, bridgeEmbedde
       setPhase("failed");
       setMessage(error instanceof Error ? error.message : "JPG정리를 완료하지 못했습니다.");
     }
-  }, [plan, remote, remoteSelection, root, setCurrentLocalFolder]);
+  }, [chat, onPrepared, plan, remote, remoteSelection, root, setCurrentLocalFolder]);
 
   const autoRunStarted = useRef(false);
   useEffect(() => {

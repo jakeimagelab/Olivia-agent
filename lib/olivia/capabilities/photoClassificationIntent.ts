@@ -1,3 +1,5 @@
+import { bridgePhotoIntent } from "./bridgePhotoIntent";
+
 // quote/contract의 "페이지"/"화면"만으로는 부족했다 — "사진분류 열어줘"처럼 명시적 오픈 동사가
 // 있는데도 "페이지"/"화면"이라는 단어 자체는 없는 기존 회귀 테스트(N5)가 있어서, resolveFeatureIntent
 // 의 FILLER_WORDS와 같은 "열어달라" 계열 동사도 함께 OPEN 신호로 인정한다(PHASE 4, 2026-08-30).
@@ -19,5 +21,5 @@ export function isPhotoClassificationRunIntent(message: string): boolean {
 }
 
 export function isBridgeJpgPreparationIntent(message: string): boolean {
-  return /^(?:(?:지금|현재|이|마지막)\s*폴더\s*(?:의\s*)?)?jpg\s*(?:분류|정리)(?:\s*(?:해\s*줘|해\s*주세요|해|하자))?[.!]*$/iu.test(message.trim());
+  return bridgePhotoIntent(message) === "jpg-prep";
 }

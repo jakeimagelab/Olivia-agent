@@ -11,6 +11,7 @@ export type RemoteBridgeRating = {
   relativePath?: string;
   rating: number | null;
   colorLabel: 6 | 7 | 8 | 9 | null;
+  purpleLabel?: true;
 };
 
 export type RemoteBridgeRatingResult = {
@@ -18,11 +19,13 @@ export type RemoteBridgeRatingResult = {
   ratings: RemoteBridgeRating[];
   scanned: number;
   scoped?: boolean;
+  jpgOnly?: boolean;
 };
 
 type RemoteRatingOptions = {
   fetcher?: typeof fetch;
   photoPaths?: readonly string[];
+  jpgOnly?: boolean;
   signal?: AbortSignal;
   pollIntervalMs?: number;
   timeoutMs?: number;
@@ -53,10 +56,11 @@ function parseRating(value: unknown): RemoteBridgeRating {
   const name = typeof value.name === "string" ? value.name : "";
   const rating = typeof value.rating === "number" && Number.isInteger(value.rating) && value.rating >= 1 && value.rating <= 5 ? value.rating : null;
   const colorLabel = value.colorLabel === 6 || value.colorLabel === 7 || value.colorLabel === 8 || value.colorLabel === 9 ? value.colorLabel : null;
-  if (!key.trim() || !name.trim() || (rating === null && colorLabel === null)) {
+  const purpleLabel = value.purpleLabel === true;
+  if (!key.trim() || !name.trim() || (rating === null && colorLabel === null && !purpleLabel)) {
     throw new Error("원격 별점 항목이 올바르지 않습니다.");
   }
-  return { key, name, rating, colorLabel, relativePath: typeof value.relativePath === "string" ? value.relativePath.normalize("NFC") : undefined };
+  return { key, name, rating, colorLabel, ...(purpleLabel ? { purpleLabel: true } : {}), relativePath: typeof value.relativePath === "string" ? value.relativePath.normalize("NFC") : undefined };
 }
 
 function abortError() {
@@ -89,7 +93,7 @@ export async function loadRemoteBridgeRatings(
   const createdResponse = await fetcher("/api/remote-jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "PHOTO_XMP_RATINGS", payload: { remote_path: path, ...(options.photoPaths ? { photo_paths: options.photoPaths } : {}) } }),
+    body: JSON.stringify({ action: "PHOTO_XMP_RATINGS", payload: { remote_path: path, ...(options.photoPaths ? { photo_paths: options.photoPaths } : {}), ...(options.jpgOnly ? { bridge_jpg_only: true } : {}) } }),
     signal,
   });
   const createdBody = await readJson(createdResponse);
@@ -120,7 +124,7 @@ export async function loadRemoteBridgeRatings(
       const scanned = typeof job.result.scanned === "number" ? job.result.scanned : Number.NaN;
       const folder = typeof job.result.folder === "string" ? job.result.folder : "";
       if (!Number.isInteger(scanned) || scanned < 0 || !folder.trim()) throw new Error("원격 별점 전체 장수가 올바르지 않습니다.");
-      return { folder, scanned, ratings: job.result.ratings.map(parseRating), scoped: job.result.scoped === true };
+      return { folder, scanned, ratings: job.result.ratings.map(parseRating), scoped: job.result.scoped === true, ...(job.result.jpgOnly === true ? { jpgOnly: true } : {}) };
     }
     await wait(pollIntervalMs, signal);
   }

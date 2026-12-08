@@ -1,5 +1,7 @@
 "use client";
 
+import { useBridgeChatAutostart } from "@/components/photo-workspace/useBridgeChatAutostart";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { FieldScene, FieldStats, MedicalDepartment } from "@/lib/photo-classifier/types";
@@ -112,6 +114,8 @@ export default function PhotoSortingWorkspace({
   workflowRunId: modalWorkflowRunId,
   initialRemoteSelection,
   linkedNasSource,
+  chatTask,
+  chatPaths,
   onOpenPhotoSelect,
 }: {
   mode?: "page" | "modal" | "embedded";
@@ -119,13 +123,15 @@ export default function PhotoSortingWorkspace({
   workflowRunId?: string;
   initialRemoteSelection?: RemoteNasSelection;
   linkedNasSource?: BridgeNasToolSource;
+  chatTask?: BridgeChatTaskHandoff;
+  chatPaths?: readonly string[];
   resourceId?: string;
   onClose?: () => void;
   onOpenPhotoSelect?: () => void;
 } = {}) {
   return (
     <Suspense fallback={null}>
-      <PhotoSortingInner mode={mode} modalClientId={modalClientId} modalWorkflowRunId={modalWorkflowRunId} initialRemoteSelection={initialRemoteSelection} linkedNasSource={linkedNasSource} onOpenPhotoSelect={onOpenPhotoSelect} />
+      <PhotoSortingInner mode={mode} modalClientId={modalClientId} modalWorkflowRunId={modalWorkflowRunId} initialRemoteSelection={initialRemoteSelection} linkedNasSource={linkedNasSource} chatTask={chatTask} chatPaths={chatPaths} onOpenPhotoSelect={onOpenPhotoSelect} />
     </Suspense>
   );
 }
@@ -136,6 +142,8 @@ function PhotoSortingInner({
   modalWorkflowRunId,
   initialRemoteSelection,
   linkedNasSource,
+  chatTask,
+  chatPaths,
   onOpenPhotoSelect,
 }: {
   mode?: "page" | "modal" | "embedded";
@@ -143,6 +151,8 @@ function PhotoSortingInner({
   modalWorkflowRunId?: string;
   initialRemoteSelection?: RemoteNasSelection;
   linkedNasSource?: BridgeNasToolSource;
+  chatTask?: BridgeChatTaskHandoff;
+  chatPaths?: readonly string[];
   onOpenPhotoSelect?: () => void;
 }) {
   const { supported: hasFS, pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
@@ -457,14 +467,15 @@ function PhotoSortingInner({
       department,
       departmentLogicEnabled,
       aiNamingEnabled,
-      onProgress: setFieldScenes,
+      onProgress: chatTask ? undefined : setFieldScenes,
     });
     if (result.mergeCandidates) {
       setMergeCandidates(result.mergeCandidates);
       setDismissedCandidates(new Set());
       setMergeDecisions([]);
     }
-  }, [aiNamingEnabled, department, departmentLogicEnabled]);
+    return result.scenes;
+  }, [aiNamingEnabled, chatTask, department, departmentLogicEnabled]);
 
   const {
     classifyField: handleFieldSort,
@@ -473,6 +484,8 @@ function PhotoSortingInner({
     rootDirectory: rootDir,
     departmentResolved: photoDepartmentResolution.status === "resolved",
     announceCompletion: isModal || isEmbedded,
+    chatTask,
+    selectedPaths: chatPaths,
     settings: {
       department,
       gapMinutes,
@@ -513,6 +526,14 @@ function PhotoSortingInner({
     setStats: setFieldStats,
     analyzeScenes: runSceneAiAnalysis,
   });
+
+  const autoApplyChat = useRef(false);
+  useBridgeChatAutostart(chatTask, Boolean(rootDir && photoDepartmentResolution.status === "resolved"), handleFieldSort);
+  useEffect(() => {
+    if (!chatTask || autoApplyChat.current || step !== 2 || !fieldScenes.length) return;
+    autoApplyChat.current = true;
+    void handleConfirmScenes();
+  }, [chatTask, fieldScenes.length, handleConfirmScenes, step]);
 
   const {
     refining: aiRefining,

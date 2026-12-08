@@ -42,6 +42,7 @@ export type BridgeSelectionRow = BridgeSelectionSnapshot & { id: string };
 export type OliviaBridgeSelectionContext = {
   folderKey: string;
   localPath?: string;
+  localFolderKey?: string;
   nasPath?: string;
   selectionId?: string;
   source: BridgeSelectionSource;
@@ -134,7 +135,10 @@ export function projectBridgeSelectionSnapshot({
       adobeColors: projectRecord(adobeColors),
       criteria,
       fileCount: ordered.length,
-      selectedSizes: sizes ? Object.fromEntries(selected.flatMap(({ id, path }) => sizes[id] > 0 ? [[path, sizes[id]]] : [])) : {},
+      selectedSizes: sizes ? Object.fromEntries(ordered.flatMap(({ id, path }) => (
+        sizes[id] > 0 && (manual.has(id) || ratings[id] || colors[id] || oliviaRatings[id] || adobeRatings[id] || oliviaColors[id] || adobeColors[id])
+          ? [[path, sizes[id]]] : []
+      ))) : {},
     },
   };
 }

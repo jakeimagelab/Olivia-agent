@@ -59,3 +59,22 @@
   .titleScope { display: none; }
   .titleScope + .returnButton { margin-left: auto; }
 }
+
+.folderDrop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--tool-line);
+  background: var(--tool-card);
+  color: var(--tool-muted);
+  font-size: 12px;
+}
+.folderDrop > span { flex: 1 1 auto; }
+.folderDrop[data-dragging="true"] {
+  background: var(--tool-selected);
+  color: var(--tool-accent);
+  box-shadow: inset 0 0 0 1px var(--tool-accent);
+}

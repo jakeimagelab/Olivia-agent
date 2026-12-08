@@ -17,6 +17,18 @@ export async function GET(request: NextRequest) {
   if (!isAdminSession(request)) return Response.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
   try {
     const db = getSupabaseAdmin();
+    const projectId = request.nextUrl.searchParams.get("projectId");
+    if (projectId) {
+      if (!/^[0-9a-f-]{36}$/iu.test(projectId)) return Response.json({ ok: false, error: "촬영 프로젝트 ID를 확인해 주세요." }, { status: 400 });
+      const [project, job] = await Promise.all([
+        db.from("photo_storage_projects").select("status,jpg_count,merged_jpg_count,classified_jpg_count,scene_count,merge_error,copy_error,classification_error").eq("id", projectId).maybeSingle(),
+        db.from("remote_jobs").select("status,progress,message,error").eq("payload->>project_id", projectId)
+          .in("status", ["QUEUED", "RUNNING"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      if (project.error || job.error) throw project.error ?? job.error;
+      if (!project.data) return Response.json({ ok: false, error: "촬영 프로젝트를 찾지 못했습니다." }, { status: 404 });
+      return Response.json({ ok: true, project: { ...project.data, job: job.data } });
+    }
     const requestedStatus = request.nextUrl.searchParams.get("status")?.toUpperCase();
     let projects: Record<string, unknown>[] = [];
     if (requestedStatus && PHOTO_PROJECT_STATUSES.includes(requestedStatus as (typeof PHOTO_PROJECT_STATUSES)[number])) {

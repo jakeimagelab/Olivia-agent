@@ -1,3 +1,5 @@
+import { bridgePhotoIntent } from "./bridgePhotoIntent";
+
 import { resolveFeatureIntent } from "@/lib/olivia/features/resolver";
 
 const SELECT_MATCH_HREFS = new Set(["/select-match", "/photo-sorting?mode=raw-match"]);
@@ -25,5 +27,5 @@ export function isSelectMatchRunIntent(message: string): boolean {
 }
 
 export function isBridgeRawMatchIntent(message: string): boolean {
-  return /^(?:(?:고른\s*(?:거|사진)|선택한\s*사진)(?:을|를)?\s*)?(?:raw|로우|원본)\s*매칭(?:\s*(?:해\s*줘|해\s*주세요|해|하자))?[.!]*$/iu.test(message.trim());
+  return bridgePhotoIntent(message) === "raw-match";
 }

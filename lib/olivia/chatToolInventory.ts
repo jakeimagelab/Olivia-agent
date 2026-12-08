@@ -62,6 +62,7 @@ export const CHAT_MODEL_TOOL_NAMES = [
   "start_photo_ai_select",
   "start_photo_raw_match",
   "start_photo_resize",
+  "bridge_photo_task",
   "start_photo_retouch",
   "start_select_match_flow",
   "nas_backup_get",

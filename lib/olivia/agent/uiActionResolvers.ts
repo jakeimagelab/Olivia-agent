@@ -337,6 +337,11 @@ export async function resolveUiActions(args: {
   context: OliviaContextSnapshot;
 }): Promise<OliviaUiAction[]> {
   if (!args.result.success) return [];
+  if (args.toolCall.name === "bridge_photo_task") {
+    const blocks = args.result.data?.bridgePhotoBlocks as Extract<OliviaUiAction, { type: "BRIDGE_PHOTO_FEEDBACK" }>["blocks"] | undefined;
+    const action = args.result.data?.bridgePhotoAction as OliviaUiAction | undefined;
+    return [...(action ? [action] : []), ...(blocks?.length ? [{ type: "BRIDGE_PHOTO_FEEDBACK" as const, blocks }] : [])];
+  }
   const resolver = uiActionResolvers[args.toolCall.name];
   if (!resolver) return [];
   const resolved = await resolver({ input: args.input, result: args.result, context: args.context });

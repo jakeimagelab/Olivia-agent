@@ -66,6 +66,7 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       if (!sourceFolder) throw new Error("PHOTO_SORT에는 source_folder가 필요합니다.");
       addString(args, "--source-folder", sourceFolder);
       addString(args, "--department", workerStringValue(payload, "department"));
+      addString(args, "--only", workerStringValue(payload, "only"));
       addNumber(args, "--gap-minutes", workerNumberValue(payload, "gap_minutes"));
       addString(args, "--classification-ui-mode", workerStringValue(payload, "classification_ui_mode"));
       addBoolean(args, "--fast-analyze-mode", workerBooleanValue(payload, "fast_analyze_mode"));
@@ -91,6 +92,7 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
     }
     case "PHOTO_XMP_RATINGS": {
       addString(args, "--remote-path", workerStringValue(payload, "remote_path", true));
+      addBoolean(args, "--bridge-jpg-only", workerBooleanValue(payload, "bridge_jpg_only"));
       const paths = workerStringArrayValue(payload, "photo_paths");
       if (paths) args.push("--photo-paths-stdin");
       return { ...runner(repoRoot, "photo-xmp-ratings-runner.ts", args), ...(paths ? { stdin: JSON.stringify(paths) } : {}) };

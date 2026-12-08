@@ -1,5 +1,8 @@
 "use client";
 
+import { useBridgeChatAutostart } from "./useBridgeChatAutostart";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FolderOpen, Loader2, OctagonMinus, Scaling, Square } from "lucide-react";
 import {
@@ -86,12 +89,12 @@ function StatBox({ label, value, tone }: { label: string; value: number; tone: "
   );
 }
 
-export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?: readonly string[] } = {}) {
+export default function PhotoResizeWorkspace({ selectedPaths, chat, canAutostart = false }: { selectedPaths?: readonly string[]; chat?: BridgeChatTaskHandoff; canAutostart?: boolean } = {}) {
   const { pick: pickPhotoFolder, error: folderPickerError } = usePhotoFolderPicker();
   const { currentLocalFolder: rootDir, setCurrentLocalFolder } = usePhotoStudioExecution();
   const scope = selectedPaths;
-  const [longEdge, setLongEdge] = useState<number>(4000);
-  const [quality, setQuality] = useState<number>(95);
+  const [longEdge, setLongEdge] = useState<number>(chat?.options.longEdge ?? 4000);
+  const [quality, setQuality] = useState<number>(chat?.options.quality ?? 95);
   const [phase, setPhase] = useState<Phase>("idle");
   const [currentPath, setCurrentPath] = useState("");
   const [stats, setStats] = useState<PhotoResizeStats>(EMPTY_STATS);
@@ -102,7 +105,7 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
   const [preview, setPreview] = useState<{ path: string; url: string }[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const stopFlagRef = useRef(false);
-  usePhotoToolProgress("리사이즈", phase === "counting" || phase === "running" || phase === "stopping", stats.completed + stats.skipped + stats.failed, total ?? 0, currentPath);
+  usePhotoToolProgress("리사이즈", !chat && (phase === "counting" || phase === "running" || phase === "stopping"), stats.completed + stats.skipped + stats.failed, total ?? 0, currentPath);
 
   useEffect(() => () => { preview?.forEach((entry) => URL.revokeObjectURL(entry.url)); }, [preview]);
 
@@ -127,21 +130,31 @@ export default function PhotoResizeWorkspace({ selectedPaths }: { selectedPaths?
     setTotal(null);
     setPreview(null);
     setPhase("counting");
+    reportBridgeChatJob(chat, "running", "리사이즈 대상을 확인하고 있습니다.", 0, chat?.count, stopFlagRef);
     try {
       const count = scope?.length ?? await countSourcePhotos(rootDir, resultFolderName({ longEdge, quality }), () => stopFlagRef.current);
-      if (stopFlagRef.current) { setPhase("completed"); return; }
+      if (stopFlagRef.current) { reportBridgeChatJob(chat, "cancelled", "리사이즈를 중지했습니다."); return; }
       setTotal(count);
       setPhase("running");
       const result = await runPhotoResize(rootDir, { longEdge, quality }, () => stopFlagRef.current, {
-        onProgress: (path, nextStats) => { setCurrentPath(path); setStats(nextStats); },
+        onProgress: (path, nextStats) => {
+          setCurrentPath(path);
+          setStats(nextStats);
+          reportBridgeChatJob(chat, "running", path, nextStats.completed + nextStats.skipped + nextStats.failed, count);
+        },
       }, scope);
       setStats(result);
+      reportBridgeChatJob(chat, stopFlagRef.current ? "cancelled" : result.failed ? "error" : "done",
+        `리사이즈 ${result.completed}장 · 이미 있음 ${result.skipped}장 · 오류 ${result.failed}장`, result.completed + result.skipped + result.failed, count);
     } catch {
+      reportBridgeChatJob(chat, "error", "리사이즈에 실패했습니다. 폴더 접근 권한을 확인해 주세요.");
       setNotice("리사이즈 작업 중 오류가 발생했어요. 폴더 접근 권한을 확인해주세요.");
     } finally {
       setPhase("completed");
     }
   };
+
+  useBridgeChatAutostart(chat, Boolean(rootDir && canAutostart), start);
 
   const stop = () => {
     stopFlagRef.current = true;

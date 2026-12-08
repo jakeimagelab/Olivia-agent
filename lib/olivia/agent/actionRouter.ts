@@ -1,3 +1,4 @@
+import { rememberBridgeChatTask } from "@/lib/photo-bridge/chatPhotoTask";
 import { useWorkspaceStore, type WorkspaceType } from "@/lib/store/workspaceStore";
 import { clearOliviaChatContextLink, useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
@@ -243,7 +244,11 @@ export function executeOliviaAction(action: OliviaUiAction) {
     case "START_AI_PHOTO_CLASSIFICATION":
     case "REFINE_PHOTO_CLASSIFICATION":
       return;
+    case "CANCEL_BRIDGE_PHOTO_JOB":
+    case "BRIDGE_PHOTO_FEEDBACK":
+      return;
     case "OPEN_FEATURE": {
+      if (action.bridgeChatTask) rememberBridgeChatTask(action.href, action.bridgeChatTask);
       if (action.authorizeLocalJpgPrep) authorizeChatJpgPreparation(action.href);
       context.recordAction(`feature:open:${action.href}`);
       // OLIVIA OS(P0): href → appId 매핑이 있으면 AppWindow로, 없으면 Desktop을 유지한 채

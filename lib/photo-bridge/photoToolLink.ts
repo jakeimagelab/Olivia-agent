@@ -36,7 +36,7 @@ export function bridgePhotoToolWindowId(href: string) {
 
 export function bridgePhotoToolHref(
   tool: BridgeStandaloneTool,
-  target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string },
+  target: { folderKey: string; selectionId?: string; localKey?: string; wholeFolder?: boolean; run?: string; handoff?: string; chat?: string },
 ) {
   const query = new URLSearchParams({ folder: target.folderKey });
   if (target.selectionId) query.set("selection", target.selectionId);
@@ -44,6 +44,7 @@ export function bridgePhotoToolHref(
   if (target.handoff) query.set("handoff", target.handoff);
   if (target.wholeFolder) query.set("whole", "1");
   if (target.run) query.set("run", target.run);
+  if (target.chat) query.set("chat", target.chat);
   return `/photo-tools/${tool}?${query}`;
 }
 

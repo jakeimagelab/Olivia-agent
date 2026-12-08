@@ -1,5 +1,6 @@
 "use client";
 
+import { OliviaBridgePhotoProgress } from "./OliviaBridgePhotoProgress";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, Maximize2, Minimize2, Minus, Paperclip, Plus, Search, Square } from "lucide-react";
 import { MarkdownText, OliviaIcon } from "@/components/olivia/OliviaChatPrimitives";
@@ -49,6 +50,19 @@ function FallbackBadge({ reason, executedToolCount }: { reason: string; executed
 }
 
 // PHASE 4 작업 2 — guarded 턴에서 텍스트 대신(또는 텍스트가 나오기 전) 보여주는 진행 타임라인.
+function bridgeChoiceLabel(text: string, messages: ReturnType<typeof useOliviaConversationStore.getState>["messages"]) {
+  if (text.startsWith("사진 작업 이어서 ")) return "다음 사진 작업 진행";
+  if (!text.startsWith("사진 작업 선택 ")) return text;
+  for (const message of messages) {
+    for (const block of message.blocks) {
+      if (block.type !== "bridge_photo_choices") continue;
+      const choice = block.choices.find(({ value }) => value === text);
+      if (choice) return choice.label;
+    }
+  }
+  return "사진 작업 확인";
+}
+
 function ProgressTimeline({ steps }: { steps: Extract<OliviaMessageBlock, { type: "progress" }>["steps"] }) {
   if (!steps.length) return null;
   return (
@@ -485,8 +499,14 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                     <span className="olivia-message__channel">{message.channel === "telegram" ? "Telegram" : message.channel}</span>
                   ) : null}
                   {message.blocks.map((block, index) => {
-                    if (block.type === "text") return <MarkdownText key={index} text={block.text} isUser={message.role === "user"} />;
+                    if (block.type === "text") return <MarkdownText key={index} text={message.role === "user" ? bridgeChoiceLabel(block.text, messages) : block.text} isUser={message.role === "user"} />;
                     if (block.type === "status") return <div key={index} className="olivia-message__status">{block.text}</div>;
+                    if (block.type === "bridge_photo_choices") return <div key={index} className="olivia-approval-card__actions">
+                      {block.choices.map((choice) => <button key={choice.value} type="button" title={choice.label}
+                        disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
+                    </div>;
+                    if (block.type === "bridge_photo_job") return <OliviaBridgePhotoProgress key={index} job={block.job} canContinue={!isSending}
+                      onContinue={(message) => void sendMessage(message)} />;
                     if (block.type === "progress") return <ProgressTimeline key={index} steps={block.steps} />;
                     if (block.type === "resource_card") return isMobile ? <button key={index} type="button" className="olivia-resource-card olivia-resource-card--mobile" onClick={() => window.dispatchEvent(new CustomEvent("olivia-mobile-open-resource", { detail: block }))}><strong>{block.title || (block.resourceType === "quote" ? "견적서" : block.resourceType === "contract" ? "계약서" : "문서")}</strong><span>{block.summary || "미리보기"}</span><b>미리보기</b></button> : <button key={index} type="button" className="olivia-resource-card olivia-resource-card--desktop" onClick={() => openDesktopResource(block)} disabled={!(["quote", "contract", "storyboard", "conti"].includes(block.resourceType))}><strong>{block.title || block.resourceType}</strong><span>{block.summary || "문서 열기"}</span></button>;
                     if (block.type === "error") return <div key={index} className="olivia-message__error">{block.message}<button type="button" onClick={() => void retryLast()}>다시 시도</button></div>;

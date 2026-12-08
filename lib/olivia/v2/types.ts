@@ -1,3 +1,4 @@
+import type { BridgeChatChoice, BridgeChatJob } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
 import type { ConversationEntity, EntityAlias, OliviaPageMode, OliviaRecentAction } from "@/lib/store/oliviaContextStore";
 
@@ -8,7 +9,12 @@ export type OliviaLayoutMode =
   | "workspace-chat-expanded"
   | "fullscreen";
 
+export type BridgePhotoMessageBlock =
+  | { type: "bridge_photo_choices"; choices: BridgeChatChoice[] }
+  | { type: "bridge_photo_job"; job: BridgeChatJob };
+
 export type OliviaMessageBlock =
+  | BridgePhotoMessageBlock
   | { type: "text"; text: string }
   | { type: "status"; text: string }
   | { type: "resource_card"; resourceType: string; resourceId: string; temporaryDocumentId?: string; title?: string; summary?: string }
@@ -66,6 +72,7 @@ export type OliviaContextSnapshot = {
   activeProjectName?: string;
   activeWorkspace?: string;
   bridgeSelection?: import("@/lib/photo-bridge/sharedSelection").OliviaBridgeSelectionContext;
+  runningBridgePhotoJobs?: string[];
   activeResourceId?: string;
   selectedEntityType?: string;
   selectedEntityId?: string;
@@ -145,6 +152,7 @@ export type OliviaStreamEvent =
   | { type: "tool_start"; tool: string; toolCallId: string }
   | { type: "tool_result"; tool: string; toolCallId: string; success: boolean; result?: unknown }
   | { type: "ui_action"; action: OliviaUiAction }
+  | { type: "bridge_photo_block"; messageId: string; block: BridgePhotoMessageBlock }
   | {
       type: "message_complete";
       messageId: string;

@@ -1,0 +1,61 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversations/service";
+import type { BridgePhotoRequest } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import type { OliviaMessageBlock, OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
+import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, type BridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+
+export const bridgePhotoFlowKey = "pendingBridgePhotoTask";
+
+export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save }: {
+  db: SupabaseClient;
+  ownerId: string;
+  conversationId: string;
+  metadata: Record<string, unknown>;
+  context: OliviaContextSnapshot;
+  request?: BridgePhotoRequest;
+  reply: string;
+  messageId: string;
+  send: (event: OliviaStreamEvent) => void;
+  save: (message: string, metadata: Record<string, unknown>) => Promise<unknown>;
+}) {
+  const previous = readBridgePhotoFlow(metadata[bridgePhotoFlowKey]);
+  if (!request && !previous && !/^사진 작업 (?:선택|이어서) /u.test(reply)) return false;
+  const claim = async (flow: BridgePhotoFlow) => {
+    const { data, error } = await db.from("assistant_conversations")
+      .update({ metadata: { ...metadata, [bridgePhotoFlowKey]: null } })
+      .eq("id", conversationId).eq("owner_id", ownerId).eq(`metadata->${bridgePhotoFlowKey}->>id`, flow.id)
+      .select("id").maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
+  };
+  let text = "";
+  const emit = (message: string) => {
+    const delta = text ? `\n${message}` : message;
+    text += delta;
+    send({ type: "text_delta", messageId, delta });
+  };
+  const blocks: OliviaMessageBlock[] = [];
+  try {
+    const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim });
+    if (!turn) return false;
+    emit(turn.message);
+    const result = await turn.start?.();
+    if (result?.message) emit(result.message);
+    const pending = turn.start ? nextBridgePhotoFlow(turn.flow, result?.job)
+      : turn.flow ?? (request?.kind === "question" || request?.kind === "invalid" ? previous : undefined);
+    if (!turn.retainPrevious && (pending || previous)) await mergeAssistantConversationMetadata(db, {
+      ownerId, conversationId, metadata: { [bridgePhotoFlowKey]: pending ?? null },
+    });
+    if (result?.action) send({ type: "ui_action", action: result.action });
+    if (turn.choices) blocks.push({ type: "bridge_photo_choices", choices: turn.choices });
+    if (result?.job) blocks.push({ type: "bridge_photo_job", job: result.job });
+    for (const block of blocks) {
+      if (block.type === "bridge_photo_choices" || block.type === "bridge_photo_job") send({ type: "bridge_photo_block", messageId, block });
+    }
+  } catch (error) {
+    console.error("[bridge-photo] task failed", error);
+    emit(error instanceof Error ? error.message : "사진 작업을 준비하지 못했습니다. 폴더와 연결을 확인해 주세요.");
+  }
+  await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK" });
+  return true;
+}

@@ -35,6 +35,8 @@ export type StartNasBackupClassificationInput = PhotoProjectStartBase & {
   department: string;
   /** 결과를 제한하는 요청. Worker는 사진마다 판정하며 folderName으로 추측하지 않는다. */
   only?: "all" | "연출" | "프로필" | "인테리어";
+  /** Exact consent to prepare and continue through the existing pipeline. */
+  prepareFirst?: true;
 };
 
 export type StartPhotoSourcePreparationInput = PhotoProjectStartBase;
@@ -123,7 +125,7 @@ export async function startNasBackupClassification(
 
   // 특정 결과만 정리하는 요청은 JPG정리(COPY_COMPLETED) 뒤에만 허용한다. 전체 분류는
   // JPG정리부터 자동으로 이어 가므로 사용자에게 중간 단계를 묻지 않는다.
-  if (input.only && input.only !== "all" && !existing?.work_relative_path) {
+  if (input.only && input.only !== "all" && !existing?.work_relative_path && !input.prepareFirst) {
     throw new PhotoPipelineStartError(
       "JPG정리가 안 됐어요. 먼저 할까요?",
       "PHOTO_JPG_PREP_REQUIRED",

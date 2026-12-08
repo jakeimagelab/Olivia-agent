@@ -3,6 +3,8 @@ import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles"
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import { createPersonSelectRemoteDataSource, remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 
+import type { RemoteNasDataSource } from "@/lib/remote-nas/types";
+
 const personSelectNas = createPersonSelectRemoteDataSource();
 export function bridgePhotoNasSource(path: string) {
   return /^root-\d+(?:\/|$)/u.test(path) ? personSelectNas : remoteWorkerNasDataSource;
@@ -18,8 +20,7 @@ export async function listStandaloneLocalJpgs(root: FileSystemDirectoryHandle, s
     .filter(({ name, path }) => /\.jpe?g$/iu.test(name) && !path.split("/").slice(0, -1).some(excludedDirectory));
 }
 
-export async function listStandaloneNasJpgs(directory: string, signal?: AbortSignal) {
-  const dataSource = bridgePhotoNasSource(directory);
+export async function listStandaloneNasJpgs(directory: string, signal?: AbortSignal, dataSource: RemoteNasDataSource = bridgePhotoNasSource(directory)) {
   const files: { name: string; path: string; size: number }[] = [];
   const pending = [directory];
   while (pending.length) {

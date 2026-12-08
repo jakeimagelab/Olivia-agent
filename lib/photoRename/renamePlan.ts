@@ -112,7 +112,7 @@ export async function collectRenameSourceFiles(
 
 function planFilename(source: RenameSourceFile, settings: RenameSettings, sequenceIndex: number): Pick<RenamePlanRow, "targetName" | "status" | "message"> {
   if (settings.mode === "template") {
-    if (!settings.template.text.trim()) return { targetName: source.name, status: "ERROR", message: "일반 이름 변경의 텍스트를 입력해주세요." };
+    if (!settings.template.text.trim() && !settings.template.pattern) return { targetName: source.name, status: "ERROR", message: "일반 이름 변경의 텍스트를 입력해주세요." };
     return {
       targetName: buildTemplateFilename(source.name, settings.template, sequenceIndex),
       status: "READY",

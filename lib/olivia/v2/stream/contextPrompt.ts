@@ -63,9 +63,13 @@ export function normalizeContext(value: unknown): OliviaContextSnapshot {
     activeProjectId: optionalString(input.activeProjectId),
     activeProjectName: optionalString(input.activeProjectName),
     activeWorkspace: optionalString(input.activeWorkspace),
+    runningBridgePhotoJobs: Array.isArray(input.runningBridgePhotoJobs) ? input.runningBridgePhotoJobs
+      .filter((id): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/u.test(id)).slice(0, 30) : undefined,
     bridgeSelection: key.success && source ? {
       folderKey: key.data, source,
-      localPath: optionalString(bridge?.localPath), nasPath: optionalString(bridge?.nasPath),
+      localPath: optionalString(bridge?.localPath),
+      localFolderKey: typeof bridge?.localFolderKey === "string" && /^local:[0-9a-f-]{36}\//iu.test(bridge.localFolderKey)
+        ? bridge.localFolderKey : undefined, nasPath: optionalString(bridge?.nasPath),
       selectionId: optionalString(bridge?.selectionId),
       selectedCount: Math.max(0, Number(bridge?.selectedCount) || 0),
       syncPending: bridge?.syncPending === true,

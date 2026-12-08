@@ -2,6 +2,7 @@ export type RenameMode = "template" | "parent-prefix" | "custom-prefix";
 
 export type TemplateRenameSettings = {
   text: string;
+  pattern?: string;
   startNumber: number;
   digits: number;
 };
@@ -26,13 +27,13 @@ export function hasFilenamePrefix(filename: string, prefix: string): boolean {
 
 export function buildTemplateFilename(
   originalFilename: string,
-  { text, startNumber, digits }: TemplateRenameSettings,
+  { text, pattern, startNumber, digits }: TemplateRenameSettings,
   sequenceIndex: number,
 ): string {
   const { extension } = splitFilename(originalFilename);
   const safeDigits = Math.min(5, Math.max(1, Math.trunc(digits)));
   const sequence = Math.max(0, Math.trunc(startNumber) + sequenceIndex).toString().padStart(safeDigits, "0");
-  return `${text}${sequence}${extension}`;
+  return `${pattern ? pattern.replace("{n}", sequence) : `${text}${sequence}`}${extension}`;
 }
 
 export function buildParentPrefixFilename(parentFolderName: string, originalFilename: string): string {

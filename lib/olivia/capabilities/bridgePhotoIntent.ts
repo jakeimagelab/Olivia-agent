@@ -1,15 +1,13 @@
-import { isBridgeJpgPreparationIntent } from "./photoClassificationIntent";
-import { isBridgeRawMatchIntent } from "./selectMatchIntent";
+import { parseBridgePhotoTask } from "./photoTaskKeywords";
 
 export type BridgePhotoIntent = "jpg-prep" | "raw-match" | "resize" | "rename";
 
+/** Older embedded consumers only accept the four implicit-folder intents. */
 export function bridgePhotoIntent(message: string): BridgePhotoIntent | undefined {
-  const command = message.trim();
-  if (isBridgeJpgPreparationIntent(command)) return "jpg-prep";
-  if (isBridgeRawMatchIntent(command)) return "raw-match";
-  if (/^(?:고른\s*사진(?:을)?\s*)?리사이즈\s*(?:해\s*줘|해\s*주세요|해|하자)[.!]*$/u.test(command)) return "resize";
-  if (/^(?:(?:고른\s*사진|사진|파일)\s*)?(?:파일\s*)?이름\s*(?:바꿔\s*줘|바꿔\s*주세요|바꿔|변경해\s*줘|변경해)[.!]*$/u.test(command)) return "rename";
-  return undefined;
+  const request = parseBridgePhotoTask(message);
+  const task = request?.tasks[0];
+  if (request?.kind !== "execute" || request.tasks.length !== 1 || !task || task.folder) return;
+  if (task.task === "jpg-prep" || task.task === "raw-match" || task.task === "resize" || task.task === "rename") return task.task;
 }
 
 export function confirmsWholeBridgeFolder(message: string): boolean {

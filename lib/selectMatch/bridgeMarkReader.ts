@@ -10,14 +10,21 @@ export function readRatingFromXmpText(text: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+function labelFromXmp(text: string) {
+  const match = text.match(/xmp:Label[^>]*>\s*([^<]+?)\s*</i)
+    ?? text.match(/xmp:Label\s*=\s*["']([^"']+)["']/i);
+  return match?.[1].trim().toLocaleLowerCase("en-US");
+}
+
+export function hasPurpleAdobeLabel(text: string) {
+  return ["purple", "to do", "보라", "보라색"].includes(labelFromXmp(text) ?? "");
+}
+
 export function readColorLabelFromXmpText(text: string): PersonSelectRawColorLabel | null {
   const oliviaCode = text.match(/olivia:ColorCode[^>]*>\s*([6-9])\s*</i)
     ?? text.match(/olivia:ColorCode\s*=\s*["']([6-9])["']/i);
   if (oliviaCode) return Number(oliviaCode[1]) as PersonSelectRawColorLabel;
-  const match = text.match(/xmp:Label[^>]*>\s*([^<]+?)\s*</i)
-    ?? text.match(/xmp:Label\s*=\s*["']([^"']+)["']/i);
-  if (!match) return null;
-  const label = match[1].trim().toLocaleLowerCase("en-US");
+  const label = labelFromXmp(text);
   const found = ([6, 7, 8, 9] as const).find(
     (value) => PERSON_SELECT_RAW_LABEL_NAMES[value].toLocaleLowerCase("en-US") === label,
   );

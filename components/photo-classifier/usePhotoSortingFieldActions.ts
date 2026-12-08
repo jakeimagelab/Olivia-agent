@@ -1,5 +1,9 @@
 "use client";
 
+import { listStandaloneLocalJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
+import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
+import { scenesForRequestedOnly } from "@/lib/photo-classifier/photoSceneScope";
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import { runBrowserFieldClassification } from "@/lib/photo-classifier/browserFieldClassificationRunner";
@@ -50,6 +54,8 @@ export function usePhotoSortingFieldActions({
   rootDirectory,
   departmentResolved,
   announceCompletion,
+  chatTask,
+  selectedPaths,
   settings,
   review,
   cancelRef,
@@ -73,6 +79,8 @@ export function usePhotoSortingFieldActions({
   rootDirectory: FileSystemDirectoryHandle | null;
   departmentResolved: boolean;
   announceCompletion: boolean;
+  chatTask?: BridgeChatTaskHandoff;
+  selectedPaths?: readonly string[];
   settings: FieldClassificationSettings;
   review: FieldReviewState;
   cancelRef: MutableRefObject<boolean>;
@@ -91,7 +99,7 @@ export function usePhotoSortingFieldActions({
   setScenes: StateSetter<FieldScene[]>;
   setJpgBaseDirectory: StateSetter<FileSystemDirectoryHandle | null>;
   setStats: StateSetter<FieldStats | null>;
-  analyzeScenes: (scenes: FieldScene[]) => Promise<void>;
+  analyzeScenes: (scenes: FieldScene[]) => Promise<FieldScene[]>;
 }) {
   const {
     department,
@@ -132,7 +140,8 @@ export function usePhotoSortingFieldActions({
     setSceneCorrections([]);
 
     try {
-      useBackgroundJobsStore.getState().startJob({
+      if (chatTask) reportBridgeChatJob(chatTask, "running", "분류할 JPG를 확인하고 있습니다.", 0, selectedPaths?.length, cancelRef);
+      else useBackgroundJobsStore.getState().startJob({
         id: PHOTO_CLASSIFY_JOB_ID,
         label: "사진 분류 중",
         cur: 0,
@@ -155,7 +164,21 @@ export function usePhotoSortingFieldActions({
         signal: abortController.signal,
         isCancelled: () => cancelRef.current,
         onStateChange: setClassificationJobState,
-        onProgress: updateProgress,
+        onProgress: (progress) => {
+          updateProgress(progress);
+          reportBridgeChatJob(chatTask, "running", progress.msg, progress.cur, progress.total);
+        },
+        dependencies: chatTask ? {
+          splitFiles: async (directory) => {
+            const entries = await listStandaloneLocalJpgs(directory, selectedPaths);
+            const jpgFiles = [];
+            for (const { name, handle } of entries) {
+              const file = await handle.getFile();
+              jpgFiles.push({ name, handle, file, mtime: file.lastModified, fileSize: file.size });
+            }
+            return { rawFiles: [], jpgFiles };
+          },
+        } : undefined,
         onFilesScanned: (rawFiles) => {
           setRawCount(rawFiles.length);
           setRawFiles(rawFiles);
@@ -164,16 +187,27 @@ export function usePhotoSortingFieldActions({
       setBoundaryDecisions(classification.boundaryDecisions);
       setCopyLog(classification.logs);
       if (classification.status === "cancelled") {
-        useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "cancelled");
+        if (chatTask) reportBridgeChatJob(chatTask, "cancelled", "사진 분류를 중지했습니다.");
+        else useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "cancelled");
         return;
       }
 
-      const newScenes = classification.scenes;
+      const only = chatTask?.options.classification;
+      const needsTypes = only && only !== "all";
+      const classified = needsTypes ? await analyzeScenes(classification.scenes) : classification.scenes;
+      if (cancelRef.current) {
+        reportBridgeChatJob(chatTask, "cancelled", "사진 분류를 중지했습니다.");
+        return;
+      }
+      const newScenes = scenesForRequestedOnly(classified, only);
+      if (chatTask && !newScenes.length) {
+        reportBridgeChatJob(chatTask, "done", needsTypes ? `${only}에 해당하는 분류 장면이 없습니다.` : "분류할 JPG가 없습니다.");
+      }
       setScenes(newScenes);
       setStep(2);
-      useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "done");
+      if (!chatTask) useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "done");
 
-      if (announceCompletion) {
+      if (announceCompletion && !chatTask) {
         const needsReviewCount = newScenes.filter((scene) => scene.boundaryBefore?.needsReview).length;
         const summary = `사진 분류 완료\n\n총 사진 ${classification.total}장\n분류 Scene ${newScenes.length}개${needsReviewCount > 0 ? `\n확인 필요 ${needsReviewCount}개` : ""}`;
         useOliviaConversationStore.getState().appendMessage({
@@ -186,7 +220,7 @@ export function usePhotoSortingFieldActions({
         });
       }
 
-      if (newScenes.length > 0 && (
+      if (!chatTask && newScenes.length > 0 && (
         (fastAnalyzeMode && (aiNamingEnabled || departmentLogicEnabled))
         || (department === "dermatology" && departmentLogicEnabled)
       )) {
@@ -199,13 +233,15 @@ export function usePhotoSortingFieldActions({
         `❌ 오류: 사진 분류를 진행하지 못했습니다 — ${message}`,
       ]);
       setClassificationJobState("WAITING_REVIEW");
-      useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "error");
+      if (chatTask) reportBridgeChatJob(chatTask, "error", message);
+      else useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "error");
     }
   }, [
     analyzeScenes,
     aiNamingEnabled,
     announceCompletion,
     cancelRef,
+    chatTask,
     classificationAbortRef,
     department,
     departmentLogicEnabled,
@@ -213,6 +249,7 @@ export function usePhotoSortingFieldActions({
     fastAnalyzeMode,
     gapMinutes,
     rootDirectory,
+    selectedPaths,
     setBoundaryDecisions,
     setBridgePlanSummary,
     setClassificationJobState,
@@ -257,6 +294,7 @@ export function usePhotoSortingFieldActions({
         isCancelled: () => cancelRef.current,
         onOutputProgress: ({ completed, total, message }) => {
           updateProgress({ cur: completed, total, msg: message });
+          reportBridgeChatJob(chatTask, "running", message, completed, total);
         },
         onSecondaryProgress: ({ current, total, fileName }) => {
           updateProgress({ cur: current, total, msg: `분석: ${fileName}` });
@@ -273,6 +311,9 @@ export function usePhotoSortingFieldActions({
         ]);
       }
       setStep(4);
+      const fileCount = result.scenes.reduce((total, scene) => total + scene.fileCount, 0);
+      reportBridgeChatJob(chatTask, cancelRef.current ? "cancelled" : result.failedOperationCount ? "error" : "done",
+        `JPG ${fileCount}장 · 장면 ${result.scenes.length}개 분류 · 오류 ${result.failedOperationCount}건`, fileCount, fileCount);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setCopyLog((previous) => [
@@ -282,11 +323,13 @@ export function usePhotoSortingFieldActions({
       ]);
       setStep(2);
       setClassificationJobState("WAITING_REVIEW");
+      reportBridgeChatJob(chatTask, "error", message);
     }
   }, [
     accuracyReport,
     aiNamingEnabled,
     cancelRef,
+    chatTask,
     currentBoundaryDecisions,
     currentSceneCorrections,
     department,
