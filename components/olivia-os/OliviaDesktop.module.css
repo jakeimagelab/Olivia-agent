@@ -3471,6 +3471,7 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .headerWorkspaceStatus i { width: 7px; height: 7px; border-radius: 50%; background: #89968e; }
 .headerWorkspaceStatus i[data-tone="ok"] { background: var(--ui2-ok); }
 .headerWorkspaceStatus i[data-tone="error"] { background: #d25a33; }
+.headerWorkspaceStatus i[data-tone="disconnected"] { background: #b83f3a; }
 .headerTaskMenu > summary, .desktop .topBar[data-common-header] .caseContextActions button {
   display: inline-flex;
   align-items: center;
@@ -3529,6 +3530,8 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .headerTaskPopover .statusPanel { position: static; width: 100%; max-height: none; box-shadow: none; }
 .headerTaskPopover > p { margin: 4px; color: var(--ui2-dim); font-size: var(--ui2-f2); }
 .headerTaskJobs { display: grid; gap: 5px; max-height: min(65vh, 550px); overflow-y: auto; }
+.blockedPhotoTasks { display: grid; gap: 5px; color: var(--ui2-text); }
+.blockedPhotoTasks > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 2px 0; }
 .desktop .topBar[data-common-header] .caseContextActions button[data-active="true"] { background: var(--ui2-green-soft); }
 .desktop .caseChrome, .desktop .caseChrome[data-has-tabs="false"] { grid-template-rows: auto minmax(0, 1fr); }
 .desktop .caseChrome[data-gallery="true"] .caseChromeContent { grid-row: 1; }

@@ -8,6 +8,7 @@ import { queryBridgeFolderTrailPermission, readBridgeFolderHandle, requestBridge
 import { readBridgeChatTask, type BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import { rawMatchUnavailable } from "@/lib/photo-bridge/rawMatchWorkerMessages";
 import { bridgeLocalShootingRoot, readLocalChatScope } from "@/lib/photo-bridge/chatPhotoLocalScope";
 import { photoToolFolderPermission, usePhotoToolFolderDrop } from "./usePhotoToolFolderDrop";
 import { findOpenPhotoTool, registerOpenPhotoTool, type PhotoToolCommandSlot } from "@/lib/photo-bridge/openPhotoTool";
@@ -90,7 +91,8 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   const [checkedScope, setCheckedScope] = useState<{ paths: string[]; sizes: Record<string, number> }>();
   const { pick, supported } = usePhotoFolderPicker();
   const requiresLocalHandle = tool === "select" || tool === "resize" || tool === "rename" || tool === "tcut"
-    || Boolean(chat?.localKey) && (tool === "raw-match" && !chat?.selectedPaths || tool === "classification" || tool === "gallery-send" || tool === "retouch");
+    || Boolean(chat?.localKey) && (tool === "raw-match" && !chat?.selectedPaths && (!chat?.nasPath || chat.localMarks)
+      || tool === "classification" || tool === "gallery-send" || tool === "retouch");
   const [jpgPrepAccess, setJpgPrepAccess] = useState<"manual" | "required" | "authorized">("manual");
   const folder = route.searchParams.get("folder");
   const id = route.searchParams.get("selection");
@@ -157,7 +159,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       if (!abort.signal.aborted) {
         const message = cause instanceof Error ? cause.message : "사진 도구를 준비하지 못했습니다.";
         setError(message);
-        reportBridgeChatJob(chat, "error", message);
+        reportBridgeChatJob(chat, "error", tool === "raw-match" ? rawMatchUnavailable(message) : message);
       }
     });
     return () => abort.abort();
@@ -165,7 +167,8 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
 
   useEffect(() => {
     const root = target?.root;
-    if (!chat || !root || !canAutostart || tool === "jpg-prep" || tool === "customer-import") return;
+    if (!chat || !root || !canAutostart || tool === "jpg-prep" || tool === "customer-import"
+      || tool === "raw-match" && target.nasPath && !chat.localMarks && !chat.selectedPaths) return;
     let active = true;
     void readLocalChatScope(root, chat, target.row, whole).then((prepared) => {
       if (active) setCheckedScope(prepared);
@@ -173,7 +176,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       if (!active) return;
       const message = cause instanceof Error ? cause.message : "작업할 사진을 확인하지 못했습니다.";
       setError(message);
-      reportBridgeChatJob(chat, "error", message);
+      reportBridgeChatJob(chat, "error", tool === "raw-match" ? rawMatchUnavailable(message) : message);
     });
     return () => { active = false; };
   }, [canAutostart, chat, target, tool, whole]);

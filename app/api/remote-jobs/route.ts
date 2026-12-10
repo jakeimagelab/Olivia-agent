@@ -9,9 +9,14 @@ import {
 } from "@/lib/remote-jobs/requestValidation";
 import { normalizeRemoteJobRequestPayload } from "@/lib/remote-jobs/requestPayload";
 import { BRIDGE_RAW_CHECKED_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { RAW_LOCAL_WORKER_OFFLINE, RAW_NAS_DISCONNECTED, RAW_STUDIO_WORKER_OFFLINE } from "@/lib/photo-bridge/rawMatchWorkerMessages";
+import { isRemoteWorkerOnline } from "@/lib/remote-jobs/workerPresence";
+import { PHOTO_TASK_ACTIONS } from "@/lib/remote-jobs/photoTaskQueue";
+import { expireQueuedPhotoTasks } from "@/lib/remote-jobs/node/expirePhotoTasks";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+const photoJobColumns = "id,action,payload,target_worker,status,progress,message,error,cancel_requested_at,created_at,started_at,completed_at";
 
 function isInternalRequest(request: NextRequest): boolean {
   const expected = process.env.INTERNAL_API_KEY;
@@ -74,6 +79,18 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = getSupabaseAdmin();
+
+    if (action === BRIDGE_RAW_CHECKED_ACTION) {
+      const { data: worker, error: presenceError } = await supabase.from("remote_workers")
+        .select("last_seen_at,nas_connected").eq("worker_id", targetWorker).maybeSingle();
+      if (presenceError) throw presenceError;
+      if (isRemoteWorkerOnline(worker?.last_seen_at) !== true) {
+        return Response.json({ ok: false, error: payload.sourceKind === "local" ? RAW_LOCAL_WORKER_OFFLINE : RAW_STUDIO_WORKER_OFFLINE }, { status: 409 });
+      }
+      if (payload.sourceKind === "nas" && worker?.nas_connected === false) {
+        return Response.json({ ok: false, error: RAW_NAS_DISCONNECTED }, { status: 409 });
+      }
+    }
 
     if (action === BRIDGE_RAW_CHECKED_ACTION && payload.mode === "open") {
       const { data: transfer, error: lookupError } = await supabase.from("remote_jobs")
@@ -166,11 +183,21 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    if (request.nextUrl.searchParams.get("view") === "photo-tasks") {
+      await expireQueuedPhotoTasks(supabase);
+      const [active, recent] = await Promise.all([
+        supabase.from("remote_jobs").select(photoJobColumns)
+          .in("action", PHOTO_TASK_ACTIONS).in("status", ["QUEUED", "RUNNING"]).order("created_at", { ascending: false }),
+        supabase.from("remote_jobs").select(photoJobColumns)
+          .in("action", PHOTO_TASK_ACTIONS).in("status", ["FAILED", "CANCELED", "COMPLETED"]).order("created_at", { ascending: false }).limit(30),
+      ]);
+      if (active.error || recent.error) throw active.error ?? recent.error;
+      return Response.json({ ok: true, jobs: [...(active.data ?? []), ...(recent.data ?? [])] });
+    }
+
     const { data, error } = await supabase
       .from("remote_jobs")
-      .select(
-        "id,action,payload,target_worker,status,progress,message,error,cancel_requested_at,created_at,started_at,completed_at"
-      )
+      .select(photoJobColumns)
       .order("created_at", { ascending: false })
       .limit(30);
 
@@ -197,6 +224,24 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   if (!isAuthorized(request)) return Response.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
+
+  if (request.nextUrl.searchParams.get("queued") === "1") {
+    const body = await request.json().catch(() => null) as { ids?: unknown } | null;
+    if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 1000
+      || body.ids.some((id) => typeof id !== "string" || !isRemoteJobUuid(id))) {
+      return Response.json({ ok: false, error: "취소할 사진 작업을 확인해 주세요." }, { status: 400 });
+    }
+    const timestamp = new Date().toISOString();
+    const { data, error } = await getSupabaseAdmin().from("remote_jobs")
+      .update({ status: "CANCELED", message: "사용자가 대기 중인 작업을 취소했습니다.",
+        completed_at: timestamp, updated_at: timestamp, cancel_requested_at: timestamp })
+      .eq("status", "QUEUED").in("action", PHOTO_TASK_ACTIONS).in("id", [...new Set(body.ids)]).select("id");
+    if (error) {
+      console.error("[remote-jobs cancel queued]", error);
+      return Response.json({ ok: false, error: "대기 작업을 취소하지 못했습니다." }, { status: 500 });
+    }
+    return Response.json({ ok: true, canceledIds: (data ?? []).map(({ id }) => id) });
+  }
 
   const jobId = request.nextUrl.searchParams.get("id")?.trim() || "";
   if (!isRemoteJobUuid(jobId)) return Response.json({ ok: false, error: "올바른 작업 ID가 아닙니다." }, { status: 400 });

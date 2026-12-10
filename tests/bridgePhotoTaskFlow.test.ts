@@ -182,6 +182,8 @@ describe("Bridge photo chat target resolution", () => {
       } }, request: parseBridgePhotoTask(reply), reply,
     });
     expect(turn?.message).toContain("어도비 ★4 1장");
+    expect(turn?.message).toContain("실행 가능 여부를 확인합니다");
+    expect(turn?.message).not.toContain("시작");
     expect(ratings).toHaveBeenCalledWith(original.nas_path, expect.objectContaining({ jpgOnly: true }));
     ratings.mockRestore();
     expect(insert).not.toHaveBeenCalled();

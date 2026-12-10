@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   remoteJob: { job_id: "job-macbook", action: "VIDEO_AUDIO_EXTRACT", payload: { source_relative_path: "촬영" } } as Record<string, unknown> | null,
   workerUpserts: [] as Array<Record<string, unknown>>,
   workerUpdates: 0,
+  expiredFilters: [] as Array<[string, unknown]>,
 }));
 
 vi.mock("@/lib/remoteWorkerAuth", () => ({
@@ -23,12 +24,21 @@ vi.mock("@/lib/supabase", () => ({
       }
       return { data: null, error: null };
     },
-    from: () => ({
+    from: (table: string) => ({
       upsert: async (row: Record<string, unknown>) => {
         state.workerUpserts.push(row);
         return { error: null };
       },
-      update: () => {
+      update: (row: Record<string, unknown>) => {
+        if (table === "remote_jobs") {
+          const add = (field: string, value: unknown) => {
+            state.expiredFilters.push([field, value]);
+            return queue;
+          };
+          const queue = { eq: add, in: add, lte: add };
+          state.expiredFilters.push(["status after expiry", row.status]);
+          return queue;
+        }
         state.workerUpdates += 1;
         return { eq: async () => ({ error: null }) };
       },
@@ -42,6 +52,7 @@ beforeEach(() => {
   state.remoteJob = { job_id: "job-macbook", action: "VIDEO_AUDIO_EXTRACT", payload: { source_relative_path: "촬영" } };
   state.workerUpserts.length = 0;
   state.workerUpdates = 0;
+  state.expiredFilters.length = 0;
 });
 
 describe("GET /api/worker/next with multiple workers", () => {
@@ -56,6 +67,15 @@ describe("GET /api/worker/next with multiple workers", () => {
     expect(state.workerUpserts).toHaveLength(1);
     expect(state.workerUpserts[0]).toMatchObject({ worker_id: "jake-macbookpro-01", worker_status: "busy" });
     expect(state.workerUpdates).toBe(0);
+    expect(state.expiredFilters).toEqual([
+      ["status after expiry", "CANCELED"],
+      ["status", "QUEUED"],
+      ["action", expect.arrayContaining(["PHOTO_BRIDGE_RAW_CHECKED"])],
+      ["created_at", expect.any(String)],
+      ["target_worker", "jake-macbookpro-01"],
+    ]);
+    const cutoff = new Date(String(state.expiredFilters[3][1])).getTime();
+    expect(Math.abs(Date.now() - cutoff - 86_400_000)).toBeLessThan(1000);
   });
 
   it("writes one idle heartbeat for an empty poll instead of upsert plus update", async () => {

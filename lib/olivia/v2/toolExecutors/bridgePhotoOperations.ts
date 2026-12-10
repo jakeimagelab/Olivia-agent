@@ -64,7 +64,8 @@ export function planBridgePhotoOperation(
     ? crypto.randomUUID()
     : undefined;
   return {
-    message: intent === "raw-match" || intent === "jpg-prep" ? `${heading} 작업을 시작합니다.` : `${heading} 작업을 엽니다.`,
+    message: intent === "raw-match" ? `${heading} 실행 가능 여부를 확인합니다.`
+      : intent === "jpg-prep" ? `${heading} 작업을 시작합니다.` : `${heading} 작업을 엽니다.`,
     href: bridgePhotoToolHref(intent, { folderKey: row.folder_key, selectionId: row.id, wholeFolder: all, run: localJpgRequest }),
     authorizeLocalJpgPrep: Boolean(localJpgRequest),
     execute: async (db: SupabaseClient) => {

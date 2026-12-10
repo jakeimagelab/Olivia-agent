@@ -639,7 +639,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
             const report = (text?: string) => {
               if (!text) return;
               if (task) {
-                reportBridgeChatJob(task, "error", text);
+                reportBridgeChatJob(task, "error", task.task === "raw-match" ? "실행할 수 없어요: " + text : text);
                 return;
               }
               if (get().conversationId !== conversation) return;

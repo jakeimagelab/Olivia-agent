@@ -12,6 +12,8 @@ import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectM
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
 import { StatusPanelButton } from "./StatusPanelButton";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
+import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
+import { photoTaskNeedsAttention } from "@/lib/remote-jobs/photoTaskQueue";
 import styles from "./OliviaDesktop.module.css";
 const DISMISSED_JOB_STORAGE_KEY = "olivia.photo-task.dismissed-job-ids.v1";
 const MAX_DISMISSED_JOB_IDS = 500;
@@ -81,8 +83,9 @@ function persistDismissedJobIds(jobIds: string[]): void {
 
 /** 데스크톱 상태 패널과 별개의 실행 표시줄. 실패는 사용자가 닫을 때까지 남긴다. */
 export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) {
-  const { jobs, updateJob } = usePhotoTaskJobs();
-  const { data: runtimeStatus } = useOliviaRuntimeStatus();
+  const { jobs, updateJob, cancelQueued } = usePhotoTaskJobs();
+  const { data: runtimeStatus, refresh } = useOliviaRuntimeStatus();
+  const { workers, state: workerStatus } = useSharedPhotoWorkerStatus();
   const backgroundJobs = useBackgroundJobsStore((state) => state.jobs);
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -91,6 +94,8 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
   const popoverId = useId();
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [dismissedJobIds, setDismissedJobIds] = useState<string[]>(() => typeof window === "undefined" ? [] : readDismissedJobIds());
+  const [cancelingQueued, setCancelingQueued] = useState(false);
+  const [cancelError, setCancelError] = useState("");
 
   useEffect(() => {
     const syncDismissedJobs = (event: StorageEvent) => {
@@ -142,17 +147,88 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
     () => jobs.filter((job) => !dismissedJobIds.includes(job.id)),
     [dismissedJobIds, jobs],
   );
-  const workIds = new Set(visible.filter(({ status }) => status === "QUEUED" || status === "RUNNING" || status === "FAILED").map(({ id }) => id));
+  const onlineWorkers = new Set(workers.filter(({ online }) => online === true).map(({ workerId }) => workerId));
+  const unavailable = visible.filter(({ status, target_worker }) => workerStatus === "connected"
+    && status === "QUEUED" && target_worker && !onlineWorkers.has(target_worker));
+  const unavailableIds = new Set(unavailable.map(({ id }) => id));
+  const jobStatuses = new Map(jobs.map(({ id, status }) => [id, status]));
+  const workIds = new Set(visible.filter(({ status }) => photoTaskNeedsAttention(status)).map(({ id }) => id));
   const activeProjectIds = new Set(runtimeStatus?.progress.map((entry) => entry.projectId));
-  for (const { id, status, bridgeProjectId } of Object.values(backgroundJobs)) {
+  for (const { id, status, bridgeProjectId, remoteJobId } of Object.values(backgroundJobs)) {
+    const remoteStatus = remoteJobId ? jobStatuses.get(remoteJobId) : undefined;
+    if (remoteJobId && (workIds.has(remoteJobId) || dismissedJobIds.includes(remoteJobId) || remoteStatus === "CANCELED")) continue;
     if ((status === "running" || status === "error") && !dismissedJobIds.includes(id)
       && (!bridgeProjectId || !activeProjectIds.has(bridgeProjectId))) workIds.add(id);
   }
   for (const entry of [...(runtimeStatus?.progress ?? []), ...(runtimeStatus?.myTurn ?? [])]) {
     const id = entry.remoteJob?.id ?? entry.id;
+    const status = jobStatuses.get(id) ?? entry.remoteJob?.status;
+    if (status && !photoTaskNeedsAttention(status)) continue;
     if (!dismissedJobIds.includes(id)) workIds.add(id);
   }
   const workCount = workIds.size;
+  const cancelUnavailable = async () => {
+    setCancelingQueued(true);
+    setCancelError("");
+    try {
+      await cancelQueued(unavailable.map(({ id }) => id));
+      await refresh({ force: true });
+    } catch (error) {
+      setCancelError(error instanceof Error ? error.message : "대기 작업을 취소하지 못했습니다.");
+    } finally {
+      setCancelingQueued(false);
+    }
+  };
+
+  function renderJob(job: PhotoTaskJob) {
+    const failed = job.status === "FAILED";
+    const done = job.status === "COMPLETED";
+    const canceled = job.status === "CANCELED";
+    const blocked = unavailableIds.has(job.id);
+    const cancelRequested = Boolean(job.cancel_requested_at);
+    const stage = blocked ? "대상 워커 연결 대기" : done ? "완료" : STAGE_LABEL[job.progress?.stage?.toUpperCase() ?? ""] || (job.status === "QUEUED" ? "대기 중" : "작업 중");
+    const count = job.progress?.current !== undefined && job.progress?.total !== undefined
+      ? `${job.progress.current.toLocaleString()} / ${job.progress.total.toLocaleString()}장`
+      : null;
+    const percent = job.progress?.current !== undefined && job.progress?.total && job.progress.total > 0
+      ? Math.max(0, Math.min(100, Math.round((job.progress.current / job.progress.total) * 100)))
+      : null;
+    const sourceFolder = job.payload?.source_folder || job.payload?.source_relative_path || job.payload?.work_relative_path;
+    const expanded = expandedJobId === job.id;
+    const toggleDetail = () => setExpandedJobId((current) => current === job.id ? null : job.id);
+    const cancel = async (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      try {
+        const updated = await cancelRemotePhotoSortJob(job.id);
+        useRemotePhotoJobStore.getState().setTrackedJob(updated);
+        updateJob(job.id, (item) => ({ ...item, status: updated.status, message: updated.message, error: updated.error, cancel_requested_at: updated.cancelRequested ? new Date().toISOString() : null }));
+      } catch (error) {
+        updateJob(job.id, (item) => ({ ...item, error: error instanceof Error ? error.message : "취소 요청을 보내지 못했습니다." }));
+      }
+    };
+    return (
+      <div key={job.id} className={styles.photoTaskStatusItem}>
+        <div className={styles.photoTaskStatusRow} data-state={failed || blocked ? "failed" : canceled ? "cancelled" : done ? "done" : "running"} onClick={toggleDetail} role="button" tabIndex={0} aria-expanded={expanded} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") toggleDetail(); }}>
+          {failed || blocked ? <TriangleAlert size={15} /> : canceled || done ? <Check size={15} /> : <LoaderCircle size={15} className={styles.photoTaskStatusSpin} />}
+          <span><strong>{operationLabel(job)} · {folderName(job)}</strong><small>{failed ? (job.error || job.message || "작업에 실패했습니다.") : canceled ? (job.message || "작업을 취소했습니다. NAS 원본은 변경되지 않았습니다.") : `${stage}${count ? ` · ${count}` : ""}`}</small>{percent !== null ? <i className={styles.photoTaskGauge}><i style={{ width: `${percent}%` }} /></i> : null}</span>
+          {!failed && !done && !canceled && !cancelRequested ? <button type="button" className={styles.photoTaskCancel} onClick={(event) => void cancel(event)}><Square size={10} fill="currentColor" /> 취소</button> : cancelRequested && !canceled ? <em className={styles.photoTaskCancelPending}>취소 요청됨</em> : null}
+          <ModalCloseButton
+            className={styles.photoTaskClose}
+            onClick={(event) => {
+              event.stopPropagation();
+              setDismissedJobIds((current) => {
+                const next = current.includes(job.id) ? current : [...current, job.id].slice(-MAX_DISMISSED_JOB_IDS);
+                persistDismissedJobIds(next);
+                return next;
+              });
+              setExpandedJobId((current) => current === job.id ? null : current);
+            }}
+          />
+        </div>
+        {expanded ? <div className={styles.photoTaskStatusDetail}><RemotePhotoProgressDetails job={{ status: job.status, progress: job.progress ?? null, message: job.message, error: job.error, cancelRequested }} sourceFolder={sourceFolder} /></div> : null}
+      </div>
+    );
+  }
 
   return (
     <details ref={menu} className={styles.headerTaskMenu} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -163,54 +239,15 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
         <StatusPanelButton />
         {workCount === 0 && !visible.length ? <p>진행하거나 확인할 작업이 없습니다.</p> : null}
         {visible.length ? <div className={styles.headerTaskJobs}>
-      {visible.map((job) => {
-        const failed = job.status === "FAILED";
-        const done = job.status === "COMPLETED";
-        const canceled = job.status === "CANCELED";
-        const cancelRequested = Boolean(job.cancel_requested_at);
-        const stage = done ? "완료" : STAGE_LABEL[job.progress?.stage?.toUpperCase() ?? ""] || (job.status === "QUEUED" ? "대기 중" : "작업 중");
-        const count = job.progress?.current !== undefined && job.progress?.total !== undefined
-          ? `${job.progress.current.toLocaleString()} / ${job.progress.total.toLocaleString()}장`
-          : null;
-        const percent = job.progress?.current !== undefined && job.progress?.total && job.progress.total > 0
-          ? Math.max(0, Math.min(100, Math.round((job.progress.current / job.progress.total) * 100)))
-          : null;
-        const sourceFolder = job.payload?.source_folder || job.payload?.source_relative_path || job.payload?.work_relative_path;
-        const expanded = expandedJobId === job.id;
-        const toggleDetail = () => setExpandedJobId((current) => current === job.id ? null : job.id);
-        const cancel = async (event: React.MouseEvent<HTMLButtonElement>) => {
-          event.stopPropagation();
-          try {
-            const updated = await cancelRemotePhotoSortJob(job.id);
-            useRemotePhotoJobStore.getState().setTrackedJob(updated);
-            updateJob(job.id, (item) => ({ ...item, status: updated.status, message: updated.message, error: updated.error, cancel_requested_at: updated.cancelRequested ? new Date().toISOString() : null }));
-          } catch (error) {
-            updateJob(job.id, (item) => ({ ...item, error: error instanceof Error ? error.message : "취소 요청을 보내지 못했습니다." }));
-          }
-        };
-        return (
-          <div key={job.id} className={styles.photoTaskStatusItem}>
-            <div className={styles.photoTaskStatusRow} data-state={failed ? "failed" : canceled ? "cancelled" : done ? "done" : "running"} onClick={toggleDetail} role="button" tabIndex={0} aria-expanded={expanded} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") toggleDetail(); }}>
-              {failed ? <TriangleAlert size={15} /> : canceled || done ? <Check size={15} /> : <LoaderCircle size={15} className={styles.photoTaskStatusSpin} />}
-              <span><strong>{operationLabel(job)} · {folderName(job)}</strong><small>{failed ? (job.error || job.message || "작업에 실패했습니다.") : canceled ? (job.message || "작업을 취소했습니다. NAS 원본은 변경되지 않았습니다.") : `${stage}${count ? ` · ${count}` : ""}`}</small>{percent !== null ? <i className={styles.photoTaskGauge}><i style={{ width: `${percent}%` }} /></i> : null}</span>
-              {!failed && !done && !canceled && !cancelRequested ? <button type="button" className={styles.photoTaskCancel} onClick={(event) => void cancel(event)}><Square size={10} fill="currentColor" /> 취소</button> : cancelRequested && !canceled ? <em className={styles.photoTaskCancelPending}>취소 요청됨</em> : null}
-              <ModalCloseButton
-                className={styles.photoTaskClose}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDismissedJobIds((current) => {
-                    const next = current.includes(job.id) ? current : [...current, job.id].slice(-MAX_DISMISSED_JOB_IDS);
-                    persistDismissedJobIds(next);
-                    return next;
-                  });
-                  setExpandedJobId((current) => current === job.id ? null : current);
-                }}
-              />
-            </div>
-            {expanded ? <div className={styles.photoTaskStatusDetail}><RemotePhotoProgressDetails job={{ status: job.status, progress: job.progress ?? null, message: job.message, error: job.error, cancelRequested }} sourceFolder={sourceFolder} /></div> : null}
-          </div>
-        );
-      })}
+          {visible.filter(({ id }) => !unavailableIds.has(id)).map(renderJob)}
+          {unavailable.length ? <section aria-label="실행 못 함" className={styles.blockedPhotoTasks}>
+            <header><strong>실행 못 함 {unavailable.length}건</strong>
+              <button type="button" className={styles.photoTaskCancel} disabled={cancelingQueued}
+                onClick={() => void cancelUnavailable()}>일괄 취소</button>
+            </header>
+            {unavailable.map(renderJob)}
+          </section> : null}
+          {cancelError ? <p role="alert">{cancelError}</p> : null}
         </div> : null}
       </div>
     </details>

@@ -28,6 +28,7 @@ import {
   type OliviaChatAttachment,
 } from "@/lib/olivia/chatAttachments";
 import { OLIVIA_CONVERSATION_POLL_INTERVAL_MS, shouldRunVisiblePoll } from "@/lib/client/visiblePolling";
+import { useHermesState } from "@/lib/system-status/useHermesState";
 
 const DEFAULT_SUGGESTIONS = ["프로젝트 요약해줘", "일정 확인 및 정리", "보고서 초안 작성", "고객 응대 문구 추천"];
 const DESKTOP_HOME_SUGGESTIONS = ["지관서가 씬 분류", "청담스시 계약서 만들어", "이번 주 촬영 뭐 있지", "전주푸른안과 콘티 보여줘"];
@@ -93,6 +94,7 @@ function openDesktopResource(block: Extract<OliviaMessageBlock, { type: "resourc
 }
 
 export default function OliviaConversation({ variant = "main", showExpandToggle = false, onMinimize }: { variant?: "main" | "workspace" | "drawer" | "home" | "mobile"; showExpandToggle?: boolean; onMinimize?: () => void }) {
+  const hermes = useHermesState();
   const messages = useOliviaConversationStore((state) => state.messages);
   const conversationId = useOliviaConversationStore((state) => state.conversationId);
   const activeDockId = useOliviaChatDockStore((state) => state.activeDockId);
@@ -588,6 +590,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
       ) : null}
 
       <div className={`olivia-composer-shell${isMobile ? " olivia-composer-shell--mobile" : ""}`}>
+        {hermes === "offline" ? <div className="olivia-hermes-notice" role="status">Hermes 꺼짐 — 기본 규칙으로 동작 중</div> : null}
         {isMobile ? <>
           <input ref={fileInputRef} type="file" hidden multiple accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/csv,.xls,.xlsx,.doc,.docx,.ppt,.pptx,.zip" onChange={(event) => { addAttachments(Array.from(event.target.files || [])); event.target.value = ""; }} />
           <OliviaChatAttachmentTray items={pendingAttachments} onRemove={removeAttachment} onRetry={(localId) => { const item = pendingAttachments.find((candidate) => candidate.localId === localId); if (item) void uploadAttachment(localId, item.file); }} />

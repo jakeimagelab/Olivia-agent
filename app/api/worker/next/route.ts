@@ -6,6 +6,7 @@ import {
 } from "@/lib/remoteWorkerAuth";
 import { readWorkerDiagnostics, workerDiagnosticsToRow } from "@/lib/system-status/workerDiagnostics";
 import { applyPhotoWorkerJobPolicy } from "@/lib/photo-classifier/workerJobPolicy";
+import { expireQueuedPhotoTasks } from "@/lib/remote-jobs/node/expirePhotoTasks";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
       if (nasClassifyClaimError) console.warn("[worker/next nas-classify claim]", nasClassifyClaimError.message);
     }
 
+    await expireQueuedPhotoTasks(supabase, { workerId });
     const { data, error } = await supabase.rpc("claim_remote_job", {
       p_worker_id: workerId,
     });

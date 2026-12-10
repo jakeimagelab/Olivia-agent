@@ -6,8 +6,8 @@ import { ChevronDown, MessageCircle } from "lucide-react";
 import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { useOliviaDesktopUtilityStore } from "@/lib/store/useOliviaDesktopUtilityStore";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
+import { useHermesState } from "@/lib/system-status/useHermesState";
 import { getOliviaApp } from "./registry/oliviaAppRegistry";
-import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { PhotoTaskStatusBar } from "./PhotoTaskStatusBar";
 import styles from "./OliviaDesktop.module.css";
 
@@ -28,11 +28,13 @@ export function DesktopTopBar({ pathRef, actionsRef, bridge, appChatOpen, toggle
 
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const setGlobalSearchOpen = useOliviaDesktopUtilityStore((state) => state.setGlobalSearchOpen);
-  const { data: runtimeStatus, initialized: runtimeStatusInitialized } = useOliviaRuntimeStatus();
-  const { nasTone } = useSharedPhotoWorkerStatus();
-  const hermes = runtimeStatus?.diagnostics.items.find((item) => item.id === "hermes_health");
-  const macTone = hermes?.level === "error" ? "error" : hermes?.level === "ok" ? "ok" : "offline";
-  const hermesLabel = hermes?.level === "ok" ? "Hermes 연결" : hermes?.level === "error" ? "Hermes 미연결" : "Hermes 확인 중";
+  const { nasTone, workers, state: workerStatus } = useSharedPhotoWorkerStatus();
+  const hermes = useHermesState();
+  const studioOnline = workers[0]?.online === true;
+  const studioLabel = workerStatus === "idle" ? "연결 확인 중" : !studioOnline ? "워커 꺼짐"
+    : hermes === "offline" ? "Hermes 꺼짐" : hermes === "online" ? "연결" : "Hermes 확인 중";
+  const macTone = workerStatus === "idle" ? "offline" : !studioOnline ? "disconnected"
+    : hermes === "offline" ? "error" : hermes === "online" ? "ok" : "offline";
 
   const bridgeActive = activeWindow?.appId === "olivia-bridge";
   const location = bridgeActive ? bridge : null;
@@ -61,7 +63,9 @@ export function DesktopTopBar({ pathRef, actionsRef, bridge, appChatOpen, toggle
       <div className={styles.topBarRight}>
         <div className={styles.headerWorkspaceStatus} role="status" aria-label="파일 연결 상태">
           {local ? <span><i data-tone={location?.error ? "error" : "ok"} />MacBook 로컬</span> : null}
-          <span title={hermesLabel} aria-label={`Mac Studio · ${hermesLabel}`}><i data-tone={runtimeStatusInitialized ? macTone : "offline"} />Mac Studio</span>
+          <span title={studioLabel} aria-label={`Mac Studio · ${studioLabel}`}>
+            <i data-tone={macTone} />Mac Studio{studioOnline && hermes === "offline" ? " · Hermes 꺼짐" : ""}
+          </span>
           <span><i data-tone={nasTone} />NAS {nasTone === "ok" ? "연결" : "미연결"}</span>
         </div>
         <PhotoTaskStatusBar bridgeActive={bridgeActive} />

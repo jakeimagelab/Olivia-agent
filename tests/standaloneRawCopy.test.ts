@@ -59,4 +59,15 @@ describe("standalone RAW input by filename", () => {
     expect(readMatching).toHaveBeenCalledTimes(1);
     expect(readOther).not.toHaveBeenCalled();
   });
+
+  it("routes a local folder with a NAS link through the NAS inventory", async () => {
+    const nasPath = "root-0/Projects/2026/1118_자람한방/JPG전체";
+    const localScan = vi.spyOn(sources, "listStandaloneLocalJpgs");
+    vi.spyOn(sources, "listStandaloneNasJpgs").mockResolvedValue([{ path: "카메라/R5K05250.JPG", name: "R5K05250.JPG", size: 2048 }]);
+    const { payload } = await prepareStandaloneRawCopy({
+      nasPath, localPath: "1118_자람한방/JPG전체", root: null, selection: null, whole: true,
+    });
+    expect(payload).toMatchObject({ sourceKind: "nas", jpgRoot: { relativePath: nasPath }, selectedJpgs: [{ relativePath: "카메라/R5K05250.JPG", size: 2048 }] });
+    expect(localScan).not.toHaveBeenCalled();
+  });
 });

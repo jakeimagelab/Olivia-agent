@@ -30,6 +30,10 @@ export function trackBridgeChatProject(id: string, projectId: string) {
   }
 }
 
+export function trackBridgeChatRemoteJob(id: string, remoteJobId: string) {
+  useBackgroundJobsStore.getState().updateJob(id, { remoteJobId });
+}
+
 export function reportBridgeChatJob(
   task: Pick<BridgeChatTaskHandoff, "id" | "task" | "count" | "href"> | undefined,
   status: BackgroundJobStatus,

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { bridgeChatProjectId, readFinishedBridgeChatJob, reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatJob } from "@/lib/photo-bridge/chatPhotoTask";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
+import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
+import { bridgePhotoToolHref, bridgePhotoToolWindowId } from "@/lib/photo-bridge/photoToolLink";
 import type { BridgeRawCopyResult } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 
@@ -20,7 +22,7 @@ type RemoteProgress = {
 function jobProgress(job: BridgeChatJob, detail: RemoteProgress): Progress {
   const { status, result, progress } = detail;
   const total = progress?.total ?? job.count;
-  if (status === "CANCELED") return { state: "cancelled", text: "작업을 취소했습니다." };
+  if (status === "CANCELED") return { state: "cancelled", text: detail.message || "작업을 취소했습니다." };
   if (status === "FAILED") return { state: "error", text: detail.error || detail.message || "사진 작업이 실패했습니다." };
   if (status === "COMPLETED") {
     if (job.task === "raw-match" && typeof result?.copied === "number") {
@@ -113,6 +115,14 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
 
   return <div className={`olivia-progress-timeline__step is-${progress.state === "running" ? "active" : progress.state}`} role="status">
     <span>{progress.text}</span>
+    {job.task === "raw-match" && progress.state === "error" ? <a href={bridgePhotoToolHref("raw-match")} onClick={(event) => {
+      const desktop = useOliviaDesktopStore.getState();
+      const id = bridgePhotoToolWindowId(bridgePhotoToolHref("raw-match"));
+      if (id && desktop.windows[id]) {
+        event.preventDefault();
+        desktop.focusWindow(id);
+      }
+    }}>RAW 매칭 창에서 확인</a> : null}
     {progress.state === "running" && Boolean(progress.total) && typeof progress.current === "number" ? <>
       <progress value={progress.current} max={progress.total} aria-label={`${job.label} 진행률`} />
       <small>{progress.current.toLocaleString("ko-KR")} / {progress.total?.toLocaleString("ko-KR")}장</small>

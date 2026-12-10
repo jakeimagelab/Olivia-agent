@@ -9639,6 +9639,7 @@ main, .pc-console, .pc-page, .pc-page-content {
 }
 .olivia-chat-attach-button:disabled { cursor: default; opacity: .45; }
 .olivia-chat-attachment-error { padding: 5px 13px 0; color: #b64b2a; font-family: var(--font-sans); font-size: 9px; }
+.olivia-hermes-notice { padding: 4px 12px; color: #a64625; font-size: 11px; }
 .olivia-chat-message-attachments {
   display: grid;
   gap: 5px;

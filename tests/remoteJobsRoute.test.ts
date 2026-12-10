@@ -3,12 +3,22 @@ import { NextRequest } from "next/server";
 
 const state = vi.hoisted(() => ({
   inserted: [] as Array<Record<string, unknown>>,
+  worker: null as { last_seen_at: string; nas_connected: boolean } | null,
+  lookedUp: [] as string[],
 }));
 
 vi.mock("@/lib/passkey", () => ({ isAdminSession: () => true }));
 vi.mock("@/lib/supabase", () => ({
   getSupabaseAdmin: () => ({
     from: () => ({
+      select: () => ({
+        eq: (_field: string, id: string) => ({
+          maybeSingle: async () => {
+            state.lookedUp.push(id);
+            return { data: state.worker, error: null };
+          },
+        }),
+      }),
       insert: (row: Record<string, unknown>) => {
         state.inserted.push(row);
         return {
@@ -74,6 +84,8 @@ async function postRawMatchCopy(payload: Record<string, unknown>) {
 
 beforeEach(() => {
   state.inserted.length = 0;
+  state.worker = null;
+  state.lookedUp.length = 0;
   vi.stubEnv("OLIVIA_WORKER_ID", "jake-macstudio-01");
   vi.stubEnv("OLIVIA_WORKER_IDS", "jake-macstudio-01,jake-macbookpro-01");
 });
@@ -101,6 +113,47 @@ describe("POST /api/remote-jobs worker targeting", () => {
 
     expect(response.status).toBe(400);
     expect(state.inserted).toHaveLength(0);
+  });
+});
+
+describe("checked RAW job admission", () => {
+  async function postCheckedRawMatch(sourceKind: "nas" | "local") {
+    const { POST } = await import("@/app/api/remote-jobs/route");
+    return POST(new NextRequest("http://localhost/api/remote-jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "PHOTO_BRIDGE_RAW_CHECKED",
+        ...(sourceKind === "local" ? { target_worker: "jake-macbookpro-01" } : {}),
+        payload: { mode: "preview", sourceKind, outputFolder: "Selected_RAW",
+          jpgRoot: { projectKey: "fixture", folderName: "JPG전체", relativePath: "1118_자람한방/JPG전체" },
+          selectedJpgs: [{ name: "A.JPG", relativePath: "A.JPG", size: 1234, captureTimeMs: null }],
+        },
+      }),
+    }));
+  }
+
+  it("returns a reason and never queues a checked RAW job for an offline MacBook", async () => {
+    const response = await postCheckedRawMatch("local");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ ok: false, error: expect.stringContaining("맥북 Olivia Worker를 켜 주세요") });
+    expect(state.lookedUp).toEqual(["jake-macbookpro-01"]);
+    expect(state.inserted).toEqual([]);
+  });
+
+  it("queues a NAS RAW job on the primary Mac Studio worker", async () => {
+    state.worker = { last_seen_at: new Date().toISOString(), nas_connected: true };
+    const response = await postCheckedRawMatch("nas");
+    expect(response.status).toBe(200);
+    expect(state.lookedUp).toEqual(["jake-macstudio-01"]);
+    expect(state.inserted[0]).toMatchObject({ status: "QUEUED", target_worker: "jake-macstudio-01", payload: { sourceKind: "nas" } });
+  });
+
+  it("does not queue a NAS copy when the worker reports the NAS is disconnected", async () => {
+    state.worker = { last_seen_at: new Date().toISOString(), nas_connected: false };
+    const response = await postCheckedRawMatch("nas");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ ok: false, error: "Mac Studio에서 NAS를 연결해 주세요." });
+    expect(state.inserted).toEqual([]);
   });
 });
 
