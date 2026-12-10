@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { prepareScreenshotForOcr } from "@/lib/selectMatch/browserOcr";
+import { readScreenshotFileNames } from "@/lib/selectMatch/browserOcr";
 import { collectDroppedFolderFiles } from "@/lib/selectMatch/browserFolderUpload";
 
 export type SelectMatchClientInputMode = "folder" | "text" | "upload";
@@ -74,17 +74,7 @@ export function useSelectMatchClientInput({
     try {
       const recognized: string[] = [];
       for (const file of uploadedClientFiles.slice(0, 4)) {
-        const imageBase64 = await prepareScreenshotForOcr(file);
-        const response = await fetch("/api/select-match/ocr-filenames", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageBase64 }),
-        });
-        const data = await response.json().catch(() => null) as { ok?: boolean; filenames?: unknown; error?: unknown } | null;
-        if (!response.ok || !data?.ok || !Array.isArray(data.filenames)) {
-          throw new Error(typeof data?.error === "string" ? data.error : "이미지 속 파일명 분석에 실패했습니다.");
-        }
-        recognized.push(...data.filenames.filter((name): name is string => typeof name === "string"));
+        recognized.push(...await readScreenshotFileNames(file));
       }
       const names = normalizeRecognizedFileNames(recognized);
       if (!names.length) throw new Error("이미지에서 확장자가 포함된 파일명을 찾지 못했습니다.");

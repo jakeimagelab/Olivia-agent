@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { FolderOpen, Link2, ScanSearch } from "lucide-react";
 import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs";
 import { ConfirmDialog } from "@/components/workspace-shell/Feedback";
@@ -9,12 +9,13 @@ import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import type { BridgePhotoToolTarget } from "@/lib/photo-bridge/photoToolLink";
 import { BRIDGE_LOCAL_WORKER_ID } from "@/lib/photo-bridge/rawCopyPayload";
-import { prepareStandaloneRawCopy } from "@/lib/photo-bridge/standaloneRawCopy";
+import { parseStandaloneRawNames, prepareStandaloneRawCopy } from "@/lib/photo-bridge/standaloneRawCopy";
+import { readScreenshotFileNames } from "@/lib/selectMatch/browserOcr";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import {
   BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_OUTPUT_FOLDER,
-  type BridgeRawCopyPayload, type BridgeRawCopyResult, type CheckedBridgeRawCopyPayload,
+  type BridgeRawCopyIssue, type BridgeRawCopyPayload, type BridgeRawCopyResult, type CheckedBridgeRawCopyPayload,
 } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { PhotoToolButton } from "./PhotoToolTheme";
 import { RawMatchCounts, RawMatchProgress } from "./RawMatchStatus";
@@ -36,7 +37,9 @@ type Job = {
 type RawOperation = CheckedBridgeRawCopyPayload | { mode: "open"; sourceKind: BridgeRawCopyPayload["sourceKind"]; copyJobId: string };
 type Checked = { payload: BridgeRawCopyPayload; result: BridgeRawCopyResult };
 type TransferJob = { id: string; mode: "copy" | "move"; result: BridgeRawCopyResult };
-type ActiveRequest = { job?: Job; cancel: boolean };
+type ActiveRequest = { job?: Job; cancel: boolean; scan: AbortController };
+
+export type RawMatchFilenameInput = { active: boolean; text: string };
 
 async function readJob(response: Response): Promise<Job> {
   const body = await response.json().catch(() => null);
@@ -61,10 +64,11 @@ function targetLabel(target: BridgePhotoToolTarget | null, whole: boolean, chat?
   return bridgeChatSourceNames[row.source] + rating + color + " · Bridge 선택";
 }
 
-const issueLabels = { missing: "RAW 못 찾음", duplicate: "중복", error: "오류" } as const;
-function MatchIssues({ result }: { result: BridgeRawCopyResult }) {
-  return Object.entries(issueLabels).map(([kind, label]) => {
-    const items = result.issues.filter((entry) => entry.kind === kind);
+const rawIssueLabels = { missing: "RAW 못 찾음", duplicate: "중복", error: "오류" };
+const jpgIssueLabels = { missing: "JPG 못 찾음", duplicate: "이름이 같은 JPG", error: "JPG 읽기 오류" };
+function MatchIssues({ issues, labels = rawIssueLabels }: { issues: BridgeRawCopyIssue[]; labels?: typeof rawIssueLabels }) {
+  return Object.entries(labels).map(([kind, label]) => {
+    const items = issues.filter((entry) => entry.kind === kind);
     return items.length ? <details key={kind}>
       <summary>{label} {showCount(items.length)}</summary>
       <ul>{items.map(({ relativePath, fileName, detail }, index) => <li key={index} title={relativePath}>{fileName} · {detail}</li>)}</ul>
@@ -72,17 +76,25 @@ function MatchIssues({ result }: { result: BridgeRawCopyResult }) {
   });
 }
 
-export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, pendingReason, chat, autoReady, onReturn }: {
+function hasImageItem(transfer: DataTransfer) {
+  return Array.from(transfer.items).some(({ type }) => type.startsWith("image/"));
+}
+
+export default function StandaloneBridgeRawMatch({
+  target, whole: initialWhole, pendingReason, chat, autoReady, onReturn, filenameInput, setFilenameInput,
+}: {
   target: BridgePhotoToolTarget | null;
   whole: boolean;
   pendingReason?: string | null;
   chat?: BridgeChatTaskHandoff;
   autoReady: boolean;
   onReturn: () => void;
+  filenameInput: RawMatchFilenameInput;
+  setFilenameInput: Dispatch<SetStateAction<RawMatchFilenameInput>>;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const { workers, state: connection } = useSharedPhotoWorkerStatus();
-  const [whole, setWhole] = useState(initialWhole);
+  const [wholeFolder, setWholeFolder] = useState(initialWhole);
   const [outputFolder, setOutputFolder] = useState(BRIDGE_RAW_OUTPUT_FOLDER);
   const [showFiles, setShowFiles] = useState(false);
   const [operation, setOperation] = useState<RawOperation["mode"] | null>(null);
@@ -93,10 +105,20 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   const [cancelRequested, setCancelRequested] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [jpgIssues, setJpgIssues] = useState<BridgeRawCopyIssue[]>([]);
+  const [readingImage, setReadingImage] = useState(false);
+  const [imageMessage, setImageMessage] = useState<{ text: string; error: boolean } | null>(null);
   const active = useRef<ActiveRequest | null>(null);
+  const imageRequest = useRef<AbortController | null>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
   const moveButton = useRef<HTMLButtonElement>(null);
   const transferReasonId = useId();
+  const filenameId = useId();
+  useEffect(() => () => imageRequest.current?.abort(), []);
 
+  const manual = !chat && filenameInput.active;
+  const whole = !manual && wholeFolder;
+  const names = useMemo(() => manual ? parseStandaloneRawNames(filenameInput.text) : undefined, [manual, filenameInput.text]);
   const local = Boolean(target?.localPath);
   const workerName = local ? "이 Mac" : "Mac Studio";
   const online = local ? workers.find(({ workerId }) => workerId === BRIDGE_LOCAL_WORKER_ID)?.online : workerPresence.online;
@@ -105,8 +127,8 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   const previewResult = checked?.result;
   const moveCount = previewResult?.preview?.movable;
   const count = previewResult?.selected ?? transferResult?.selected
-    ?? (whole ? target?.row?.selection_state.fileCount : target?.row?.selected_files.length);
-  const paths = checked?.payload.selectedJpgs.map(({ relativePath }) => relativePath) ?? (whole ? [] : target?.row?.selected_files ?? []);
+    ?? names?.size ?? (whole ? target?.row?.selection_state.fileCount : target?.row?.selected_files.length);
+  const paths = checked?.payload.selectedJpgs.map(({ relativePath }) => relativePath) ?? (whole || manual ? [] : target?.row?.selected_files ?? []);
   const folderName = path?.split("/").slice(-2).join(" / ") || target?.root?.name;
   const output = outputFolder.trim();
   const workerReason = online === true ? null
@@ -114,11 +136,12 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
       ? workerName + "의 Olivia Worker를 연결해 주세요."
       : workerName + " Worker 연결 확인 중";
   const previewReason = pendingReason ?? (!path ? "작업 폴더를 먼저 선택해 주세요."
-    : whole && local && !target?.root ? "이 Mac에서 작업 폴더 접근을 허용해 주세요."
-    : !whole && !count ? "선택된 JPG가 없습니다."
+    : (whole || manual) && local && !target?.root ? "이 Mac에서 작업 폴더 접근을 허용해 주세요."
+    : manual && !names?.size ? "파일명을 입력하거나 이미지에서 읽어 주세요."
+    : !manual && !whole && !count ? "선택된 JPG가 없습니다."
     : !output ? "촬영 폴더 안의 결과 폴더 이름을 입력해 주세요."
     : workerReason);
-  const busyReason = operation ? "RAW 작업을 처리하고 있습니다." : null;
+  const busyReason = operation ? "RAW 작업을 처리하고 있습니다." : readingImage ? "이미지에서 파일명을 읽고 있습니다." : null;
   const needsPreview = "미리 확인으로 RAW 찾는 위치와 작업 대상을 확인해 주세요.";
   const copyReason = busyReason ?? previewReason
     ?? (!previewResult ? needsPreview
@@ -151,6 +174,7 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     const current = active.current;
     if (!current || current.cancel) return;
     current.cancel = true;
+    current.scan.abort();
     setCancelRequested(true);
     await cancelJob(current);
   };
@@ -192,10 +216,17 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
 
   const inspect = async (current: ActiveRequest, command?: BridgeChatTaskHandoff): Promise<Checked | null> => {
     setOperation("preview");
-    const payload = await prepareStandaloneRawCopy({
+    const preparedScope = await prepareStandaloneRawCopy({
       selection: target?.row ?? null, root: target?.root ?? null, localPath: target?.localPath, nasPath: target?.nasPath, whole,
+      names, signal: current.scan.signal,
+    }).catch((cause: unknown) => {
+      if (current.cancel) return null;
+      throw cause;
     });
-    if (current.cancel) return null;
+    if (current.cancel || !preparedScope) return null;
+    const { payload, jpgIssues } = preparedScope;
+    setJpgIssues(jpgIssues);
+    if (!payload.selectedJpgs.length) throw new Error("매칭할 수 있는 JPG가 없습니다. 아래 파일명 목록을 확인해 주세요.");
     if (chat?.count !== undefined && payload.selectedJpgs.length !== chat.count || chat && whole && !chat.confirmWhole && payload.selectedJpgs.length >= 500) {
       throw new Error("확인한 뒤 JPG 장수가 바뀌었습니다. 채팅에서 대상을 다시 확인해 주세요.");
     }
@@ -208,8 +239,8 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
   };
 
   const run = async (mode: RawOperation["mode"], task = chat) => {
-    if (active.current || (mode === "open" ? !transferJob || workerReason : mode === "move" ? moveReason : previewReason)) return;
-    const current: ActiveRequest = { cancel: false };
+    if (active.current || imageRequest.current || (mode === "open" ? !transferJob || workerReason : mode === "move" ? moveReason : previewReason)) return;
+    const current: ActiveRequest = { cancel: false, scan: new AbortController() };
     active.current = current;
     setConfirmMove(false);
     setOperation(mode);
@@ -228,7 +259,10 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
       }
       setTransferJob(null);
       reportBridgeChatJob(command, "running", "RAW 매칭 대상을 미리 확인하고 있습니다.", 0, count, undefined, () => void cancel());
-      if (mode === "preview") setChecked(null);
+      if (mode === "preview") {
+        setChecked(null);
+        setJpgIssues([]);
+      }
       const prepared = (mode === "preview" ? null : checked) ?? await inspect(current, command);
       if (!prepared || current.cancel) {
         setNotice("RAW 작업을 취소했습니다.");
@@ -290,8 +324,33 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     setChecked(null);
     setTransferJob(null);
     setConfirmMove(false);
+    setJpgIssues([]);
     setError("");
     setNotice("");
+  };
+  const recognizeImage = async (file: File) => {
+    if (active.current || imageRequest.current) return;
+    const request = new AbortController();
+    imageRequest.current = request;
+    changeTarget();
+    setReadingImage(true);
+    setImageMessage(null);
+    try {
+      const recognized = parseStandaloneRawNames((await readScreenshotFileNames(file, request.signal)).join("\n"));
+      if (request.signal.aborted) return;
+      if (!recognized.size) throw new Error("이미지에서 파일명을 찾지 못했습니다.");
+      setFilenameInput((current) => {
+        const existing = parseStandaloneRawNames(current.text);
+        const newNames = [...recognized].filter(([stem]) => !existing.has(stem)).map(([, name]) => name);
+        return { ...current, text: [current.text.trim(), ...newNames].filter(Boolean).join("\n") };
+      });
+      setImageMessage({ error: false, text: `이미지에서 파일명 ${recognized.size.toLocaleString("ko-KR")}개를 읽었습니다. 목록을 확인해 주세요.` });
+    } catch (cause) {
+      if (!request.signal.aborted) setImageMessage({ error: true, text: cause instanceof Error ? cause.message : "이미지에서 파일명을 읽지 못했습니다." });
+    } finally {
+      imageRequest.current = null;
+      if (!request.signal.aborted) setReadingImage(false);
+    }
   };
   const result = transferResult ?? previewResult;
   const moved = transferJob?.mode === "move";
@@ -301,13 +360,18 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
       <div className={styles.settings}>
         <div>
           <h3>대상</h3>
-          <p>{targetLabel(target, whole, chat)} · {count === undefined ? "미리 확인에서 장수 확인" : showCount(count)}</p>
-          {!chat && (local && target?.root || target?.nasPath) ? <label className={styles.scope}>
+          <p>{manual ? `입력한 파일명 ${names?.size.toLocaleString("ko-KR")}개`
+            : targetLabel(target, whole, chat) + " · " + (count === undefined ? "미리 확인에서 장수 확인" : showCount(count))}</p>
+          {!chat && !manual && (local && target?.root || target?.nasPath) ? <label className={styles.scope}>
             <input type="checkbox" checked={whole} disabled={Boolean(operation)} onChange={(event) => {
-              setWhole(event.target.checked);
+              setWholeFolder(event.target.checked);
               changeTarget();
             }} />폴더 전체 JPG
           </label> : null}
+          {!chat ? <PhotoToolButton aria-expanded={manual} aria-controls={manual ? filenameId : undefined} disabled={Boolean(busyReason)} onClick={() => {
+            setFilenameInput((current) => ({ ...current, active: !current.active }));
+            changeTarget();
+          }}>{manual ? "파일명 입력 닫기" : "파일명 직접 입력"}</PhotoToolButton> : null}
           {paths.length ? <details open={showFiles} onToggle={(event) => setShowFiles(event.currentTarget.open)}>
             <summary>대상 파일 목록 보기</summary>
             {showFiles ? <ul className={styles.files}>{paths.map((name) => <li key={name}>{name}</li>)}</ul> : null}
@@ -334,6 +398,49 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
           <span>촬영 폴더 기준. 하위 경로 입력 가능</span>
         </label>
       </div>
+      {manual ? <div className={styles.filenameInput} id={filenameId}
+        onDragEnter={(event) => { if (hasImageItem(event.dataTransfer)) event.stopPropagation(); }}
+        onDragLeave={(event) => { if (hasImageItem(event.dataTransfer)) event.stopPropagation(); }}
+        onDragOver={(event) => {
+          if (!hasImageItem(event.dataTransfer)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = busyReason ? "none" : "copy";
+        }}
+        onDrop={(event) => {
+          const file = Array.from(event.dataTransfer.files).find(({ type }) => type.startsWith("image/"));
+          if (!file) return;
+          event.preventDefault();
+          event.stopPropagation();
+          void recognizeImage(file);
+        }}>
+        <label htmlFor={filenameId + "-text"}>파일명 목록</label>
+        <textarea id={filenameId + "-text"} rows={4} value={filenameInput.text} disabled={Boolean(busyReason)}
+          aria-describedby={filenameId + "-help"} placeholder={"R5K05250.JPG\nDSC00909"}
+          onChange={(event) => {
+            setFilenameInput({ active: true, text: event.target.value });
+            setImageMessage(null);
+            changeTarget();
+          }}
+          onPaste={(event) => {
+            const file = Array.from(event.clipboardData.files).find(({ type }) => type.startsWith("image/"));
+            if (!file) return;
+            event.preventDefault();
+            void recognizeImage(file);
+          }} />
+        <div className={styles.actions}>
+          <input ref={imagePicker} type="file" accept="image/*" hidden onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void recognizeImage(file);
+          }} />
+          <PhotoToolButton disabled={Boolean(busyReason)} onClick={() => imagePicker.current?.click()}>
+            <ScanSearch size={15} aria-hidden="true" />{readingImage ? "이미지 읽는 중…" : "이미지에서 파일명 읽기"}
+          </PhotoToolButton>
+          <p id={filenameId + "-help"}>파일명은 줄바꿈 또는 쉼표로 구분하세요. 스크린샷을 끌어놓거나 붙여넣어도 됩니다.</p>
+        </div>
+        {imageMessage ? <p role={imageMessage.error ? "alert" : "status"}>{imageMessage.text}</p> : null}
+      </div> : null}
       <div className={styles.actions}>
         <PhotoToolButton disabledReason={busyReason ?? previewReason} onClick={() => void run("preview")}><ScanSearch size={15} />미리 확인</PhotoToolButton>
         <PhotoToolButton variant="primary" disabled={Boolean(sharedReason)} aria-describedby={sharedReasonId}
@@ -349,6 +456,10 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
     </div> : null}
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
+    {jpgIssues.length ? <div className={styles.card}>
+      <h3>입력한 파일명 · JPG 확인 필요 {jpgIssues.length.toLocaleString("ko-KR")}개</h3>
+      <MatchIssues issues={jpgIssues} labels={jpgIssueLabels} />
+    </div> : null}
     {result ? <div className={styles.card}>
       <h3>{moved ? "RAW 이동 결과" : transferResult ? "RAW 복사 결과" : "미리 확인 결과"} · 선택 {showCount(result.selected)}</h3>
       <RawMatchCounts counts={[
@@ -360,7 +471,7 @@ export default function StandaloneBridgeRawMatch({ target, whole: initialWhole, 
         ...(result.failed ? [{ label: "오류", value: result.failed, color: "var(--tool-run)" }] : []),
       ]} />
       {result.outputDir ? <p className={styles.path}>{result.outputDir}</p> : null}
-      <MatchIssues result={result} />
+      <MatchIssues issues={result.issues} />
       {transferJob ? <div className={styles.actions}>
         <PhotoToolButton disabledReason={busyReason ?? (!result.outputDir ? "생성된 결과 폴더가 없습니다." : workerReason)} onClick={() => void run("open")}><FolderOpen size={15} />결과 폴더 열기</PhotoToolButton>
         <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>

@@ -35,7 +35,8 @@
   background: var(--tool-bg);
 }
 .scope { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-.output > input {
+.output > input,
+.filenameInput textarea {
   width: 100%;
   min-width: 0;
   padding: 7px 9px;
@@ -45,6 +46,10 @@
   color: var(--tool-text);
   font: inherit;
 }
+.filenameInput { display: grid; gap: 8px; }
+.filenameInput > label { font-weight: 500; }
+.filenameInput textarea { resize: vertical; line-height: 1.5; }
+.filenameInput .actions { align-items: center; }
 .output span { color: var(--tool-muted); font-size: 11px; }
 .path, .files { overflow-wrap: anywhere; }
 .files { max-height: 220px; overflow: auto; padding-inline-start: 18px; }

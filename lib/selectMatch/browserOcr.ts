@@ -31,3 +31,18 @@ export async function prepareScreenshotForOcr(file: File): Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
+
+export async function readScreenshotFileNames(file: File, signal?: AbortSignal): Promise<string[]> {
+  const imageBase64 = await prepareScreenshotForOcr(file);
+  const response = await fetch("/api/select-match/ocr-filenames", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageBase64 }),
+    signal,
+  });
+  const data = await response.json().catch(() => null) as { ok?: boolean; filenames?: unknown; error?: unknown } | null;
+  if (!response.ok || !data?.ok || !Array.isArray(data.filenames)) {
+    throw new Error(typeof data?.error === "string" ? data.error : "이미지 속 파일명 분석에 실패했습니다.");
+  }
+  return data.filenames.filter((name): name is string => typeof name === "string");
+}

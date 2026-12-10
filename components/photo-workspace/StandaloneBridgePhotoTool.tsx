@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { WorkPanel } from "@/components/workspace-shell/WorkPanel";
 import { PhotoStudioExecutionProvider, usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
 import { queryBridgeFolderTrailPermission, readBridgeFolderHandle, requestBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
@@ -23,6 +23,7 @@ import styles from "./PhotoWorkspace.module.css";
 import toolTheme from "./PhotoToolTheme.module.css";
 import { PhotoToolButton } from "./PhotoToolTheme";
 import { PhotoToolCommandContext } from "./usePhotoToolRunCommand";
+import type { RawMatchFilenameInput } from "./StandaloneBridgeRawMatch";
 
 const JpgPrep = dynamic(() => import("./PhotoJpgPrepWorkspace"), { ssr: false });
 const Resize = dynamic(() => import("./PhotoResizeWorkspace"), { ssr: false });
@@ -49,8 +50,9 @@ export function StandaloneBridgePhotoTool({ href, onReturn }: { href: string; on
 
 function StandaloneToolControl({ href, route, tool, onReturn }: { href: string; route: URL; tool: BridgeStandaloneTool; onReturn: () => void }) {
   const drop = usePhotoToolFolderDrop(tool, href);
+  const filenameInput = useState<RawMatchFilenameInput>({ active: false, text: "" });
   return <PhotoStudioExecutionProvider key={drop.target?.revision ?? href}>
-    <ToolSurface route={route} tool={tool} onReturn={onReturn} drop={drop} />
+    <ToolSurface route={route} tool={tool} onReturn={onReturn} drop={drop} filenameInput={filenameInput} />
   </PhotoStudioExecutionProvider>;
 }
 
@@ -71,8 +73,9 @@ function withChatScope(row: BridgeSelectionRow | null, chat: BridgeChatTaskHando
   };
 }
 
-function ToolSurface({ route, tool, onReturn, drop }: {
+function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   route: URL; tool: BridgeStandaloneTool; onReturn: () => void; drop: ReturnType<typeof usePhotoToolFolderDrop>;
+  filenameInput: [RawMatchFilenameInput, Dispatch<SetStateAction<RawMatchFilenameInput>>];
 }) {
   const { setCurrentLocalFolder, setRawMatchFolderPath, setSelectedJpgNames, setExecutionMode, stageBridgeClassificationPlan } = usePhotoStudioExecution();
   const window = useContext(PhotoToolProgressTarget);
@@ -241,7 +244,8 @@ function ToolSurface({ route, tool, onReturn, drop }: {
   <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`} {...drop.events}>
     <header className={toolTheme.titleBar}>
       <div><strong>{BRIDGE_STANDALONE_TOOL_TITLES[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
-      <span className={toolTheme.titleScope}>{whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
+      <span className={toolTheme.titleScope}>{tool === "raw-match" && !chat && filenameInput[0].active
+        ? "파일명 목록" : whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
       <PhotoToolButton variant="cancel" className={toolTheme.returnButton} onClick={onReturn}>ESC Bridge로</PhotoToolButton>
     </header>
     {drop.canDrop || drop.canPick ? <div className={toolTheme.folderDrop} data-dragging={drop.dragging}>
@@ -258,7 +262,8 @@ function ToolSurface({ route, tool, onReturn, drop }: {
     </div> : null}
     {tool === "raw-match" ? <RawMatch key={workingTarget?.folderKey ?? "empty"} target={workingTarget} whole={effectiveWhole}
       pendingReason={toolReady && !drop.isOpening || !folder && !drop.isOpening ? null : folderReason}
-      autoReady={Boolean(toolReady)} onReturn={onReturn} chat={chat} /> : null}
+      autoReady={Boolean(toolReady)} onReturn={onReturn} chat={chat}
+      filenameInput={filenameInput[0]} setFilenameInput={filenameInput[1]} /> : null}
     {tool !== "raw-match" && !toolReady ? <div className={styles.workspaceLoading}>
       <PhotoToolButton disabledReason={folderReason}>미리 확인</PhotoToolButton>
       <PhotoToolButton variant="primary" disabledReason={folderReason}>실행</PhotoToolButton>

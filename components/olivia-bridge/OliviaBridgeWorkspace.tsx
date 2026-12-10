@@ -835,6 +835,23 @@ export default function OliviaBridgeWorkspace({
     if (bridgeActive && !wasBridgeActive.current) focusBridgePhoto();
     wasBridgeActive.current = bridgeActive;
   }, [bridgeActive, focusBridgePhoto]);
+  useLayoutEffect(() => {
+    const toolbar = rootRef.current?.querySelector<HTMLElement>("[data-bridge-toolbar]");
+    const thumbnails = workspaceRef.current?.querySelector<HTMLElement>(`.${styles.browserPanel}`);
+    if (!toolbar || !thumbnails) return;
+    const alignToolbar = () => {
+      const endInset = Math.max(0, toolbar.getBoundingClientRect().right - thumbnails.getBoundingClientRect().right);
+      const value = `${endInset}px`;
+      if (toolbar.style.getPropertyValue("--bridge-toolbar-end-inset") !== value) {
+        toolbar.style.setProperty("--bridge-toolbar-end-inset", value);
+      }
+    };
+    alignToolbar();
+    const observer = new ResizeObserver(alignToolbar);
+    observer.observe(toolbar);
+    observer.observe(thumbnails);
+    return () => observer.disconnect();
+  }, [workspaceRef]);
   const closeSceneReview = useCallback(() => {
     setSceneReviewOpen(false);
     focusBridgePhoto();
