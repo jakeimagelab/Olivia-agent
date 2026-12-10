@@ -40,12 +40,13 @@ function findNamedJpgs<T extends { name: string; path: string }>(files: T[], nam
 }
 
 export async function prepareStandaloneRawCopy({
-  selection, root, localPath: localFolderPath, nasPath, whole, names, signal,
+  selection, root, localPath: localFolderPath, nasPath, nasPhotoPaths, whole, names, signal,
 }: {
   selection: BridgeSelectionRow | null;
   root: FileSystemDirectoryHandle | null;
   localPath?: string;
   nasPath?: string;
+  nasPhotoPaths?: readonly string[];
   whole: boolean;
   names?: ReadonlyMap<string, string>;
   signal?: AbortSignal;
@@ -70,6 +71,12 @@ export async function prepareStandaloneRawCopy({
       ...selection, nas_path: nasPath ?? selection.nas_path,
       selection_state: { ...selection.selection_state, selectedSizes },
     }, localPath);
+    if (nasPath && nasPhotoPaths?.length === payload.selectedJpgs.length) {
+      payload.selectedJpgs = payload.selectedJpgs.map((jpg, index) => {
+        const relativePath = nasPhotoPaths[index];
+        return { ...jpg, relativePath, name: relativePath.split("/").at(-1)! };
+      });
+    }
     return { payload, jpgIssues: [] };
   }
   const directory = localPath || nasPath;

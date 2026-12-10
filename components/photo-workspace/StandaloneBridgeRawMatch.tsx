@@ -121,7 +121,8 @@ export default function StandaloneBridgeRawMatch({
   const manual = !chat && filenameInput.active;
   const whole = !manual && wholeFolder;
   const names = useMemo(() => manual ? parseStandaloneRawNames(filenameInput.text) : undefined, [manual, filenameInput.text]);
-  const { nasPath, linking } = useRawMatchNasPath(target, workerPresence.online === true && workerPresence.nasConnected !== false);
+  const { nasPath, nasPhotoPaths, linking } = useRawMatchNasPath(target,
+    workerPresence.online === true && workerPresence.nasConnected !== false, !whole && !manual);
   const path = nasPath ?? target?.localPath;
   const local = Boolean(target?.localPath && !nasPath);
   const workerName = local ? "이 Mac" : "Mac Studio";
@@ -237,7 +238,7 @@ export default function StandaloneBridgeRawMatch({
   const inspect = async (current: ActiveRequest, command?: BridgeChatTaskHandoff): Promise<Checked | null> => {
     setOperation("preview");
     const preparedScope = await prepareStandaloneRawCopy({
-      selection: target?.row ?? null, root: target?.root ?? null, localPath: target?.localPath, nasPath, whole,
+      selection: target?.row ?? null, root: target?.root ?? null, localPath: target?.localPath, nasPath, nasPhotoPaths, whole,
       names, signal: current.scan.signal,
     }).catch((cause: unknown) => {
       if (current.cancel) return null;

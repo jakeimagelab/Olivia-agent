@@ -1,5 +1,5 @@
 import {
-  BRIDGE_NAS_RECENT_LIMIT, BRIDGE_NAS_SEARCH_MS, readBridgeNasFolderSignature,
+  BRIDGE_NAS_RECENT_LIMIT, BRIDGE_NAS_SEARCH_MS, readBridgeNasFolderSignature, type BridgeNasFolderSignature,
 } from "@/lib/photo-bridge/nasFolderLink";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
@@ -40,6 +40,14 @@ export async function findLocalFolderOnNas(
 ) {
   const deadline = Date.now() + BRIDGE_NAS_SEARCH_MS;
   const signature = await readBridgeNasFolderSignature(directory, readLocalEntries, () => !signal.aborted && Date.now() < deadline);
+  return findNasFolderByTrail(trail, signal, signature, previousPath);
+}
+
+const unknownSignature: BridgeNasFolderSignature = { folders: [], jpgCount: 0, rawCount: 0, sample: [], complete: false };
+
+export function findNasFolderByTrail(
+  trail: readonly string[], signal: AbortSignal, signature = unknownSignature, previousPath?: string,
+) {
   signal.throwIfAborted();
   const recentPaths = readRecentNasFolders();
   if (previousPath) recentPaths.unshift(previousPath);
