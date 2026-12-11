@@ -52,7 +52,7 @@ export function StandaloneBridgePhotoTool({ href, onReturn }: { href: string; on
 function StandaloneToolControl({ href, route, tool, onReturn }: { href: string; route: URL; tool: BridgeStandaloneTool; onReturn: () => void }) {
   const drop = usePhotoToolFolderDrop(tool, href);
   const filenameInput = useState<RawMatchFilenameInput>({ active: false, text: "" });
-  return <PhotoStudioExecutionProvider key={drop.target?.revision ?? href}>
+  return <PhotoStudioExecutionProvider key={tool === "raw-match" ? href : drop.target?.revision ?? href}>
     <ToolSurface route={route} tool={tool} onReturn={onReturn} drop={drop} filenameInput={filenameInput} />
   </PhotoStudioExecutionProvider>;
 }
@@ -97,22 +97,34 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   const [canAutostart, setCanAutostart] = useState(false);
   const [checkedScope, setCheckedScope] = useState<{ paths: string[]; sizes: Record<string, number> }>();
   const { pick, supported } = usePhotoFolderPicker();
+  const raw = tool === "raw-match";
   const requiresLocalHandle = tool === "select" || tool === "resize" || tool === "rename" || tool === "tcut"
-    || Boolean(chat?.localKey) && (tool === "raw-match" && !chat?.selectedPaths && (!chat?.nasPath || chat.localMarks)
-      || tool === "classification" || tool === "gallery-send" || tool === "retouch");
+    || raw && Boolean(chat?.localMarks)
+    || Boolean(chat?.localKey) && (tool === "classification" || tool === "gallery-send" || tool === "retouch");
   const [jpgPrepAccess, setJpgPrepAccess] = useState<"manual" | "required" | "authorized">("manual");
   const folder = route.searchParams.get("folder");
   const id = route.searchParams.get("selection");
   const local = chat?.localKey ?? route.searchParams.get("local");
   const handoff = route.searchParams.get("handoff");
   const whole = tool === "classification"
-    || (dropped ? tool !== "raw-match" || !dropped.row?.selected_files.length : route.searchParams.get("whole") === "1");
+    || !raw && (Boolean(dropped) || route.searchParams.get("whole") === "1");
+  const rawWholeWithoutNames = raw && route.searchParams.get("whole") === "1" && !chat?.selectedPaths;
   const previewOnOpen = !dropped && route.searchParams.has("run");
 
   useEffect(() => {
     const abort = new AbortController();
+    const fail = (message: string) => {
+      const reason = raw ? message + " 파일명을 직접 입력해 계속할 수 있습니다." : message;
+      setError(reason);
+      reportBridgeChatJob(chat, "error", raw ? rawMatchUnavailable(reason) : reason);
+    };
+    const timer = raw && folder && !dropped ? setTimeout(() => {
+      fail("Bridge 셀렉 조회가 10초를 넘겼습니다.");
+      abort.abort();
+    }, 10_000) : undefined;
     const resolve = async () => {
       if (dropped) {
+        setError("");
         setCurrentLocalFolder(dropped.root);
         setRawMatchFolderPath(dropped.localPath ?? dropped.folderKey);
         setSelectedJpgNames(whole ? [] : dropped.row?.selected_files ?? []);
@@ -153,9 +165,10 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       }
       const directory = plan?.directory ?? root;
       setCanAutostart(writeAccess === "granted");
-      const scoped = chat ? withChatScope(row, chat, chat.selectedPaths ?? row?.selected_files ?? [], {
+      const savedPaths = rawWholeWithoutNames || raw && chat?.localMarks ? [] : row?.selected_files ?? [];
+      const scoped = chat ? withChatScope(row, chat, chat.selectedPaths ?? savedPaths, {
         ...(row?.selection_state.selectedSizes ?? {}), ...chat.sizes,
-      }) : row;
+      }) : row && rawWholeWithoutNames ? { ...row, selected_files: [] } : row;
       setCurrentLocalFolder(directory);
       setRawMatchFolderPath(localPath || nasPath || folderKey);
       setSelectedJpgNames(whole ? [] : scoped?.selected_files ?? []);
@@ -165,29 +178,29 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
     };
     void resolve().catch((cause: unknown) => {
       if (!abort.signal.aborted) {
-        const message = cause instanceof Error ? cause.message : "사진 도구를 준비하지 못했습니다.";
-        setError(message);
-        reportBridgeChatJob(chat, "error", tool === "raw-match" ? rawMatchUnavailable(message) : message);
+        fail(cause instanceof Error ? cause.message : "사진 도구를 준비하지 못했습니다.");
       }
-    });
-    return () => abort.abort();
-  }, [chat, dropped, folder, handoff, id, local, route, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
+    }).finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [chat, dropped, folder, handoff, id, local, raw, rawWholeWithoutNames, route, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
 
   useEffect(() => {
     const root = target?.root;
-    if (!chat || !root || !canAutostart || tool === "jpg-prep" || tool === "customer-import"
-      || tool === "raw-match" && target.nasPath && !chat.localMarks && !chat.selectedPaths) return;
-    let active = true;
-    void readLocalChatScope(root, chat, target.row, whole).then((prepared) => {
-      if (active) setCheckedScope(prepared);
+    if (raw && !chat?.localMarks || !chat || !root || !canAutostart || tool === "jpg-prep" || tool === "customer-import") return;
+    const controller = new AbortController();
+    void readLocalChatScope(root, chat, target.row, whole, { signal: controller.signal, namesOnly: raw }).then((prepared) => {
+      if (!controller.signal.aborted) setCheckedScope(prepared);
     }).catch((cause: unknown) => {
-      if (!active) return;
+      if (controller.signal.aborted) return;
       const message = cause instanceof Error ? cause.message : "작업할 사진을 확인하지 못했습니다.";
-      setError(message);
-      reportBridgeChatJob(chat, "error", tool === "raw-match" ? rawMatchUnavailable(message) : message);
+      setError(raw ? message + " 파일명을 직접 입력할 수 있습니다." : message);
+      reportBridgeChatJob(chat, "error", raw ? rawMatchUnavailable(message) : message);
     });
-    return () => { active = false; };
-  }, [canAutostart, chat, target, tool, whole]);
+    return () => controller.abort();
+  }, [canAutostart, chat, raw, target, tool, whole]);
 
   const confirmFolderAccess = async () => {
     if (!target) return;
@@ -254,26 +267,27 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   return <PhotoToolCommandContext.Provider value={commandSlot}>
   <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`} {...drop.events}>
     <header className={toolTheme.titleBar}>
-      <div><strong>{BRIDGE_STANDALONE_TOOL_TITLES[tool]}</strong><small>{target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
-      <span className={toolTheme.titleScope}>{tool === "raw-match" && !chat && filenameInput[0].active
-        ? "파일명 목록" : whole ? "폴더 전체" : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
+      <div><strong>{BRIDGE_STANDALONE_TOOL_TITLES[tool]}</strong><small>{drop.openingFolderName ?? target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
+      <span className={toolTheme.titleScope}>{raw && filenameInput[0].active
+        ? "파일명 목록" : whole ? "폴더 전체"
+          : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
       <PhotoToolButton variant="cancel" className={toolTheme.returnButton} onClick={onReturn}>ESC Bridge로</PhotoToolButton>
     </header>
     {drop.canDrop || drop.canPick ? <div className={toolTheme.folderDrop} data-dragging={drop.dragging}>
       <span>{drop.isOpening ? "폴더를 확인하고 있습니다." : drop.canDrop ? "작업 폴더를 이 창에 끌어다 놓으세요." : "이 Mac에서 작업할 폴더를 선택하세요."}</span>
-      {drop.canPick ? <PhotoToolButton onClick={drop.choose} disabledReason={drop.isOpening ? "폴더를 확인하고 있습니다." : null}>폴더 선택</PhotoToolButton> : null}
+      {drop.canPick ? <PhotoToolButton onClick={drop.choose} disabledReason={drop.isOpening ? "폴더를 확인하고 있습니다." : null}>{raw ? "참고 JPG 폴더 선택" : "폴더 선택"}</PhotoToolButton> : null}
       {dropped && photoToolFolderPermission(tool) === "readwrite" && !showScope && !canAutostart
         ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>폴더 접근 허용</PhotoToolButton> : null}
     </div> : null}
     {drop.error ? <div className={styles.workspaceLoading} role="alert">{drop.error}</div> : null}
     {error ? <div className={styles.workspaceLoading} role="alert">{error}</div> : null}
+    {raw && workingTarget?.selectionNotice ? <div className={styles.workspaceLoading} role="status">{workingTarget.selectionNotice}</div> : null}
     {target && usesLocalHandle && (!target.root || chat && requiresLocalHandle && !canAutostart) ? <div className={styles.workspaceLoading} role="status">
       <p>이 Mac에서 작업 폴더에 접근을 허용해 주세요.</p>
       {target.root || supported ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>폴더 접근 허용</PhotoToolButton> : null}
     </div> : null}
-    {tool === "raw-match" ? <RawMatch key={workingTarget?.folderKey ?? "empty"} target={workingTarget} whole={effectiveWhole}
-      pendingReason={toolReady && !drop.isOpening || !folder && !drop.isOpening ? null : folderReason}
-      autoReady={Boolean(toolReady)} onReturn={onReturn} chat={chat}
+    {raw ? <RawMatch target={drop.isOpening ? null : workingTarget} onReturn={onReturn} chat={chat}
+      jpgFolderHint={folder?.replace(/^nas:|^local:[^/]+\//u, "")}
       filenameInput={filenameInput[0]} setFilenameInput={filenameInput[1]} /> : null}
     {tool !== "raw-match" && !toolReady ? <div className={styles.workspaceLoading}>
       <PhotoToolButton disabledReason={folderReason}>미리 확인</PhotoToolButton>

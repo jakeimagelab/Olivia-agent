@@ -58,7 +58,7 @@ export function toRemoteNasDisplayPath(rawPath: string): string {
 }
 
 export function remoteNasSelectionFromFolder(
-  folder: Pick<RemoteNasFolderResult, "path" | "displayPath" | "rootName">,
+  folder: Pick<RemoteNasFolderResult, "path" | "displayPath" | "rootName" | "workerPath">,
 ): RemoteNasSelection | null {
   const path = normalizeRemoteNasRelativePath(folder.path);
   if (!path) return null;
@@ -66,6 +66,7 @@ export function remoteNasSelectionFromFolder(
     path,
     displayPath: folder.displayPath || toRemoteNasDisplayPath(path),
     rootName: folder.rootName,
+    ...(folder.workerPath ? { workerPath: folder.workerPath } : {}),
   };
 }
 

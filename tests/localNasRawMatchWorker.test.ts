@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -10,7 +10,9 @@ import { parseCaptureTime } from "@/lib/selectMatch/captureTime";
 import * as fileAttributes from "@/lib/selectMatch/node/rawMatchFileAttributes";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 import { executeBridgeRawCopy } from "@/lib/selectMatch/node/bridgeRawCopy";
-import type { BridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { listBridgeRawSearchFolders, resolveBridgeRawSearchDirectory } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
+import { normalizeCheckedBridgeRawCopyRequestPayload } from "@/lib/remote-jobs/bridgeRawMatchRequestPayload";
+import type { BridgeRawCopyPayload, BridgeRawSearchPayload, CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 const execFileAsync = promisify(execFile);
 const temporaryRoots: string[] = [];
@@ -50,6 +52,111 @@ async function temporaryRoot(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe("RAW matching in an explicitly selected worker folder", () => {
+  async function fixture() {
+    const root = await realpath(await temporaryRoot());
+    const studio = path.join(root, "Workstation(M.2SSD)");
+    const rawDirectory = path.join(studio, "1118_자람한방");
+    const agent = path.join(root, "Agentstation(M.2SSD)", "JPG전체");
+    await Promise.all([mkdir(rawDirectory, { recursive: true }), mkdir(agent, { recursive: true })]);
+    vi.stubEnv("SOURCE_ROOT", studio);
+    vi.stubEnv("OLIVIA_PERSON_SELECT_ROOTS", JSON.stringify([studio, path.dirname(agent)]));
+    const scope: BridgeRawSearchPayload = {
+      sourceKind: "nas", rawSearch: { path: rawDirectory, includeSubfolders: true }, files: [],
+    };
+    return { rawDirectory, studio, agent, scope };
+  }
+
+  function run(scope: BridgeRawSearchPayload, checked: { mode: "preview" } | { mode: "copy"; previewKey: string }, outputFolder = "Selected_RAW") {
+    const payload = normalizeCheckedBridgeRawCopyRequestPayload({
+      ...scope, ...checked, outputFolder,
+    }) as CheckedBridgeRawCopyPayload;
+    return executeBridgeRawCopy(payload, {}, payload);
+  }
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.runIf(process.platform === "darwin")("copies 11 RAWs and the XMP from Workstation using filenames alone", async () => {
+    const { rawDirectory, agent, scope } = await fixture();
+    const card = path.join(rawDirectory, "카메라");
+    await mkdir(card);
+    const names = Array.from({ length: 11 }, (_, i) => "R5K" + String(5250 + i).padStart(5, "0"));
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    await Promise.all(names.map((name) => writeFile(path.join(card, name + ".Cr3"), "RAW " + name)));
+    await writeFile(path.join(agent, names[0] + ".JPG"), jpg);
+    await writeFile(path.join(card, names[0] + ".xmp"), "XMP");
+    scope.files = names.map((name, i) => i === 0 ? { name, relativePath: name + ".JPG" } : { name });
+
+    const preview = await run(scope, { mode: "preview" });
+    expect(preview).toMatchObject({ missing: 0, duplicates: 0, preview: { found: 11 }, outputDir: path.join(rawDirectory, "Selected_RAW") });
+    expect(preview.preview?.files).toHaveLength(11);
+    const done = await run(scope, { mode: "copy", previewKey: preview.preview!.key });
+    expect(done).toMatchObject({ copied: 11, alreadyCopied: 0, failed: 0 });
+    const output = path.join(rawDirectory, "Selected_RAW");
+    expect((await readdir(output))).toHaveLength(12);
+    expect(await readFile(path.join(output, names[0] + ".xmp"), "utf8")).toBe("XMP");
+    expect(await readFile(path.join(card, names[0] + ".Cr3"), "utf8")).toBe("RAW " + names[0]);
+    expect(await readFile(path.join(agent, names[0] + ".JPG"))).toEqual(jpg);
+    const again = await run(scope, { mode: "preview" });
+    expect(again).toMatchObject({ alreadyCopied: 11, preview: { found: 0 } });
+    expect(again.preview?.files?.every(({ alreadyCopied }) => alreadyCopied)).toBe(true);
+  });
+
+  it("reads a known JPG capture time only to distinguish matching RAW candidates", async () => {
+    const { rawDirectory, agent, scope } = await fixture();
+    const matching = Buffer.from(makeTiff("2026:11:18 12:00:00"));
+    const other = Buffer.from(makeTiff("2026:11:18 12:10:00"));
+    await mkdir(path.join(rawDirectory, "두번째"));
+    await writeFile(path.join(rawDirectory, "A.CR3"), other);
+    await writeFile(path.join(rawDirectory, "두번째", "A.CR3"), matching);
+    await writeFile(path.join(agent, "A.JPG"), matching);
+    scope.files = [{ name: "A", relativePath: "A.JPG" }];
+
+    const noReference = await run(scope, { mode: "preview" });
+    expect(noReference).toMatchObject({ duplicates: 1, preview: { found: 0 },
+      issues: [{ kind: "duplicate", detail: "A.CR3 · 두번째/A.CR3" }] });
+    scope.jpgFolder = "root-1/JPG전체";
+    const preview = await run(scope, { mode: "preview" });
+    expect(preview).toMatchObject({ duplicates: 0, preview: { found: 1, files: [{ relativePath: "두번째/A.CR3" }] } });
+    await writeFile(path.join(rawDirectory, "A.CR3"), matching);
+    const ambiguous = await run(scope, { mode: "preview" });
+    expect(ambiguous).toMatchObject({ duplicates: 1, preview: { found: 0 } });
+    await expect(run(scope, { mode: "copy", previewKey: preview.preview!.key })).rejects.toThrow("미리 확인한 뒤");
+  });
+
+  it("skips hidden/output folders and respects the subfolder switch and output name", async () => {
+    const { rawDirectory, scope } = await fixture();
+    scope.files = ["A", "B", "C", "D", "E"].map((name) => ({ name }));
+    for (const folder of [".cache", "SELECTED_RAW2", "보정용 RAW", "일반 폴더"]) await mkdir(path.join(rawDirectory, folder));
+    await Promise.all([
+      writeFile(path.join(rawDirectory, ".cache", "A.ARW"), "hidden"),
+      writeFile(path.join(rawDirectory, "SELECTED_RAW2", "B.DNG"), "already processed"),
+      writeFile(path.join(rawDirectory, "보정용 RAW", "C.RAF"), "current output"),
+      writeFile(path.join(rawDirectory, "일반 폴더", "D.NEF"), "nested"),
+      writeFile(path.join(rawDirectory, "E.Cr2"), "direct"),
+    ]);
+    const recursive = await run(scope, { mode: "preview" }, "보정용 RAW");
+    expect(recursive).toMatchObject({ missing: 3, preview: { found: 2 } });
+    scope.rawSearch.includeSubfolders = false;
+    const flat = await run(scope, { mode: "preview" }, "보정용 RAW");
+    expect(flat).toMatchObject({ missing: 4, preview: { found: 1, files: [{ relativePath: "E.Cr2" }] } });
+    expect(() => run(scope, { mode: "preview" }, "대상/Selected_RAW")).toThrow("이름만");
+  });
+
+  it("returns the exact worker directory and rejects paths outside the allowed storage", async () => {
+    const { studio, rawDirectory, agent } = await fixture();
+    const root = await listBridgeRawSearchFolders("");
+    const storage = root.entries.find(({ workerPath }) => workerPath === studio)!;
+    const folders = await listBridgeRawSearchFolders(storage.path);
+    const selected = folders.entries.find(({ workerPath }) => workerPath === rawDirectory)!;
+    expect(selected).toMatchObject({ name: "1118_자람한방", workerPath: rawDirectory });
+    expect(await resolveBridgeRawSearchDirectory(selected.workerPath)).toBe(rawDirectory);
+    await symlink(agent, path.join(studio, "다른경로"));
+    await expect(resolveBridgeRawSearchDirectory(path.join(studio, "다른경로"))).rejects.toThrow();
+    await expect(resolveBridgeRawSearchDirectory(temporaryRoots.at(-1)!)).rejects.toThrow("밖");
+  });
 });
 
 describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워커 실행", () => {

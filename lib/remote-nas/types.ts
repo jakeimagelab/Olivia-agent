@@ -15,6 +15,7 @@ export type RemoteNasEntry = {
   sizeBytes: number | null;
   modifiedAt: string | null;
   mimeType?: string | null;
+  workerPath?: string;
 };
 
 export type RemoteNasConnectionState = {
@@ -29,6 +30,7 @@ export type RemoteNasFolderResult = {
   path: string;
   displayPath: string;
   entries: RemoteNasEntry[];
+  workerPath?: string;
   connection: RemoteNasConnectionState;
   readOnly: true;
 };
@@ -56,4 +58,5 @@ export type RemoteNasSelection = {
   /** 사용자에게 보여줄 NFC 경로. */
   displayPath: string;
   rootName: string;
+  workerPath?: string;
 };

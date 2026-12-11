@@ -4,7 +4,7 @@ import { isBridgeSceneTask, type BridgePhotoRequest, type BridgePhotoTask } from
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeChatChoice, BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgeChatColorNames } from "@/lib/photo-bridge/chatPhotoScope";
-import { bridgePhotoFolderCandidates, bridgeRawJpgFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
+import { bridgePhotoFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
 import { photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
 import { BRIDGE_TASK_HELP, openBridgeTaskTool, bridgeGalleryCustomers, bridgeGalleryLinkedCustomer, bridgePhotoClassificationState, bridgePhotoTaskTitles, startBridgePhotoTask, type BridgePhotoRun } from "./bridgePhotoTask";
 import { callOliviaApi } from "./http";
@@ -180,8 +180,7 @@ async function prepareFlow(
     return { message, start: async () => ({ action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: current, command } }) };
   }
   if (request.jpgPrepCommand === "run") return { message: "JPG 정리 창을 열고 그 폴더의 미리보기를 먼저 확인해 주세요." };
-  const candidates = request.task === "raw-match" && available.length === 1 && !available[0].sourceTool?.localKey
-    ? await bridgeRawJpgFolderCandidates(available[0]) : available;
+  const candidates = available;
   if (!candidates.length) return { message: `${request.folder ? `“${request.folder}” 폴더를` : "작업 폴더를"} 못 찾았어요. Bridge에서 폴더를 열어 주세요.` };
   if (candidates.length > 1) return ask({ ...flow, confirmIntent: false },
     flow.confirmIntent ? `${confirmationSummary(request)}에 사용할 폴더를 골라 주실래요?` : "촬영 폴더가 여러 곳입니다. 작업할 폴더를 골라 주세요.",
@@ -200,7 +199,7 @@ async function prepareFlow(
       return { message: `“${folder.label}” 폴더의 같은 조건 ${label} 작업은 이미 완료했습니다.`, retainPrevious: true };
     }
   }
-  if (scope.count === 0) return { message: `“${folder.label}”에 ${scope.filterLabel === "폴더 전체" ? "JPG가" : "조건에 맞는 JPG가"} 없습니다.` };
+  if (scope.count === 0 && request.task !== "raw-match") return { message: `“${folder.label}”에 ${scope.filterLabel === "폴더 전체" ? "JPG가" : "조건에 맞는 JPG가"} 없습니다.` };
 
   let decision = flow.decision;
   const signature = scopeSignature(scope);
@@ -233,7 +232,7 @@ async function prepareFlow(
   const settings = request.task === "resize" ? ` (${request.options.longEdge ?? 4000}px · Q${request.options.quality ?? 95})`
     : request.task === "classification" && request.options.classification && request.options.classification !== "all" ? ` (${request.options.classification}만)` : "";
   return {
-    message: `${heading}${settings}${request.task === "raw-match" ? " 실행 가능 여부를 확인합니다."
+    message: `${heading}${settings}${request.task === "raw-match" ? " 창에서 RAW 찾을 폴더를 선택해 주세요."
       : request.task === "rename" ? " 미리보기 요청" : " 작업 요청"}`,
     flow,
     repeatKey: key,

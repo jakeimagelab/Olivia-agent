@@ -40,13 +40,14 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
   }
   const { filter } = request;
   const source = filter.source ?? row?.source ?? "adobe";
+  const raw = request.task === "raw-match";
   const sceneTask = isBridgeSceneTask(request.task);
   const filtered = isFilteredBridgeTask(request) && request.task !== "jpg-prep" && !sceneTask;
   const folderLevel = isFolderLevelPhotoTask(request.task);
   const auto = !filtered && !folderLevel && filter.mode === "auto" && !row?.selected_files.length;
   const whole = request.task === "jpg-prep" || !filtered && (folderLevel || auto || filter.mode === "all");
   let paths = whole ? undefined : row?.selected_files ?? [];
-  const sizes = sceneTask ? {} : { ...row?.selection_state.selectedSizes };
+  const sizes = sceneTask || raw ? {} : { ...row?.selection_state.selectedSizes };
   const needsAdobe = filtered && source !== "olivia" && (Boolean(filter.rating || filter.color) || !row || row.source === "olivia");
 
   if (filtered && needsAdobe && folder.nasPath && !folder.localPath) {
@@ -83,15 +84,15 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
   const needsParentCount = request.task === "jpg-prep" && localLeaf
     && (/^jpg(?:\s*전체|원본)?$/iu.test(localLeaf) || isCameraGeneratedFolderName(localLeaf));
   let count: number | undefined = whole ? needsParentCount ? undefined : row?.selection_state.fileCount : needsLocalMarks ? undefined : paths?.length;
-  const needExactSizes = ["raw-match", "rename", "resize", "gallery-send"].includes(request.task) && paths?.some((path) => !sizes[path]);
-  if (folder.nasPath && !folder.localPath && (whole || needExactSizes) && (request.task !== "classification-review" || !row)) {
+  const needExactSizes = ["rename", "resize", "gallery-send"].includes(request.task) && paths?.some((path) => !sizes[path]);
+  if (!raw && folder.nasPath && !folder.localPath && (whole || needExactSizes) && (request.task !== "classification-review" || !row)) {
     const files = await listStandaloneNasJpgs(folder.nasPath, AbortSignal.timeout(70_000), bridgeNasFolderSource(folder.nasPath));
     const inventory = new Map(files.map(({ path, size }) => [normalizeBridgeSelectionPath(path), size]));
     if (paths && paths.some((path) => !inventory.has(path))) throw new Error("저장한 셀렉의 JPG가 현재 폴더에 없습니다. Bridge에서 폴더를 새로고침해 주세요.");
     if (whole) {
       count = inventory.size;
       // Pass exact paths to workers that can address specific photos.
-      if (["raw-match", "rename", "resize", "tcut", "retouch", "gallery-send"].includes(request.task)) paths = [...inventory.keys()];
+      if (["rename", "resize", "tcut", "retouch", "gallery-send"].includes(request.task)) paths = [...inventory.keys()];
     }
     if (paths) for (const path of paths) sizes[path] = inventory.get(path)!;
   }

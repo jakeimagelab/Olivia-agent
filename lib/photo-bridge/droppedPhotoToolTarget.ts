@@ -5,12 +5,11 @@ import {
   saveBridgeLocalFolderSnapshot,
 } from "@/lib/photo-bridge/recentFolder";
 import { localBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
-import { readLocalChatScope } from "@/lib/photo-bridge/chatPhotoLocalScope";
 import type { BridgePhotoToolTarget, BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 
-async function savedScopeForFolder(folderKey: string) {
-  const response = await fetch(`/api/bridge/selections?folderKey=${encodeURIComponent(folderKey)}`, { cache: "no-store" });
-  if (!response.ok) return null;
+async function savedScopeForFolder(folderKey: string, signal?: AbortSignal) {
+  const response = await fetch(`/api/bridge/selections?folderKey=${encodeURIComponent(folderKey)}`, { cache: "no-store", signal });
+  if (!response.ok) throw new Error("저장한 셀렉을 불러오지 못했습니다.");
   const body = await response.json() as { selection?: BridgeSelectionRow | null };
   return body.selection ?? null;
 }
@@ -43,9 +42,14 @@ export async function droppedPhotoToolTarget(root: FileSystemDirectoryHandle, to
   const nas = await findBridgeNasFolderLink(root, links).catch(() => undefined);
   const nasPath = nas?.childNames.reduce(joinRemoteNasPath, nas.selection.path);
   const folderKey = nasPath ? nasBridgeSelectionKey(nasPath) : localKey;
-  const existing = snapshot || nas ? await savedScopeForFolder(folderKey).catch(() => null) : null;
-  const target = { folderKey, root, localPath, localKey, nasPath, row: existing };
-  if (tool !== "raw-match" && tool !== "customer-import") return target;
+  let selectionNotice: string | undefined;
+  const existing = snapshot || nas ? await savedScopeForFolder(folderKey, tool === "raw-match" ? AbortSignal.timeout(10_000) : undefined)
+    .catch(() => {
+      if (tool === "raw-match") selectionNotice = "저장한 셀렉을 불러오지 못했습니다. 파일명을 직접 입력할 수 있습니다.";
+      return null;
+    }) : null;
+  const target = { folderKey, root, localPath, localKey, nasPath, row: existing, selectionNotice };
+  if (tool !== "customer-import") return target;
 
   const empty: BridgeSelectionRow = {
     id: "", folder_key: folderKey, local_label: segments.join(" / "), nas_path: nasPath ?? null,
@@ -56,19 +60,12 @@ export async function droppedPhotoToolTarget(root: FileSystemDirectoryHandle, to
       oliviaRatings: {}, adobeRatings: {}, ratingEdits: {}, oliviaColors: {}, adobeColors: {},
     },
   };
-  if (tool === "customer-import") {
-    if (!snapshot) {
-      const scan = await scanBridgeFolder(root, localPath, { includeNestedJpgs: true, deferSidecarReads: true });
-      await saveBridgeLocalFolderSnapshot({
-        id: identity, directory: root, directoryName: root.name.normalize("NFC"),
-        nestedJpgs: true, openedAt: Date.now(), scan, marks: {},
-      });
-    }
-    return { ...target, row: existing ?? empty };
+  if (!snapshot) {
+    const scan = await scanBridgeFolder(root, localPath, { includeNestedJpgs: true, deferSidecarReads: true });
+    await saveBridgeLocalFolderSnapshot({
+      id: identity, directory: root, directoryName: root.name.normalize("NFC"),
+      nestedJpgs: true, openedAt: Date.now(), scan, marks: {},
+    });
   }
-  if (existing) return target;
-  const scope = await readLocalChatScope(root, { filter: { mode: "auto", source: "adobe" }, localMarks: true }, null, false, { allowEmpty: true });
-  return { ...target, row: {
-    ...empty, selected_files: scope.paths, selection_state: { ...empty.selection_state, selectedSizes: scope.sizes },
-  } };
+  return { ...target, row: existing ?? empty };
 }

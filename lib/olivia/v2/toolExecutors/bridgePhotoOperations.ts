@@ -3,7 +3,6 @@ import { confirmsWholeBridgeFolder, type BridgePhotoIntent } from "@/lib/olivia/
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import { BRIDGE_COLOR_LABELS } from "@/lib/photo-bridge/labels";
 import { bridgePhotoToolHref } from "@/lib/photo-bridge/photoToolLink";
-import { enqueueSavedBridgeRawCopy } from "@/lib/photo-bridge/node/savedRawCopy";
 import { readBridgeSelection } from "@/lib/photo-bridge/node/sharedSelectionStorage";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { startPhotoSourcePreparation } from "@/lib/photo-storage/nasClassifyHandoff";
@@ -36,15 +35,11 @@ export async function resolveBridgePhotoTarget(db: SupabaseClient, context: Oliv
 
 export function planBridgePhotoOperation(
   intent: BridgePhotoIntent, row: BridgeSelectionRow, wholeFolder = false,
-  activeBridge?: OliviaContextSnapshot["bridgeSelection"],
 ) {
   const location = row.local_label.normalize("NFC");
   const label = operationLabels[intent];
   const size = row.selected_files.length;
   const all = intent === "jpg-prep" || wholeFolder;
-  const savedLocalPath = row.local_label.split(" / ").join("/");
-  const liveLocalPath = activeBridge?.folderKey === row.folder_key && activeBridge.localPath === savedLocalPath
-    ? savedLocalPath : undefined;
   const criteria = row.selection_state.criteria;
   const source = row.source === "both" ? "올리비아·어도비" : row.source === "adobe" ? "어도비" : "올리비아";
   const filter = [criteria.rating && `★${criteria.rating}`, criteria.color && BRIDGE_COLOR_LABELS[criteria.color].name].filter(Boolean).join(" · ");
@@ -64,15 +59,11 @@ export function planBridgePhotoOperation(
     ? crypto.randomUUID()
     : undefined;
   return {
-    message: intent === "raw-match" || intent === "jpg-prep"
-      ? `${heading} 실행 가능 여부를 확인합니다.` : `${heading} 작업을 엽니다.`,
+    message: intent === "raw-match" ? `${heading} 창에서 RAW 찾을 폴더를 선택해 주세요.`
+      : intent === "jpg-prep" ? `${heading} 실행 가능 여부를 확인합니다.` : `${heading} 작업을 엽니다.`,
     href: bridgePhotoToolHref(intent, { folderKey: row.folder_key, selectionId: row.id, wholeFolder: all, run: localJpgRequest }),
     authorizeLocalJpgPrep: Boolean(localJpgRequest),
     execute: async (db: SupabaseClient) => {
-      if (intent === "raw-match") {
-        const job = await enqueueSavedBridgeRawCopy(db, row, liveLocalPath);
-        return { jobId: job.id, summary: "RAW 매칭 작업을 대기열에 등록했습니다." };
-      }
       if (intent === "jpg-prep" && row.nas_path) {
         const project = await startPhotoSourcePreparation(db, {
           folderName: row.nas_path, jpgCount: row.selection_state.fileCount, approvedBy: "olivia-chat",

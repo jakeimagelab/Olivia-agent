@@ -23,6 +23,7 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
   const [canDrop, setCanDrop] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
+  const [openingFolderName, setOpeningFolderName] = useState<string>();
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<PickedTarget>();
   const generation = useRef({ revision: 0 }).current;
@@ -44,6 +45,7 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
   const select = async (read: Promise<FileSystemDirectoryHandle | null>) => {
     const revision = ++generation.revision;
     setError("");
+    setOpeningFolderName(undefined);
     setIsOpening(true);
     try {
       const root = await read;
@@ -51,6 +53,8 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
       if (running()) throw new Error("현재 작업이 끝난 뒤 폴더를 바꿀 수 있습니다.");
       const readAccess = await queryBridgeFolderTrailPermission([{ name: root.name, handle: root }], "read");
       if (readAccess !== "granted") throw new Error("폴더 읽기 권한을 확인해 주세요. [폴더 선택]으로 다시 열 수 있습니다.");
+      if (revision !== generation.revision) return;
+      if (tool === "raw-match") setOpeningFolderName(root.name);
       const next = await droppedPhotoToolTarget(root, tool);
       if (revision !== generation.revision) return;
       if (running()) throw new Error("현재 작업이 끝난 뒤 폴더를 바꿀 수 있습니다.");
@@ -58,7 +62,10 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
     } catch (cause) {
       if (revision === generation.revision) setError(cause instanceof Error ? cause.message : "놓은 폴더를 열지 못했습니다.");
     } finally {
-      if (revision === generation.revision) setIsOpening(false);
+      if (revision === generation.revision) {
+        setIsOpening(false);
+        setOpeningFolderName(undefined);
+      }
     }
   };
 
@@ -69,6 +76,7 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
     dragging,
     error: error || pickerError,
     isOpening,
+    openingFolderName,
     choose() {
       if (running()) {
         setError("현재 작업이 끝난 뒤 폴더를 바꿀 수 있습니다.");

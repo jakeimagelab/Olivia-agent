@@ -63,12 +63,11 @@ export async function executePhotoOperationTool(
     if (!target || target.selected_files.length !== context.bridgeSelection.selectedCount) {
       throw new Error("현재 Bridge 셀렉을 저장한 후 RAW 매칭을 요청해 주세요.");
     }
-    const plan = planBridgePhotoOperation("raw-match", target, false, context.bridgeSelection);
-    if (!plan.execute) throw new Error(plan.message);
-    const job = await plan.execute(db);
+    const plan = planBridgePhotoOperation("raw-match", target);
     return {
-      tool: name, success: true, data: { ...job, selectedCount: target.selected_files.length, summary: `${plan.message} ${job?.summary ?? ""}` },
-      verification: createVerification({ executed: true, persisted: true }),
+      tool: name, success: false, code: "RAW_FOLDER_REQUIRED", error: plan.message,
+      data: { href: plan.href, selectedCount: target.selected_files.length },
+      verification: createVerification({ executed: false }),
     };
   }
   if (!folderName) throw new Error("작업할 촬영 폴더 이름이 필요해요.");

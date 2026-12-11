@@ -228,19 +228,6 @@ export function bridgeNasFolderSource(path: string) {
   return /^root-\d+(?:\/|$)/u.test(path) ? backupNas : workstation;
 }
 
-export async function bridgeRawJpgFolderCandidates(folder: BridgePhotoFolder): Promise<BridgePhotoFolder[]> {
-  const path = folder.nasPath;
-  if (!path || folder.selectionId || bridgeProjectPath(path) !== path) return [folder];
-  const { entries } = await bridgeNasFolderSource(path).listFolder(path, { foldersOnly: true });
-  const jpgs = entries.filter((entry) => entry.kind === "directory" && jpgDirectory.test(entry.name));
-  const integrated = jpgs.filter((entry) => /^jpg\s*전체$/iu.test(entry.name));
-  const candidates = integrated.length ? integrated : jpgs;
-  if (!candidates.length) return [folder];
-  return candidates.map((entry) => ({
-    ...folder, key: nasBridgeSelectionKey(entry.path), nasPath: entry.path,
-  }));
-}
-
 export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: BridgePhotoFolder, context: OliviaContextSnapshot, request: BridgePhotoTask) {
   const row = await readBridgeSelection(db, { folderKey: candidate.key });
   if (candidate.selectionId && row?.id !== candidate.selectionId) throw new Error("저장한 셀렉이 바뀌었습니다. 다시 요청해 주세요.");
@@ -248,7 +235,7 @@ export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: B
   const sourceTool = candidate.sourceTool ?? (context.photoTool?.folderKey === candidate.key ? context.photoTool : undefined);
   const folder = row ? { ...candidate, ...savedFolder(row) } : candidate;
   const requiresSelection = (request.filter.mode === "selection" || request.filter.mode === "auto" && !request.filter.rating && !request.filter.color)
-    && !["jpg-prep", "classification-review", "customer-import"].includes(request.task);
+    && !["jpg-prep", "classification-review", "customer-import", "raw-match"].includes(request.task);
   if (live?.syncPending && requiresSelection) {
     throw new Error("Bridge 셀렉을 저장하는 중입니다. 저장이 끝난 뒤 다시 요청해 주세요.");
   }

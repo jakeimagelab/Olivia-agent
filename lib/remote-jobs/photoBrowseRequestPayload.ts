@@ -8,6 +8,7 @@ function normalizeListFolder(requested: RemoteJobPayload): RemoteJobPayload {
   const remotePath = requested.remote_path;
   const root = requested.root;
   const foldersOnly = requested.folders_only;
+  const rawSearchFolders = requested.raw_search_folders;
 
   if (remotePath !== undefined && remotePath !== null && typeof remotePath !== "string") {
     throw new Error("LIST_FOLDER의 remote_path는 문자열이어야 합니다.");
@@ -18,6 +19,9 @@ function normalizeListFolder(requested: RemoteJobPayload): RemoteJobPayload {
   if (root !== undefined && typeof root !== "boolean") {
     throw new Error("LIST_FOLDER의 root는 boolean이어야 합니다.");
   }
+  if (rawSearchFolders !== undefined && rawSearchFolders !== true) {
+    throw new Error("RAW 폴더 조회 방식이 올바르지 않습니다.");
+  }
 
   // Worker가 반환한 Unicode form은 그대로 유지하고 절대경로/traversal만 차단한다.
   const normalizedPath = normalizeRemoteNasRelativePath(remotePath ?? "");
@@ -27,6 +31,7 @@ function normalizeListFolder(requested: RemoteJobPayload): RemoteJobPayload {
   return {
     ...(root === true || !normalizedPath ? { root: true } : { remote_path: normalizedPath }),
     ...(foldersOnly === true ? { folders_only: true } : {}),
+    ...(rawSearchFolders === true ? { raw_search_folders: true } : {}),
   };
 }
 

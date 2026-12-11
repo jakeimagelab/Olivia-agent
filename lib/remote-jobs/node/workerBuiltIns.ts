@@ -29,6 +29,7 @@ import { FIRST_ROUND_JPG_ACTION, type FirstRoundJpgPayload } from "@/lib/photo-w
 import { moveFirstRoundJpgsOnWorker } from "@/lib/photo-workspace/node/firstRoundJpgWorker";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 import { executeBridgeRawCopy, openBridgeRawOutput } from "@/lib/selectMatch/node/bridgeRawCopy";
+import { listBridgeRawSearchFolders } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload, type CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import type { RemoteRawMatchCopyPayload } from "@/lib/selectMatch/remoteRawMatch";
 import type { RemoteBridgeRawMatchPayload } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
@@ -226,6 +227,7 @@ export async function executeWorkerBuiltIn(
   if (job.action === "COPY_TEST") return copyTest();
   if (job.action === "LIST_FOLDER") {
     if (job.payload.bridge_nas_link !== undefined) return lookupBridgeNasFolder(job.payload.bridge_nas_link);
+    if (job.payload.raw_search_folders === true) return listBridgeRawSearchFolders(workerStringValue(job.payload, "remote_path") ?? "");
     return listFolder(job.payload);
   }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);

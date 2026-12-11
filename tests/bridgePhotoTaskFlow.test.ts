@@ -213,7 +213,7 @@ describe("Bridge photo chat target resolution", () => {
       } }, request: parseBridgePhotoTask(reply), reply,
     });
     expect(turn?.message).toContain("어도비 ★4 1장");
-    expect(turn?.message).toContain("실행 가능 여부를 확인합니다");
+    expect(turn?.message).toContain("RAW 찾을 폴더를 선택해 주세요");
     expect(turn?.message).not.toContain("시작");
     expect(ratings).toHaveBeenCalledWith(original.nas_path, expect.objectContaining({ jpgOnly: true }));
     ratings.mockRestore();
@@ -221,7 +221,7 @@ describe("Bridge photo chat target resolution", () => {
     await expect(turn?.start?.()).resolves.toMatchObject({
       job: { task: "raw-match", count: 1, kind: "local" },
       action: { type: "OPEN_FEATURE", href: expect.stringContaining("/photo-tools/raw-match?"), bridgeChatTask: {
-        selectedPaths: ["B.JPG"], sizes: expect.objectContaining({ "B.JPG": 4200 }),
+        selectedPaths: ["B.JPG"], sizes: {},
       } },
     });
     expect(insert).not.toHaveBeenCalled();

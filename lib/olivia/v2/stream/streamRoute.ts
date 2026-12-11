@@ -758,7 +758,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               const unavailable = "Bridge 셀렉이 최신 상태인지 확인할 수 없습니다. 폴더를 다시 열고 셀렉을 저장해 주세요.";
               const tooRecent = bridgeScope && target?.selected_files.length !== bridgeScope.selectedCount;
               const plan = target && !tooRecent
-                ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder), bridgeScope)
+                ? planBridgePhotoOperation(bridgeIntent, target, Boolean(wholeBridgeFolder))
                 : { message: unavailable };
               await mergeAssistantConversationMetadata(db, {
                 ownerId: owner.id, conversationId: conversation.id,

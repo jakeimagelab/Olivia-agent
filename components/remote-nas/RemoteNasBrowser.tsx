@@ -17,7 +17,7 @@ import {
   Server,
   X,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   buildRemoteNasBreadcrumbs,
   normalizeRemoteNasRelativePath,
@@ -48,6 +48,7 @@ export type RemoteNasBrowserProps = {
   workerLabel?: string;
   folderPickerTitle?: string;
   onFolderOpened?: (path: string) => void;
+  locationControl?: ReactNode;
 };
 
 const REMOTE_NAS_DATE_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
@@ -112,6 +113,7 @@ export default function RemoteNasBrowser({
   workerLabel = "Mac Studio",
   folderPickerTitle,
   onFolderOpened,
+  locationControl,
 }: RemoteNasBrowserProps) {
   const explicitSelection = Boolean(folderPickerTitle);
   const [sortByName, setSortByName] = useState(false);
@@ -203,6 +205,7 @@ export default function RemoteNasBrowser({
       path: entry.path,
       displayPath: entry.displayPath,
       rootName: result?.rootName || "Workstation(M.2SSD)",
+      ...(entry.workerPath ? { workerPath: entry.workerPath } : {}),
     });
   };
 
@@ -257,16 +260,17 @@ export default function RemoteNasBrowser({
               <span className={styles.statusLong}>{workerLabel} {macStudioLabel}</span>
               <span className={styles.statusShort} aria-hidden="true">{workerLabel === "MacBook Pro" ? "MBP" : "MAC"}</span>
             </span>
-            <span className={styles.statusBadge} aria-label={`NAS ${nasLabel}`}>
+            {locationControl ? null : <span className={styles.statusBadge} aria-label={`NAS ${nasLabel}`}>
               <i className={nasState === "unknown" ? styles.unknownDot : nasState === "disconnected" ? styles.offlineDot : styles.onlineDot} />
               <span className={styles.statusLong}>NAS {nasLabel}</span>
               <span className={styles.statusShort} aria-hidden="true">NAS</span>
-            </span>
+            </span>}
           </>}
         </div>
       </header>
 
       <div className={styles.toolbar}>
+        {locationControl}
         <nav className={styles.breadcrumbs} aria-label={explicitSelection ? "현재 저장소 경로" : "현재 NAS 경로"}>
           {breadcrumbs.map((crumb, index) => {
             const label = explicitSelection

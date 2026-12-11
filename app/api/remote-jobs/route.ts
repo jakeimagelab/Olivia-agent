@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
       if (isRemoteWorkerOnline(worker?.last_seen_at) !== true) {
         return Response.json({ ok: false, error: payload.sourceKind === "local" ? RAW_LOCAL_WORKER_OFFLINE : RAW_STUDIO_WORKER_OFFLINE }, { status: 409 });
       }
-      if (payload.sourceKind === "nas" && worker?.nas_connected === false) {
+      if (payload.sourceKind === "nas" && !payload.rawSearch && payload.mode !== "open" && worker?.nas_connected === false) {
         return Response.json({ ok: false, error: RAW_NAS_DISCONNECTED }, { status: 409 });
       }
     }

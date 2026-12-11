@@ -18,7 +18,7 @@ export const bridgePhotoTaskTitles: Record<BridgePhotoTaskKind, string> = {
 
 export const BRIDGE_TASK_HELP: Record<BridgePhotoTaskKind, string> = {
   "jpg-prep": "촬영 폴더의 JPG를 JPG전체에 모읍니다. ‘1201 벨라비타 JPG 정리해’처럼 말해 주세요.",
-  "raw-match": "파일명과 촬영시각이 모두 맞는 RAW를 찾아 Selected_RAW에 복사합니다. ‘별 5 이상 RAW 매칭해’처럼 요청할 수 있습니다.",
+  "raw-match": "RAW 매칭 창에서 찾을 폴더를 선택하면 파일명으로 찾습니다. 같은 이름이 여러 개면 확인할 수 있는 촬영시각을 비교합니다.",
   classification: "폴더의 전체 JPG를 분석해 촬영 장면별로 분류합니다. ‘연출만 분류해’ 또는 ‘프로필만 분류해’로 결과 유형을 정할 수 있습니다.",
   "classification-review": "‘씬 결과 보여줘’라고 하면 Bridge에서 폴더 전체 JPG의 분류 검토를 엽니다.",
   resize: "‘긴 변 3000px 품질 90으로 리사이즈해’처럼 요청할 수 있습니다. 기본값은 4000px, 품질 95입니다.",

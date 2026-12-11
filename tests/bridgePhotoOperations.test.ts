@@ -38,16 +38,14 @@ describe("Olivia Bridge commands", () => {
     expect(() => buildSavedBridgeRawCopy({ ...selection, selected_files: ["other.JPG"] })).toThrow("크기");
   });
 
-  it("plans and queues 52 exact Bridge JPG paths without resolving a folder by name", async () => {
+  it("opens RAW matching with the 52-photo selection and waits for a worker folder", async () => {
     const names = Array.from({ length: 52 }, (_, index) => `카드/R5K${String(5250 + index)}.JPG`);
     const stored = {
       ...selection, selected_files: names,
       selection_state: { ...selection.selection_state, selectedSizes: Object.fromEntries(names.map((name) => [name, 4500])) },
     };
     const eq = vi.fn();
-    const insert = vi.fn(() => ({
-      select: () => ({ single: async () => ({ data: { id: "test-job", status: "QUEUED" }, error: null }) }),
-    }));
+    const remoteJobs = vi.fn();
     const db = {
       from(table: string) {
         if (table === "bridge_selections") return {
@@ -56,12 +54,7 @@ describe("Olivia Bridge commands", () => {
             return { maybeSingle: async () => ({ data: stored, error: null }) };
           } }),
         };
-        expect(table).toBe("remote_jobs");
-        const query = {
-          eq: () => query, in: () => query, limit: () => query,
-          maybeSingle: async () => ({ data: null, error: null }),
-        };
-        return { select: () => query, insert };
+        return remoteJobs(table);
       },
     } as unknown as SupabaseClient;
     const scope = { folderKey: stored.folder_key, selectionId: stored.id, selectedCount: 52, source: stored.source };
@@ -69,10 +62,9 @@ describe("Olivia Bridge commands", () => {
     expect(eq).toHaveBeenCalledWith("folder_key", scope.folderKey);
     const plan = planBridgePhotoOperation("raw-match", target!);
     expect(plan.message).toContain("★5 52장 RAW 매칭");
-    await expect(plan.execute?.(db)).resolves.toMatchObject({ jobId: "test-job" });
-    const submitted = insert.mock.calls[0] as unknown as [{ action: string; payload: { selectedJpgs: { relativePath: string }[] } }];
-    expect(submitted[0].action).toBe("PHOTO_BRIDGE_RAW_COPY");
-    expect(submitted[0].payload.selectedJpgs.map(({ relativePath }) => relativePath)).toEqual(names);
+    expect(plan.href).toContain("/photo-tools/raw-match?");
+    await expect(plan.execute?.(db)).resolves.toBeNull();
+    expect(remoteJobs).not.toHaveBeenCalled();
   });
 
   it("requires folder-wide confirmation for resize and rename, while RAW always requires a selection", () => {

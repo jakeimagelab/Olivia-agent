@@ -57,6 +57,7 @@ export type BridgePhotoToolTarget = {
   localPath?: string;
   localKey?: string;
   nasPath?: string;
+  selectionNotice?: string;
 };
 
 export const IMPORTED_BRIDGE_SELECTION = "olivia-bridge:imported-selection";

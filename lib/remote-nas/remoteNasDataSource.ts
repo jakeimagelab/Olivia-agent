@@ -5,6 +5,7 @@ import {
   type BridgeNasMapRequest,
   type BridgeNasMapResult,
 } from "@/lib/photo-bridge/nasFolderLink";
+import { BRIDGE_RAW_STORAGE_ROOT } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import {
   joinRemoteNasPath,
   normalizeRemoteNasRelativePath,
@@ -53,6 +54,7 @@ type RemoteWorkerNasDataSourceOptions = {
   action?: "LIST_FOLDER" | "PERSON_SELECT_LIST_FOLDER";
   rootName?: string;
   cacheTtlMs?: number;
+  rawSearchFolders?: boolean;
 };
 
 export type RemoteNasFailureStage =
@@ -194,6 +196,7 @@ export function mapRemoteWorkerFolderResult(
   }
 
   if (result.root !== expectedRootName) {
+    if (expectedRootName === BRIDGE_RAW_STORAGE_ROOT) throw new Error("RAW 폴더 목록을 읽으려면 Olivia Worker를 업데이트해 주세요.");
     throw new Error("허용되지 않은 NAS Root 응답입니다.");
   }
 
@@ -247,6 +250,8 @@ export function mapRemoteWorkerFolderResult(
         sizeBytes: kind === "file" ? numberOrNull(entryValue.size ?? entryValue.sizeBytes) : null,
         modifiedAt: stringOrNull(entryValue.modifiedAt),
         mimeType: stringOrNull(entryValue.mimeType),
+        ...(expectedRootName === BRIDGE_RAW_STORAGE_ROOT && typeof entryValue.workerPath === "string"
+          ? { workerPath: entryValue.workerPath } : {}),
       }];
     } catch {
       return [];
@@ -262,6 +267,8 @@ export function mapRemoteWorkerFolderResult(
     path: folderPath,
     displayPath,
     entries: sortRemoteNasEntries(entries),
+    ...(expectedRootName === BRIDGE_RAW_STORAGE_ROOT && typeof result.workerPath === "string"
+      ? { workerPath: result.workerPath } : {}),
     connection: { macStudio: "online", nas: "connected", source: "worker" },
     readOnly: true,
   };
@@ -446,6 +453,7 @@ export function createRemoteWorkerNasDataSource(
       ...(path ? { remote_path: path } : { root: true }),
       ...(foldersOnly ? { folders_only: true } : {}),
       ...(includeFolderDates ? { include_folder_dates: true } : {}),
+      ...(options.rawSearchFolders ? { raw_search_folders: true } : {}),
     }, signal, (value) => mapRemoteWorkerFolderResult(value, path, foldersOnly, rootName));
     if (cacheTtlMs > 0) completedCache.set(cacheKey, { expiresAt: Date.now() + cacheTtlMs, result });
     return result;
