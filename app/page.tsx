@@ -6,7 +6,7 @@ import { Fingerprint, LockKeyhole } from "lucide-react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import OliviaAdaptiveRoot from "@/components/olivia-mobile/OliviaAdaptiveRoot";
 
-function LoginScreen({ onAuth }: { onAuth: () => void }) {
+function LoginScreen({ onAuth, passwordOnly = false }: { onAuth: () => void; passwordOnly?: boolean }) {
   const [mode, setMode] = useState<"passkey" | "password">("password");
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
@@ -16,10 +16,10 @@ function LoginScreen({ onAuth }: { onAuth: () => void }) {
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   useEffect(() => {
-    const supported = browserSupportsWebAuthn();
+    const supported = !passwordOnly && browserSupportsWebAuthn();
     setPasskeySupported(supported);
     if (supported) setMode("passkey");
-  }, []);
+  }, [passwordOnly]);
 
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -132,8 +132,16 @@ function LoginScreen({ onAuth }: { onAuth: () => void }) {
 
 export default function Home() {
   const [status, setStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
+  const [kioskReturnTo, setKioskReturnTo] = useState<string | null>(null);
 
   useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const returnTo = query.get("returnTo") ?? "";
+    if (query.get("reauth") === "kiosk" && /^\/person-select(?:\/kiosk\/[a-f0-9-]{36})?$/.test(returnTo)) {
+      setKioskReturnTo(returnTo);
+      setStatus("unauthenticated");
+      return;
+    }
     fetch("/api/auth/check")
       .then((response) => response.json())
       .then((data) => setStatus(data.authenticated ? "authenticated" : "unauthenticated"))
@@ -144,7 +152,10 @@ export default function Home() {
     return <main className="admin-shell"><div className="admin-loading" /></main>;
   }
   if (status === "unauthenticated") {
-    return <LoginScreen onAuth={() => setStatus("authenticated")} />;
+    return <LoginScreen passwordOnly={Boolean(kioskReturnTo)} onAuth={() => {
+      if (kioskReturnTo) window.location.replace(kioskReturnTo);
+      else setStatus("authenticated");
+    }} />;
   }
   return <OliviaAdaptiveRoot />;
 }

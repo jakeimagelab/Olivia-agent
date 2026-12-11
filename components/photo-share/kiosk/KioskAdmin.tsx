@@ -1,0 +1,272 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowLeft, Download, ExternalLink, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
+import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
+import {
+  KIOSK_API, kioskAdminLoginHref, kioskMediaUrl, kioskRequestTime,
+  type KioskAdminPhoto, type KioskProject, type KioskRequest,
+} from "@/lib/photo-share/kiosk/types";
+import styles from "@/components/person-select/PersonSelectAdmin.module.css";
+import KioskProjectFields from "./KioskProjectFields";
+import { KioskUploadCredentials } from "./KioskUploadCredentials";
+import adminStyles from "./KioskAdmin.module.css";
+
+const tabs = [
+  { id: "requests", label: "요청 목록" },
+  { id: "photos", label: "사진" },
+  { id: "settings", label: "설정" },
+] as const;
+
+type Details = { project: KioskProject; photos: KioskAdminPhoto[]; requests: KioskRequest[]; ok?: boolean };
+
+function PhotoLink({ project, photo, name }: {
+  project: KioskProject;
+  photo: KioskAdminPhoto;
+  name: string;
+}) {
+  return (
+    <a className={adminStyles.photo} href={kioskMediaUrl(project.slug, photo.id, photo.asset_id)} target="_blank" rel="noreferrer">
+      {/* Delivery URLs are already sized by the kiosk image service. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, true)} alt="" loading="lazy" />
+      <span>{name}</span>
+    </a>
+  );
+}
+
+function PhotoNameForm({ photo, pending, save }: {
+  photo: KioskAdminPhoto;
+  pending: boolean;
+  save: (name: string | null) => void;
+}) {
+  const [name, setName] = useState(photo.matched_name ?? "");
+  const changed = name.trim() !== (photo.matched_name ?? "");
+  return (
+    <form className={adminStyles.nameForm} onSubmit={(event) => {
+      event.preventDefault();
+      if (changed) save(name.trim() || null);
+    }}>
+      <input className={styles.input} value={name} aria-label={photo.file_name + " 매칭 이름"}
+        maxLength={80} onChange={(event) => setName(event.target.value)} />
+      <button type="submit" className={styles.secondary} disabled={!changed || pending}>저장</button>
+    </form>
+  );
+}
+
+export default function KioskAdmin({ projectId }: { projectId: string }) {
+  const windowRoute = useDesktopWindowRoute();
+  const [details, setDetails] = useState<Details | null>(null);
+  const [tab, setTab] = useState<typeof tabs[number]["id"]>("requests");
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [settingsVersion, setSettingsVersion] = useState(0);
+  const [token, setToken] = useState<string>();
+  const [authRequired, setAuthRequired] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const api = KIOSK_API + "/" + projectId;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(api, { cache: "no-store", signal: controller.signal });
+        const data = await readApiResponse<Details>(response, "키오스크 프로젝트");
+        if (controller.signal.aborted) return;
+        setDetails(data);
+        setAuthRequired(false);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setAuthRequired(cause instanceof ApiResponseError && cause.status === 401);
+        setError(cause instanceof Error ? cause.message : "프로젝트를 불러오지 못했습니다.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [api, refresh]);
+
+  async function update<T extends { ok?: boolean; [key: string]: unknown }>(
+    key: string,
+    data: FormData | object,
+    apply: (result: T) => void,
+  ) {
+    setPending(key);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(api, data instanceof FormData ? { method: "PATCH", body: data } : {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      });
+      const result = await readApiResponse<T>(response, "키오스크 변경");
+      apply(result);
+    } catch (cause) {
+      setAuthRequired(cause instanceof ApiResponseError && cause.status === 401);
+      setError(cause instanceof Error ? cause.message : "변경사항을 저장하지 못했습니다.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function saveSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void update<{ project: KioskProject }>("settings", new FormData(event.currentTarget), ({ project }) => {
+      setDetails((current) => current && { ...current, project });
+      setSettingsVersion((version) => version + 1);
+      setNotice("설정을 저장했습니다.");
+    });
+  }
+
+  const photoById = new Map(details?.photos.map((photo) => [photo.id, photo]));
+  const project = details?.project;
+
+  return (
+    <main className={styles.shell}>
+      <section className={styles.body}>
+        <nav className={styles.crumb} aria-label="현재 위치">
+          <Link className={styles.crumbBack} href="/person-select" onClick={(event) => {
+            if (!windowRoute.navigate || event.metaKey || event.ctrlKey) return;
+            event.preventDefault();
+            windowRoute.navigate("/person-select", "사진선택");
+          }}><ArrowLeft size={15} /> 사진선택</Link>
+          <span aria-hidden="true">›</span><span>현장 키오스크</span>
+        </nav>
+        <header className={styles.titleRow}>
+          <div>
+            <h1 className={styles.title}>{project?.title ?? "현장 키오스크"}</h1>
+            {project && <p className={styles.subtitle}>{project.event_name}</p>}
+          </div>
+          {project && !authRequired && (
+            <a className={styles.secondary} href={"/k/" + project.slug} target="_blank" rel="noreferrer">
+              <ExternalLink size={15} /> 키오스크 열기
+            </a>
+          )}
+        </header>
+        {error && <div className={styles.warning} role="alert">{error}</div>}
+        {authRequired && (
+          <a className={styles.primary} href={kioskAdminLoginHref("/person-select/kiosk/" + projectId)} target="_top">
+            관리자 비밀번호로 로그인
+          </a>
+        )}
+        {notice && <div className={styles.notice} role="status">{notice}</div>}
+        {loading && !project && <div className={styles.loading}>프로젝트를 불러오는 중입니다.</div>}
+        {details && project && !authRequired && (
+          <>
+            <div className={adminStyles.toolbar}>
+              <div className={styles.segment} role="group" aria-label="키오스크 관리 화면">
+                {tabs.map(({ id, label }) => (
+                  <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}
+                    className={tab === id ? styles.segmentActive : undefined}>{label}</button>
+                ))}
+              </div>
+              <div className={styles.actions}>
+                {tab !== "settings" && <button className={styles.secondary} type="button" disabled={loading || pending !== null} onClick={() => {
+                  setError("");
+                  setLoading(true);
+                  setRefresh((value) => value + 1);
+                }}><RefreshCw size={15} /> 새로고침</button>}
+                {tab === "requests" && <a className={styles.primary} href={api + "/export"} download>
+                  <Download size={15} /> 엑셀 다운로드
+                </a>}
+              </div>
+            </div>
+            {tab === "requests" && (
+              <section className={styles.panel} aria-label="요청 목록">
+                {details.requests.length ? (
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table + " " + adminStyles.table}>
+                      <thead><tr>{["요청시각 (KST)", "성함", "소속", "연락처", "메일", "요청 사진", "처리 상태"].map((label) =>
+                        <th key={label} scope="col">{label}</th>)}</tr></thead>
+                      <tbody>{details.requests.map((request) => (
+                        <tr key={request.id}>
+                          <td className={adminStyles.nowrap}>{kioskRequestTime(request.created_at)}</td>
+                          <td>{request.name}</td><td>{request.organization || "—"}</td>
+                          <td className={adminStyles.nowrap}>{request.phone}</td><td>{request.email}</td>
+                          <td><ul className={adminStyles.photos}>{request.items.map((item) => {
+                            const photo = photoById.get(item.photo_id);
+                            return <li key={item.photo_id}>{photo ? <PhotoLink project={project} photo={photo} name={item.file_name} /> : item.file_name}</li>;
+                          })}</ul></td>
+                          <td>
+                            <label className={adminStyles.statusToggle}>
+                              <input type="checkbox" checked={Boolean(request.sent_at)} disabled={pending !== null}
+                                aria-label={request.name + " 발송완료"} onChange={(event) => {
+                                  void update<{ request: Pick<KioskRequest, "id" | "sent_at"> }>(
+                                    request.id, { action: "request", id: request.id, sent: event.target.checked },
+                                    ({ request: changed }) => setDetails((current) => current && {
+                                      ...current,
+                                      requests: current.requests.map((row) => row.id === changed.id ? { ...row, ...changed } : row),
+                                    }),
+                                  );
+                                }} />
+                              {request.sent_at ? "발송완료" : "미발송"}
+                            </label>
+                          </td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <div className={styles.loading}>접수된 메일요청이 없습니다.</div>}
+              </section>
+            )}
+            {tab === "photos" && (
+              <section className={styles.panel} aria-label="업로드한 사진">
+                {details.photos.length ? (
+                  <div className={styles.tableWrap}>
+                    <table className={styles.table + " " + adminStyles.table}>
+                      <thead><tr>{["파일명", "명찰 OCR", "상태", "매칭 이름"].map((label) =>
+                        <th key={label} scope="col">{label}</th>)}</tr></thead>
+                      <tbody>{details.photos.map((photo) => (
+                        <tr key={photo.id}>
+                          <td><PhotoLink project={project} photo={photo} name={photo.file_name} /></td>
+                          <td className={adminStyles.ocrText}>{photo.ocr_text || "—"}</td>
+                          <td><span className={styles.status + (photo.match_status === "확정" ? "" : " " + styles.statusPending)}>{photo.match_status}</span></td>
+                          <td><PhotoNameForm key={photo.matched_name ?? ""} photo={photo} pending={pending !== null} save={(name) => {
+                            void update<{ photo: Pick<KioskAdminPhoto, "id" | "matched_name" | "match_status"> }>(
+                              photo.id, { action: "photo", id: photo.id, matched_name: name },
+                              ({ photo: changed }) => setDetails((current) => current && {
+                                ...current,
+                                photos: current.photos.map((row) => row.id === changed.id ? { ...row, ...changed } : row),
+                              }),
+                            );
+                          }} /></td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <div className={styles.loading}>업로드한 사진이 없습니다.</div>}
+              </section>
+            )}
+            {tab === "settings" && (
+              <>
+                <section className={styles.panel + " " + adminStyles.panel}>
+                  <h2>행사 설정</h2>
+                  <form key={settingsVersion} onSubmit={saveSettings}>
+                    <KioskProjectFields project={project} />
+                    <div className={styles.formActions}>
+                      <button className={styles.primary} type="submit" disabled={pending !== null}>설정 저장</button>
+                    </div>
+                  </form>
+                </section>
+                <section className={styles.panel + " " + adminStyles.panel}>
+                  <h2>노트북 업로더</h2>
+                  <KioskUploadCredentials key={token ?? project.id} projectId={project.id} token={token} />
+                  <div className={styles.formActions}>
+                    <button className={styles.secondary} type="button" disabled={pending !== null} onClick={() => {
+                      if (!window.confirm("재발급과 동시에 기존 토큰이 만료됩니다. 재발급할까요?")) return;
+                      void update<{ uploadToken: string }>("token", { action: "rotate-token" },
+                        ({ uploadToken }) => setToken(uploadToken));
+                    }}>업로드 토큰 재발급</button>
+                  </div>
+                </section>
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { setKioskAdminSession } from "@/lib/photo-share/kiosk/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,5 +13,6 @@ export async function POST() {
     path: "/",
     maxAge: 0
   });
+  setKioskAdminSession(res, false);
   return res;
 }

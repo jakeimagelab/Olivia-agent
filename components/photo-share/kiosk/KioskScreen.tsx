@@ -1,0 +1,264 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Check, Mail, Search, X } from "lucide-react";
+import { readApiResponse } from "@/lib/http/apiResponse";
+import { KIOSK_API, kioskMediaUrl, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import css from "./KioskScreen.module.css";
+
+const POLL_MS = 10_000;
+const IDLE_MS = 60_000;
+const SUCCESS_MS = 3_000;
+
+type SearchQuery = { name: string };
+type RequestDraft = { id: string; name: string; photos: KioskPhoto[] };
+type PhotoList = { query: SearchQuery; photos: KioskPhoto[] };
+type PhotoError = { query: SearchQuery; message: string };
+
+function buttonInk(color: string) {
+  const [red, green, blue] = [1, 3, 5].map((start) => {
+    const channel = parseInt(color.slice(start, start + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 0.179 ? "#000000" : "#ffffff";
+}
+
+function MailButton({ onClick }: { onClick: () => void }) {
+  return <button type="button" className={css.brandButton} onClick={onClick}><Mail size={19} /> 메일요청</button>;
+}
+
+export default function KioskScreen({ project }: { project: KioskProject }) {
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState<SearchQuery>({ name: "" });
+  const [list, setList] = useState<PhotoList | null>(null);
+  const [listError, setListError] = useState<PhotoError | null>(null);
+  const [viewer, setViewer] = useState<KioskPhoto | null>(null);
+  const [draft, setDraft] = useState<RequestDraft | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [success, setSuccess] = useState(false);
+  const modal = useRef<HTMLDialogElement>(null);
+  const submitController = useRef<AbortController | null>(null);
+  const api = KIOSK_API + "/public/" + project.slug;
+  const photos = list?.query === query ? list.photos : [];
+  const error = listError?.query === query ? listError.message : "";
+  const loading = list?.query !== query && !error;
+  const hasDialog = Boolean(viewer || draft || success);
+
+  const close = useCallback(() => {
+    submitController.current?.abort();
+    submitController.current = null;
+    setSubmitting(false);
+    setDraft(null);
+    setSubmitError("");
+    setViewer(null);
+    setSuccess(false);
+  }, []);
+
+  const reset = useCallback(() => {
+    close();
+    setInput("");
+    setQuery({ name: "" });
+    window.scrollTo(0, 0);
+  }, [close]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const events = ["pointerdown", "keydown", "input", "touchstart", "scroll"] as const;
+    const refreshTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(reset, IDLE_MS);
+    };
+    refreshTimer();
+    for (const event of events) document.addEventListener(event, refreshTimer, { capture: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const event of events) document.removeEventListener(event, refreshTimer, true);
+      submitController.current?.abort();
+    };
+  }, [reset]);
+
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(reset, SUCCESS_MS);
+    return () => clearTimeout(timer);
+  }, [success, reset]);
+
+  useEffect(() => {
+    const dialog = modal.current;
+    if (!dialog) return;
+    if (hasDialog && !dialog.open) dialog.showModal();
+    if (!hasDialog && dialog.open) dialog.close();
+  }, [hasDialog]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const search = query.name ? "?" + new URLSearchParams({ name: query.name }) : "";
+    async function fetchPhotos() {
+      try {
+        const response = await fetch(api + search, { signal: controller.signal, cache: "no-store" });
+        const result = await readApiResponse<{ photos: KioskPhoto[] }>(response, "키오스크 사진");
+        if (controller.signal.aborted) return;
+        setList({ photos: result.photos, query });
+        setListError(null);
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        setListError({ query, message: cause instanceof Error ? cause.message : "사진을 불러오지 못했습니다." });
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(fetchPhotos, POLL_MS);
+      }
+    }
+    void fetchPhotos();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [api, query]);
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setQuery({ name: input.trim() });
+  }
+
+  function requestPhotos(selectedPhotos: KioskPhoto[]) {
+    setDraft({ id: crypto.randomUUID(), name: query.name, photos: [...selectedPhotos] });
+    setSubmitError("");
+    setViewer(null);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft || submitController.current) return;
+    const form = new FormData(event.currentTarget);
+    const controller = new AbortController();
+    submitController.current = controller;
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const response = await fetch(api, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({
+          name: form.get("name"), organization: form.get("organization"),
+          phone: form.get("phone"), email: form.get("email"),
+          photoIds: draft.photos.map((photo) => photo.id), requestId: draft.id,
+        }),
+      });
+      await readApiResponse(response, "메일요청");
+      if (controller.signal.aborted) return;
+      setDraft(null);
+      setSuccess(true);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setSubmitError(cause instanceof Error ? cause.message : "요청을 접수하지 못했습니다. 다시 시도해 주세요.");
+      }
+    } finally {
+      if (submitController.current === controller) {
+        submitController.current = null;
+        setSubmitting(false);
+      }
+    }
+  }
+
+  function photoImage(photo: KioskPhoto, thumb = false) {
+    // The server provides its own resized, versioned image variants.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, thumb)}
+      alt={thumb ? "" : photo.file_name} loading={thumb ? "lazy" : "eager"} draggable={false} />;
+  }
+
+  return (
+    <main className={css.kiosk} style={{
+      "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
+    } as CSSProperties}>
+      <header className={css.hero}>
+        {project.logo_asset_id && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img className={css.logo} src={kioskMediaUrl(project.slug, "logo", project.logo_asset_id)}
+            alt="" draggable={false} onContextMenu={(event) => event.preventDefault()} />
+        )}
+        <h1>{project.event_name}</h1>
+        {(project.event_datetime || project.venue) && (
+          <p>{[project.event_datetime, project.venue].filter(Boolean).join(" · ")}</p>
+        )}
+      </header>
+      <section className={css.content}>
+        <form className={css.search} onSubmit={search}>
+          <label htmlFor="kiosk-name">성함으로 내 사진 찾기</label>
+          <div className={css.searchRow}>
+            <input id="kiosk-name" value={input} maxLength={80} onChange={(event) => setInput(event.target.value)}
+              placeholder="성함을 입력해 주세요" autoComplete="off" enterKeyHint="search" />
+            <button className={css.brandButton} type="submit"><Search size={20} /> 검색</button>
+          </div>
+        </form>
+        <header className={css.results}>
+          <h2>{query.name ? query.name + " 님의 사진" + (loading ? "" : " " + photos.length + "장") : "전체 사진"}</h2>
+          <div>
+            {query.name && <button type="button" className={css.secondaryButton} onClick={reset}>전체 사진</button>}
+            {query.name && photos.length > 0 && <MailButton onClick={() => requestPhotos(photos)} />}
+          </div>
+        </header>
+        {loading && <p className={css.message} role="status">사진을 불러오는 중입니다.</p>}
+        {error && <p className={css.message} role="status">{error}</p>}
+        {!loading && !error && photos.length === 0 && (
+          <p className={css.message}>{query.name ? "이 성함으로 찾은 사진이 없습니다. 이름을 확인해 주세요." : "아직 올라온 사진이 없습니다."}</p>
+        )}
+        {photos.length > 0 && (
+          <div className={css.grid}>
+            {photos.map((photo) => (
+              <button key={photo.id} className={css.tile} type="button" onClick={() => setViewer(photo)}
+                aria-label={photo.file_name + " 크게 보기"} onContextMenu={(event) => event.preventDefault()}>
+                {photoImage(photo, true)}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <dialog ref={modal} className={viewer ? css.lightbox : css.dialog} aria-labelledby="kiosk-dialog-title"
+        onCancel={(event) => { event.preventDefault(); if (success) reset(); else close(); }}>
+        {viewer && (
+          <>
+            <header className={css.lightboxBar}>
+              <h2 id="kiosk-dialog-title">{viewer.file_name}</h2>
+              <MailButton onClick={() => requestPhotos([viewer])} />
+              <button className={css.close} type="button" aria-label="사진 닫기" onClick={close}><X size={25} /></button>
+            </header>
+            <div className={css.largePhoto} onContextMenu={(event) => event.preventDefault()}>{photoImage(viewer)}</div>
+          </>
+        )}
+        {draft && (
+          <>
+            <header className={css.dialogBar}>
+              <h2 id="kiosk-dialog-title">요청 사진</h2>
+              <button className={css.close} type="button" aria-label="메일요청 닫기" onClick={close}><X size={24} /></button>
+            </header>
+            <ul className={css.requestPhotos}>
+              {draft.photos.map((photo) => (
+                <li key={photo.id} onContextMenu={(event) => event.preventDefault()}>
+                  {photoImage(photo, true)}<span>{photo.file_name}</span>
+                </li>
+              ))}
+            </ul>
+            <form className={css.requestForm} key={draft.id} onSubmit={submit} autoComplete="off">
+              <fieldset disabled={submitting}>
+                <label>성함 <span>필수</span><input name="name" defaultValue={draft.name} autoComplete="off" maxLength={80} required /></label>
+                <label>소속 <span>선택</span><input name="organization" autoComplete="off" maxLength={150} /></label>
+                <label>연락처 <span>필수</span><input name="phone" type="tel" autoComplete="off" maxLength={40} required /></label>
+                <label>메일주소 <span>필수</span><input name="email" type="email" autoComplete="off" autoCapitalize="none" maxLength={254} required /></label>
+                {submitError && <p className={css.formError} role="alert">{submitError}</p>}
+                <button className={css.brandButton} type="submit">{submitting ? "접수 중…" : "요청하기"}</button>
+              </fieldset>
+            </form>
+          </>
+        )}
+        {success && (
+          <div className={css.success} role="status">
+            <Check size={44} />
+            <h2 id="kiosk-dialog-title">요청이 접수되었습니다</h2>
+          </div>
+        )}
+      </dialog>
+    </main>
+  );
+}

@@ -1,0 +1,87 @@
+import { z } from "zod";
+import { KIOSK_BRAND_COLOR, KIOSK_IMAGE_LIMIT, KIOSK_MATCH_STATUSES } from "./types";
+
+export class KioskError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+  }
+}
+
+export const kioskUuid = z.uuid();
+export const kioskSlug = z.string().trim().max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const kioskName = z.string().trim().min(1).max(80);
+const optionalText = (length: number) => z.string().trim().max(length);
+const projectSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  event_name: z.string().trim().min(1).max(150),
+  event_datetime: optionalText(100),
+  venue: optionalText(150),
+  brand_color: z.string().regex(/^#[a-f0-9]{6}$/i),
+});
+
+export function kioskProjectData(form: FormData) {
+  const details = projectSchema.safeParse({
+    title: form.get("title"),
+    event_name: form.get("event_name"),
+    event_datetime: form.get("event_datetime") ?? "",
+    venue: form.get("venue") ?? "",
+    brand_color: form.get("brand_color") ?? KIOSK_BRAND_COLOR,
+  });
+  if (!details.success) throw new KioskError("프로젝트명, 행사명과 브랜드 색상을 확인해 주세요.");
+  return details.data;
+}
+
+const uploadSchema = z.object({
+  file_name: z.string().min(1).max(255).refine(
+    (value) => value.trim() === value && !/[/\\\p{Cc}]/u.test(value) && value !== "." && value !== "..",
+  ),
+  ocr_text: z.string().max(8_000),
+  matched_name: kioskName.nullable(),
+  match_status: z.enum(KIOSK_MATCH_STATUSES),
+});
+
+export function kioskUploadData(form: FormData) {
+  const name = form.get("matched_name");
+  const upload = uploadSchema.safeParse({
+    file_name: form.get("file_name"),
+    ocr_text: form.get("ocr_text") ?? "",
+    matched_name: name === null || name === "" || name === "null" ? null : name,
+    match_status: form.get("match_status"),
+  });
+  if (!upload.success) {
+    throw new KioskError("원본 파일명, OCR 텍스트, 매칭 이름과 상태를 확인해 주세요.");
+  }
+  return upload.data;
+}
+
+const kioskEmail = z.string().trim().max(254).pipe(z.email());
+export const kioskPhone = z.string().trim().min(1).max(40);
+
+export const kioskRequestSchema = z.object({
+  requestId: kioskUuid,
+  name: kioskName,
+  organization: optionalText(150).default(""),
+  phone: kioskPhone,
+  email: kioskEmail,
+  photoIds: z.array(kioskUuid).min(1).refine((ids) => new Set(ids).size === ids.length),
+});
+
+export async function kioskFormData(request: Request) {
+  if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
+    throw new KioskError("multipart/form-data 형식으로 보내 주세요.", 415);
+  }
+  if (Number(request.headers.get("content-length")) > KIOSK_IMAGE_LIMIT + 200_000) {
+    throw new KioskError("이미지 파일 크기는 4MB 이하여야 합니다.", 413);
+  }
+  try {
+    return await request.formData();
+  } catch {
+    throw new KioskError("업로드 양식을 읽지 못했습니다.");
+  }
+}
+
+export function kioskImageFile(entry: FormDataEntryValue | null) {
+  if (!(entry instanceof File) || !entry.size) throw new KioskError("이미지 파일을 선택해 주세요.");
+  if (entry.size > KIOSK_IMAGE_LIMIT) throw new KioskError("이미지 파일 크기는 4MB 이하여야 합니다.", 413);
+  return entry;
+}

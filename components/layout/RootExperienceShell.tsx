@@ -31,6 +31,7 @@ const BARE_PATH_PREFIXES = [
   "/select/",
   "/pick/",
   "/e/",
+  "/k/",
   "/staff-guide",
   "/s/",
 ];
