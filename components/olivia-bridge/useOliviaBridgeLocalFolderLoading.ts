@@ -3,7 +3,7 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 
 import type { OliviaBridgeFolderLoadingBindings } from "@/components/olivia-bridge/oliviaBridgeFolderLoadingTypes";
-import { scanDroppedBridgeFiles, type BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import { loadLocalBridgeFolderSnapshot } from "@/lib/photo-bridge/folderLoader";
 import { readBridgeFolderSelectionSource, readBridgeLocalFolderMarks } from "@/lib/photo-bridge/folderSession";
 import { createBridgeLocalDiagnostics, type BridgeLocalFolderView } from "@/lib/photo-bridge/localFolderView";
@@ -82,14 +82,15 @@ export function useOliviaBridgeLocalFolderLoading(
     directory: FileSystemDirectoryHandle,
     trail: BridgeFolderTrailItem[],
     nestedJpgs?: boolean,
+    revealPath?: string,
   ) {
     const diagnostics = createBridgeLocalDiagnostics();
     const view: BridgeLocalFolderView = {
       id: crypto.randomUUID(), openedAt: Date.now(), directory, nestedJpgs: nestedJpgs ?? includeNestedJpgs,
-      verifying: false, scrollTop: 0, marks: {}, diagnostics,
+      verifying: false, scrollTop: 0, marks: {}, diagnostics, revealPath,
     };
     const { signal, current } = begin();
-    retryRef.current = () => load(directory, trail, nestedJpgs);
+    retryRef.current = () => load(directory, trail, nestedJpgs, revealPath);
 
     const folderPath = trail.map((item) => item.name).join(" / ");
     try {
@@ -177,37 +178,5 @@ export function useOliviaBridgeLocalFolderLoading(
     setRatingEdits, setRatings, setScan, setScanStatus,
   ]);
 
-  const loadDroppedFiles = useCallback(async function load(handles: FileSystemFileHandle[]) {
-    if (!handles.length) return;
-    const diagnostics = createBridgeLocalDiagnostics();
-    const view: BridgeLocalFolderView = {
-      id: crypto.randomUUID(), openedAt: Date.now(), nestedJpgs: false, verifying: false, scrollTop: 0, marks: {},
-      droppedFileCount: handles.length, diagnostics,
-    };
-    const { signal, current } = begin();
-    retryRef.current = () => load(handles);
-    try {
-      const scan = await scanDroppedBridgeFiles(handles, view.id, signal);
-      if (!current()) return;
-      activate([], null, view);
-      resetSelectionState("olivia");
-      setRatings({});
-      setRatingEdits({});
-      setColorLabels({});
-      setExcludedIds(new Set());
-      setJpgRatingsByName({}, { overwrite: true });
-      setJpgColorLabelsByName({}, { overwrite: true });
-      setScan(scan);
-      setFocusedId(scan.jpgs[0]?.id ?? null);
-      diagnostics.listComplete();
-      setScanStatus("ready");
-    } catch (error) {
-      if (current()) failure(error, "dropped-files");
-    }
-  }, [
-    activate, begin, failure, resetSelectionState, retryRef, setColorLabels, setExcludedIds, setFocusedId,
-    setJpgColorLabelsByName, setJpgRatingsByName, setRatingEdits, setRatings, setScan, setScanStatus,
-  ]);
-
-  return { loadDirectory, loadDroppedFiles };
+  return { loadDirectory };
 }

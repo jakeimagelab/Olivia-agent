@@ -2,7 +2,7 @@
 
 import { readBridgeChatTask } from "@/lib/photo-bridge/chatPhotoTask";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
-import { readBridgeFolderHandle, queryBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
+import { readBridgeFolderHandle, queryBridgeFolderTrailPermission, type BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
 import { LayoutGrid, Search } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -519,7 +519,7 @@ export default function OliviaBridgeWorkspace({
     showAdobeSelectionNotice,
   });
 
-  const { loadDirectory, loadRemoteDirectory, loadDroppedFiles, retryFolderLoad, getFolderLoadGeneration, awaitingFolderScan } = useOliviaBridgeFolderLoading({
+  const { loadDirectory, loadRemoteDirectory, retryFolderLoad, getFolderLoadGeneration, awaitingFolderScan } = useOliviaBridgeFolderLoading({
     includeNestedJpgs,
     localRoot: localRoot?.handle ?? null,
     selectionSourceRef,
@@ -594,9 +594,38 @@ export default function OliviaBridgeWorkspace({
     setToolKey,
     showTopNotice,
   });
-  const { dragEvents, dragging, recentFolders, dropMessage } = useOliviaBridgeLocalOpen({
-    loadDirectory, loadDroppedFiles, pickLocalFolder, folderId: localView?.id, getFolderLoadGeneration,
+  const openDroppedPhotoFolder = useCallback((trail: BridgeFolderTrailItem[], file: FileSystemFileHandle) => {
+    setFilenameSearch("");
+    applyLabelFilterCommand({ kind: "all" });
+    setFocusedPlainId(null);
+    return loadDirectory(trail[trail.length - 1].handle, trail, undefined, file.name.normalize("NFC"));
+  }, [applyLabelFilterCommand, loadDirectory, setFilenameSearch]);
+  const { dragEvents, dragging, recentFolders, dropMessage, pickDroppedPhotoFolder } = useOliviaBridgeLocalOpen({
+    loadDirectory, openPhotoFolder: openDroppedPhotoFolder, localTrail: breadcrumbs,
+    pickLocalFolder, folderId: localView?.id, getFolderLoadGeneration,
   });
+  const revealedDropView = useRef<string | null>(null);
+  useEffect(() => {
+    const path = localView?.revealPath;
+    if (!path || scanStatus !== "ready" || revealedDropView.current === localView.id) return;
+    const index = visibleJpgs.findIndex(photo => photo.relativePath === path);
+    const plainFile = index < 0 ? visiblePlainFiles.find(file => file.relativePath === path) : undefined;
+    if (index < 0 && !plainFile) return;
+    const frame = requestAnimationFrame(() => {
+      revealedDropView.current = localView.id;
+      if (plainFile) {
+        setFocusedId(null);
+        setFocusedPlainId(plainFile.id);
+        const selector = '[data-bridge-plain-file-id="' + CSS.escape(plainFile.id) + '"]';
+        fileAreaRef.current?.querySelector(selector)?.scrollIntoView({ block: "nearest" });
+      } else {
+        setFocusedId(visibleJpgs[index].id);
+        setFocusedPlainId(null);
+        virtualLayoutRef.current?.scrollToIndex(index);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fileAreaRef, localView, scanStatus, virtualLayoutRef, visibleJpgs, visiblePlainFiles]);
   const {
     link: nasLink,
     selection: linkedNasFolder,
@@ -1108,7 +1137,6 @@ export default function OliviaBridgeWorkspace({
     resetComparisonFilter,
     syncAdobeBridgeSelection,
   });
-  const droppedLabel = localView?.droppedFileCount !== undefined ? `놓은 파일 ${(scanStatus === "ready" ? centerFileCount : localView.droppedFileCount).toLocaleString("ko-KR")}장` : undefined;
   const headerLocation = remoteFolder?.displayPath ?? activeFolderName;
   const headerSource = remoteFolder ? "nas" : activeFolder || localView ? "local" : null;
   const reviewTitle = fullscreenPreviewOpen ? undefined : sceneReviewOpen ? "분류 검토" : selectionReviewOpen ? "사진 셀렉" : undefined;
@@ -1173,12 +1201,13 @@ export default function OliviaBridgeWorkspace({
         onOpenFolderSource={openFolderSourceChooser}
         recentFolders={recentFolders}
         dropMessage={dropMessage}
+        onOpenDroppedFolder={pickDroppedPhotoFolder}
         toolFailure={toolFailure && toolFailure.folderId === localView?.id
           ? { reason: toolFailure.reason, retry: () => { if (toolFailure.key !== "select") sendToTool(toolFailure.key); } }
           : undefined}
         localStatus={localView ? {
           id: localView.id, reading: scanStatus === "loading", verifying: localView.verifying && scanStatus === "loading", failed: scanStatus === "error",
-          total: scan.jpgs.length, droppedLabel,
+          total: scan.jpgs.length,
           unreadableFolders: scan.unreadableFolders ?? [],
           unreadableFiles: scan.unreadableFiles ?? [],
         } : undefined}
@@ -1249,7 +1278,7 @@ export default function OliviaBridgeWorkspace({
         />
 
         <OliviaBridgeBrowserPanel
-          activeFolderName={droppedLabel ?? (activeFolderName || undefined)}
+          activeFolderName={activeFolderName || undefined}
           filenameSearchActive={filenameSearchTokens.length > 0}
           visibleJpgs={visibleJpgs}
           centerFileCount={centerFileCount}

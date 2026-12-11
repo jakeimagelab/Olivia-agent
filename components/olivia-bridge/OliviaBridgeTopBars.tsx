@@ -62,6 +62,7 @@ export function OliviaBridgeTopBars({
   localStatus,
   onRetryLocalLoad,
   dropMessage,
+  onOpenDroppedFolder,
   toolFailure,
   selectionSource,
   onSelectionSourceChange,
@@ -90,12 +91,12 @@ export function OliviaBridgeTopBars({
     verifying: boolean;
     failed: boolean;
     total: number;
-    droppedLabel?: string;
     unreadableFolders: readonly string[];
     unreadableFiles: readonly string[];
   };
   onRetryLocalLoad: () => void;
   dropMessage: string;
+  onOpenDroppedFolder?: () => Promise<void>;
   toolFailure?: { reason: string; retry: () => void };
   selectionSource: BridgeSelectionSource;
   onSelectionSourceChange: (source: BridgeSelectionSource) => void;
@@ -179,7 +180,7 @@ export function OliviaBridgeTopBars({
         <button type="button" className={styles.compactInspectorEntry} onClick={onOpenSelection}><Check size={14} /> 선택한 파일</button>
         {topNotice ? <span className={styles.topNotice} role="status">{topNotice}</span> : null}
         {rightTools}
-        {dropMessage ? <div className={styles.dropNotice} role="status"><span>{dropMessage}</span><button type="button" onClick={() => recentFolders.refind()}>폴더 열기</button></div> : null}
+        {dropMessage ? <div className={styles.dropNotice} role="status"><span>{dropMessage}</span><button type="button" onClick={() => onOpenDroppedFolder ? void onOpenDroppedFolder() : recentFolders.refind()}>폴더 열기</button></div> : null}
         {!dropMessage && toolFailure ? <div className={styles.dropNotice} role="status"><span>{toolFailure.reason}</span><button type="button" onClick={toolFailure.retry}>다시 시도</button></div> : null}
       </div>
     </>

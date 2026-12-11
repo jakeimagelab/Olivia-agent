@@ -211,7 +211,6 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
           </ol>
         </nav> : <strong>{activeFolderName ?? "폴더 내용"}</strong>}
         <span>{filenameSearchActive ? `검색 ${visibleJpgs.length.toLocaleString("ko-KR")}장` : `${centerFileCount.toLocaleString("ko-KR")}개의 파일${scan.nestedJpgCount ? ` · 하위 JPG ${scan.nestedJpgCount.toLocaleString("ko-KR")}장` : ""}`}</span>
-        {localView?.droppedFileCount !== undefined ? <span>파일이 든 폴더를 열려면 폴더째 끌어다 놓아 주세요.</span> : null}
         {activeRatingFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "rating", rating: labelFilters.rating! })}>{activeRatingFilterName}<X size={11} /></button> : null}
         {activeColorFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "color", label: labelFilters.color! })}>{activeColorFilterName}<X size={11} /></button> : null}
       </div>

@@ -49,6 +49,6 @@ export type BridgeLocalFolderView = {
   verifying: boolean;
   scrollTop: number;
   marks: CachedBridgeMarks;
-  droppedFileCount?: number;
+  revealPath?: string;
   diagnostics: BridgeLocalDiagnostics;
 };

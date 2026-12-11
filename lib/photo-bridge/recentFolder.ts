@@ -144,13 +144,38 @@ export async function resolveBridgeFolderTrail(
   const segments = await resolve.call(root, current);
   if (!segments) return null;
 
-  const trail: BridgeFolderTrailItem[] = [{ name: root.name, handle: root }];
-  let directory = root;
+  return appendBridgeFolderTrail([{ name: root.name, handle: root }], segments);
+}
+
+async function appendBridgeFolderTrail(trail: BridgeFolderTrailItem[], segments: readonly string[]) {
+  let directory = trail[trail.length - 1].handle;
   for (const segment of segments) {
     directory = await directory.getDirectoryHandle(segment);
     trail.push({ name: directory.name, handle: directory });
   }
   return trail;
+}
+
+export async function findBridgeFileParentTrail(
+  file: FileSystemFileHandle,
+  trails: ReadonlyArray<readonly BridgeFolderTrailItem[]>,
+): Promise<BridgeFolderTrailItem[] | null> {
+  const tried = new Set<FileSystemDirectoryHandle>();
+  for (const trail of trails) {
+    for (let index = trail.length - 1; index >= 0; index -= 1) {
+      const ancestor = trail[index];
+      if (tried.has(ancestor.handle)) continue;
+      tried.add(ancestor.handle);
+      try {
+        if (await queryBridgeFolderTrailPermission([ancestor], "read") !== "granted") continue;
+        const parts = await ancestor.handle.resolve(file);
+        if (parts?.length) return await appendBridgeFolderTrail(trail.slice(0, index + 1), parts.slice(0, -1));
+      } catch {
+        // A recent folder may have been unmounted or lost its permission.
+      }
+    }
+  }
+  return null;
 }
 
 export async function bridgeRawMatchCandidatesFromJpgFolder(

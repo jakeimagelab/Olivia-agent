@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 type FolderPickerMode = "read" | "readwrite";
-type FolderPickerOptions = { startIn?: FileSystemDirectoryHandle };
-type DirectoryPicker = (options?: { mode?: FolderPickerMode; startIn?: FileSystemDirectoryHandle }) => Promise<FileSystemDirectoryHandle>;
+type FolderPickerOptions = { startIn?: FileSystemHandle };
+type DirectoryPicker = (options?: { mode?: FolderPickerMode; startIn?: FileSystemHandle }) => Promise<FileSystemDirectoryHandle>;
 
 function directoryPicker(): DirectoryPicker | undefined {
   if (typeof window === "undefined") return undefined;

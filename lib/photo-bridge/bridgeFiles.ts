@@ -373,39 +373,6 @@ export async function scanBridgeFolder(
   }
 }
 
-export async function scanDroppedBridgeFiles(
-  handles: readonly FileSystemFileHandle[],
-  folderKey: string,
-  signal: AbortSignal,
-): Promise<BridgeFolderScan> {
-  const result: BridgeFolderScan = {
-    folders: [], jpgs: [], raws: [], sidecars: [], ignoredCount: 0, nestedJpgCount: 0, unreadableFolderCount: 0,
-  };
-  const seen = new Set<string>();
-  for (const handle of handles) {
-    signal.throwIfAborted();
-    const kind = bridgeFileKind(handle.name);
-    if (kind === "other") {
-      result.ignoredCount += 1;
-      continue;
-    }
-    try {
-      const file = await handle.getFile();
-      const photo = localBridgeFile({ name: handle.name, handle, kind }, file, folderKey, "");
-      // Files from different folders can share a name and metadata in an untethered drop.
-      if (seen.has(photo.id)) photo.id += `:${seen.size}`;
-      seen.add(photo.id);
-      if (kind === "jpg") result.jpgs.push(photo);
-      else if (kind === "raw") result.raws.push(photo);
-      else result.sidecars.push(photo);
-    } catch {
-      (result.unreadableFiles ??= []).push(handle.name);
-    }
-  }
-  signal.throwIfAborted();
-  return result;
-}
-
 export function updateBridgeSelection(input: {
   current: ReadonlySet<string>;
   orderedIds: readonly string[];
