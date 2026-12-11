@@ -1,4 +1,4 @@
-import { recordHermesToolCall } from "@/lib/hermes/toolAudit";
+import { recordHermesToolCall, recordHermesVerifiedWork } from "@/lib/hermes/toolAudit";
 import { runTool } from "@/lib/olivia/v2/toolExecutor";
 import type { OliviaContextSnapshot, OliviaToolResult } from "@/lib/olivia/v2/types";
 import { normalizeToolError } from "@/lib/olivia/v2/toolError";
@@ -44,6 +44,7 @@ export async function runOliviaMcpExecution(options: {
         ...(result.verification ? { verification: result.verification } : {}),
       };
       recordHermesToolCall(requestId, exposedToolName, { ...failure, mode, uiToolName: options.uiToolName, ...resource, changedEntityId });
+      if (mode === "mutation") await recordHermesVerifiedWork(requestId, result);
       return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(failure) }] };
     }
     assertToolResultVerified(result, mode);
@@ -51,6 +52,7 @@ export async function runOliviaMcpExecution(options: {
       ? { ...(result.data ?? {}), ...resource }
       : result.data;
     recordHermesToolCall(requestId, exposedToolName, { success: true, mode, uiToolName: options.uiToolName, data, ...resource, changedEntityId, verification: result.verification });
+    if (mode === "mutation") await recordHermesVerifiedWork(requestId, result);
     return {
       content: [{ type: "text" as const, text: JSON.stringify({ success: true, data, verification: result.verification }) }],
       structuredContent: (data ?? {}) as Record<string, unknown>,

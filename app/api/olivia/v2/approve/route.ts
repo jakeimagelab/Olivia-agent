@@ -8,6 +8,7 @@ import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import { mergeAssistantConversationMetadata, saveAssistantMessage, updateAssistantApprovalBlockState } from "@/lib/assistant/conversations/service";
 import { pendingActionBlock, pendingActionFromUiAction, readPendingAction, resolvePendingActionContext, transitionPendingAction } from "@/lib/olivia/conversation/dialogueState";
 import { renderOliviaOutcome, toolResultOutcome } from "@/lib/olivia/conversation/response";
+import { verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,13 +65,19 @@ export async function POST(req: NextRequest) {
     await mergeAssistantConversationMetadata(db, { ownerId: owner.id, conversationId, metadata: { pendingAction: nextPendingAction || transitionPendingAction(matchingPending, execution.result.success ? "completed" : "failed") } });
     await updateAssistantApprovalBlockState(db, { ownerId: owner.id, conversationId, approvalId: matchingPending.id, state: execution.result.success ? "approved" : "error" });
     const approvalBlock = pendingActionBlock(nextPendingAction);
+    const verifiedWork = verifiedWorkFromTool(execution.result);
     await saveAssistantMessage(db, {
       ownerId: owner.id,
       conversationId,
       role: "assistant",
       content: message,
       channel: "web",
-      metadata: { blocks: [{ type: "text", text: message }, ...(approvalBlock ? [approvalBlock] : [])], dialogueResolution: "approve", toolCalls: [{ id: body.approvalId, name: toolName, success: execution.result.success, verification: execution.result.verification }] },
+      metadata: {
+        blocks: [{ type: "text", text: message }, ...(approvalBlock ? [approvalBlock] : [])],
+        dialogueResolution: "approve",
+        toolCalls: [{ id: body.approvalId, name: toolName, success: execution.result.success, verification: execution.result.verification }],
+        ...(verifiedWork ? { verifiedWork: [verifiedWork] } : {}),
+      },
     });
   }
   if (!execution.result.success) return NextResponse.json({ ok: false, error: message }, { status: 400 });

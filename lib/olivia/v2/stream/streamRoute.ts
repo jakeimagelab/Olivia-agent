@@ -74,6 +74,7 @@ import {
 } from "@/lib/core/context/clientTarget";
 import { buildAssistantEngineMetadata } from "@/lib/olivia/v2/fallbackMetadata";
 import { buildExecutedToolsContext, withExecutedToolsMetadata } from "@/lib/olivia/v2/executionEvidence";
+import { verifiedWorkSummaryFromMetadata, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 import { handlePendingActionTurn } from "@/lib/olivia/v2/stream/pendingAction";
 import { runHermesTurn, type ChatRouteLabel } from "@/lib/olivia/v2/stream/hermesTurn";
 import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadata";
@@ -283,7 +284,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             messageId,
             conversationId,
             persistedMessageId,
-            executedToolCount: 0,
             resolvedContext: {
               clientId: context.activeClientId,
               clientName: context.activeClientName,
@@ -341,6 +341,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               requestClass,
               requestKind,
               routeDecision: deterministic?.routeDecision ?? "GPT_FALLBACK",
+              requestId,
               resolvedMessage: message !== rawMessage ? message : undefined,
               ...(replyContext ? { replyContext } : {}),
               ...(inboundAttachments.length ? { attachments: inboundAttachments } : {}),
@@ -415,8 +416,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         // 자동으로 agentEngine/fallbackReason을 DB metadata와 SSE 이벤트 둘 다에 싣는다.
         // 호출부의 오래된 "cloud" 같은 표기가 실제 route 판정을 덮어쓰지 못하게 여기서 강제한다.
         const saveTurnAssistant = async (content: string, metadata: Record<string, unknown>) => {
+          const verifiedWorkSummary = verifiedWorkSummaryFromMetadata(metadata);
           const enrichedMetadata = withExecutedToolsMetadata(
-            buildAssistantEngineMetadata(metadata, {
+            buildAssistantEngineMetadata({ ...metadata, requestId }, {
               agentEngine: activeAgentEngine,
               fallbackReason,
             }),
@@ -439,7 +441,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             persistedMessageId: String(saved.message.id),
             resolvedContext: resolvedContextForMessage,
             agentEngine: activeAgentEngine,
-            executedToolCount: enrichedMetadata.executedTools.length,
+            ...(verifiedWorkSummary ? { verifiedWorkSummary, finalText: content } : {}),
             ...(fallbackReason ? { fallbackReason } : {}),
             ...(isDevDiagnostics && chatRouteLabel ? { chatRoute: chatRouteLabel } : {}),
           });
@@ -763,11 +765,13 @@ export async function handleOliviaStreamPost(req: NextRequest) {
                 metadata: { pendingBridgePhotoOperation: plan.confirmation ?? null },
               });
               let summary = plan.message;
+              let verifiedWork: VerifiedWork | undefined;
               send({ type: "text_delta", messageId, delta: summary });
               if (plan.execute) {
                 try {
                   const result = await plan.execute(db);
                   if (result) {
+                    verifiedWork = { kind: "record", summary: result.summary };
                     summary += `\n${result.summary}`;
                     send({ type: "text_delta", messageId, delta: `\n${result.summary}` });
                   } else if (plan.href) {
@@ -782,7 +786,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
                   send({ type: "text_delta", messageId, delta: `\n${detail}` });
                 }
               }
-              await saveTurnAssistant(summary, { blocks: [{ type: "text", text: summary }], routeDecision: "BRIDGE_PHOTO_OPERATION" });
+              await saveTurnAssistant(summary, { blocks: [{ type: "text", text: summary }], routeDecision: "BRIDGE_PHOTO_OPERATION",
+                ...(verifiedWork ? { verifiedWork: [verifiedWork] } : {}),
+              });
               return;
             }
           }
@@ -792,6 +798,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         if (photoDirectTurn) {
           const directCommand = parsePhotoDirectCommand(rawMessage);
           const photoDirectDeadlineAt = Date.now() + PHOTO_DIRECT_TURN_TIMEOUT_MS;
+          const verifiedWork: VerifiedWork[] = [];
           const directExecution = await executePhotoDirectTurn({
             enabled: photoDirectExecutionEnabled,
             userMessage: rawMessage,
@@ -811,6 +818,8 @@ export async function handleOliviaStreamPost(req: NextRequest) {
                 execute: () => executeAgentTool({ id, name, arguments: JSON.stringify(toolInput) }, toolContext),
               });
               toolExecutionMs += performance.now() - startedAt;
+              const work = verifiedWorkFromTool(execution.result);
+              if (work) verifiedWork.push(work);
               for (const action of execution.uiActions) send({ type: "ui_action", action });
               send({
                 type: "tool_result",
@@ -854,6 +863,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               blocks: [{ type: "text", text: directText }],
               agentEngine: "legacy",
               routeDecision: "PHOTO_DIRECT_EXECUTION",
+              ...(verifiedWork.length ? { verifiedWork } : {}),
               toolCalls: directExecution.toolCalls.map(({ id, name, success, verification }) => ({ id, name, success, verification })),
             });
             return;

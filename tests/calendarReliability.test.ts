@@ -41,6 +41,7 @@ vi.mock("@/lib/trash", () => ({ moveRecordToTrash: vi.fn() }));
 
 import { addCalendarTask, resolveCalendarTaskId } from "@/lib/olivia/tools/calendar";
 import { executeCalendarTool } from "@/lib/olivia/v2/toolExecutors/calendar";
+import { summarizeVerifiedWork, verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 const context = { recentActions: [], revision: 0 };
 
@@ -90,5 +91,16 @@ describe("Calendar reliable persistence", () => {
       data: { requestedCount: 5, successCount: 3, failedCount: 2 },
       verification: { persisted: false },
     });
+  });
+
+  it("두 날짜의 등록 요약은 캘린더에서 다시 확인한 행을 사용한다", async () => {
+    const result = await executeCalendarTool("calendar_add_bulk", { tasks: [
+      { date: "2026-12-13", time: "14:00", title: "이기숙 원장님 촬영" },
+      { date: "2026-12-29", time: "13:00", title: "안봉혁 회장님 공연 촬영" },
+    ] }, context);
+    const work = verifiedWorkFromTool(result);
+    expect(work).toBeDefined();
+    expect(summarizeVerifiedWork(work ? [work] : [])).toBe("일정 2건 등록했어요 (13일 14:00, 29일 13:00)");
+    expect(state.insertCalls).toBe(2);
   });
 });

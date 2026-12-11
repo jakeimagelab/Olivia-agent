@@ -4,6 +4,7 @@ import { BrainUnavailableError, hermesProvider, isBrainFallbackSafe } from "@/li
 import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversations/service";
 import { buildHermesRuntime, resourceSessionMetadata } from "@/lib/hermes/runtimeContext";
 import { isClientSearchRequest, isMutationIntent, isUiExecutionIntent } from "@/lib/hermes/client";
+import { readHermesVerifiedWork } from "@/lib/hermes/toolAudit";
 import { resolveUiActions } from "@/lib/olivia/agent/uiActionResolvers";
 import {
   pendingActionBlock,
@@ -23,6 +24,7 @@ import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadat
 import { flushTextAsDeltas } from "@/lib/olivia/v2/stream/scriptGuard";
 import { toolStatus } from "@/lib/olivia/v2/stream/toolStatusLabels";
 import { isReadOnlyOliviaTool } from "@/lib/olivia/v2/toolSelection";
+import { summarizeVerifiedWork, verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 export type ChatRouteLabel = "HERMES" | "FALLBACK" | "LEGACY_GPT" | "DIRECT_TOOL";
 
@@ -118,9 +120,11 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     activeResourceId: hermesRuntime.context.activeResourceId,
   };
   let hermesStartedOutput = false;
+  let hermesResponseReceived = false;
+  const mutationRequested = isMutationIntent(message);
   const guardedResponse = photoDirectTurn
     || isClientSearchRequest(message)
-    || isMutationIntent(message)
+    || mutationRequested
     || isUiExecutionIntent(message);
   const scriptGuard = createStreamingScriptGuard();
   let liveStreamedText = "";
@@ -131,6 +135,7 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
       message,
       history: hermesRuntime.history,
       conversationId,
+      requestId,
       context: hermesRuntime.context,
       signal,
       callbacks: {
@@ -160,6 +165,7 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
         },
       },
     });
+    hermesResponseReceived = true;
 
     if (!guardedResponse) {
       const tail = scriptGuard.flush();
@@ -172,15 +178,6 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     if (hermesResult.type !== "message") {
       throw new Error("Hermes Brain이 지원하지 않는 응답 형식을 반환했습니다.");
     }
-    if (isToolExecutionMiss({
-      message,
-      responseText: hermesResult.text,
-      toolCallCount: hermesResult.toolCalls.length,
-    })) {
-      console.warn("[CHAT ROUTE] HERMES_TOOL_MISS_RETRY", { requestId, requestClass });
-      throw new BrainUnavailableError("Hermes가 실행 요청에 필요한 도구를 호출하지 않았습니다.", true);
-    }
-
     const rawResourceMetadata = hermesResult.toolCalls.reduce<Record<string, unknown>>((current, call) => {
       if (!call.success || !call.data || typeof call.data !== "object") return current;
       return {
@@ -235,20 +232,40 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
           ? call.data as Record<string, unknown>
           : undefined,
         error: call.error,
+        code: call.code,
         verification: call.verification as OliviaToolResult["verification"],
       } satisfies OliviaToolResult,
     }));
     const nonReadOnlyEntries = hermesToolEntries.filter(
       ({ toolName }) => !isReadOnlyOliviaTool(toolName),
     );
-    const { text: hermesText, source: finalTextSource } = resolveHermesFinalText({
+    const localWork = nonReadOnlyEntries.flatMap(({ result }) => {
+      const verified = verifiedWorkFromTool(result);
+      return verified ? [verified] : [];
+    });
+    const storedWork = mutationRequested || nonReadOnlyEntries.length
+      ? await readHermesVerifiedWork(db, requestId) : [];
+    const verifiedWork = [...localWork, ...storedWork];
+    const workSummary = summarizeVerifiedWork(verifiedWork);
+    if (!workSummary && isToolExecutionMiss({ message, responseText: hermesResult.text, toolCallCount: hermesResult.toolCalls.length })) {
+      console.warn("[CHAT ROUTE] HERMES_TOOL_MISS_RETRY", { requestId, requestClass });
+      throw new BrainUnavailableError("이 요청의 저장 결과를 확인하지 못했어요.", true);
+    }
+    const resolvedText = resolveHermesFinalText({
       pendingActionPrompt: nextPendingAction?.prompt,
       nonReadOnlyEntries,
       verificationCalls: hermesResult.toolCalls,
       hermesRawText: hermesResult.text,
     });
+    const lastResultByTool = new Map(nonReadOnlyEntries.map(({ toolName, result }) => [toolName, result]));
+    const errors = [...lastResultByTool.values()]
+      .filter((result) => !result.success && result.error && !verifiedWorkFromTool(result))
+      .map((result) => result.error);
+    const useStoredResult = Boolean(workSummary && !nextPendingAction);
+    const hermesText = useStoredResult ? [workSummary, ...new Set(errors)].join("\n") : resolvedText.text;
+    const finalTextSource = useStoredResult ? "verified_work" : resolvedText.source;
     const displayResolution = resolveHermesDisplayText({
-      guardedResponse,
+      guardedResponse: guardedResponse || useStoredResult,
       anyLiveDeltaSent,
       liveStreamedText,
       hermesText,
@@ -299,6 +316,7 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
       toolCalls: hermesResult.toolCalls.map(({
         id, name, success, mode, resourceType, resourceId, verification,
       }) => ({ id, name, success, mode, resourceType, resourceId, verification })),
+      ...(verifiedWork.length ? { verifiedWork } : {}),
       ...resourceMetadata,
     });
     if (nextPendingAction) {
@@ -310,15 +328,28 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     }
     return { handled: true };
   } catch (hermesError) {
+    if (signal.aborted) throw hermesError;
+    const fallbackReason = hermesError instanceof Error ? hermesError.message : "Hermes 응답을 받지 못했어요.";
+    const verifiedWork = hermesResponseReceived ? [] : await readHermesVerifiedWork(db, requestId);
+    const text = summarizeVerifiedWork(verifiedWork);
+    if (text) {
+      onRouteState({ activeAgentEngine: "legacy", chatRouteLabel: "FALLBACK", fallbackReason });
+      console.info("[CHAT ROUTE] VERIFIED_WORK_RECOVERY", { requestId });
+      await flushTextAsDeltas(text, send, messageId);
+      await saveTurnAssistant(text, {
+        blocks: [{ type: "text", text }],
+        routeDecision: "VERIFIED_WORK_RECOVERY",
+        verifiedWork,
+      });
+      return { handled: true };
+    }
     if (
-      signal.aborted
-      || hermesStartedOutput
+      hermesStartedOutput
       || anyLiveDeltaSent
       || !isBrainFallbackSafe(hermesError)
     ) {
       throw hermesError;
     }
-    const fallbackReason = hermesError instanceof Error ? hermesError.message : "unknown";
     onRouteState({
       activeAgentEngine: "legacy",
       chatRouteLabel: "FALLBACK",

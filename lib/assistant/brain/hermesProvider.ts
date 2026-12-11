@@ -14,6 +14,7 @@ export const hermesProvider: OliviaBrain = {
         message: input.message,
         history: input.history,
         conversationId: input.conversationId,
+        requestId: input.requestId,
         context: input.context,
         signal: input.signal,
         callbacks: input.callbacks,

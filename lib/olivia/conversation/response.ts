@@ -1,6 +1,7 @@
 import type { OliviaPendingAction } from "@/lib/olivia/conversation/dialogueState";
 import type { OliviaToolResult } from "@/lib/olivia/v2/types";
 import { OLIVIA_FALLBACK_MESSAGES } from "@/lib/olivia/output/errorMessages";
+import { summarizeVerifiedWork, verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 export type OliviaResponseOutcome =
   | { status: "completed"; summary?: string; targetTitle?: string; totalAmount?: number }
@@ -19,6 +20,11 @@ export function toolResultOutcome(
   result: OliviaToolResult,
   pending?: OliviaPendingAction,
 ): OliviaResponseOutcome {
+  const work = verifiedWorkFromTool(result);
+  if (work?.kind === "calendar") {
+    const summary = summarizeVerifiedWork([work]);
+    return result.success ? { status: "completed", summary } : { status: "failed", reason: summary };
+  }
   if (!result.success) return { status: "failed", reason: result.error, unchanged: result.verification?.persisted !== true };
   const summary = typeof result.data?.summary === "string" ? result.data.summary : undefined;
   const totalAmount = numeric(result.data?.totalAmount) ?? numeric(result.verification?.details?.totalAmount);

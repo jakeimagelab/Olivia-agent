@@ -5,6 +5,7 @@ import type { OliviaRequestClass } from "./modelRouter";
 import { executedToolsFromMetadata } from "./executionEvidence";
 import { hasClientDestructiveIntent, hasClientPermanentDeleteIntent, hasClientRegistrationIntent, NEGATIVE_MUTATION_PATTERN } from "./mutationIntentGuard";
 import { isOliviaShortConfirmation } from "./executionIntent";
+import { verifiedWorkSummaryFromMetadata } from "./verifiedWork";
 
 type ToolDomain = "navigation"|"calendar"|"client"|"quote"|"contract"|"workflow"|"gallery"|"photo_classification"|"photo_storage"|"window";
 
@@ -144,10 +145,11 @@ export function buildLastActionFollowupHint(
   if (!isFollowupComplaint(message)) return null;
   const lastAssistant = [...rows].reverse().find((row) => row.role === "assistant");
   if (!lastAssistant) return null;
+  const verified = verifiedWorkSummaryFromMetadata(lastAssistant.metadata);
+  if (verified) return `[직전 작업 기록] 저장을 확인한 결과입니다.\n${verified}\n현재 상태를 다시 확인한 뒤 필요한 변경만 진행합니다.`;
   const tools = executedToolsFromMetadata(lastAssistant.metadata);
   if (!tools.length) {
-    return "[직전 작업 기록] 바로 전 turn에서 실제로 실행된 Tool은 0개다. 조회·등록·수정 작업을 하지 않았다. "
-      + "지금 확인이 필요하면 해당 Tool을 새로 호출하고, 호출 전 실행을 했다고 말하지 않는다.";
+    return "[직전 작업 기록] 이전 요청의 변경 결과를 확인할 기록이 없습니다. 다시 실행하기 전에 데이터의 현재 상태를 조회합니다.";
   }
   const summaries = tools.map((tool) => `${tool.name}(${tool.success ? "성공" : "실패"}${tool.resourceType ? `, ${tool.resourceType}` : ""})`);
   return `[직전 작업 기록] 바로 전 turn에서 실행된 Tool: ${summaries.join(", ")}. `
@@ -166,6 +168,8 @@ export function resolveCompletedActionAcknowledgement(
   if (!isOliviaShortConfirmation(message)) return null;
   const lastAssistant = [...rows].reverse().find((row) => row.role === "assistant");
   if (!lastAssistant) return null;
+  const verified = verifiedWorkSummaryFromMetadata(lastAssistant.metadata);
+  if (verified) return verified;
   const successfulTools = executedToolsFromMetadata(lastAssistant.metadata).filter((tool) => tool.success);
   if (!successfulTools.length) return null;
 

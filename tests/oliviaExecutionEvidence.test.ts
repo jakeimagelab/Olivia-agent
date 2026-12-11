@@ -7,12 +7,12 @@ import {
 } from "@/lib/olivia/v2/executionEvidence";
 
 describe("Olivia 실행 증거", () => {
-  it("직전 turn의 실제 도구가 0개면 실행 없음 컨텍스트를 만든다", () => {
+  it("직전 턴의 작업 기록이 비어 있으면 처리 결과를 단정하지 않는다", () => {
     const context = buildExecutedToolsContext([
       { role: "assistant", metadata: { executedTools: [] } },
     ]);
     expect(context).toContain("<executed_tools>");
-    expect(context).toContain("없음 (0개)");
+    expect(context).toContain("직전 턴의 처리 결과 기록을 찾지 못했습니다.");
   });
 
   it("기존 toolCalls도 정규화해 canonical executedTools로 저장한다", () => {
@@ -55,11 +55,12 @@ describe("Olivia 양쪽 실행 경로의 도구 미호출 방어", () => {
     expect(streamSource).toContain('if (directQuoteRequest.kind === "create")');
   });
 
-  it("도구 0회 폴백 배지는 완료라고 표현하지 않는다", () => {
+  it("경고 배지는 확인된 결과를 보여주고, 근거가 없으면 확인이 필요하다고 표시한다", () => {
     const source = readFileSync("components/olivia-v2/OliviaConversation.tsx", "utf8");
-    const zeroToolText = "대체 경로로 답했지만 실행된 작업은 없습니다 · 실행된 도구: 0개";
-    expect(source).toContain(zeroToolText);
-    expect(zeroToolText).not.toContain("완료");
+    expect(source).toContain("verifiedWorkSummary={message.verifiedWorkSummary}");
+    expect(source).toContain("처리 결과 확인 필요");
+    expect(source).not.toContain("실행된 작업은 없습니다");
+    expect(source).not.toContain("executedToolCount");
   });
 
   it("저장 검증 write 결과는 legacy 모델의 자유 문장보다 최종 답변에서 우선한다", () => {

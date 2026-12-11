@@ -227,6 +227,7 @@ function parseHermesUsage(payload: unknown): HermesUsage | undefined {
 
 export async function runHermesChat(input: {
   message: string;
+  requestId?: string;
   history?: HermesChatMessage[];
   conversationId?: string;
   context?: HermesChatContext;
@@ -234,7 +235,7 @@ export async function runHermesChat(input: {
   callbacks?: HermesCallbacks;
 }): Promise<HermesChatResult> {
   const config = getHermesConfig();
-  const requestId = crypto.randomUUID();
+  const requestId = input.requestId ?? crypto.randomUUID();
   const startedAt = performance.now();
   registerHermesExecutionContext(requestId, {
     ...(input.context ?? { recentActions: [], revision: 0 }),
@@ -486,14 +487,16 @@ export async function runHermesChat(input: {
 
   // 실제로 호출된 도구만 MCP handler의 감사 기록을 ground truth로 반영한다.
   const toolAudits = recoveredToolAudits ?? consumeHermesToolCalls(requestId);
+  const matchedToolCallIds = new Set<string>();
   for (const audit of toolAudits) {
     const mcpName = `mcp_olivia_${audit.toolName.replaceAll(".", "_")}`;
-    const existing = [...toolCalls.values()].find((call) => call.name === mcpName);
+    const existing = [...toolCalls.values()].find((call) => call.name === mcpName && !matchedToolCallIds.has(call.id));
     const record: HermesToolCallRecord = {
       id: existing?.id ?? crypto.randomUUID(),
       name: mcpName,
       success: audit.result.success,
-      ...(audit.result.success ? { data: audit.result.data } : { error: audit.result.error }),
+      data: audit.result.data,
+      ...(!audit.result.success ? { error: audit.result.error } : {}),
       mode: audit.result.mode,
       uiToolName: audit.result.uiToolName,
       ...(!audit.result.success ? { code: audit.result.code, details: audit.result.details } : {}),
@@ -503,6 +506,7 @@ export async function runHermesChat(input: {
       verification: audit.result.verification,
       uiActions: audit.result.uiActions,
     };
+    matchedToolCallIds.add(record.id);
     toolCalls.set(record.id, record);
     input.callbacks?.onToolResult?.(record);
   }

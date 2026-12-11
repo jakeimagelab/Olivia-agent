@@ -18,6 +18,7 @@ import type { OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/t
 import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadata";
 import { toolStatus } from "@/lib/olivia/v2/stream/toolStatusLabels";
 import { updateWorkingContext } from "@/lib/olivia/v2/stream/contextPrompt";
+import { verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 type PendingActionTurnInput = {
   db: SupabaseClient;
@@ -150,9 +151,11 @@ export async function handlePendingActionTurn({
   });
   send({ type: "text_delta", messageId, delta: text });
   const approvalBlock = pendingActionBlock(nextPendingAction);
+  const verifiedWork = verifiedWorkFromTool(execution.result);
   await saveTurnAssistant(text, {
     blocks: [{ type: "text", text }, ...(approvalBlock ? [approvalBlock] : [])],
     dialogueResolution: "approve",
+    ...(verifiedWork ? { verifiedWork: [verifiedWork] } : {}),
     toolCalls: [{
       id: approved.id,
       name: approved.toolName,

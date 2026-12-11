@@ -11,6 +11,7 @@ import type { HermesChatContext, HermesChatMessage, HermesToolCallRecord, Hermes
 //   하나가 담당한다 — 굳이 3개 필드로 쪼개지 않는다.
 export type BrainChatInput = {
   conversationId: string;
+  requestId?: string;
   message: string;
   history?: HermesChatMessage[];
   context?: HermesChatContext;

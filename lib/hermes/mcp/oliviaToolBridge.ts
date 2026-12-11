@@ -6,7 +6,7 @@ import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import { assertToolResultVerified } from "@/lib/olivia/v2/toolExecutors/verification";
 import { normalizeToolError } from "@/lib/olivia/v2/toolError";
 import { getHermesExecutionContext } from "@/lib/hermes/executionContext";
-import { recordHermesToolCall } from "@/lib/hermes/toolAudit";
+import { recordHermesToolCall, recordHermesVerifiedWork } from "@/lib/hermes/toolAudit";
 import { recordHermesMcpListTools } from "@/lib/system-status/mcpSignal";
 import { getHermesToolMode, getHermesToolPolicy } from "./exposurePolicy";
 
@@ -108,12 +108,14 @@ export async function executeHermesOliviaTool(options: { toolName: string; input
     if (!result.success) {
       const failure = { success: false as const, error: result.error || "요청을 처리하지 못했어요.", code: result.code || "TOOL_EXECUTION_FAILED", details: result.details, data: result.data, verification: result.verification, uiActions };
       recordHermesToolCall(requestId, options.toolName, { ...failure, mode, uiToolName: executorName, ...resource, changedEntityId });
+      if (mode === "mutation") await recordHermesVerifiedWork(requestId, result);
       return { isError: true as const, content: [{ type: "text" as const, text: JSON.stringify(failure) }] };
     }
     assertToolResultVerified(result, mode);
     const data = resource.resourceType || resource.resourceId ? { ...(result.data ?? {}), ...resource } : result.data;
     const success = { success: true as const, data, verification: result.verification, uiActions };
     recordHermesToolCall(requestId, options.toolName, { ...success, mode, uiToolName: executorName, ...resource, changedEntityId });
+    if (mode === "mutation") await recordHermesVerifiedWork(requestId, result);
     return { content: [{ type: "text" as const, text: JSON.stringify(success) }], structuredContent: success as unknown as Record<string, unknown> };
   } catch (error) {
     const failure = { success: false as const, ...normalizeToolError(error) };

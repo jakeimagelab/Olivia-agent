@@ -3,6 +3,7 @@ import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversation
 import type { BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaMessageBlock, OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, readRecentBridgePhotoRuns, type BridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import type { VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 
 export const bridgePhotoFlowKey = "pendingBridgePhotoTask";
 const bridgePhotoRunsKey = "recentBridgePhotoRuns";
@@ -38,10 +39,14 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     send({ type: "text_delta", messageId, delta });
   };
   const blocks: OliviaMessageBlock[] = [];
+  let verifiedWork: VerifiedWork | undefined;
   try {
     const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim, recentRuns });
     if (!turn) return false;
     const result = await turn.start?.();
+    if (result?.job && result.job.kind !== "local") {
+      verifiedWork = { kind: "record", summary: result.message ?? `${result.job.label} 작업을 등록했어요.` };
+    }
     const pending = turn.start ? nextBridgePhotoFlow(turn.flow, result?.job)
       : turn.flow ?? (request?.kind === "question" || request?.kind === "invalid" ? previous : undefined);
     if (!turn.retainPrevious && (pending || previous)) await mergeAssistantConversationMetadata(db, {
@@ -67,7 +72,9 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     console.error("[bridge-photo] task failed", error);
     emit(error instanceof Error ? error.message : "사진 작업을 준비하지 못했습니다. 폴더와 연결을 확인해 주세요.");
   }
-  if (fallbackNotice) emit(fallbackNotice);
-  await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK" });
+  if (fallbackNotice && !verifiedWork) emit(fallbackNotice);
+  await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK",
+    ...(verifiedWork ? { verifiedWork: [verifiedWork] } : {}),
+  });
   return true;
 }

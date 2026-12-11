@@ -27,7 +27,7 @@ import {
 } from "@/lib/olivia/v2/progressTimeline";
 import { normalizePersistedAgentEngine } from "@/lib/olivia/v2/fallbackMetadata";
 import { notifyCoreSnapshotUpdated } from "@/lib/core/client/projectSnapshotEvents";
-import { executedToolsFromMetadata } from "@/lib/olivia/v2/executionEvidence";
+import { verifiedWorkSummaryFromMetadata } from "@/lib/olivia/v2/verifiedWork";
 
 export type { OliviaMessage } from "@/lib/olivia/v2/types";
 
@@ -197,7 +197,7 @@ function normalizePersistedMessage(row: any): OliviaV2Message {
     attachments: sanitizeOliviaAttachments(row.metadata?.attachments),
     agentEngine: normalizePersistedAgentEngine(row.metadata?.agentEngine, fallbackReason),
     fallbackReason,
-    executedToolCount: executedToolsFromMetadata(row.metadata).length,
+    verifiedWorkSummary: verifiedWorkSummaryFromMetadata(row.metadata) || undefined,
   };
 }
 
@@ -858,10 +858,16 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
                 status: "complete",
                 agentEngine: event.agentEngine,
                 fallbackReason: event.fallbackReason,
-                executedToolCount: event.executedToolCount,
+                verifiedWorkSummary: event.verifiedWorkSummary,
+                content: event.finalText ?? message.content,
                 // 일반 상태 단계는 done으로 닫되, tool_result가 누락된 도구 단계는 성공으로
                 // 오인하지 않고 error로 닫는다.
-                blocks: closeActiveProgressSteps(message.blocks, "complete"),
+                blocks: closeActiveProgressSteps(
+                  event.finalText === undefined || event.finalText === message.content
+                    ? message.blocks
+                    : [...message.blocks.filter((block) => block.type !== "text"), { type: "text", text: event.finalText }],
+                  "complete",
+                ),
               }
               : message),
           }));

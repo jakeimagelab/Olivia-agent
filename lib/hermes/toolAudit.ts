@@ -1,6 +1,43 @@
 import type { OliviaClientSearchResult } from "@/lib/olivia/clientSearch";
 import type { ToolExecutionMode } from "@/lib/olivia/v2/toolExecutors/verification";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
+import type { OliviaToolResult } from "@/lib/olivia/v2/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordAssistantAudit } from "@/lib/assistant/audit/service";
+import { getSupabaseAdmin } from "@/lib/supabase";
+import { verifiedWorkFromMetadata, verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
+
+const WORK_EVENT = "hermes_verified_work";
+const REQUEST_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export async function recordHermesVerifiedWork(requestId: string | undefined, result: OliviaToolResult) {
+  if (!requestId || !REQUEST_ID.test(requestId)) return;
+  const verified = verifiedWorkFromTool(result);
+  if (!verified) return;
+  try {
+    await recordAssistantAudit(getSupabaseAdmin(), {
+      sourceChannel: "system",
+      eventType: WORK_EVENT,
+      action: result.tool,
+      afterData: { verified },
+      requestId,
+    });
+  } catch {
+    console.warn("[Hermes work result] unable to record verified work", { requestId, tool: result.tool });
+  }
+}
+
+export async function readHermesVerifiedWork(db: SupabaseClient, requestId: string) {
+  try {
+    const { data, error } = await db.from("assistant_audit_logs").select("after_data")
+      .eq("request_id", requestId).eq("event_type", WORK_EVENT).order("created_at", { ascending: true });
+    if (error) throw error;
+    return verifiedWorkFromMetadata((data ?? []).map((row) => row.after_data?.verified));
+  } catch {
+    console.warn("[Hermes work result] unable to read verified work", { requestId });
+    return [];
+  }
+}
 
 type AuditEntry = {
   result: HermesClientSearchAudit;

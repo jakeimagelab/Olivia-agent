@@ -1,3 +1,5 @@
+import { verifiedWorkSummaryFromMetadata } from "./verifiedWork";
+
 export type ExecutedToolEvidence = {
   name: string;
   success: boolean;
@@ -55,9 +57,10 @@ export function buildExecutedToolsContext(
 ): string | null {
   const lastAssistant = [...rows].reverse().find((row) => row.role === "assistant");
   if (!lastAssistant) return null;
+  const summaryOfWork = verifiedWorkSummaryFromMetadata(lastAssistant.metadata);
+  if (summaryOfWork) return `<executed_tools>\n직전 턴에서 저장 확인된 결과:\n${summaryOfWork}\n</executed_tools>`;
   const tools = executedToolsFromMetadata(lastAssistant.metadata);
-  const summary = tools.length
-    ? tools.map((tool) => `${tool.name}(${tool.success ? "성공" : "실패"})`).join(", ")
-    : "없음 (0개)";
+  if (!tools.length) return "<executed_tools>\n직전 턴의 처리 결과 기록을 찾지 못했습니다.\n</executed_tools>";
+  const summary = tools.map((tool) => `${tool.name}(${tool.success ? "성공" : "실패"})`).join(", ");
   return `<executed_tools>\n직전 턴에서 실제로 실행된 도구: ${summary}\n</executed_tools>`;
 }
