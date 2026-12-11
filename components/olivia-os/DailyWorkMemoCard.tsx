@@ -133,11 +133,12 @@ const workDragAccessibility: DndContextProps["accessibility"] = {
 };
 
 export function DailyWorkMemoCard() {
+  const taskTextDraft = useRef(false);
   const {
     today, date, memo, calendar, tomorrowCalendar, previousCalendarChecks,
     editing, saving, switching, loadingError, saveError,
     historyOpen, history, edit, openDate, save, reload, toggleHistory,
-  } = useDailyWorkMemo();
+  } = useDailyWorkMemo(taskTextDraft);
   const id = useId();
   const movedCheckbox = useRef<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -219,12 +220,15 @@ export function DailyWorkMemoCard() {
           } : current;
         }))}
         <input
+          key={item.text}
           className={styles.editLine}
           type="text"
           aria-label={`${item.text} 수정`}
           defaultValue={item.text}
           maxLength={DAILY_WORK_ITEM_LENGTH}
+          onChange={event => { taskTextDraft.current = event.currentTarget.value !== item.text; }}
           onBlur={event => {
+            taskTextDraft.current = false;
             const input = event.currentTarget;
             const text = input.value.trim() || item.text;
             input.value = text;

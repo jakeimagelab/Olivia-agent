@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { shiftDailyWorkDate, type DailyWorkCalendarTask, type DailyWorkMemo, type DailyWorkMemoView } from "@/lib/olivia/dailyWorkMemo";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 
 const MEMO_API = "/api/olivia/daily-work-memo";
 const AUTOSAVE_MS = 2000;
+const MEMO_SYNC_MS = 15_000;
 
 type Editor = DailyWorkMemoView & { change: "clean" | "rollover" | "edited" };
 type MemoHistory = { dates: string[] } | { error: string };
@@ -18,7 +19,7 @@ async function requestMemo<T>(query: string, options?: RequestInit): Promise<T> 
   return data;
 }
 
-export function useDailyWorkMemo() {
+export function useDailyWorkMemo(taskTextDraft: RefObject<boolean>) {
   const [today, setToday] = useState(() => buildOliviaRuntimeContext().todayISO);
   const [date, setDate] = useState(today);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -35,6 +36,7 @@ export function useDailyWorkMemo() {
   const latest = useRef<Editor | null>(null);
   const saveQueue = useRef(Promise.resolve(true));
   const navigating = useRef(false);
+  const writing = useRef(false);
 
   const replaceEditor = useCallback((next: Editor | null) => {
     latest.current = next;
@@ -42,16 +44,43 @@ export function useDailyWorkMemo() {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    requestMemo<DailyWorkMemoView>(`?date=${date}`, { signal: controller.signal }).then(({ memo, previousCalendarChecks = {} }) => {
-      if (controller.signal.aborted) return;
-      const hasCarryover = !memo.savedAt && (memo.todayTasks.length > 0 || memo.todo.length > 0);
-      replaceEditor({ memo, previousCalendarChecks, change: hasCarryover ? "rollover" : "clean" });
-    }).catch(() => {
-      if (!controller.signal.aborted) setLoadingError("업무를 불러오지 못했어요.");
-    });
-    return () => controller.abort();
-  }, [date, reloadCount, replaceEditor]);
+    let pending: AbortController | undefined;
+
+    async function refreshMemo() {
+      const current = latest.current;
+      if (pending || writing.current || navigating.current || taskTextDraft.current || current?.change === "edited") return;
+      const request = new AbortController();
+      pending = request;
+      try {
+        const { memo, previousCalendarChecks = {} } = await requestMemo<DailyWorkMemoView>("?date=" + date, { signal: request.signal });
+        if (request.signal.aborted || latest.current !== current || writing.current || navigating.current || taskTextDraft.current) return;
+        if (current?.memo.savedAt && (!memo.savedAt || memo.savedAt < current.memo.savedAt)) return;
+        const hasCarryover = !memo.savedAt && (memo.todayTasks.length > 0 || memo.todo.length > 0);
+        replaceEditor({ memo, previousCalendarChecks, change: hasCarryover ? "rollover" : "clean" });
+        setLoadingError("");
+      } catch {
+        if (!request.signal.aborted && !latest.current) setLoadingError("업무를 불러오지 못했어요.");
+      } finally {
+        pending = undefined;
+      }
+    }
+
+    const refreshVisibleMemo = () => {
+      if (!document.hidden) void refreshMemo();
+    };
+    void refreshMemo();
+    window.addEventListener("focus", refreshVisibleMemo);
+    window.addEventListener("online", refreshVisibleMemo);
+    document.addEventListener("visibilitychange", refreshVisibleMemo);
+    const interval = window.setInterval(refreshVisibleMemo, MEMO_SYNC_MS);
+    return () => {
+      pending?.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshVisibleMemo);
+      window.removeEventListener("online", refreshVisibleMemo);
+      document.removeEventListener("visibilitychange", refreshVisibleMemo);
+    };
+  }, [date, reloadCount, replaceEditor, taskTextDraft]);
 
   useEffect(() => {
     let pending: AbortController | undefined;
@@ -89,11 +118,12 @@ export function useDailyWorkMemo() {
   const save = useCallback((force = false) => {
     const next = saveQueue.current.then(async () => {
       const snapshot = latest.current;
-      if (!snapshot || (snapshot.change === "clean" && !force)) return true;
+      if (!snapshot || (snapshot.change === "clean" && (!force || snapshot.memo.savedAt))) return true;
+      writing.current = true;
       setSaving(true);
       setSaveError("");
       try {
-        const body = JSON.stringify({ memo: snapshot.memo, initialize: snapshot.change === "rollover" });
+        const body = JSON.stringify({ memo: snapshot.memo, initialize: snapshot.change !== "edited" });
         const { memo } = await requestMemo<{ memo: DailyWorkMemo }>("", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -111,6 +141,7 @@ export function useDailyWorkMemo() {
         setSaveError(error instanceof Error ? error.message : "업무를 저장하지 못했어요.");
         return false;
       } finally {
+        writing.current = false;
         setSaving(false);
       }
     });
@@ -145,6 +176,7 @@ export function useDailyWorkMemo() {
     if (navigating.current) return;
     if (nextDate === date) {
       setHistoryOpen(false);
+      setReloadCount(count => count + 1);
       return;
     }
     navigating.current = true;
