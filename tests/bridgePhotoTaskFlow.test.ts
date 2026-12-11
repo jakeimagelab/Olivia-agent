@@ -70,6 +70,35 @@ describe("Bridge photo chat target resolution", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
+  it.each(["classification", "classification-review"] as const)(
+    "uses every JPG for %s when just one photo has a star",
+    async (task) => {
+      const localKey = photoTool.folderKey + "/JPG전체";
+      const row: BridgeSelectionRow = {
+        ...original, folder_key: localKey, local_label: "김대식 / JPG전체", nas_path: null,
+        ratings: { "A.JPG": 5 }, selected_files: ["A.JPG"], color_labels: {}, excluded: [],
+      };
+      const query = { eq: () => query, maybeSingle: async () => ({ data: row, error: null }) };
+      const db = { from: () => ({ select: () => query }) } as unknown as SupabaseClient;
+      const turn = await prepareBridgePhotoTurn({
+        db, reply: "별점 5점 사진 분류",
+        context: {
+          ...context,
+          photoTool: { ...photoTool, folderKey: localKey, localKey },
+          bridgeSelection: { folderKey: localKey, source: "adobe", selectedCount: 1, syncPending: true },
+        },
+        request: { kind: "execute", tasks: [{ task, filter: { mode: "selection", rating: { value: 5, atLeast: false } }, options: {} }] },
+      });
+      expect(turn?.message).toContain("폴더 전체 3장");
+      const started = await turn?.start?.();
+      expect(started?.action).toMatchObject({
+        type: "OPEN_FEATURE",
+        bridgeChatTask: { filter: { mode: "all" }, count: 3, selectedPaths: undefined },
+      });
+      if (task === "classification") expect(started?.action).toMatchObject({ href: expect.stringContaining("whole=1") });
+    },
+  );
+
   it("prefers a named project to the open tool and Bridge folders", async () => {
     const name = "1201 벨라비타 jpg 분리";
     // Use a local saved path so this assertion does not read the NAS for inventory.

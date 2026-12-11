@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { OliviaBridgeSceneState } from "@/components/olivia-bridge/OliviaBridgeSceneReviewContent";
 import { analyzeBridgeScenes, type BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
+import { loadRemoteBridgeSceneJpgs } from "@/lib/photo-bridge/remoteThumbnails";
 import { fetchPhotoDepartmentContext } from "@/lib/photo-classifier/departmentContextClient";
 import {
   manualPhotoDepartmentResolution,
@@ -39,6 +40,7 @@ export function useOliviaBridgeSceneAnalysis({
   hasActiveFolder,
   scanStatus,
   jpgs,
+  remotePath,
   folderPath,
   folderPathSegments,
   clientId,
@@ -49,6 +51,7 @@ export function useOliviaBridgeSceneAnalysis({
   hasActiveFolder: boolean;
   scanStatus: "idle" | "restoring" | "loading" | "ready" | "error";
   jpgs: readonly BridgeJpgFile[];
+  remotePath?: string;
   folderPath: string;
   folderPathSegments: readonly string[];
   clientId?: string;
@@ -66,7 +69,7 @@ export function useOliviaBridgeSceneAnalysis({
   jpgsRef.current = jpgs;
   const folderContextKey = hasActiveFolder && scanStatus === "ready" ? folderPath : "";
   const analysisKey = useMemo(() => folderFingerprint(folderPath, jpgs.map((photo) => ({
-    name: photo.relativePath,
+    name: photo.id,
     size: photo.size,
     lastModified: photo.lastModified,
   }))), [folderPath, jpgs]);
@@ -79,7 +82,7 @@ export function useOliviaBridgeSceneAnalysis({
     }
     setSceneState({
       status: "idle",
-      stage: "사진 분류를 열면 선택한 JPG를 분석합니다",
+      stage: "사진 분류를 열면 폴더 전체 JPG를 분석합니다",
       completed: 0,
       total: 0,
       scenes: [],
@@ -91,7 +94,7 @@ export function useOliviaBridgeSceneAnalysis({
     if (shouldAnalyze) return;
     setSceneState((previous) => previous.status === "running" ? {
       status: "idle",
-      stage: "사진 분류를 열면 선택한 JPG를 분석합니다",
+      stage: "사진 분류를 열면 폴더 전체 JPG를 분석합니다",
       completed: 0,
       total: 0,
       scenes: [],
@@ -103,7 +106,7 @@ export function useOliviaBridgeSceneAnalysis({
     if (!shouldAnalyze || !hasActiveFolder || scanStatus !== "ready") return;
     const targetJpgs = jpgsRef.current;
     if (!targetJpgs.length) {
-      setSceneState({ status: "idle", stage: "분류할 JPG를 선택해 주세요", completed: 0, total: 0, scenes: [], analysis: null });
+      setSceneState({ status: "idle", stage: "현재 폴더에 분류할 JPG가 없습니다.", completed: 0, total: 0, scenes: [], analysis: null });
       return;
     }
     const cachedAnalysis = sceneAnalysisCache.get(analysisKey);
@@ -123,23 +126,30 @@ export function useOliviaBridgeSceneAnalysis({
     let lastProgressAt = 0;
     let lastProgressStage = "";
     setSceneState({ status: "running", stage: "AI Scene 사전 분석 준비", completed: 0, total: targetJpgs.length, scenes: [], analysis: null });
-    void analyzeBridgeScenes({
-      folderKey: folderPath,
-      jpgs: targetJpgs,
-      signal: controller.signal,
-      onProgress: (completed, total, stage) => {
-        if (controller.signal.aborted) return;
-        const now = performance.now();
-        if (stage === lastProgressStage && completed < total && now - lastProgressAt < 120) return;
-        lastProgressAt = now;
-        lastProgressStage = stage;
-        setSceneState((previous) => ({ ...previous, status: "running", completed, total, stage }));
-      },
-    }).then((analysis) => {
+    const onProgress = (completed: number, total: number, stage: string) => {
+      if (controller.signal.aborted) return;
+      const now = performance.now();
+      if (stage === lastProgressStage && completed < total && now - lastProgressAt < 120) return;
+      lastProgressAt = now;
+      lastProgressStage = stage;
+      setSceneState((previous) => ({ ...previous, status: "running", completed, total, stage }));
+    };
+    const loadJpgs = remotePath
+      ? loadRemoteBridgeSceneJpgs(remotePath, targetJpgs, controller.signal,
+          (completed, total) => onProgress(completed, total, "NAS 사진 불러오는 중"))
+      : Promise.resolve(targetJpgs);
+    void loadJpgs.then((readyJpgs) => analyzeBridgeScenes({
+      folderKey: folderPath, jpgs: readyJpgs, signal: controller.signal, onProgress,
+    })).then((analysis) => {
       if (controller.signal.aborted) return;
       runningKey.current = null;
-      rememberSceneAnalysis(analysisKey, analysis);
-      setSceneState({ status: "complete", stage: "Scene 분류 계획 준비됨", completed: targetJpgs.length, total: targetJpgs.length, scenes: analysis.scenes, analysis });
+      const representatives = new Set(analysis.scenes.map((scene) => scene.representativeFileName));
+      const review = remotePath ? {
+        ...analysis,
+        files: analysis.files.map((file) => representatives.has(file.name) ? file : { ...file, thumbnailUrl: undefined }),
+      } : analysis;
+      rememberSceneAnalysis(analysisKey, review);
+      setSceneState({ status: "complete", stage: "Scene 분류 계획 준비됨", completed: targetJpgs.length, total: targetJpgs.length, scenes: review.scenes, analysis: review });
     })
       .catch((error) => {
         if (controller.signal.aborted) return;
@@ -150,7 +160,7 @@ export function useOliviaBridgeSceneAnalysis({
       controller.abort();
       if (runningKey.current === analysisKey) runningKey.current = null;
     };
-  }, [analysisKey, shouldAnalyze, folderPath, hasActiveFolder, scanStatus, sceneRunKey]);
+  }, [analysisKey, shouldAnalyze, folderPath, hasActiveFolder, remotePath, scanStatus, sceneRunKey]);
 
   useEffect(() => {
     if (!hasActiveFolder || !folderPathSegments.length || scanStatus !== "ready") return;

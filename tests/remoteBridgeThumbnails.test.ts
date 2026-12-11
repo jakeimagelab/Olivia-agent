@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadRemoteBridgeThumbnails } from "@/lib/photo-bridge/remoteThumbnails";
+import { loadRemoteBridgeSceneJpgs, loadRemoteBridgeThumbnails } from "@/lib/photo-bridge/remoteThumbnails";
+import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 
 const dataUrl = "data:image/jpeg;base64,/9j/2Q==";
 
@@ -10,7 +11,7 @@ function thumb(index: number) {
     size: 1000 + index,
     lastModified: 1_700_000_000_000 + index,
     captureTimestamp: 1_600_000_000_000 + index,
-    timestampSource: "datetime_original",
+    timestampSource: "datetime_original" as const,
     dataUrl,
   };
 }
@@ -41,6 +42,37 @@ function completedPage(request: PageRequest, total: number) {
 }
 
 describe("remote Bridge thumbnails", () => {
+  it("loads thumbnails outside the visible grid before analyzing the whole folder", async () => {
+    const images = Array.from({ length: 43 }, (_, index) => thumb(index));
+    const jpgs: BridgeJpgFile[] = images.map((image, index) => ({
+      ...image, id: image.relativePath, extension: "JPG", relativeDirectory: "",
+      thumbnailUrl: index === 0 ? dataUrl : undefined,
+    }));
+    const requested: string[][] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { payload: { photo_paths: string[] } };
+        requested.push(body.payload.photo_paths);
+        return response({ job: { id: "job" } });
+      }
+      const paths = requested.at(-1)!;
+      return response({
+        job: { action: "PHOTO_THUMBS", status: "COMPLETED",
+          result: { ok: true, folder: "shoot/JPG전체", total: paths.length, thumbs: images.filter((image) => paths.includes(image.relativePath)) } },
+      });
+    }));
+    try {
+      const progress = vi.fn();
+      const result = await loadRemoteBridgeSceneJpgs("shoot/JPG전체", jpgs, new AbortController().signal, progress);
+      expect(requested.map((paths) => paths.length)).toEqual([40, 2]);
+      expect(requested.flat()).toEqual(jpgs.slice(1).map((photo) => photo.relativePath));
+      expect(result.map((photo) => photo.thumbnailUrl)).toEqual(jpgs.map(() => dataUrl));
+      expect(progress).toHaveBeenLastCalledWith(43, 43);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("loads more than 400 thumbnails in verified pages", async () => {
     const posts: PageRequest[] = [];
     const progress: Array<{ offset: number; received: number; count: number }> = [];

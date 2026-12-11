@@ -4,6 +4,11 @@ export const BRIDGE_PHOTO_TASKS = [
 ] as const;
 
 export type BridgePhotoTaskKind = typeof BRIDGE_PHOTO_TASKS[number];
+
+export function isBridgeSceneTask(task: BridgePhotoTaskKind) {
+  return task === "classification" || task === "classification-review";
+}
+
 export const BRIDGE_PHOTO_COLORS = ["red", "yellow", "green", "blue", "purple"] as const;
 export type BridgePhotoColor = typeof BRIDGE_PHOTO_COLORS[number];
 export type BridgePhotoFilter = {

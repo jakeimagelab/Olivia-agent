@@ -1,6 +1,8 @@
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
+import type { BridgeJpgFile } from "./bridgeFiles";
 
 const INITIAL_PAGE_SIZE = 100;
+const VISIBLE_PAGE_SIZE = 40;
 const POLL_INTERVAL_MS = 1_000;
 const TIMEOUT_MS = 5 * 60_000;
 
@@ -226,11 +228,36 @@ export async function loadRemoteBridgeVisibleThumbnails(
 ) {
   const path = normalizeRemoteNasRelativePath(remotePath);
   if (!path || !paths.length) return [];
-  const batch = [...new Set(paths)].slice(0, 40);
+  const batch = [...new Set(paths)].slice(0, VISIBLE_PAGE_SIZE);
   const page = await fetchPage(path, 0, batch.length, {
     fetcher: globalThis.fetch.bind(globalThis), pollIntervalMs: 650, timeoutMs: TIMEOUT_MS, signal,
   }, "visible", batch);
   if (normalizeRemoteNasRelativePath(page.folder) !== path) throw new Error("요청한 NAS 폴더와 썸네일 경로가 다릅니다.");
   const requested = new Set(batch);
   return page.thumbs.filter((image) => requested.has(image.relativePath));
+}
+
+export async function loadRemoteBridgeSceneJpgs(
+  remotePath: string,
+  jpgs: readonly BridgeJpgFile[],
+  signal: AbortSignal,
+  onProgress: (completed: number, total: number) => void,
+) {
+  const missing = jpgs.filter((photo) => !photo.thumbnailUrl);
+  if (!missing.length) return jpgs;
+  const urls = new Map<string, string>();
+  const loaded = jpgs.length - missing.length;
+  onProgress(loaded, jpgs.length);
+  for (let offset = 0; offset < missing.length; offset += VISIBLE_PAGE_SIZE) {
+    const paths = missing.slice(offset, offset + VISIBLE_PAGE_SIZE).map((photo) => photo.relativePath);
+    const thumbs = await loadRemoteBridgeVisibleThumbnails(remotePath, paths, signal);
+    for (const thumb of thumbs) urls.set(thumb.relativePath, thumb.dataUrl);
+    const unavailable = paths.find((path) => !urls.has(path));
+    if (unavailable) throw new Error("NAS에서 “" + unavailable + "”의 썸네일을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.");
+    onProgress(loaded + urls.size, jpgs.length);
+  }
+  return jpgs.map((photo) => {
+    const thumbnailUrl = urls.get(photo.relativePath);
+    return thumbnailUrl ? { ...photo, thumbnailUrl } : photo;
+  });
 }

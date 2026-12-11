@@ -86,7 +86,14 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   const [error, setError] = useState("");
   const [preparedPaths, setPreparedPaths] = useState<string[]>();
   const dropped = drop.target?.target;
-  const chat = useMemo(() => dropped ? undefined : readBridgeChatTask(route), [dropped, route]);
+  const chat = useMemo(() => {
+    const task = dropped ? undefined : readBridgeChatTask(route);
+    if (!task || tool !== "classification" || (!task.selectedPaths && !task.localMarks)) return task;
+    return {
+      ...task, filter: { mode: "all" as const }, selectedPaths: undefined, localMarks: undefined,
+      count: undefined, sizes: undefined, confirmWhole: undefined, updatedAt: undefined,
+    };
+  }, [dropped, route, tool]);
   const [canAutostart, setCanAutostart] = useState(false);
   const [checkedScope, setCheckedScope] = useState<{ paths: string[]; sizes: Record<string, number> }>();
   const { pick, supported } = usePhotoFolderPicker();
@@ -98,7 +105,8 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   const id = route.searchParams.get("selection");
   const local = chat?.localKey ?? route.searchParams.get("local");
   const handoff = route.searchParams.get("handoff");
-  const whole = dropped ? tool !== "raw-match" || !dropped.row?.selected_files.length : route.searchParams.get("whole") === "1";
+  const whole = tool === "classification"
+    || (dropped ? tool !== "raw-match" || !dropped.row?.selected_files.length : route.searchParams.get("whole") === "1");
   const previewOnOpen = !dropped && route.searchParams.has("run");
 
   useEffect(() => {
@@ -127,7 +135,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       if (!response.ok) throw new Error(body?.error ?? "저장한 셀렉을 불러오지 못했습니다.");
       const row = body?.selection ?? null;
       if (id && row?.id !== id) throw new Error("작업 폴더와 셀렉 목록이 일치하지 않습니다.");
-      if (chat?.updatedAt && row?.updated_at !== chat.updatedAt) throw new Error("확인한 뒤 Bridge 셀렉이 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
+      if (tool !== "classification" && chat?.updatedAt && row?.updated_at !== chat.updatedAt) throw new Error("확인한 뒤 Bridge 셀렉이 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
       const sourceRoot = chat?.sourceTool && chat.sourceTool.folderKey === folderKey && chat.sourceTool.localKey === localKey
         ? findOpenPhotoTool(chat.sourceTool)?.root : null;
       const savedRoot = sourceRoot ?? (localMatch ? await readBridgeFolderHandle(localMatch[1]).catch(() => null) : null);

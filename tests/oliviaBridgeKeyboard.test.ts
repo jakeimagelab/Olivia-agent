@@ -47,9 +47,10 @@ describe("Olivia Bridge keyboard", () => {
     );
   });
 
-  it("recomputes selected Scene analysis when selectedIds changes", () => {
+  it("keeps the Scene plan independent of keyboard selection changes", () => {
     const source = readFileSync("components/olivia-bridge/useOliviaBridgeSceneReviewModel.ts", "utf8");
-    expect(source).toContain("[sceneReviewOpen, sceneState.analysis, selectedIds]");
+    expect(source).toContain("[jpgs, sceneReviewOpen, sceneState.analysis, sceneState.status]");
+    expect(source).not.toContain("selectedIds");
   });
 
   it("keeps rating shortcuts enabled when Adobe is the selection source", () => {

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { resolveBridgeScenePlanDisabledReason } from "@/components/olivia-bridge/useOliviaBridgeSceneReviewModel";
 import type { OliviaBridgeSceneState } from "@/components/olivia-bridge/OliviaBridgeSceneReviewContent";
-import { manualPhotoDepartmentResolution } from "@/lib/photo-classifier/departmentResolver";
 
 const COMPLETE_STATE: OliviaBridgeSceneState = {
   status: "complete",
@@ -18,50 +17,38 @@ const COMPLETE_STATE: OliviaBridgeSceneState = {
 describe("Olivia Bridge Scene 검토 상태", () => {
   it("버튼이 꺼진 정확한 이유를 우선순위대로 알려준다", () => {
     const base = {
-      selectedIdCount: 12,
-      selectionSource: "olivia" as const,
+      photoCount: 12,
       sceneState: COMPLETE_STATE,
-      selectedSceneAnalysisReady: true,
-      departmentResolution: manualPhotoDepartmentResolution("general"),
+      sceneAnalysisReady: true,
       departmentLoading: false,
-      adobeSelectionLoading: false,
     };
 
-    expect(resolveBridgeScenePlanDisabledReason({ ...base, adobeSelectionLoading: true }))
-      .toBe("Adobe Bridge의 별점·컬러를 확인하고 있습니다.");
-    expect(resolveBridgeScenePlanDisabledReason({
-      ...base,
-      selectionSource: "adobe",
-      selectedIdCount: 0,
-    })).toContain("어도비 기준에서 별점·컬러가 있는 JPG가 없습니다");
+    expect(resolveBridgeScenePlanDisabledReason({ ...base, photoCount: 0 })).toContain("분류할 JPG가 없습니다");
+    expect(resolveBridgeScenePlanDisabledReason({ ...base, sceneAnalysisReady: false })).toContain("폴더 전체 JPG");
     expect(resolveBridgeScenePlanDisabledReason({
       ...base,
       sceneState: { ...COMPLETE_STATE, status: "running", stage: "화면 특징 분석 중", completed: 5 },
-      selectedSceneAnalysisReady: false,
+      sceneAnalysisReady: false,
     })).toBe("화면 특징 분석 중 · 5/12");
-    expect(resolveBridgeScenePlanDisabledReason({
-      ...base,
-      departmentResolution: { status: "unknown", evidence: [] },
-    })).toBeNull();
+    expect(resolveBridgeScenePlanDisabledReason({ ...base, departmentLoading: true })).toContain("진료과 정보");
     expect(resolveBridgeScenePlanDisabledReason(base)).toBeNull();
   });
 
-  it("선택한 JPG만 Scene 창을 열었을 때 분석하고 중복 Adobe 재동기화를 하지 않는다", () => {
+  it("Scene 창을 열면 폴더 전체를 분석하고 같은 전체 범위로 계획을 적용한다", () => {
     const workspace = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.tsx", "utf8");
     const analysisHook = readFileSync("components/olivia-bridge/useOliviaBridgeSceneAnalysis.ts", "utf8");
-    const toolLaunch = readFileSync("components/olivia-bridge/useOliviaBridgeToolLaunch.ts", "utf8");
+    const reviewModel = readFileSync("components/olivia-bridge/useOliviaBridgeSceneReviewModel.ts", "utf8");
     const sceneCache = readFileSync("lib/photo-classifier/scene-cache.ts", "utf8");
     const bridgeFiles = readFileSync("lib/photo-bridge/bridgeFiles.ts", "utf8");
 
-    expect(workspace).toContain("jpgs: sceneAnalysisJpgs");
-    expect(workspace).toContain("enabled: sceneReviewOpen");
+    expect(workspace).toMatch(/useOliviaBridgeSceneAnalysis\(\{[\s\S]*?enabled: sceneReviewOpen,[\s\S]*?jpgs: scan\.jpgs,/);
     expect(workspace).toContain("onRun={openTool}");
-    expect(workspace).toContain('if (key === "classification")');
-    expect(workspace).toContain('openStandalone("classification"');
-    expect(toolLaunch).toMatch(/key === "classification"[\s\S]*setSceneReviewOpen\(true\)/);
+    expect(workspace).toContain('openStandalone("classification", true, id)');
+    expect(workspace).toContain('const row = tool === "classification" ? null : await saveSelectionNow()');
+    expect(reviewModel).not.toContain("selectedIds");
+    expect(reviewModel).toContain("analysis.files.length !== jpgs.length");
     expect(analysisHook).toContain("const shouldAnalyze = enabled || runningKey.current === analysisKey");
     expect(analysisHook).toContain("if (!shouldAnalyze || !hasActiveFolder || scanStatus !== \"ready\") return");
-    expect(toolLaunch).not.toContain("void syncAdobeBridgeSelection()");
     expect(sceneCache).toContain("export async function getCachedFeatures");
     expect(sceneCache).toContain("export async function setCachedFeatures");
     expect(bridgeFiles).toContain("const cached = await getCachedFeatures(cacheKeys)");

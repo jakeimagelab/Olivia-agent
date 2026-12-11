@@ -3,15 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BridgePhotoTask, BridgePhotoTaskKind } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaUiAction } from "@/lib/olivia/agent/actionTypes";
 import { resolveNasPhotoDepartment } from "@/lib/photo-classifier/departmentServerResolver";
-import { buildRemotePhotoSortPayload } from "@/lib/photo-classifier/remotePhotoSortRequest";
-import { createRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
 import { BRIDGE_STANDALONE_TOOL_TITLES, bridgePhotoToolHref } from "@/lib/photo-bridge/photoToolLink";
 import type { BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { isPhotoAutomationAvailable } from "@/lib/photo-storage/photoAutomation";
 import { readExistingPhotoProject, startNasBackupClassification, startPhotoSourcePreparation } from "@/lib/photo-storage/nasClassifyHandoff";
 import { photoFolderSubject } from "@/lib/photo-storage/shootingProgress";
 import { PHOTO_PROJECT_STATUSES } from "@/lib/photo-storage/types";
-import { internalFetcher } from "./http";
 import { bridgeNasFolderSource, type ResolvedBridgePhotoFolder } from "./bridgePhotoFolders";
 import type { BridgePhotoScope } from "./bridgePhotoScope";
 
@@ -22,8 +19,8 @@ export const bridgePhotoTaskTitles: Record<BridgePhotoTaskKind, string> = {
 export const BRIDGE_TASK_HELP: Record<BridgePhotoTaskKind, string> = {
   "jpg-prep": "촬영 폴더의 JPG를 JPG전체에 모읍니다. ‘1201 벨라비타 JPG 정리해’처럼 말해 주세요.",
   "raw-match": "파일명과 촬영시각이 모두 맞는 RAW를 찾아 Selected_RAW에 복사합니다. ‘별 5 이상 RAW 매칭해’처럼 요청할 수 있습니다.",
-  classification: "JPG를 촬영 장면별로 분류합니다. ‘연출만 분류해’ 또는 ‘프로필만 분류해’로 범위를 정할 수 있습니다.",
-  "classification-review": "‘씬 결과 보여줘’라고 하면 Bridge에서 해당 폴더의 분류 검토를 엽니다.",
+  classification: "폴더의 전체 JPG를 분석해 촬영 장면별로 분류합니다. ‘연출만 분류해’ 또는 ‘프로필만 분류해’로 결과 유형을 정할 수 있습니다.",
+  "classification-review": "‘씬 결과 보여줘’라고 하면 Bridge에서 폴더 전체 JPG의 분류 검토를 엽니다.",
   resize: "‘긴 변 3000px 품질 90으로 리사이즈해’처럼 요청할 수 있습니다. 기본값은 4000px, 품질 95입니다.",
   rename: "‘이름 서울온안과_001부터 바꿔’처럼 요청하고 대상과 이름을 확인하면 변경합니다.",
   tcut: "‘티컷 정리해’라고 하면 선택한 사진으로 T컷 정리 창을 엽니다.",
@@ -97,7 +94,7 @@ export async function startBridgePhotoTask(
     const opened = openBridgeTaskTool(request, scope, decisions.whole, false, project.id);
     return { ...opened, message: "JPG 정리 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };
   }
-  if (task === "classification" && folder.nasPath && !scope.needsLocalMarks && !folder.localPath) {
+  if (task === "classification" && folder.nasPath && !folder.localPath) {
     const projectPath = folder.projectPath ?? folder.nasPath;
     const resolvedDepartment = await resolveNasPhotoDepartment(db, projectPath);
     if (resolvedDepartment.status !== "resolved") {
@@ -105,19 +102,6 @@ export async function startBridgePhotoTask(
     }
     if (!await isPhotoAutomationAvailable(db)) throw new Error("Mac Studio에서 자동 사진 분류가 꺼져 있습니다.");
     const only = request.options.classification ?? "all";
-    // A scoped copy retains the original JPG paths even when the shoot has never been consolidated.
-    if (scope.paths?.length) {
-      const job = await createRemotePhotoSortJob({
-        ...buildRemotePhotoSortPayload({
-          sourceFolder: folder.nasPath, linkedPhotoPaths: scope.paths, department: resolvedDepartment.department,
-          shootingMode: "field", studioGapMinutes: 3, fieldGapMinutes: 3.5,
-          classificationUiMode: "ai-auto", fastAnalyzeMode: false, departmentLogicEnabled: true,
-          aiNamingEnabled: true, qualityAnalysisEnabled: false, profileClassificationEnabled: true,
-        }),
-        only,
-      }, { fetcher: internalFetcher });
-      return { message: "고른 JPG의 사진 분류 작업을 등록했습니다.", job: { kind: "remote", id: job.id, label, task, count } };
-    }
     const project = await startNasBackupClassification(db, {
       folderName: projectPath, department: resolvedDepartment.department, only,
       prepareFirst: true, jpgCount: count, approvedBy: "olivia-chat",

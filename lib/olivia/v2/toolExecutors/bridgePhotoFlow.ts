@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BridgePhotoRequest, BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
+import { isBridgeSceneTask, type BridgePhotoRequest, type BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeChatChoice, BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgeChatColorNames } from "@/lib/photo-bridge/chatPhotoScope";
@@ -134,11 +134,14 @@ function repeatKey(request: BridgePhotoTask, scope: BridgePhotoScope) {
 async function prepareFlow(
   db: SupabaseClient, context: OliviaContextSnapshot, flow: BridgePhotoFlow, recentRuns: RecentBridgePhotoRun[] = [],
 ): Promise<PreparedBridgeTurn> {
-  const request = flow.tasks[0];
-  if (request?.task === "rename" && request.options.pattern && (
+  const incoming = flow.tasks[0];
+  if (!incoming) return { message: "요청한 사진 작업을 마쳤습니다." };
+  const request: BridgePhotoTask = isBridgeSceneTask(incoming.task)
+    ? { ...incoming, filter: { mode: "all" } }
+    : incoming;
+  if (request.task === "rename" && request.options.pattern && (
     request.options.pattern.split("{n}").length !== 2 || /[\\/:?*"<>|]/u.test(request.options.pattern)
   )) return { message: "이름 패턴에는 번호 자리 {n}을 한 번만 넣어 주세요. 예를 들어 서울온안과_{n}을 사용할 수 있습니다." };
-  if (!request) return { message: "요청한 사진 작업을 마쳤습니다." };
   const label = bridgePhotoTaskTitles[request.task];
   const current = context.photoTool;
   if (request.jpgPrepCommand === "run" && current?.tool !== "jpg-prep") {

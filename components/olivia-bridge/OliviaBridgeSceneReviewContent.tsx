@@ -33,11 +33,10 @@ type OliviaBridgeSceneReviewContentProps = {
   departmentError: string;
   departmentPickerOpen: boolean;
   departmentResolution: PhotoDepartmentResolution;
-  selectedScenes: readonly BridgeScene[];
+  scenes: readonly BridgeScene[];
   scenePhotoByName: ReadonlyMap<string, BridgeJpgFile>;
-  selectedFileCount: number;
+  photoCount: number;
   boundaryReviewCount: number;
-  scenePlanReady: boolean;
   scenePlanDisabledReason: string | null;
   onRetry: () => void;
   onOpenDepartmentPicker: () => void;
@@ -52,11 +51,10 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
   departmentError,
   departmentPickerOpen,
   departmentResolution,
-  selectedScenes,
+  scenes,
   scenePhotoByName,
-  selectedFileCount,
+  photoCount,
   boundaryReviewCount,
-  scenePlanReady,
   scenePlanDisabledReason,
   onRetry,
   onOpenDepartmentPicker,
@@ -121,7 +119,7 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
         ) : null}
       </section>
       <div className={styles.sceneGrid}>
-        {selectedScenes.map((scene) => {
+        {scenes.map((scene) => {
           const photo = scenePhotoByName.get(scene.representativeFileName);
           return (
             <article key={scene.id}>
@@ -132,13 +130,11 @@ export const OliviaBridgeSceneReviewContent = memo(function OliviaBridgeSceneRev
             </article>
           );
         })}
-        {sceneState.status === "complete" && !selectedScenes.length ? <p>Olivia 또는 Adobe Bridge에서 분류할 JPG를 선택해 주세요.</p> : null}
       </div>
     </div>
     <footer>
       <div className={styles.sceneApprovalSummary}>
-        <strong>Scene {selectedScenes.length.toLocaleString("ko-KR")}개 · 선택 JPG {selectedFileCount.toLocaleString("ko-KR")}장 · 경계 확인 {boundaryReviewCount.toLocaleString("ko-KR")}곳</strong>
-        {scenePlanReady && !scenePlanDisabledReason ? <p>Olivia와 Adobe Bridge 선택을 적용합니다.</p> : null}
+        <strong>Scene {scenes.length.toLocaleString("ko-KR")}개 · 전체 JPG {photoCount.toLocaleString("ko-KR")}장 · 경계 확인 {boundaryReviewCount.toLocaleString("ko-KR")}곳</strong>
       </div>
       <div className={styles.sceneReviewActions}>
         <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>

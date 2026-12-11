@@ -191,11 +191,12 @@ describe("Olivia Bridge", () => {
     const adobeMarks = readFileSync("components/olivia-bridge/useOliviaBridgeAdobeMarks.ts", "utf8");
     const styles = readFileSync("components/olivia-bridge/OliviaBridgeWorkspace.module.css", "utf8");
 
-    expect(sceneReview).toContain("Scene {selectedScenes.length.toLocaleString");
+    expect(sceneReview).toContain("Scene {scenes.length.toLocaleString");
+    expect(sceneReview).toContain("전체 JPG {photoCount.toLocaleString");
     expect(adobeMarks).toContain("collectLocalBridgeMarks");
     expect(adobeMarks).toContain("loadRemoteBridgeRatings");
-    expect(sceneReview).toContain("Olivia 또는 Adobe Bridge에서 분류할 JPG를 선택해 주세요.");
-    expect(sceneReviewModel).toMatch(/sceneState\.analysis\.files\.filter\([\s\S]*rebuildBridgeSceneAnalysis\(selectedFiles\)/);
+    expect(sceneReviewModel).toContain("현재 폴더에 분류할 JPG가 없습니다.");
+    expect(sceneReviewModel).toContain("analysis.files.length !== jpgs.length");
     expect(sceneReview).toContain("계획 적용하고 Scene 검토");
     expect(workspace).toContain("stageBridgeClassificationPlan");
     expect(sceneReview).toContain("sceneApprovalSummary");

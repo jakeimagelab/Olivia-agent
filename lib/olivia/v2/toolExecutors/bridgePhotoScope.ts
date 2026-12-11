@@ -1,4 +1,4 @@
-import type { BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
+import { isBridgeSceneTask, type BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgeChatFilterPaths, bridgeChatTargetLabel } from "@/lib/photo-bridge/chatPhotoScope";
 import { nasBridgeSelectionKey, normalizeBridgeSelectionPath } from "@/lib/photo-bridge/sharedSelection";
 import { listStandaloneNasJpgs } from "@/lib/photo-bridge/standalonePhotoSources";
@@ -20,7 +20,7 @@ export type BridgePhotoScope = {
 };
 
 export function isFolderLevelPhotoTask(task: BridgePhotoTask["task"]) {
-  return task === "jpg-prep" || task === "customer-import" || task === "classification-review";
+  return task === "jpg-prep" || task === "customer-import" || isBridgeSceneTask(task);
 }
 
 export function photoScopeHeading(scope: BridgePhotoScope, task: string) {
@@ -40,12 +40,13 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
   }
   const { filter } = request;
   const source = filter.source ?? row?.source ?? "adobe";
-  const filtered = isFilteredBridgeTask(request) && request.task !== "jpg-prep";
+  const sceneTask = isBridgeSceneTask(request.task);
+  const filtered = isFilteredBridgeTask(request) && request.task !== "jpg-prep" && !sceneTask;
   const folderLevel = isFolderLevelPhotoTask(request.task);
   const auto = !filtered && !folderLevel && filter.mode === "auto" && !row?.selected_files.length;
   const whole = request.task === "jpg-prep" || !filtered && (folderLevel || auto || filter.mode === "all");
   let paths = whole ? undefined : row?.selected_files ?? [];
-  const sizes = { ...row?.selection_state.selectedSizes };
+  const sizes = sceneTask ? {} : { ...row?.selection_state.selectedSizes };
   const needsAdobe = filtered && source !== "olivia" && (Boolean(filter.rating || filter.color) || !row || row.source === "olivia");
 
   if (filtered && needsAdobe && folder.nasPath && !folder.localPath) {
