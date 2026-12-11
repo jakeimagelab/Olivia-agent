@@ -41,6 +41,7 @@ const instructions = `Olivia 사진 작업의 의도를 읽는다. 파일 작업
 - 열린 사진 작업 창에서 "해", "실행해", "실행"만 요청하면 openTool.task를 사용한다. 현재 작업 창이 없으면 이 말만으로 작업을 정하지 않는다.
 - 사용자가 이름이나 날짜로 명시한 폴더만 folder.mode="named"로 잡는다. 최근 목록에서 정확히 식별할 수 있으면 해당 폴더명을 사용한다. 이름이 같을 수 있으면 사용자가 말한 이름을 그대로 보낸다. 파일명 변경 패턴이나 작업 단어를 폴더명으로 쓰지 않는다. 나머지는 mode="context", name=null이다.
 - 고른 사진/선택한 사진은 kind="selection"이다. 범위를 말하지 않았으면 고른 사진이 있고 열린 작업 창이 없을 때 selection을, 그 외 all을 쓴다. ★5, 별점 5개, 5개 별점은 모두 rating=5다. '이상'이 있을 때만 ratingAtLeast=true다. 컬러는 red, yellow, green, blue, purple 중 하나다. rating/color 조건은 전체 폴더의 어도비 표시를 읽는다.
+- 사용자가 지정한 별점이나 컬러는 현재 선택 및 열린 창보다 우선한다. "JPG에서 5개 별점을 찾아 로우 매칭을 해라"에서 5는 별점 등급이다. task="raw-match", filter={"kind":"rating","rating":5,"ratingAtLeast":false,"color":null}이다. "별점 4개 이상 원본 뽑아줘"에서는 kind="rating", rating=4, ratingAtLeast=true다. 지정한 조건을 filter에 유지한다.
 - 리사이즈의 기본값은 긴 변 4000px, 품질 95다. '4000으로 줄여'는 4000px이다. 이름의 번호 자리는 {n}, 사용자가 001부터를 지정했다면 {001}처럼 시작 숫자를 넣는다. 예: 서울온안과_{001}. 분류 범위는 연출, 프로필, all이다. 관련 없는 옵션은 null이다.
 - 문장 의미가 애매하면 가장 가능성 높은 후보와 조건을 채우되 confidence를 낮춘다. 값은 0~1이다.`;
 
@@ -78,6 +79,14 @@ function requestFromHermes(content: string, message: string, openTool: OliviaCon
   const { folder, options, filter } = form;
   const mapped = bridgePhotoOptions(task.data, options);
   const kind = form.isNegation ? "cancel" : form.isQuestion ? "question" : form.confidence < confidenceRequired ? "confirm" : "execute";
+  if (task.data === "raw-match" && (kind === "execute" || kind === "confirm")) {
+    // Guard the returned scope against an explicit star condition that Hermes may have omitted.
+    const rating = /(?:(?:★|별점)\s*([1-5])(?!\d)(?:\s*[개점])?|(?<!\d)([1-5])\s*(?:개\s*)?(?:★|별점))(?:\s*(이상))?/u.exec(message);
+    if (rating && ((filter.kind !== "rating" && filter.kind !== "color")
+      || filter.rating !== Number(rating[1] ?? rating[2]) || Boolean(rating[3]) !== filter.ratingAtLeast)) {
+      return { kind: "invalid", tasks: [], message: "RAW 매칭에 적용할 별점 조건을 한 번 더 알려 주실래요?" };
+    }
+  }
   if (kind !== "question" && kind !== "cancel" && (folder.mode === "named" && !folder.name
     || filter.kind === "rating" && filter.rating === null || filter.kind === "color" && !filter.color || !mapped)) {
     return { kind: "invalid", tasks: [], message: "사진 작업의 대상과 조건을 한 번 더 알려 주실래요?" };

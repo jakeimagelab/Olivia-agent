@@ -195,6 +195,18 @@ describe("Hermes first for Bridge photo chat", () => {
     expect(result.fallbackNotice).not.toBe(HERMES_OFFLINE_NOTICE);
   });
 
+  it.each([
+    { message: "JPG에서 5개 별점을 찾아 로우 매칭을 해라", value: form("raw-match") },
+    { message: "별점 4개 이상 원본 뽑아줘", value: form("raw-match", { rating: 4 }) },
+  ])("asks once when Hermes drops the RAW condition in $message", async ({ message, value }) => {
+    const fetcher = hermesResponds(value);
+    const result = await interpret(message);
+    expect(result).toMatchObject({
+      engine: "hermes", request: { kind: "invalid", tasks: [], message: "RAW 매칭에 적용할 별점 조건을 한 번 더 알려 주실래요?" },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it.each(["hermes", "rules"])("targets the correct folder and explicit 52-photo selection with %s", async (engine) => {
     const projectKey = `local:0a240825-e21e-4335-9d83-5e668da90e7d/${project}`;
     const db = fakeDb([localRow(bridgeKey, "1205_이경희부사장님(웨딩)", 52), localRow(projectKey, project, 17)]);
