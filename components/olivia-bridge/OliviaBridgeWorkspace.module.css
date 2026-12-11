@@ -1378,6 +1378,21 @@ label.thumbnailGauge input[type="range"] { box-sizing: border-box; width: 94px; 
 .bridgeToolbarRight .filenameSearch input::placeholder,
 .bridgeToolbarRight .filenameSearch button,
 .bridgeToolbarRight .filenameSearch kbd { color: var(--ui2-dim); }
+.ocrSearchField { display: flex; gap: 4px; margin: 0; }
+.ocrSearchButton {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 4px;
+  height: 30px; padding: 0 7px; border: 1px solid var(--ui2-line-strong, var(--ui2-line)); border-radius: 6px;
+  background: var(--ui2-card); color: var(--ui2-green); font: inherit; font-size: var(--ui2-f1, 11px);
+  font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.ocrSearchButton[aria-pressed="true"], .ocrSearchButton:hover:not(:disabled) { background: var(--ui2-green-soft); }
+.ocrSearchButton:disabled { border-color: var(--ui2-line); color: var(--ui2-dim); background: transparent; cursor: not-allowed; }
+.ocrSearchStatus {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-basis: 100%; min-width: 0;
+  color: var(--ui2-dim); font-size: var(--ui2-f1, 11px); text-align: right;
+}
+.ocrSearchStatus > span { min-width: 0; overflow-wrap: anywhere; }
+.ocrSearchStatus > .ocrSearchButton { height: 24px; }
 .bridgeToolbarRight .photoSortControl { border-color: var(--ui2-line); background: var(--ui2-card); }
 .bridgeToolbarRight .photoSortControl button { border-color: var(--ui2-line); color: var(--ui2-dim); }
 .bridgeToolbarRight .photoSortControl button[data-active="true"] { color: #1f4e46; background: var(--ui2-green-soft); }

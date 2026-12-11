@@ -109,7 +109,10 @@ export function useOliviaBridgeKeyboard({
       event.preventDefault();
       return;
     }
-    if (handleSearchFilterShortcut(event)) return;
+    if (handleSearchFilterShortcut(event)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.metaKey && !event.altKey && !event.ctrlKey) {
       if (event.code === "Equal" || event.key === "+" || event.key === "=") {
         event.preventDefault();

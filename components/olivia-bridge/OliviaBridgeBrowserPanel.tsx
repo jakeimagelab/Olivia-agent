@@ -26,7 +26,8 @@ export type OliviaBridgeCaptureMetadataState = {
 
 type OliviaBridgeBrowserPanelProps = {
   activeFolderName?: string;
-  filenameSearchActive: boolean;
+  searchActive: boolean;
+  searchInProgress: boolean;
   visibleJpgs: readonly BridgeJpgFile[];
   centerFileCount: number;
   scan: BridgeFolderScan;
@@ -83,7 +84,8 @@ type OliviaBridgeBrowserPanelProps = {
 
 export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
   activeFolderName,
-  filenameSearchActive,
+  searchActive,
+  searchInProgress,
   visibleJpgs,
   centerFileCount,
   scan,
@@ -210,7 +212,7 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
             </li>)}
           </ol>
         </nav> : <strong>{activeFolderName ?? "폴더 내용"}</strong>}
-        <span>{filenameSearchActive ? `검색 ${visibleJpgs.length.toLocaleString("ko-KR")}장` : `${centerFileCount.toLocaleString("ko-KR")}개의 파일${scan.nestedJpgCount ? ` · 하위 JPG ${scan.nestedJpgCount.toLocaleString("ko-KR")}장` : ""}`}</span>
+        <span>{searchActive ? `검색 ${visibleJpgs.length.toLocaleString("ko-KR")}장` : `${centerFileCount.toLocaleString("ko-KR")}개의 파일${scan.nestedJpgCount ? ` · 하위 JPG ${scan.nestedJpgCount.toLocaleString("ko-KR")}장` : ""}`}</span>
         {activeRatingFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "rating", rating: labelFilters.rating! })}>{activeRatingFilterName}<X size={11} /></button> : null}
         {activeColorFilterName ? <button type="button" className={styles.filterChip} onClick={() => onApplyLabelFilterCommand({ kind: "color", label: labelFilters.color! })}>{activeColorFilterName}<X size={11} /></button> : null}
       </div>
@@ -298,7 +300,7 @@ export const OliviaBridgeBrowserPanel = memo(function OliviaBridgeBrowserPanel({
         </div>
         {showRaws && scan.raws.length ? <section className={styles.plainFileSection}><header><strong>RAW</strong><span>미리보기 없이 형식과 파일명만 표시</span></header><div>{scan.raws.map((file) => <PlainFileCard key={file.id} file={file} mark={rawAdobeMarks[file.id]} active={focusedPlainId === file.id} onClick={() => onFocusPlainFile(file.id)} />)}</div></section> : null}
         {showSidecars && scan.sidecars.length ? <section className={styles.plainFileSection}><header><strong>사이드카</strong><span>원본과 함께 유지되는 설정 파일</span></header><div>{scan.sidecars.map((file) => <PlainFileCard key={file.id} file={file} active={focusedPlainId === file.id} onClick={() => onFocusPlainFile(file.id)} />)}</div></section> : null}
-        {!childrenPending && !children.length && !visibleJpgs.length && (!showRaws || !scan.raws.length) && (!showSidecars || !scan.sidecars.length) && scanStatus === "ready" ? <div className={styles.noPhotos}><Images size={27} /><span>이 조건에 맞는 파일이 없습니다.</span></div> : null}
+        {!searchInProgress && !childrenPending && !children.length && !visibleJpgs.length && (!showRaws || !scan.raws.length) && (!showSidecars || !scan.sidecars.length) && scanStatus === "ready" ? <div className={styles.noPhotos}><Images size={27} /><span>이 조건에 맞는 파일이 없습니다.</span></div> : null}
       </div>
       {showParentHelp ? <div className={`${styles.incrementalLoading} ${styles.browserLoadAction}`} role="status"><span>브라우저 보안상 열린 폴더 위로는 이동할 수 없습니다. 상위 폴더를 다시 선택해 주세요.</span><button type="button" onClick={onPickParentFolder}>상위 폴더 선택</button></div> : null}
       {scanStatus === "loading" && !initialLoad && !showParentHelp ? <div className={styles.incrementalLoading} role="status"><LoaderCircle className={styles.spin} size={13} />{loadProgress ? `NAS 사진을 불러오는 중 · ${loadProgress.received.toLocaleString("ko-KR")}/${loadProgress.total.toLocaleString("ko-KR")}장` : "폴더를 읽는 중…"}</div> : null}

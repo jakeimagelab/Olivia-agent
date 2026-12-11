@@ -34,6 +34,7 @@ type UseOliviaBridgeVisibleFilesOptions = {
   fileFilter: BridgeWorkspaceFileFilter;
   labelFilters: BridgeLabelFilters;
   filenameSearch: string;
+  ocrMatches?: ReadonlySet<string>;
   effectiveRatings: Readonly<Record<string, number>>;
   effectiveColorLabels: Readonly<BridgeColorLabels>;
   excludedIds: ReadonlySet<string>;
@@ -53,6 +54,7 @@ export function useOliviaBridgeVisibleFiles({
   fileFilter,
   labelFilters,
   filenameSearch,
+  ocrMatches,
   effectiveRatings,
   effectiveColorLabels,
   excludedIds,
@@ -74,7 +76,7 @@ export function useOliviaBridgeVisibleFiles({
     [jpgSortMode, preserveScanOrder, scan.jpgs],
   );
   const visibleJpgs = useMemo(() => {
-    if (!hasLabelFilters && (fileFilter === "all" || fileFilter === "jpg") && !filenameSearchTokens.length
+    if (!hasLabelFilters && (fileFilter === "all" || fileFilter === "jpg") && !filenameSearchTokens.length && !ocrMatches
       && qualityFilter === "all" && comparisonFilter === "all") return orderedJpgs;
     return orderedJpgs.filter((photo) => {
       const passesFileFilter = hasLabelFilters
@@ -86,7 +88,7 @@ export function useOliviaBridgeVisibleFiles({
             : fileFilter === "excluded"
               ? excludedIds.has(photo.id)
               : true;
-      if (!passesFileFilter || !matchesBridgeFilenameSearch(photo.name, filenameSearchTokens)) return false;
+      if (!passesFileFilter || !matchesBridgeFilenameSearch(photo.name, filenameSearchTokens) || (ocrMatches && !ocrMatches.has(photo.id))) return false;
       const quality = qualityByBridgeId[photo.id];
       if (qualityFilter === "eyes_closed" || qualityFilter === "face_too_dark" || qualityFilter === "motion_blur") {
         if (!quality?.flags.includes(qualityFilter)) return false;
@@ -99,7 +101,7 @@ export function useOliviaBridgeVisibleFiles({
         customerIds: customerSelectedIds,
       });
     });
-  }, [comparisonFilter, customerSelectedIds, effectiveColorLabels, effectiveRatings, excludedIds, fileFilter, filenameSearchTokens, hasLabelFilters, labelFilters, orderedJpgs, qualityByBridgeId, qualityFilter, selectedIds]);
+  }, [comparisonFilter, customerSelectedIds, effectiveColorLabels, effectiveRatings, excludedIds, fileFilter, filenameSearchTokens, hasLabelFilters, labelFilters, ocrMatches, orderedJpgs, qualityByBridgeId, qualityFilter, selectedIds]);
 
   const visiblePhotoById = useMemo(
     () => new Map(visibleJpgs.map((photo) => [photo.id, photo] as const)),
@@ -120,10 +122,12 @@ export function useOliviaBridgeVisibleFiles({
   const showRaws = comparisonFilter === "all"
     && !hasLabelFilters
     && !filenameSearchTokens.length
+    && !ocrMatches
     && (fileFilter === "all" || fileFilter === "raw");
   const showSidecars = comparisonFilter === "all"
     && !hasLabelFilters
     && !filenameSearchTokens.length
+    && !ocrMatches
     && (fileFilter === "all" || fileFilter === "sidecar");
   const focusedIndex = useMemo(
     () => visibleJpgs.findIndex((photo) => photo.id === focusedId),

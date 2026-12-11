@@ -3,7 +3,7 @@
 import { readBridgeChatTask } from "@/lib/photo-bridge/chatPhotoTask";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
 import { readBridgeFolderHandle, queryBridgeFolderTrailPermission, type BridgeFolderTrailItem } from "@/lib/photo-bridge/recentFolder";
-import { LayoutGrid, Search } from "lucide-react";
+import { LayoutGrid, ScanText, Search } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import {
   useCallback,
@@ -53,6 +53,8 @@ import {
 import { projectBridgeRatingsByName } from "@/lib/photo-bridge/selectionProjection";
 import { useOliviaBridgeWorkspaceSync } from "@/components/olivia-bridge/useOliviaBridgeWorkspaceSync";
 import { useOliviaBridgeFilters } from "@/components/olivia-bridge/useOliviaBridgeFilters";
+import { useOliviaBridgeOcrSearch } from "@/components/olivia-bridge/useOliviaBridgeOcrSearch";
+import { OliviaBridgeOcrSearchField, OliviaBridgeOcrSearchStatus } from "@/components/olivia-bridge/OliviaBridgeOcrSearch";
 import { useOliviaBridgeSceneReviewModel } from "@/components/olivia-bridge/useOliviaBridgeSceneReviewModel";
 import { useOliviaBridgeSelectionSummary } from "@/components/olivia-bridge/useOliviaBridgeSelectionSummary";
 import { useOliviaBridgeUiState } from "@/components/olivia-bridge/useOliviaBridgeUiState";
@@ -437,6 +439,17 @@ export default function OliviaBridgeWorkspace({
     labelFilters,
   });
   const hasLabelFilters = hasActiveBridgeLabelFilters(labelFilters);
+  const ocrScopeKey = !remoteFolder && scanStatus === "ready" ? localView?.id ?? null : null;
+  const ocr = useOliviaBridgeOcrSearch({
+    scopeKey: ocrScopeKey,
+    folderKey: localView?.cacheIdentity ?? ocrScopeKey,
+    photos: scan.jpgs,
+  });
+  const ocrDisabledReason = remoteFolder ? "Finder에 연결된 NAS 폴더를 Bridge로 끌어 놓으면 OCR을 사용할 수 있습니다."
+    : !hasActiveFolder ? "폴더를 먼저 열어 주세요."
+      : scanStatus === "error" ? "폴더를 다시 열어 주세요."
+        : !ocrScopeKey ? "폴더 목록을 읽는 중입니다."
+          : !scan.jpgs.length ? "이 폴더에 JPG가 없습니다." : undefined;
   const {
     filenameSearchTokens,
     visibleJpgs,
@@ -455,7 +468,8 @@ export default function OliviaBridgeWorkspace({
     preserveScanOrder: Boolean(localView && (scanStatus === "loading" || (localView.directory && jpgSortMode === "filename"))),
     fileFilter,
     labelFilters,
-    filenameSearch,
+    filenameSearch: ocr.enabled ? "" : filenameSearch,
+    ocrMatches: ocr.result?.matches,
     effectiveRatings,
     effectiveColorLabels,
     excludedIds,
@@ -1182,11 +1196,15 @@ export default function OliviaBridgeWorkspace({
             </button>
           </div>
           <button type="button" className={styles.compactPreviewButton} onClick={openCompactPreview} aria-label="미리보기 열기">미리보기</button>
-          <label className={styles.filenameSearch}>
+          <button type="button" className={styles.ocrSearchButton} aria-label="사진 속 글자 검색" aria-pressed={ocr.enabled} title="사진 속 글자 검색" onClick={() => {
+            ocr.toggle();
+            window.requestAnimationFrame(() => searchInputRef.current?.focus());
+          }}><ScanText size={14} aria-hidden="true" /> OCR</button>
+          {ocr.enabled ? <OliviaBridgeOcrSearchField ocr={ocr} inputRef={searchInputRef} disabledReason={ocrDisabledReason} /> : <label className={styles.filenameSearch}>
             <Search size={13} aria-hidden="true" />
             <input ref={searchInputRef} type="search" value={filenameSearch} onChange={(event) => setFilenameSearch(event.currentTarget.value)} placeholder="파일명 검색" aria-label="파일명 검색" />
             {filenameSearch ? <button type="button" onClick={clearFilenameSearch} aria-label="검색 지우기">×</button> : <kbd>⌘F</kbd>}
-          </label>
+          </label>}
           <details className={styles.bridgeGridControl}>
             <summary aria-label="그리드 설정"><LayoutGrid size={16} /></summary>
             <div className={styles.bridgeGridPopover}>
@@ -1196,6 +1214,7 @@ export default function OliviaBridgeWorkspace({
             </div>
           </details>
         </div>}
+        searchStatus={ocr.enabled ? <OliviaBridgeOcrSearchStatus ocr={ocr} disabledReason={ocrDisabledReason} visibleCount={visibleJpgs.length} /> : null}
         hasActiveFolder={hasActiveFolder}
         folderSourceOpen={folderSourceOpen}
         onOpenFolderSource={openFolderSourceChooser}
@@ -1279,7 +1298,8 @@ export default function OliviaBridgeWorkspace({
 
         <OliviaBridgeBrowserPanel
           activeFolderName={activeFolderName || undefined}
-          filenameSearchActive={filenameSearchTokens.length > 0}
+          searchActive={filenameSearchTokens.length > 0 || Boolean(ocr.result)}
+          searchInProgress={ocr.result?.status === "running"}
           visibleJpgs={visibleJpgs}
           centerFileCount={centerFileCount}
           scan={scan}

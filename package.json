@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/prepare-bridge-ocr-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-bridge-ocr-assets.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -37,6 +39,8 @@
     "@sparticuz/chromium": "^152.0.0",
     "@supabase/ssr": "^0.12.3",
     "@supabase/supabase-js": "^2.50.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
     "@xmldom/xmldom": "^0.9.12",
     "clsx": "^2.1.1",
     "exceljs": "^4.4.0",
@@ -56,6 +60,7 @@
     "recharts": "^3.9.2",
     "resend": "^3.2.0",
     "sharp": "^0.35.3",
+    "tesseract.js": "7.0.0",
     "xlsx": "^0.18.5",
     "zod": "^4.5.4",
     "zustand": "^5.0.14"
