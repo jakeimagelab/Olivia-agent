@@ -160,7 +160,7 @@ async function prepareFlow(
     && (request.task === "jpg-prep" || runOpenTool)) {
     const command = runOpenTool ? "run" : request.jpgPrepCommand ?? "preview";
     const message = request.task === "raw-match" ? `“${current.label}” 폴더에서 RAW 매칭을 실행할 수 있는지 확인합니다.`
-      : command === "preview" ? `“${current.label}” 폴더 JPG 정리 미리보기를 시작합니다.` : `“${current.label}” 폴더의 ${label} 실행을 요청했습니다.`;
+      : command === "preview" ? `“${current.label}” 폴더의 JPG 정리 미리보기를 요청했어요.` : `“${current.label}” 폴더의 ${label} 실행을 요청했습니다.`;
     if (command === "run") {
       const key = request.task === "jpg-prep"
         ? createHash("sha256").update(JSON.stringify([current.folderKey, current.sessionId, "jpg-prep:run"])).digest("hex") : undefined;
@@ -227,12 +227,11 @@ async function prepareFlow(
     scope.folder.clientId = clientId;
   }
 
-  const opensTool = request.task === "classification-review" || request.task === "tcut" || request.task === "retouch" || request.task === "customer-import";
   const settings = request.task === "resize" ? ` (${request.options.longEdge ?? 4000}px · Q${request.options.quality ?? 95})`
     : request.task === "classification" && request.options.classification && request.options.classification !== "all" ? ` (${request.options.classification}만)` : "";
   return {
     message: `${heading}${settings}${request.task === "raw-match" ? " 실행 가능 여부를 확인합니다."
-      : request.task === "rename" ? " 미리보기를 엽니다." : opensTool ? " 창을 엽니다." : " 작업을 시작합니다."}`,
+      : request.task === "rename" ? " 미리보기 요청" : " 작업 요청"}`,
     flow,
     repeatKey: key,
     start: () => current && current.tool !== request.task && request.task !== "classification-review"

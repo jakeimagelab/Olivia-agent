@@ -95,7 +95,9 @@ async function checkHermes(now: Date): Promise<SystemStatusItem[]> {
   const items: SystemStatusItem[] = [
     health.online
       ? { id: "hermes_health", group: "cloud", label: "Hermes", level: "ok", state: "ONLINE", detail: `응답 ${health.elapsedMs}ms` }
-      : { id: "hermes_health", group: "cloud", label: "Hermes", level: "error", state: "OFFLINE", detail: "Hermes health check에 응답이 없습니다.", remedy: SYSTEM_STATUS_GUIDANCE.hermesOffline },
+      : health.checked
+        ? { id: "hermes_health", group: "cloud", label: "Hermes", level: "error", state: "OFFLINE", detail: "Hermes health 확인에 실패했습니다.", remedy: SYSTEM_STATUS_GUIDANCE.hermesOffline }
+        : unknownItem("hermes_health", "cloud", "Hermes", "Hermes 연결 설정을 확인해 주세요.", SYSTEM_STATUS_GUIDANCE.hermesOffline),
     !url
       ? { id: "hermes_address", group: "cloud", label: "Hermes 주소", level: "error", state: "설정 없음", detail: "주소 값은 보안을 위해 표시하지 않습니다.", remedy: SYSTEM_STATUS_GUIDANCE.hermesUrlMissing }
       : privateHermesAddress(url)

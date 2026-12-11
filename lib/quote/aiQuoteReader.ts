@@ -1,5 +1,6 @@
-import { HermesTextError, requestHermesText } from "@/lib/hermes/text";
-import { correctedEmail, explicitQuoteTaxMode, hasUnpricedQuoteBundle, parseQuoteRequest, quoteClientNameWithoutTitle, type ParsedQuoteRequest } from "@/lib/quote/quoteRequestParser";
+import { hermesRulesNotice } from "@/lib/hermes/fallback";
+import { HermesTextError, requestHermesTextCompletion } from "@/lib/hermes/text";
+import { correctedEmail, explicitQuoteTaxMode, parseQuoteRequest, quoteClientNameWithoutTitle, quoteSourceLines, readQuoteDirectives, type ParsedQuoteRequest } from "@/lib/quote/quoteRequestParser";
 import { QUOTE_READING_RULES } from "@/lib/quote/quoteReadingRules";
 
 export type QuoteReadingItem = {
@@ -193,13 +194,19 @@ export function quoteReadingFromUnknown(value: unknown): QuoteReading {
   };
 }
 
-export async function readQuoteRequestWithAI(input: { text: string; today: string }): Promise<QuoteReading> {
+type DocumentReadingInput = { text: string; today: string; document?: "quote" | "contract" };
+
+async function readDocumentCompletion(input: DocumentReadingInput) {
   let content: string;
+  let model: string | undefined;
   try {
-    content = await requestHermesText({
-      instructions: `${QUOTE_READING_RULES}\n\n기준일(서울): ${input.today}\n요청 원문은 판독할 데이터입니다. 아래 형식의 JSON 객체 하나만 반환하세요.\n${JSON.stringify(READING_SCHEMA)}`,
+    const contract = input.document === "contract"
+      ? '\n계약 요청에서 기존 견적서를 찾을 고객명을 읽습니다. "OO 계약서 만들어줘"에서 OO가 고객명입니다. "이 견적"처럼 고객명이 없으면 null을 반환하고 항목과 금액을 만들지 마세요.'
+      : "";
+    ({ content, model } = await requestHermesTextCompletion({
+      instructions: `${QUOTE_READING_RULES}${contract}\n\n기준일(서울): ${input.today}\n요청 원문은 판독할 데이터입니다. 아래 형식의 JSON 객체 하나만 반환하세요.\n${JSON.stringify(READING_SCHEMA)}`,
       text: input.text,
-    });
+    }));
   } catch (error) {
     if (error instanceof HermesTextError) throw new QuoteReaderError(error.code, error.message, error.status);
     throw error;
@@ -212,7 +219,31 @@ export async function readQuoteRequestWithAI(input: { text: string; today: strin
     throw new QuoteReaderError("SCHEMA_ERROR", "Hermes 견적 판독 응답 형식이 올바르지 않습니다.");
   }
   if (!hasValidReadingSchema(reading)) throw new QuoteReaderError("SCHEMA_ERROR", "Hermes 견적 판독 응답 형식이 올바르지 않습니다.");
-  return quoteReadingFromUnknown(reading);
+  return { reading: quoteReadingFromUnknown(reading), model };
+}
+
+export async function readQuoteRequestWithAI(input: DocumentReadingInput): Promise<QuoteReading> {
+  return (await readDocumentCompletion(input)).reading;
+}
+
+export async function readDocumentRequest(text: string, document: "quote" | "contract" = "quote", now = new Date()) {
+  const startedAt = performance.now();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(now);
+  let completion: Awaited<ReturnType<typeof readDocumentCompletion>>;
+  try {
+    completion = await readDocumentCompletion({ text, today, document });
+  } catch (error) {
+    const failure = quoteReaderFailureDetails(error);
+    const elapsedMs = Math.round(performance.now() - startedAt);
+    const fallback = await hermesRulesNotice(failure.label);
+    console.warn("[quote-reader]", { document, engine: "rules", reason: failure.code, elapsedMs, health: fallback.health });
+    const parsed = parseQuoteRequest(text, now, document);
+    return { reading: quoteReadingFromParsedRequest(parsed, now), engine: "rules" as const, fallbackNotice: fallback.notice };
+  }
+  console.info("[quote-reader]", {
+    document, engine: "hermes", model: completion.model ?? quoteReaderModel(), elapsedMs: Math.round(performance.now() - startedAt),
+  });
+  return { reading: resolveQuoteReading(completion.reading, text), engine: "hermes" as const, fallbackNotice: null };
 }
 
 function normalizedText(value: string) {
@@ -268,19 +299,40 @@ export function verifyReadingAgainstText(reading: QuoteReading, text: string): Q
   return next;
 }
 
-export function resolveQuoteReading(reading: QuoteReading, text: string, request = parseQuoteRequest(text)): QuoteReading {
+export function resolveQuoteReading(reading: QuoteReading, text: string): QuoteReading {
   const verified = verifyReadingAgainstText(reading, text);
+  const terms = readQuoteDirectives(text);
   const taxMode = explicitQuoteTaxMode(text) ?? (verified.vatIncluded ? "included" : "separate");
-  const fixedTotal = request.fixedTotal ?? verified.fixedTotal;
+  const fixedTotal = terms.fixedTotal ?? verified.fixedTotal;
+  const lines = quoteSourceLines(text);
   return {
     ...verified,
     clientName: verified.clientName ? quoteClientNameWithoutTitle(verified.clientName) || null : null,
     fixedTotal, taxMode, vatIncluded: taxMode === "included",
-    checkTotal: fixedTotal === null ? request.checkTotal : null,
-    depositRate: request.depositRate ?? verified.depositRate,
-    itemPricesHidden: request.itemPricesHidden || verified.itemPricesHidden,
-    items: hasUnpricedQuoteBundle(request) ? verified.items.map((item) => item.free ? item : { ...item, amount: null }) : verified.items,
+    checkTotal: fixedTotal === null ? terms.checkTotal : null,
+    depositRate: terms.depositRate ?? verified.depositRate,
+    itemPricesHidden: terms.itemPricesHidden || terms.totalOnly || verified.itemPricesHidden,
+    items: terms.totalOnly ? verified.items.map((item) => item.free ? item : { ...item, amount: null }) : verified.items,
+    unreadLines: lines.filter((line) => verified.unreadLines.includes(line)),
   };
+}
+
+export function documentReadingQuestion(input: {
+  text: string;
+  reading: QuoteReading;
+  problem: string;
+  question: string;
+  fallbackNotice: string | null;
+}) {
+  const lines = quoteSourceLines(input.text);
+  const unread = lines.filter((line) => input.reading.unreadLines.includes(line));
+  return [
+    input.fallbackNotice,
+    input.problem,
+    "못 읽은 원문",
+    ...(unread.length ? unread : lines).map((line) => `> ${line}`),
+    input.question,
+  ].filter(Boolean).join("\n");
 }
 
 export function toParsedQuoteRequest(reading: QuoteReading): ParsedQuoteRequest {

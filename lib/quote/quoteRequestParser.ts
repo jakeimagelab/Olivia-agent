@@ -52,6 +52,8 @@ const QUANTITY_UNIT = "개장점벌세트부본";
 const VAT_TERM = String.raw`(?:부가\s*(?:가치\s*)?세|VAT)\s*[:：]?\s*(포함|별도|제외|없음)`;
 const VAT_DIRECTIVE = new RegExp(`^${VAT_TERM}$`, "iu");
 const VAT_IN_TEXT = new RegExp(VAT_TERM, "giu");
+const QUOTE_FIELD = /^(고객\s*명|촬영\s*내용|촬영\s*비)(?:\s*[:：]\s*|\s+)(.+)$/u;
+const QUOTE_FIELD_SEPARATOR = /[ \t]+\/[ \t]+(?=(?:고객\s*명|촬영\s*(?:일|내용|비)|부가\s*(?:가치\s*)?세|VAT|잔금|선금|계약금))/iu;
 const CATALOG: CatalogEntry[] = [
   ...packages.map((entry) => ({ ...entry, package: true })),
   ...singleItems,
@@ -74,6 +76,25 @@ function stripLeader(value: string) {
     line = line.trimStart();
   }
   return line.trim();
+}
+
+export function quoteSourceLines(text: string) {
+  const lines = text.split(/\r\n?|\n/u);
+  return (/(?:^|[\s/])고객\s*명(?:[\s:：])/u.test(text)
+    ? lines.flatMap((line) => line.split(QUOTE_FIELD_SEPARATOR))
+    : lines).map((line) => line.trim()).filter(Boolean);
+}
+
+function namedQuoteFields(lines: string[]) {
+  return new Map(lines.flatMap((line) => {
+    const match = QUOTE_FIELD.exec(stripLeader(line));
+    return match ? [[match[1].replace(/\s+/gu, ""), { value: match[2].trim(), line }] as const] : [];
+  }));
+}
+
+export function isLabeledQuoteRequest(text: string) {
+  const fields = namedQuoteFields(quoteSourceLines(text));
+  return fields.has("고객명") && fields.has("촬영내용") && fields.has("촬영비");
 }
 
 function withoutCommandPunctuation(value: string) {
@@ -216,8 +237,11 @@ function validClientCandidate(value: string) {
   return candidate.length >= 2 && /[가-힣A-Za-z0-9]/.test(candidate) ? candidate : null;
 }
 
-function firstLineQuoteClient(value: string) {
-  const match = /^(.+?)\s*견적서?\s*(?:좀\s*)?(?:만들어|작성해|뽑아|부탁)/u.exec(value.trim());
+function firstLineDocumentClient(value: string, document: "quote" | "contract") {
+  const pattern = document === "contract"
+    ? /^(.+?)\s*계약서\s*(?:좀\s*)?(?:만들어|작성해|뽑아|부탁|생성해)/u
+    : /^(.+?)\s*견적서?\s*(?:좀\s*)?(?:만들어|작성해|뽑아|부탁)/u;
+  const match = pattern.exec(value.trim());
   if (!match) return null;
   const candidate = match[1].trim().replace(/^[\s,.;:!?~]+|[\s,.;:!?~]+$/gu, "");
   return validClientCandidate(candidate);
@@ -240,7 +264,7 @@ function validIsoDate(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-function shootDateFromLine(line: string, now = new Date(), previous: string | null = null) {
+function shootDateFromLine(line: string, now = new Date(), previous: string | null = null, currentYear = false) {
   const match = /^(?:촬영일|촬영\s*일정)\s*[:：은는]?\s*(.+)$/u.exec(line);
   if (!match) return undefined;
   const value = match[1].trim();
@@ -256,7 +280,7 @@ function shootDateFromLine(line: string, now = new Date(), previous: string | nu
   }
   const month = Number(partial[1]);
   const day = Number(partial[2]);
-  const year = month > current.month || (month === current.month && day >= current.day)
+  const year = currentYear || month > current.month || (month === current.month && day >= current.day)
     ? current.year
     : current.year + 1;
   return validIsoDate(year, month, day);
@@ -293,7 +317,9 @@ function titleDataFromClientLine(line: string) {
   return client && suffix ? { client, suffix } : null;
 }
 
-function parseDirective(line: string, result: ParsedQuoteRequest) {
+type QuoteDirectives = Pick<ParsedQuoteRequest, "itemPricesHidden" | "taxMode" | "depositRate" | "discount" | "fixedTotal" | "checkTotal" | "roundDownUnit">;
+
+function parseDirective(line: string, result: QuoteDirectives) {
   if (ITEM_PRICES_HIDDEN_INSTRUCTION.test(line)) result.itemPricesHidden = true;
   result.taxMode = explicitQuoteTaxMode(line) ?? result.taxMode;
   const roundDown = /(\d[\d,]*)\s*원?\s*미만\s*절삭/.exec(line);
@@ -332,6 +358,31 @@ function parseDirective(line: string, result: ParsedQuoteRequest) {
   }
 }
 
+/** Validate amounts and payment instructions without doing a second reading of the quote. */
+export function readQuoteDirectives(text: string) {
+  const result: QuoteDirectives = {
+    taxMode: "separate", depositRate: null, fixedTotal: null, checkTotal: null, discount: null, roundDownUnit: null, itemPricesHidden: false,
+  };
+  let hasItemPrice = false;
+  for (const raw of quoteSourceLines(text)) {
+    const line = stripLeader(raw);
+    const total = strictFixedTotal(line);
+    if (total !== null) {
+      result.fixedTotal = total;
+      result.taxMode = explicitQuoteTaxMode(line) ?? result.taxMode;
+    } else if (isInstruction(line) || VAT_DIRECTIVE.test(line)) {
+      parseDirective(line, result);
+    } else {
+      const field = QUOTE_FIELD.exec(line);
+      if (field ? field[1].replace(/\s+/gu, "") === "촬영비" && Boolean(findMoney(field[2]))
+        : (Boolean(findMoney(line)) && !PHONE.test(line) && !line.includes("@") && !/^촬영\s*일/u.test(line))) {
+        hasItemPrice = true;
+      }
+    }
+  }
+  return { ...result, totalOnly: result.fixedTotal !== null && !hasItemPrice };
+}
+
 function isPaidItemLine(line: string) {
   return Boolean(findMoney(line) || catalogMatch(line));
 }
@@ -341,14 +392,33 @@ export function hasUnpricedQuoteBundle(request: Pick<ParsedQuoteRequest, "fixedT
     && request.items.every((item) => item.free || item.amount === null);
 }
 
-export function parseQuoteRequest(text: string, now = new Date()): ParsedQuoteRequest {
+export function parseQuoteRequest(text: string, now = new Date(), document: "quote" | "contract" = "quote"): ParsedQuoteRequest {
   const result: ParsedQuoteRequest = {
     clientName: null, titleSuffix: null, isEvent: false, contactName: null, phone: null, email: null,
     emailCorrectedFrom: null, items: [], discount: null, fixedTotal: null, roundDownUnit: null, checkTotal: null,
     shootDate: null, itemPricesHidden: false, taxMode: "separate",
     depositRate: null, memo: null, unparsedLines: [],
   };
-  const lines = text.replace(/\r\n?/g, "\n").split("\n").map(stripLeader).filter(Boolean);
+  const sourceLines = quoteSourceLines(text);
+  const lines = sourceLines.map(stripLeader);
+  const fields = namedQuoteFields(sourceLines);
+  const namedClient = fields.get("고객명");
+  const scope = fields.get("촬영내용");
+  const fee = fields.get("촬영비");
+  const labeled = Boolean(namedClient && (scope || fee));
+  if (namedClient) result.clientName = validClientCandidate(namedClient.value);
+  if (labeled && scope) {
+    const price = fee ? findMoney(fee.value) : null;
+    const interior = /인테리어/u.test(scope.value) && /외관/u.test(scope.value);
+    const item = normalItem({ name: interior ? "인테리어 촬영" : scope.value, amount: price?.amount ?? null, groupLabel: null });
+    if (item) {
+      if (interior) item.details.push(scope.value);
+      result.items.push(item);
+    }
+    if (fee && (!price || !item)) result.unparsedLines.push(fee.line);
+  } else if (labeled && fee) {
+    result.unparsedLines.push(fee.line);
+  }
   let groupLabel: string | null = null;
   let serviceSection = false;
 
@@ -357,19 +427,28 @@ export function parseQuoteRequest(text: string, now = new Date()): ParsedQuoteRe
     const nextLine = lines[index + 1];
 
     if (/^\[수정 요청\]$/u.test(line)) continue;
+    if (QUOTE_FIELD.test(line)) continue;
+    if (labeled && index === 0 && result.clientName && line.startsWith(result.clientName + " ") && !isInstruction(line)) {
+      const heading = line.slice(result.clientName.length).trim();
+      if (heading) result.items[0]?.details.unshift(heading);
+      continue;
+    }
 
     if (index === 0) {
-      const client = firstLineQuoteClient(line);
+      const client = firstLineDocumentClient(line, document);
       if (client) {
         result.clientName = client;
         continue;
       }
     }
 
-    const parsedShootDate = shootDateFromLine(line, now, result.shootDate);
+    const parsedShootDate = shootDateFromLine(line, now, result.shootDate, labeled);
     if (parsedShootDate !== undefined) {
       result.shootDate = parsedShootDate;
-      if (!parsedShootDate && !/미정|미확정|추후|없음|비워/u.test(line)) result.needsInterpretation = true;
+      if (!parsedShootDate && !/미정|미확정|추후|없음|비워/u.test(line)) {
+        result.needsInterpretation = true;
+        if (labeled) result.unparsedLines.push(sourceLines[index]);
+      }
       continue;
     }
 
@@ -464,7 +543,7 @@ export function parseQuoteRequest(text: string, now = new Date()): ParsedQuoteRe
       result.needsInterpretation = true;
       continue;
     }
-    result.unparsedLines.push(line);
+    result.unparsedLines.push(sourceLines[index]);
   }
 
   const source = lines.join(" ");
@@ -476,10 +555,4 @@ export function parseQuoteRequest(text: string, now = new Date()): ParsedQuoteRe
 export function quoteCreationTargetFromRequest(text: string): string | null {
   const request = parseQuoteRequest(text);
   return request.clientName && (request.items.length > 0 || request.fixedTotal !== null) ? request.clientName : null;
-}
-
-export function canReadQuoteWithRules(request: ParsedQuoteRequest) {
-  return Boolean(request.clientName && request.items.length > 0
-    && !request.needsInterpretation && request.unparsedLines.length === 0
-    && (request.fixedTotal !== null || (request.checkTotal === null && request.items.every((item) => item.free || item.amount !== null))));
 }

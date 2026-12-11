@@ -34,7 +34,7 @@ import { createAgentRun } from "@/lib/olivia/agentRuns/service";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
 import { OLIVIA_FALLBACK_MESSAGES } from "@/lib/olivia/output/errorMessages";
 import { resolveDocumentBrand } from "@/lib/olivia/brandResolver";
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { hermesRequestFailureNotice } from "@/lib/hermes/fallback";
 import type { AssistantChannel } from "@/lib/assistant/types";
 import { sanitizeOliviaAttachments } from "@/lib/olivia/chatAttachments";
 import {
@@ -462,22 +462,22 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             message: rawMessage, context: effectiveContext, signal: req.signal,
             recent: { recentFolders, recentTask: previousPhoto?.waiting },
           });
-          const { request, ...interpretation } = interpreted;
+          const { request, fallbackNotice, ...interpretation } = interpreted;
           console.info("[bridge-photo] interpretation", { requestId, ...interpretation, task: request?.tasks[0]?.task, kind: request?.kind });
-          const offline = interpretation.engine === "rules";
+          const usedRules = interpretation.engine === "rules";
           // The emergency word rules must not hijack an open document's rename.
-          const offlineDocumentRename = offline && Boolean(effectiveContext.currentDocumentId)
+          const offlineDocumentRename = usedRules && Boolean(effectiveContext.currentDocumentId)
             && request?.tasks.every(({ task, folder }) => task === "rename" && !folder) && !/사진|파일|브릿지|bridge/iu.test(rawMessage);
           if (request && !offlineDocumentRename) {
-            activeAgentEngine = offline ? "legacy" : "hermes";
+            activeAgentEngine = usedRules ? "legacy" : "hermes";
             if (await handleBridgePhotoTurn({
               db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
               context: effectiveContext, request, reply: rawMessage, messageId, send,
               save: (content, metadata) => saveTurnAssistant(content, { ...metadata, photoInterpretation: interpretation }),
-              offline,
+              fallbackNotice,
             })) return;
           }
-          if (offline) {
+          if (usedRules) {
             photoDirectTurn = shouldGuardPhotoDirectTurn({
               enabled: photoDirectExecutionEnabled, userMessage: rawMessage, pendingState: pendingPhotoDirectExecution,
             });
@@ -555,6 +555,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               success: execution.result.success,
               result: execution.result.success ? execution.result.data || {} : { message: execution.result.error || "견적 요청을 다시 읽지 못했어요." },
             });
+            if (execution.result.data?.readerEngine === "hermes") activeAgentEngine = "hermes";
             const text = execution.result.success
               ? String(execution.result.data?.summary || "수정한 내용으로 다시 읽었어요.")
               : String(execution.result.error || "견적 요청을 다시 읽지 못했어요.");
@@ -571,6 +572,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             await saveTurnAssistant(text, {
               blocks: block ? [block] : [{ type: "text", text }],
               routeDecision: "DIRECT_QUOTE_REVISION",
+              ...(execution.result.data?.readerEngine ? { quoteReaderEngine: execution.result.data.readerEngine } : {}),
               toolCalls: [{ id: toolCall.id, name: toolCall.name, success: execution.result.success, verification: execution.result.verification }],
             });
             return;
@@ -635,14 +637,16 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             success: result.success,
             result: result.success ? result.data || {} : { message: result.error || "견적서 생성에 실패했어요." },
           });
+          if (result.data?.readerEngine === "hermes") activeAgentEngine = "hermes";
           const text = result.success
-            ? String(result.data?.summary || "견적서를 만들었어요.")
+            ? String(result.data?.summary || "견적서 초안을 확인해 주세요.")
             : String(result.error || "견적서 생성에 실패했어요.");
           const approvalBlock = pendingActionBlock(nextPending);
           if (!approvalBlock) await flushTextAsDeltas(text, send, messageId);
           await saveTurnAssistant(text, {
             blocks: approvalBlock ? [approvalBlock] : [{ type: "text", text }],
             routeDecision: directQuoteRequest.retry ? "DIRECT_QUOTE_RETRY" : "DIRECT_QUOTE_CREATE",
+            ...(result.data?.readerEngine ? { quoteReaderEngine: result.data.readerEngine } : {}),
             toolCalls: [{ id: toolCall.id, name: toolCall.name, success: result.success, verification: result.verification }],
             ...(result.success ? resourceMetadataFromTool(toolCall.name, result.data) : {}),
           });
@@ -933,7 +937,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           onFirstToken: (elapsedMs) => { modelFirstTokenMs ??= elapsedMs; },
         });
         if (hermesTurn.handled) return;
-        const text = `${HERMES_OFFLINE_NOTICE} 이 요청을 완료하려면 Hermes가 필요합니다.`;
+        const text = await hermesRequestFailureNotice();
         await flushTextAsDeltas(text, send, messageId);
         await saveTurnAssistant(text, { blocks: [{ type: "text", text }], routeDecision: "HERMES_RULE_FALLBACK" });
       } catch (error) {

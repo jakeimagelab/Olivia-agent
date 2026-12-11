@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { hermesRequestFailureNotice } from "@/lib/hermes/fallback";
 import { isHermesTextOffline, parseHermesJson, requestHermesText, trimHermesText } from "@/lib/hermes/text";
 import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import { listAssistantMessages, saveAssistantMessage } from "@/lib/assistant/conversations/service";
@@ -176,7 +176,7 @@ JSON 객체 {"text":"","tool":null} 또는 {"text":"","tool":{"name":"...","inpu
         if (!isHermesTextOffline(error)) {
           if (!executedTools.length) throw error;
         } else if (!executedTools.length) {
-          finalText = `${HERMES_OFFLINE_NOTICE} 이 요청을 완료하려면 Hermes가 필요합니다.`;
+          finalText = await hermesRequestFailureNotice();
         }
         break;
       }

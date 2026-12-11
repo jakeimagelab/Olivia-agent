@@ -73,6 +73,7 @@ function hermesTimeoutMessage(phase: HermesTimeoutPhase): string {
 }
 
 export type HermesHealthResult = {
+  checked: boolean;
   online: boolean;
   status?: string;
   service?: string;
@@ -91,7 +92,7 @@ export async function checkHermesHealth(): Promise<HermesHealthResult> {
   try {
     config = getHermesConfig();
   } catch (error) {
-    return { online: false, elapsedMs: Math.round(performance.now() - startedAt), error: error instanceof Error ? error.message : "Hermes 설정을 확인해주세요." };
+    return { checked: false, online: false, elapsedMs: Math.round(performance.now() - startedAt), error: error instanceof Error ? error.message : "Hermes 설정을 확인해주세요." };
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HERMES_HEALTH_TIMEOUT_MS);
@@ -102,10 +103,11 @@ export async function checkHermesHealth(): Promise<HermesHealthResult> {
       cache: "no-store",
     });
     const elapsedMs = Math.round(performance.now() - startedAt);
-    if (!response.ok) return { online: false, httpStatus: response.status, elapsedMs };
+    if (!response.ok) return { checked: true, online: false, httpStatus: response.status, elapsedMs };
     const body: unknown = await response.json().catch(() => ({}));
     const record = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
     return {
+      checked: true,
       online: true,
       status: typeof record.status === "string" ? record.status : undefined,
       service: typeof record.service === "string" ? record.service : undefined,
@@ -115,6 +117,7 @@ export async function checkHermesHealth(): Promise<HermesHealthResult> {
     };
   } catch (error) {
     return {
+      checked: true,
       online: false,
       elapsedMs: Math.round(performance.now() - startedAt),
       error: controller.signal.aborted ? "Hermes health check 시간이 초과되었습니다." : (error instanceof Error ? error.message : "Hermes에 연결할 수 없습니다."),

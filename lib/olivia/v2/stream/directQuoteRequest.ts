@@ -1,4 +1,5 @@
 import type { ConversationMessage } from "@/lib/olivia/v2/stream/contextPrompt";
+import { isLabeledQuoteRequest } from "@/lib/quote/quoteRequestParser";
 
 const QUOTE_RETRY = /(?:견적|견적서).*(?:다시|재시도|한번\s*더)/i;
 const QUOTE_CREATE_VERB = /(만들|작성|뽑|부탁|해줘|생성)/i;
@@ -23,6 +24,7 @@ export function isQuoteCreationRequest(text: string) {
   if (!trimmed || isQuoteRetryRequest(trimmed)) return false;
   const firstLine = trimmed.split(/\r?\n/).find((line) => line.trim())?.trim() || "";
   if (trimmed.includes("\n") && /견적서/.test(firstLine)) return true;
+  if (isLabeledQuoteRequest(trimmed) && !/계약서|거래명세서/u.test(trimmed) && !QUOTE_NON_CREATE.test(trimmed)) return true;
   return /견적/.test(trimmed) && QUOTE_CREATE_VERB.test(trimmed) && !QUOTE_NON_CREATE.test(trimmed);
 }
 

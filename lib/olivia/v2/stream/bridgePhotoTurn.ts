@@ -1,4 +1,3 @@
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversations/service";
 import type { BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
@@ -8,7 +7,7 @@ import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, readR
 export const bridgePhotoFlowKey = "pendingBridgePhotoTask";
 const bridgePhotoRunsKey = "recentBridgePhotoRuns";
 
-export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save, offline = false }: {
+export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save, fallbackNotice }: {
   db: SupabaseClient;
   ownerId: string;
   conversationId: string;
@@ -17,7 +16,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
   request?: BridgePhotoRequest;
   reply: string;
   messageId: string;
-  offline?: boolean;
+  fallbackNotice?: string;
   send: (event: OliviaStreamEvent) => void;
   save: (message: string, metadata: Record<string, unknown>) => Promise<unknown>;
 }) {
@@ -42,9 +41,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
   try {
     const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim, recentRuns });
     if (!turn) return false;
-    emit(turn.message);
     const result = await turn.start?.();
-    if (result?.message) emit(result.message);
     const pending = turn.start ? nextBridgePhotoFlow(turn.flow, result?.job)
       : turn.flow ?? (request?.kind === "question" || request?.kind === "invalid" ? previous : undefined);
     if (!turn.retainPrevious && (pending || previous)) await mergeAssistantConversationMetadata(db, {
@@ -59,6 +56,8 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
       },
     });
     if (result?.action) send({ type: "ui_action", action: result.action });
+    emit(turn.message);
+    if (result?.message) emit(result.message);
     if (turn.choices) blocks.push({ type: "bridge_photo_choices", choices: turn.choices });
     if (result?.job) blocks.push({ type: "bridge_photo_job", job: result.job });
     for (const block of blocks) {
@@ -68,7 +67,7 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     console.error("[bridge-photo] task failed", error);
     emit(error instanceof Error ? error.message : "사진 작업을 준비하지 못했습니다. 폴더와 연결을 확인해 주세요.");
   }
-  if (offline) emit(HERMES_OFFLINE_NOTICE);
+  if (fallbackNotice) emit(fallbackNotice);
   await save(text, { blocks: [{ type: "text", text }, ...blocks], routeDecision: "BRIDGE_PHOTO_TASK" });
   return true;
 }

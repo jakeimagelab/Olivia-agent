@@ -13,8 +13,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { getAnthropicApiKey } from "@/lib/ai/anthropicPolicy";
-import { requestHermesText, isHermesTextOffline, parseHermesJson, trimHermesText } from "@/lib/hermes/text";
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { requestHermesText, parseHermesJson, trimHermesText } from "@/lib/hermes/text";
+import { hermesRequestFailureNotice, hermesRulesNotice } from "@/lib/hermes/fallback";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { prepareOliviaAttachmentBlocks } from "@/lib/olivia/attachmentAnalysis";
@@ -1106,8 +1106,10 @@ ${JSON.stringify(tools)}`;
   } catch (error) {
     if (signal?.aborted) throw error;
     const rule = resolveDeterministicResponse(lastUser, buildOliviaRuntimeContext(), { recentActions: [], revision: 0 });
-    const notice = isHermesTextOffline(error) ? HERMES_OFFLINE_NOTICE : "Hermes 응답을 읽을 수 없어 기본 규칙으로 처리했어요.";
-    return { ok: true as const, type: "message" as const, text: `${notice} ${rule?.text ?? "이 요청을 완료하려면 Hermes가 필요합니다."}` };
+    const text = rule
+      ? `${(await hermesRulesNotice("응답 오류")).notice} ${rule.text}`
+      : await hermesRequestFailureNotice();
+    return { ok: true as const, type: "message" as const, text };
   }
 }
 

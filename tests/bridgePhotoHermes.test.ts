@@ -8,6 +8,7 @@ import * as adobeMarks from "@/lib/photo-bridge/remoteRatings";
 import * as inventory from "@/lib/photo-bridge/standalonePhotoSources";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
+import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 
 const jpgTool: NonNullable<OliviaContextSnapshot["photoTool"]> = {
   tool: "jpg-prep",
@@ -179,11 +180,19 @@ describe("Hermes first for Bridge photo chat", () => {
 
   it.each(cases.slice(0, 5).map(([message, , expected]) => ({ message, expected })))("retains the emergency interpretation for $message when Hermes cannot connect", async ({ message, expected }) => {
     const fetcher = hermesResponds(null);
-    fetcher.mockRejectedValueOnce(new TypeError("connection refused"));
+    fetcher.mockRejectedValue(new TypeError("connection refused"));
     const result = await interpret(message);
-    expect(result.engine).toBe("rules");
+    expect(result).toMatchObject({ engine: "rules", health: "offline", fallbackNotice: HERMES_OFFLINE_NOTICE });
     expect(result.request).toMatchObject({ kind: "execute", tasks: [{ ...expected, ...(message.startsWith("1201") ? { folder: "1201_벨라비타" } : {}) }] });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["https://hermes.example.test/olivia/quote-reader", "https://hermes.example.test/health"]);
+  });
+
+  it("uses emergency rules for a failed reader while the Hermes health check is still online", async () => {
+    const fetcher = hermesResponds(null);
+    fetcher.mockResolvedValueOnce(Response.json({ error: "inference_failed" }, { status: 502 }));
+    const result = await interpret("고른 거 RAW 매칭해");
+    expect(result).toMatchObject({ engine: "rules", health: "online", fallbackReason: "API_ERROR(502)" });
+    expect(result.fallbackNotice).not.toBe(HERMES_OFFLINE_NOTICE);
   });
 
   it.each(["hermes", "rules"])("targets the correct folder and explicit 52-photo selection with %s", async (engine) => {

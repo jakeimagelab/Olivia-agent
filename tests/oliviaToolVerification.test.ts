@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/olivia/documents/temporaryDocuments", () => ({
   registerTemporaryDocument: vi.fn(async (_db, input: any) => ({ temporaryDocument: { id: `temp-${input.sourceId}`, status: input.clientId ? "linked" : "pending_review", client_id: input.clientId ?? null, workflow_run_id: input.workflowRunId ?? null }, clientResolution: input.clientId ? "existing" : "pending" })),
@@ -49,7 +49,12 @@ vi.mock("@/lib/supabase", () => ({
         return {
           select: (columns?: string) => columns === "form_state"
             ? brandQuery
-            : { eq: () => ({ maybeSingle: async () => ({ data: quoteRow, error: null }) }) },
+            : {
+              eq: () => ({ maybeSingle: async () => ({ data: quoteRow, error: null }) }),
+              order: () => ({ limit: () => ({ eq: (_field: string, name: string) => ({
+                maybeSingle: async () => ({ data: name === quoteRow.hospital_name ? quoteRow : null, error: null }),
+              }) }) }),
+            },
           update: () => ({ eq: () => ({ select: () => ({ single: async () => quoteUpdateResult }) }) }),
         };
       }
@@ -106,7 +111,7 @@ vi.mock("@/lib/olivia/crud/executor", () => ({
     if (request.domain === "quote") {
       return {
         recordId: "quote-real-1",
-        record: { id: "quote-real-1", hospital_name: request.data.hospitalName, total_amount: 1_350_000, client_id: request.data.clientId ?? null, workflow_run_id: request.data.workflowRunId ?? null },
+        record: { id: "quote-real-1", hospital_name: request.data.hospitalName, total_amount: request.data.totalAmount, client_id: request.data.clientId ?? null, workflow_run_id: request.data.workflowRunId ?? null },
         domain: request.domain, operation: request.operation, message: "견적서 생성이 완료되었습니다.",
       };
     }
@@ -139,6 +144,7 @@ vi.mock("@/lib/olivia/tools/calendar", () => ({
 }));
 
 import { executeAgentTool, OLIVIA_V2_TOOLS, runTool } from "@/lib/olivia/v2/toolExecutor";
+import { executeOliviaCrud } from "@/lib/olivia/crud/executor";
 import { fromLegacyResult } from "@/lib/olivia/v2/toolExecutors/common";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 
@@ -157,6 +163,11 @@ describe("Tool 실행 결과 Verification (Agent 실행 구조 개편, 2026-08-3
     contractRow = null;
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it("A. create_quote는 저장하지 않고 apply_quote_create 승인 후에만 DB 결과를 반영한다", async () => {
     const prepared = await call("create_quote", { brand: null });
     expect(prepared.result).toMatchObject({ success: true, data: { approvalRequired: true }, verification: { persisted: false } });
@@ -172,6 +183,41 @@ describe("Tool 실행 결과 Verification (Agent 실행 구조 개편, 2026-08-3
   it("A-2. 견적 마법사는 노출하거나 실행하지 않고 원문 파서 create_quote만 쓴다", async () => {
     expect(OLIVIA_V2_TOOLS.some((tool) => tool.name === "start_quote_wizard")).toBe(false);
     await expect(runTool("start_quote_wizard", {}, baseContext)).rejects.toThrow("지원하지 않는 Olivia 작업이에요.");
+  });
+
+  it.each(["hermes", "rules"] as const)("JDCS 확인 카드의 %s 판독 결과를 승인 시 실제 저장 인자로 사용한다", async (engine) => {
+    vi.stubEnv("HERMES_BASE_URL", "https://hermes.example.test");
+    vi.stubEnv("HERMES_API_SECRET", "test-only");
+    const read = vi.fn<typeof fetch>();
+    if (engine === "rules") read.mockRejectedValue(new TypeError("offline"));
+    else read.mockResolvedValue(Response.json({ content: JSON.stringify({
+      clientName: "JDCS", titleTopic: null, isEvent: false, contactName: null, phone: null, email: null, blankContact: true,
+      shootDate: "2026-12-06", items: [{ name: "인테리어 촬영", details: ["외관 촬영"], amount: 850_000, quantity: 1, free: false }],
+      fixedTotal: null, itemPricesHidden: false, vatIncluded: false, depositRate: 0, discount: null, roundDownUnit: null,
+      brandExplicit: null, unreadLines: [], uncertain: [],
+    }) }));
+    vi.stubGlobal("fetch", read);
+    const context = {
+      ...baseContext,
+      currentRequestText: "JDCS 삼성전자(시흥) 인테리어 촬영 / 고객명 JDCS / 촬영일 12월 6일 / 촬영내용 인테리어 및 외관 촬영 / 촬영비 85만원 / 부가세별도 / 잔금 100%",
+    };
+    const create = vi.mocked(executeOliviaCrud);
+    create.mockClear();
+    const prepared = await call("create_quote", { brand: null }, context);
+    expect(prepared.result).toMatchObject({ success: true, data: { readerEngine: engine, brand: "jakeimage" }, verification: { persisted: false } });
+    expect(create).not.toHaveBeenCalled();
+    const approval = prepared.uiActions.find((action) => action.type === "REQUEST_APPROVAL");
+    if (!approval || approval.type !== "REQUEST_APPROVAL") throw new Error("approval missing");
+    const requestsBeforeApproval = read.mock.calls.length;
+    const execution = await call(approval.toolName, approval.toolInput, context);
+    expect(read).toHaveBeenCalledTimes(requestsBeforeApproval);
+    expect(execution.result).toMatchObject({ success: true, verification: { persisted: true } });
+    expect(create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      operation: "create", domain: "quote", data: expect.objectContaining({
+        hospitalName: "JDCS", title: "JDCS 브랜드촬영(인테리어) 견적서", supplyAmount: 850_000, vat: 85_000,
+        depositRate: 0, balanceAmount: 935_000,
+      }),
+    }));
   });
 
   it("C. link_document_to_client — 연결 대상을 못 찾으면 기존 success 메시지는 유지하되 verification.linked=false로 실패를 숨기지 않는다", async () => {
@@ -238,6 +284,26 @@ describe("Tool Dispatch — 이름→domain executor 연결이 분리 후에도 
     const execution = await call("create_contract", { hospitalName: null, quoteId: "quote-1" });
     expect(execution.result.success).toBe(true);
     expect(execution.result.data?.contractId).toBe("contract-real-1");
+  });
+
+  it("계약서 원문도 Hermes로 먼저 판독하고 확인한 고객의 견적을 사용한다", async () => {
+    vi.stubEnv("HERMES_BASE_URL", "https://hermes.example.test");
+    vi.stubEnv("HERMES_API_SECRET", "test-only");
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ content: JSON.stringify({
+      clientName: "유진스의원", titleTopic: null, isEvent: false, contactName: null, phone: null, email: null,
+      blankContact: true, shootDate: null, items: [], fixedTotal: null, itemPricesHidden: false, vatIncluded: false,
+      depositRate: null, discount: null, roundDownUnit: null, brandExplicit: null, unreadLines: [], uncertain: [],
+    }) }));
+    vi.stubGlobal("fetch", fetcher);
+    const execution = await call("create_contract", { hospitalName: "다른의원" }, {
+      ...baseContext, currentRequestText: "유진스의원 계약서 만들어줘",
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher.mock.calls[0][0]).toBe("https://hermes.example.test/olivia/quote-reader");
+    expect(execution.result).toMatchObject({
+      success: true, data: { contractId: "contract-real-1", hospitalName: "유진스의원", readerEngine: "hermes" },
+      verification: { persisted: true },
+    });
   });
 
   it('"calendar_add"는 calendar executor로 라우팅된다(taskId를 반환)', async () => {

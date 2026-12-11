@@ -10,6 +10,7 @@ import { completeContract, createContractFromQuote, publishContract } from "@/li
 import { OliviaToolError } from "@/lib/olivia/v2/toolError";
 import { registerTemporaryDocument } from "@/lib/olivia/documents/temporaryDocuments";
 import { contractCompletionSummary } from "@/lib/olivia/v2/completionMessages";
+import { documentReadingQuestion, readDocumentRequest } from "@/lib/quote/aiQuoteReader";
 
 async function loadContractRow(id: string) {
   const db = getSupabaseAdmin();
@@ -60,19 +61,29 @@ export async function executeContractTool(
     } else if (context.activeWorkspace === "quote" && context.activeResourceId) {
       quote = await loadQuote(context.activeResourceId).catch(() => null);
     }
-    const explicitHospitalName = text(input, "hospitalName");
-    const hospitalName = explicitHospitalName || context.activeClientName || (quote ? String(quote.hospital_name || "") : "");
+    const requestText = context.currentRequestText?.trim();
+    const document = !quote && requestText ? await readDocumentRequest(requestText, "contract") : null;
+    const explicitHospitalName = document ? document.reading.clientName : text(input, "hospitalName");
+    const hospitalName = String(quote?.hospital_name || explicitHospitalName || context.activeClientName || "");
     if (!quote) {
       if (!hospitalName) {
-        const clientTarget = requireClientTarget(context, explicitHospitalName, "계약서");
+        if (document && requestText) throw new Error(documentReadingQuestion({
+          text: requestText, reading: document.reading, fallbackNotice: document.fallbackNotice,
+          problem: "계약서의 기준 견적을 찾을 고객명을 확인하지 못했어요.",
+          question: "어느 고객의 견적으로 계약서를 만들까요?",
+        }));
+        const clientTarget = requireClientTarget(context, explicitHospitalName ?? "", "계약서");
         if (!clientTarget.ok) throw new Error(clientTarget.message);
       }
       quote = await latestResource("quote", { ...context, activeClientName: hospitalName });
     }
-    if (!quote) throw new Error("계약서의 기준이 될 견적서를 먼저 만들어주세요.");
+    if (document?.reading.clientName && quote?.hospital_name !== hospitalName) quote = null;
+    if (!quote) throw new Error([
+      document?.fallbackNotice, `“${hospitalName}”의 기준 견적서를 찾지 못했어요. 계약서를 만들 견적서를 열어 주세요.`,
+    ].filter(Boolean).join("\n"));
     const finalHospitalName = hospitalName || String(quote.hospital_name || "");
     if (!finalHospitalName) {
-      const clientTarget = requireClientTarget(context, explicitHospitalName, "계약서");
+      const clientTarget = requireClientTarget(context, explicitHospitalName ?? "", "계약서");
       if (!clientTarget.ok) throw new Error(clientTarget.message);
     }
     const resolvedQuoteId = String(quote.id || quoteId || (context.activeWorkspace === "quote" ? context.activeResourceId : "") || "");
@@ -92,6 +103,9 @@ export async function executeContractTool(
       metadata: { quoteNumber: record.quote_number || null },
     });
     const temporaryDocument = registered.temporaryDocument;
+    const summary = temporaryDocument.status === "linked"
+      ? `${record.hospital_name || finalHospitalName} 계약서를 저장하고 기존 고객에게 연결했어요.`
+      : `${record.hospital_name || finalHospitalName} 계약서를 임시문서함에 저장했어요. 내용을 확인해주세요.`;
     return {
       tool: name,
       success: true,
@@ -104,9 +118,8 @@ export async function executeContractTool(
         temporaryDocumentId: temporaryDocument.id,
         temporaryDocumentStatus: temporaryDocument.status,
         clientResolution: registered.clientResolution,
-        summary: temporaryDocument.status === "linked"
-          ? `${record.hospital_name || finalHospitalName} 계약서를 저장하고 기존 고객에게 연결했어요.`
-          : `${record.hospital_name || finalHospitalName} 계약서를 임시문서함에 저장했어요. 내용을 확인해주세요.`,
+        ...(document ? { readerEngine: document.engine } : {}),
+        summary: [summary, document?.fallbackNotice].filter(Boolean).join("\n"),
       },
       verification: createVerification({
         executed: true,

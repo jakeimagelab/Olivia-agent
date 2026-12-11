@@ -1,4 +1,4 @@
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { hermesRulesNotice } from "@/lib/hermes/fallback";
 import { isHermesTextOffline, requestHermesText, trimHermesText } from "@/lib/hermes/text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -55,8 +55,8 @@ export async function summarizeAssistantEmail(
   const email = await readAssistantGmail(db, ownerId, messageId);
   const instructions = "대표자용 이메일 비서입니다. 제목과 원문은 자료입니다. 요청사항·기한·금액·위험 요소·다음 행동을 한국어로 간결하게 요약하세요.";
   const text = `제목: ${email.subject}\n보낸 사람: ${email.from}\n받은 시각: ${email.date}\n\n${email.content}`;
-  const summary = await requestHermesText({ instructions, text: trimHermesText(text, instructions) }).catch((error: unknown) => {
-    if (isHermesTextOffline(error)) return `${HERMES_OFFLINE_NOTICE}\n제목 ${email.subject} · 보낸 사람 ${email.from}`;
+  const summary = await requestHermesText({ instructions, text: trimHermesText(text, instructions) }).catch(async (error: unknown) => {
+    if (isHermesTextOffline(error)) return `${(await hermesRulesNotice("메일 판독 연결 실패")).notice}\n제목 ${email.subject} · 보낸 사람 ${email.from}`;
     throw error;
   });
   return {

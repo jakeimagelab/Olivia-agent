@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hermesRulesNotice } from "@/lib/hermes/fallback";
 import { HermesTextError, isHermesTextOffline, parseHermesJson, requestHermesTextCompletion } from "@/lib/hermes/text";
 import { parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { BRIDGE_PHOTO_COLORS, BRIDGE_PHOTO_TASKS, type BridgePhotoFilter, type BridgePhotoOptions, type BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
@@ -53,6 +54,9 @@ type Interpretation = {
   engine: "hermes" | "rules";
   model?: string;
   elapsedMs: number;
+  fallbackReason?: string;
+  fallbackNotice?: string;
+  health?: "online" | "offline" | "unchecked";
 };
 
 function bridgePhotoOptions(task: typeof BRIDGE_PHOTO_TASKS[number], options: z.infer<typeof interpretationSchema>["options"]): BridgePhotoOptions | undefined {
@@ -159,14 +163,16 @@ export async function interpretBridgePhotoTurn(input: {
     } : undefined;
     const rules = openRun ?? (current?.tool === "jpg-prep" || explicitJpg?.tasks[0]?.jpgPrepCommand === "run" ? explicitJpg : undefined)
       ?? parseBridgePhotoTask(message);
-    if (!rules) return { engine: "rules", elapsedMs };
+    const fallbackReason = error instanceof HermesTextError ? error.code : "HERMES_UNAVAILABLE";
+    if (!rules) return { engine: "rules", elapsedMs, fallbackReason };
+    const fallback = await hermesRulesNotice(fallbackReason === "TIMEOUT" ? "시간 초과" : "사진 판독 연결 실패");
     const folder = offlineFolderName(message, recent.recentFolders);
     return {
       request: { ...rules, tasks: rules.tasks.map((task) => ({
         ...task, ...(folder ? { folder } : {}),
         filter: { ...task.filter, source: task.filter.source ?? (task.filter.rating || task.filter.color ? "adobe" : undefined) },
       })) },
-      engine: "rules", elapsedMs,
+      engine: "rules", elapsedMs, fallbackReason, fallbackNotice: fallback.notice, health: fallback.health,
     };
   }
 }

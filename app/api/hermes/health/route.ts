@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const result = await checkHermesHealth();
   return Response.json({
     ok: true,
-    label: result.online ? "HERMES ONLINE" : "HERMES OFFLINE",
+    label: result.online ? "HERMES ONLINE" : result.checked ? "HERMES OFFLINE" : "HERMES UNKNOWN",
     ...result,
   });
 }

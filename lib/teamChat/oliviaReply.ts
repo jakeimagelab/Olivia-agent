@@ -1,4 +1,4 @@
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
+import { hermesRequestFailureNotice } from "@/lib/hermes/fallback";
 import { isHermesTextOffline, requestHermesText, trimHermesText } from "@/lib/hermes/text";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -36,7 +36,7 @@ export async function generateOliviaReply(roomId: string): Promise<void> {
     instructions: SYSTEM_PROMPT,
     text: trimHermesText(JSON.stringify(conversation), SYSTEM_PROMPT),
   }).catch((error: unknown) => {
-    if (isHermesTextOffline(error)) return `${HERMES_OFFLINE_NOTICE} 이 대화에 답하려면 Hermes가 필요합니다.`;
+    if (isHermesTextOffline(error)) return hermesRequestFailureNotice();
     throw error;
   });
   if (!replyText) return;

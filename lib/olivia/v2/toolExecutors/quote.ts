@@ -1,15 +1,13 @@
-import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { executeOliviaCrud } from "@/lib/olivia/crud/executor";
 import { formatIncludedService, type QuoteIncludedService } from "@/lib/quote/agentQuote";
-import { canReadQuoteWithRules, parseQuoteRequest } from "@/lib/quote/quoteRequestParser";
+import { parseQuoteRequest, quoteSourceLines } from "@/lib/quote/quoteRequestParser";
 import { applyCatalogPricingToParsedRequest, buildQuoteDataFromParsedRequest } from "@/lib/quote/quoteRequestData";
 import {
+  documentReadingQuestion,
   quoteReadingFromParsedRequest,
   quoteReadingFromUnknown,
-  quoteReaderFailureDetails,
-  quoteReaderModel,
-  readQuoteRequestWithAI,
+  readDocumentRequest,
   toParsedQuoteRequest,
   resolveQuoteReading,
   type QuoteReading,
@@ -233,8 +231,8 @@ export function quoteParseNotices(input: {
       notices.push(`${item.name} — 금액 입력 필요`);
     }
   }
-  for (const line of input.parsed.unparsedLines) {
-    notices.push(`이 줄은 못 읽었어요 — "${line}" / 어디에 넣을지 알려주세요`);
+  if (input.parsed.unparsedLines.length) {
+    notices.push("못 읽은 원문", ...input.parsed.unparsedLines.map((line) => `> ${line}`));
   }
   return notices;
 }
@@ -245,35 +243,15 @@ function addQuoteParseNotices(result: OliviaToolResult, notices: string[]) {
   return { ...result, data: { ...result.data, parserNotices: notices, summary: [summary, ...notices].join("\n") } };
 }
 
-function koreaToday(now: Date) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(now);
-}
-
-async function readQuoteForApproval(requestText: string) {
-  const now = new Date();
-  const parsed = parseQuoteRequest(requestText, now);
-  if (canReadQuoteWithRules(parsed)) {
-    return { reading: quoteReadingFromParsedRequest(parsed, now), fallbackNotice: null };
-  }
-  const startedAt = performance.now();
-  try {
-    const reading = resolveQuoteReading(await readQuoteRequestWithAI({ text: requestText, today: koreaToday(now) }), requestText, parsed);
-    console.info("[quote-reader]", { ok: true, model: quoteReaderModel(), ms: Math.round(performance.now() - startedAt) });
-    return { reading, fallbackNotice: null };
-  } catch (error) {
-    const failure = quoteReaderFailureDetails(error);
-    console.warn("[quote-reader]", {
-      ok: false,
-      reason: failure.code,
-      model: quoteReaderModel(),
-      ms: Math.round(performance.now() - startedAt),
-    });
-    return {
-      reading: quoteReadingFromParsedRequest(parsed, now),
-      fallbackNotice: ["HERMES_NOT_CONFIGURED", "HERMES_UNAVAILABLE", "TIMEOUT"].includes(failure.code) || (failure.status ?? 0) >= 500
-        ? HERMES_OFFLINE_NOTICE : `기본 규칙으로 견적을 읽었어요. Hermes ${failure.label}.`,
-    };
-  }
+function requireQuoteReading(text: string, reading: QuoteReading, fallbackNotice: string | null = null) {
+  // Existing event drafts may start with the event title alone.
+  const titleOnlyEvent = reading.isEvent && quoteSourceLines(text).length === 1 && !reading.unreadLines.length;
+  if (reading.clientName && (reading.items.length || reading.fixedTotal !== null || titleOnlyEvent)) return reading.clientName;
+  throw new Error(documentReadingQuestion({
+    text, reading, fallbackNotice,
+    problem: !reading.clientName ? "견적서의 고객명을 확인하지 못했어요." : "견적서의 촬영 항목을 확인하지 못했어요.",
+    question: !reading.clientName ? "고객명을 알려주시겠어요?" : "어떤 촬영 항목으로 기재할까요?",
+  }));
 }
 
 function won(value: number) {
@@ -302,8 +280,10 @@ function quoteReadingPreview(input: {
     `금액: 공급가 ${won(totals.supplyAmount)} + 부가세 ${won(totals.vat)} = 합계 ${won(totals.finalAmount)}${parsed.itemPricesHidden ? "  ※ 항목별 금액 없음" : ""}`,
     `결제: 선금 ${parsed.depositRate ?? 50}% · 잔금 ${100 - (parsed.depositRate ?? 50)}%`,
   ];
-  const needs = [...reading.uncertain, ...reading.unreadLines];
-  if (needs.length) lines.push(`확인 필요: ${needs.join(" / ")}`);
+  if (reading.uncertain.length) lines.push(`확인 필요: ${reading.uncertain.join(" / ")}`);
+  if (reading.unreadLines.length) {
+    lines.push("못 읽은 원문", ...reading.unreadLines.map((line) => `> ${line}`), "이 내용은 견적서 어디에 넣을까요?");
+  }
   if (input.fallbackNotice) lines.push(input.fallbackNotice);
   return lines.join("\n");
 }
@@ -314,19 +294,20 @@ export async function prepareQuoteCreateApproval(input: {
   db?: ReturnType<typeof getSupabaseAdmin>;
 }) {
   const db = input.db ?? getSupabaseAdmin();
-  const { reading, fallbackNotice } = await readQuoteForApproval(input.requestText);
-  if (!reading.clientName) throw new Error("고객명을 못 읽었어요 — 알려주세요");
+  const { reading, engine, fallbackNotice } = await readDocumentRequest(input.requestText);
+  const clientName = requireQuoteReading(input.requestText, reading, fallbackNotice);
   const initialParsed = toParsedQuoteRequest(reading);
   const createContext = await resolveCreateQuoteContext({
     db,
     requestText: input.requestText,
-    clientName: reading.clientName,
+    clientName,
     modelBrand: reading.brandExplicit ?? input.modelBrand,
   });
   const parsed = applyCatalogPricingToParsedRequest(initialParsed, createContext.brand);
   const quoteData = buildQuoteDataFromParsedRequest({ request: parsed, brand: createContext.brand });
   return {
     reading,
+    readerEngine: engine,
     parsed,
     brand: createContext.brand,
     preview: quoteReadingPreview({ reading, parsed, brand: createContext.brand, quoteData, fallbackNotice }),
@@ -361,6 +342,7 @@ export async function executeQuoteTool(
         requestText,
         preview: prepared.preview,
         summary: prepared.preview,
+        readerEngine: prepared.readerEngine,
         ...(prepared.fallbackNotice ? { fallbackNotice: prepared.fallbackNotice } : {}),
       },
       verification: createVerification({ executed: true, persisted: false }),
@@ -375,13 +357,12 @@ export async function executeQuoteTool(
     const reading = Number.isFinite(readTime)
       ? quoteReadingFromParsedRequest(parseQuoteRequest(requestText, new Date(readTime)), new Date(readTime))
       : resolveQuoteReading(candidate, requestText);
+    const hospitalName = requireQuoteReading(requestText, reading);
     const initialParsed = toParsedQuoteRequest(reading);
-    if (!initialParsed.clientName) throw new Error("고객명을 못 읽었어요 — 알려주세요");
     const createContext = await resolveCreateQuoteContext({
-      db, requestText, clientName: initialParsed.clientName, modelBrand: input.brand ?? reading.brandExplicit,
+      db, requestText, clientName: hospitalName, modelBrand: input.brand ?? reading.brandExplicit,
     });
     const parsed = applyCatalogPricingToParsedRequest(initialParsed, createContext.brand);
-    const hospitalName = parsed.clientName!;
     const clientId = createContext.clientId;
     const workflowRunId = createContext.workflowRunId;
     let quoteData: Record<string, unknown> = buildQuoteDataFromParsedRequest({

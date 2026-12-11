@@ -43,7 +43,7 @@ describe("Bridge photo chat target resolution", () => {
     const from = vi.fn();
     const reply = "로우파일과 JPG 분리해줘";
     const turn = await prepareBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context, request: parseBridgePhotoTask(reply), reply });
-    expect(turn?.message).toBe("“김대식” 폴더 JPG 정리 미리보기를 시작합니다.");
+    expect(turn?.message).toBe("“김대식” 폴더의 JPG 정리 미리보기를 요청했어요.");
     await expect(turn?.start?.()).resolves.toEqual({
       action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "preview" },
     });
@@ -93,13 +93,15 @@ describe("Bridge photo chat target resolution", () => {
       const send = vi.fn<(event: OliviaStreamEvent) => void>();
       const save = vi.fn();
       const reply = "raw랑 jpg 나눠줘";
-      const { request, engine } = await interpretBridgePhotoTurn({ message: reply, context, recent: { recentFolders: [] } });
+      const { request, engine, fallbackNotice } = await interpretBridgePhotoTurn({ message: reply, context, recent: { recentFolders: [] } });
+      expect(engine).toBe("rules");
       await expect(handleBridgePhotoTurn({ db: {} as SupabaseClient, context, metadata: {}, reply,
-        request, offline: engine === "rules", ownerId: "owner", conversationId: "conversation", messageId: "message", send, save })).resolves.toBe(true);
+        request, fallbackNotice, ownerId: "owner", conversationId: "conversation", messageId: "message", send, save })).resolves.toBe(true);
       expect(send).toHaveBeenCalledWith({ type: "ui_action", action: { type: "OPEN_PHOTO_TOOL_COMMAND", target: photoTool, command: "preview" } });
       expect(save.mock.calls[0][0]).toContain(HERMES_OFFLINE_NOTICE);
-      expect(fetcher.mock.calls).toHaveLength(1);
+      expect(fetcher.mock.calls).toHaveLength(2);
       expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/olivia/quote-reader", expect.anything());
+      expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/health", expect.anything());
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
 
