@@ -10,6 +10,7 @@ import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
 import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
+import { BRIDGE_FILE_ACTION, BRIDGE_FILE_ACTION_LABEL } from "@/lib/photo-bridge/fileActions";
 import { StatusPanelButton } from "./StatusPanelButton";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
@@ -52,6 +53,7 @@ function operationLabel(job: PhotoTaskJob): string {
   }
   if (job.action === "PHOTO_PREPARE_SOURCE") return "JPG정리";
   if (job.action === FIRST_ROUND_JPG_ACTION) return "1차보정본 이동";
+  if (job.action === BRIDGE_FILE_ACTION) return "파일 " + (BRIDGE_FILE_ACTION_LABEL[job.payload?.action ?? "copy"] ?? "작업");
   if (job.action === "PHOTO_STAGE_JPG") return "JPG정리";
   if (job.payload?.only === "연출" || job.payload?.only === "프로필" || job.payload?.only === "인테리어") return `${job.payload.only}정리`;
   if (job.action === "PHOTO_SORT" || job.action === "PHOTO_CLASSIFY_WORK") return "분류";
@@ -59,7 +61,8 @@ function operationLabel(job: PhotoTaskJob): string {
 }
 
 function folderName(job: PhotoTaskJob): string {
-  const raw = job.payload?.source_relative_path || job.payload?.source_folder || job.payload?.work_relative_path || job.payload?.jpgRoot?.folderName || "촬영 폴더";
+  const raw = job.payload?.source_relative_path || job.payload?.source_folder || job.payload?.work_relative_path
+    || job.payload?.jpgRoot?.folderName || (job.action === BRIDGE_FILE_ACTION ? job.payload?.source : undefined) || "촬영 폴더";
   return raw.split("/").at(-1) || raw;
 }
 

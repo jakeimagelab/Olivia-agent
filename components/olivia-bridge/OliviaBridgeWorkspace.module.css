@@ -1,3 +1,85 @@
+.photoContextMenu {
+  --photo-menu-accent: #4fd8b8;
+  position: fixed;
+  z-index: 10001;
+  box-sizing: border-box;
+  width: 256px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px;
+  background: #2a2a2a;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .34);
+  color: #fff;
+  font-size: 13px;
+}
+.photoMenuHeading {
+  overflow: hidden;
+  margin: 0 0 4px;
+  padding: 8px 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  color: var(--photo-menu-accent);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.photoMenuItem {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.photoMenuItem:disabled { color: rgba(255, 255, 255, .55); cursor: default; }
+.photoMenuItem small { display: block; margin-top: 3px; font-size: 11px; line-height: 1.3; }
+.photoMenuItem[data-destructive="true"]:not(:disabled) { color: #ffad99; }
+.photoMenuItem:not(:disabled):is(:hover, :focus-visible),
+.photoMenuRating button:is(:hover, :focus-visible) { background: rgba(79, 216, 184, .15); outline: none; }
+.photoMenuItem:focus-visible,
+.photoMenuRating button:focus-visible { box-shadow: inset 0 0 0 1px var(--photo-menu-accent); }
+.photoMenuRating { display: flex; justify-content: space-between; gap: 2px; padding: 4px 6px; }
+.photoMenuRating button {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.photoMenuRating button[data-rated="true"] { color: var(--photo-menu-accent); }
+.photoMenuSeparator { height: 1px; margin: 4px 5px; background: rgba(255, 255, 255, .1); }
+.photoMenuSwatch { display: block; width: 12px; height: 12px; border-radius: 50%; }
+.photoRenameForm { display: grid; gap: 14px; color: var(--ui2-text); }
+.photoRenameForm > label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+.photoRenameForm > label span { display: flex; align-items: center; gap: 8px; }
+.photoRenameForm input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ui2-line-strong);
+  border-radius: 7px;
+  background: var(--ui2-card);
+  color: inherit;
+  font: inherit;
+}
+.photoRenameForm > p { margin: 0; font-size: 12px; }
+.photoRenameForm > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
 .bridge {
   --bridge-green: #155855;
   --bridge-mint: #4fd8b8;

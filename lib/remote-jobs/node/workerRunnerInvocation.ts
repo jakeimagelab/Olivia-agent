@@ -1,4 +1,5 @@
 import path from "node:path";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 import {
   workerBooleanValue,
   workerNumberValue,
@@ -258,6 +259,7 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       return videoRunner(repoRoot, args);
     case "PING":
     case "COPY_TEST":
+    case BRIDGE_FILE_ACTION:
     case "LIST_FOLDER":
     case "PERSON_SELECT_LIST_FOLDER":
     case "PHOTO_CHECK_WORK_FOLDER":

@@ -39,6 +39,7 @@ type UseOliviaBridgePhotoNavigationOptions = {
   setFocusedPlainId: Dispatch<SetStateAction<string | null>>;
   setPreviewSize: Dispatch<SetStateAction<{ width: number; height: number } | undefined>>;
   showAdobeSelectionNotice: () => void;
+  onOpenPhotoMenu: (photo: BridgeJpgFile, files: readonly BridgeJpgFile[], bounds: { anchor: HTMLElement; x: number; y: number }) => void;
 };
 
 function isMacControlClick(event: { ctrlKey: boolean; metaKey: boolean }) {
@@ -63,6 +64,7 @@ export function useOliviaBridgePhotoNavigation({
   setFocusedPlainId,
   setPreviewSize,
   showAdobeSelectionNotice,
+  onOpenPhotoMenu,
 }: UseOliviaBridgePhotoNavigationOptions) {
   const choosePhoto = useCallback((photo: BridgeJpgFile, event: ReactMouseEvent) => {
     const next = updateBridgeSelection({
@@ -170,13 +172,24 @@ export function useOliviaBridgePhotoNavigation({
   }, [choosePhoto, setAnchorId, setFocusedId, setPreviewSize, setSelectedIds, suppressThumbnailClickRef, visiblePhotoById]);
 
   const handleFileAreaContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!isMacControlClick(event) || !(event.target instanceof Element)) return;
-    const photoCard = event.target.closest<HTMLElement>("[data-bridge-photo-id]");
-    const photo = photoCard ? visiblePhotoById.get(photoCard.dataset.bridgePhotoId ?? "") : undefined;
-    if (!photo) return;
+    if (!(event.target instanceof Element)) return;
+    const anchor = event.target.closest<HTMLElement>("[data-bridge-photo-id]");
+    const photo = anchor && visiblePhotoById.get(anchor.dataset.bridgePhotoId ?? "");
+    if (!anchor || !photo) return;
     event.preventDefault();
-    choosePhoto(photo, event);
-  }, [choosePhoto, visiblePhotoById]);
+    if (isMacControlClick(event)) {
+      choosePhoto(photo, event);
+      return;
+    }
+    const rect = anchor.getBoundingClientRect();
+    setFocusedId(photo.id);
+    setFocusedPlainId(null);
+    setPreviewSize(undefined);
+    const files = selectedIds.has(photo.id) ? visibleJpgs.filter((item) => selectedIds.has(item.id)) : [photo];
+    onOpenPhotoMenu(photo, files, {
+      anchor, x: event.clientX || rect.left, y: event.clientY || rect.bottom,
+    });
+  }, [choosePhoto, onOpenPhotoMenu, selectedIds, setFocusedId, setFocusedPlainId, setPreviewSize, visibleJpgs, visiblePhotoById]);
 
   const toggleFocusedSelection = useCallback(() => {
     const focusedPhoto = focusedId ? visiblePhotoById.get(focusedId) : undefined;

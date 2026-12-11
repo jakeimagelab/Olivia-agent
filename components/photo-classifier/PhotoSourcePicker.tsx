@@ -25,6 +25,7 @@ export default function PhotoSourcePicker({
   sourceScope = "photo",
   rootLabel,
   purpose,
+  folderHint,
   initialPath: startPath,
   onWorkerChange,
 }: {
@@ -35,7 +36,8 @@ export default function PhotoSourcePicker({
   sourceScope?: "photo" | "person-select" | "raw-search";
   /** 같은 다중 루트 선택기를 작업 문맥에 맞는 이름으로 표시한다. */
   rootLabel?: string;
-  purpose?: "raw-match" | "xmp-rating" | "nas-link";
+  purpose?: "raw-match" | "xmp-rating" | "nas-link" | "file-destination";
+  folderHint?: string;
   initialPath?: string;
   onWorkerChange?: (workerId?: string) => void;
 }) {
@@ -67,7 +69,8 @@ export default function PhotoSourcePicker({
   }, [storageKey]);
 
   const workerLabel = isMacBook ? "MacBook Pro" : "Mac Studio";
-  const title = purpose === "raw-match" ? "RAW 폴더 선택" : purpose === "nas-link" ? "같은 NAS 폴더 찾기" : "작업 폴더 선택";
+  const title = purpose === "raw-match" ? "RAW 폴더 선택" : purpose === "nas-link" ? "같은 NAS 폴더 찾기"
+    : purpose === "file-destination" ? "대상 폴더 선택" : "작업 폴더 선택";
   const picker = (
     <div
       ref={dialog}
@@ -89,6 +92,7 @@ export default function PhotoSourcePicker({
         initialPath={initialPath}
         rootLabel={rootLabel ?? (sourceScope === "person-select" ? "사진 가져오기 폴더" : isMacBook ? "MacBook Pro" : undefined)}
         folderPickerTitle={scopedPicker ? title : undefined}
+        folderPickerHint={folderHint}
         onFolderOpened={scopedPicker ? rememberPath : undefined}
         workerLabel={workerLabel}
         locationControl={onWorkerChange ? <select aria-label="RAW 찾을 워커" value={targetWorker ?? ""}

@@ -19,7 +19,11 @@ class MemoryFileHandle {
   async getFile() {
     const copy = new Uint8Array(this.bytes.byteLength);
     copy.set(this.bytes);
-    return new File([copy.buffer as ArrayBuffer], this.name);
+    return new File([copy.buffer as ArrayBuffer], this.name, { lastModified: 123 });
+  }
+
+  async isSameEntry(other: FileSystemHandle) {
+    return Object.is(this, other);
   }
 
   async createWritable() {
@@ -112,6 +116,42 @@ describe("metadata select safe file transfers", () => {
     })).rejects.toBeInstanceOf(MetadataFileOperationError);
 
     expect(Array.from(source.files.keys())).toEqual(["A.jpg", "B.jpg"]);
+    expect(Array.from(destination.files.keys())).toEqual([]);
+  });
+
+  it("preserves a destination file created during a batch", async () => {
+    const source = new MemoryDirectoryHandle("JPG전체");
+    const destination = new MemoryDirectoryHandle("선택");
+    addFile(source, "A.jpg", "first");
+    addFile(source, "B.jpg", "second");
+
+    await expect(transferFilesSafely({
+      transfers: [transfer(source, "A.jpg"), transfer(source, "B.jpg")],
+      destination: destination as unknown as FileSystemDirectoryHandle,
+      deleteSources: true,
+      onProgress: (completed) => {
+        if (completed === 1) addFile(destination, "B.jpg", "existing");
+      },
+    })).rejects.toThrow("같은 이름");
+
+    expect(Array.from(source.files.keys())).toEqual(["A.jpg", "B.jpg"]);
+    expect(Array.from(destination.files.keys())).toEqual(["B.jpg"]);
+    expect(new TextDecoder().decode(destination.files.get("B.jpg")?.bytes)).toBe("existing");
+  });
+
+  it("keeps a replacement original created after its copy was verified", async () => {
+    const source = new MemoryDirectoryHandle("JPG전체");
+    const destination = new MemoryDirectoryHandle("선택");
+    addFile(source, "A.jpg", "first");
+
+    await expect(transferFilesSafely({
+      transfers: [{ ...transfer(source, "A.jpg"), expectedSource: { size: 5, lastModified: 123 } }],
+      destination: destination as unknown as FileSystemDirectoryHandle,
+      deleteSources: true,
+      onProgress: () => { addFile(source, "A.jpg", "later"); },
+    })).rejects.toThrow("파일이 바뀌었습니다");
+
+    expect(new TextDecoder().decode(source.files.get("A.jpg")?.bytes)).toBe("later");
     expect(Array.from(destination.files.keys())).toEqual([]);
   });
 

@@ -199,6 +199,8 @@ export async function removeSourceAfterVerifiedCopies({
 export async function copyOrMovePreservingMetadata(input: {
   source: string;
   destinationDirectory: string;
+  destinationName?: string;
+  rejectExisting?: boolean;
   move: boolean;
   keepAddedQuarantine?: boolean;
   strictAttributes?: boolean;
@@ -209,11 +211,15 @@ export async function copyOrMovePreservingMetadata(input: {
   if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
   const source = await realpath(input.source);
   const destinationDirectory = await realpath(input.destinationDirectory);
-  const destination = path.join(destinationDirectory, path.basename(source));
+  const name = input.destinationName ?? path.basename(source);
+  if (!name || name === "." || name === ".." || /[/\\\0]/u.test(name)) throw new Error("대상 파일 이름이 올바르지 않습니다.");
+  const destination = path.join(destinationDirectory, name);
+  if (input.rejectExisting && source === destination) throw new Error(DESTINATION_CONFLICT);
   if (source === destination) return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings: [] };
   const sourceSnapshot = await readFileAttributeSnapshot(source);
   const existingDestination = await entryIfPresent(destination);
   if (existingDestination) {
+    if (input.rejectExisting) throw new Error(DESTINATION_CONFLICT);
     const warnings = await verifyExistingCopy(
       source, sourceSnapshot, sourceMetadata, destination, existingDestination, strict, keepAddedQuarantine,
     );

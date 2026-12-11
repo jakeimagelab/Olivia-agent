@@ -17,6 +17,7 @@ import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import { takeChatJpgPreparation } from "@/lib/photo-bridge/chatJpgPreparation";
 import { normalizeBridgeSelectionPath, normalizeBridgeSelectionKey, nasBridgeSelectionKey, type BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { takeStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
+import { readBridgePhotoToolFiles } from "@/lib/photo-bridge/photoToolFileScope";
 import { BRIDGE_STANDALONE_TOOL_TITLES, bridgeStandaloneToolFromHref, type BridgePhotoToolTarget, type BridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import type { JpgPrepPlan } from "@/lib/photo-workspace/jpgPrep";
@@ -106,6 +107,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
   const id = route.searchParams.get("selection");
   const local = chat?.localKey ?? route.searchParams.get("local");
   const handoff = route.searchParams.get("handoff");
+  const fileScope = route.searchParams.get("files");
   const whole = tool === "classification"
     || !raw && (Boolean(dropped) || route.searchParams.get("whole") === "1");
   const rawWholeWithoutNames = raw && route.searchParams.get("whole") === "1" && !chat?.selectedPaths;
@@ -147,6 +149,8 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       if (!response.ok) throw new Error(body?.error ?? "저장한 셀렉을 불러오지 못했습니다.");
       const row = body?.selection ?? null;
       if (id && row?.id !== id) throw new Error("작업 폴더와 셀렉 목록이 일치하지 않습니다.");
+      const scopedFiles = fileScope ? readBridgePhotoToolFiles(fileScope, folderKey) : undefined;
+      if (scopedFiles && !row) throw new Error("보낸 사진의 폴더를 확인하지 못했습니다. Bridge에서 다시 보내 주세요.");
       if (tool !== "classification" && chat?.updatedAt && row?.updated_at !== chat.updatedAt) throw new Error("확인한 뒤 Bridge 셀렉이 바뀌었습니다. 채팅에서 작업을 다시 요청해 주세요.");
       const sourceRoot = chat?.sourceTool && chat.sourceTool.folderKey === folderKey && chat.sourceTool.localKey === localKey
         ? findOpenPhotoTool(chat.sourceTool)?.root : null;
@@ -168,7 +172,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       const savedPaths = rawWholeWithoutNames || raw && chat?.localMarks ? [] : row?.selected_files ?? [];
       const scoped = chat ? withChatScope(row, chat, chat.selectedPaths ?? savedPaths, {
         ...(row?.selection_state.selectedSizes ?? {}), ...chat.sizes,
-      }) : row && rawWholeWithoutNames ? { ...row, selected_files: [] } : row;
+      }) : row && (scopedFiles || rawWholeWithoutNames) ? { ...row, selected_files: scopedFiles ?? [] } : row;
       setCurrentLocalFolder(directory);
       setRawMatchFolderPath(localPath || nasPath || folderKey);
       setSelectedJpgNames(whole ? [] : scoped?.selected_files ?? []);
@@ -185,7 +189,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [chat, dropped, folder, handoff, id, local, raw, rawWholeWithoutNames, route, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
+  }, [chat, dropped, fileScope, folder, handoff, id, local, raw, rawWholeWithoutNames, route, setCurrentLocalFolder, setExecutionMode, setRawMatchFolderPath, setSelectedJpgNames, stageBridgeClassificationPlan, tool, whole]);
 
   useEffect(() => {
     const root = target?.root;

@@ -12,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 
 import { BridgePaneDivider } from "@/components/olivia-bridge/OliviaBridgePaneDivider";
@@ -71,7 +72,11 @@ import { stageStandaloneBridgePlan } from "@/lib/photo-bridge/photoToolHandoff";
 import type { BridgeClassificationPlan } from "@/lib/photo-bridge/classificationPlan";
 import { parentRemoteNasPath } from "@/lib/remote-nas/path";
 import { OliviaBridgeTopBars } from "@/components/olivia-bridge/OliviaBridgeTopBars";
-import type { BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeJpgFile, BridgeJpgSortMode } from "@/lib/photo-bridge/bridgeFiles";
+import { BRIDGE_FILE_ACTION_LIMIT, isBridgeActionFile, type BridgeFileAction } from "@/lib/photo-bridge/fileActions";
+import { rememberBridgePhotoToolFiles } from "@/lib/photo-bridge/photoToolFileScope";
+import { OliviaBridgePhotoMenu, type BridgePhotoContext } from "./OliviaBridgePhotoMenu";
+import { useOliviaBridgeFileActions } from "./OliviaBridgeFileActions";
 import { bridgeFolderKey, bridgeLocalFolderEntry, bridgeRemoteFolderEntry, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import { hasActiveBridgeLabelFilters } from "@/lib/photo-bridge/labels";
@@ -174,6 +179,7 @@ export default function OliviaBridgeWorkspace({
     setSelectedJpgFiles,
   });
   const [anchorId, setAnchorId] = useState<string | null>(null);
+  const [photoMenu, setPhotoMenu] = useState<BridgePhotoContext | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [toolKey, setToolKey] = useState<ToolKey>();
   const [sceneReviewOpen, setSceneReviewOpen] = useState(false);
@@ -745,6 +751,12 @@ export default function OliviaBridgeWorkspace({
     openTreeFolder(entry);
   }, [openTreeFolder]);
 
+  const fileActions = useOliviaBridgeFileActions({ getFolderLoadGeneration, refresh: retryFolderLoad, notify: showTopNotice });
+  const closeFileActions = fileActions.close;
+  const openPhotoMenu = useCallback((photo: BridgeJpgFile, files: readonly BridgeJpgFile[], bounds: Pick<BridgePhotoContext, "anchor" | "x" | "y">) => {
+    setPhotoMenu({ ...bounds, photo, files, isPhoto: true, folderGeneration: getFolderLoadGeneration() });
+  }, [getFolderLoadGeneration]);
+
   const {
     moveFocus,
     moveGridFocus,
@@ -771,7 +783,31 @@ export default function OliviaBridgeWorkspace({
     setFocusedPlainId,
     setPreviewSize,
     showAdobeSelectionNotice,
+    onOpenPhotoMenu: openPhotoMenu,
   });
+  const openFileAreaMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    const anchor = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-bridge-plain-file-id]") : null;
+    const id = anchor?.dataset.bridgePlainFileId;
+    const file = id ? scan.raws.find((entry) => entry.id === id) ?? scan.sidecars.find((entry) => entry.id === id) : undefined;
+    if (!anchor || !file) {
+      handleFileAreaContextMenu(event);
+      return;
+    }
+    event.preventDefault();
+    focusPlainFile(file.id);
+    const rect = anchor.getBoundingClientRect();
+    setPhotoMenu({
+      anchor, x: event.clientX || rect.left, y: event.clientY || rect.bottom, photo: file, files: [file], isPhoto: false,
+      folderGeneration: getFolderLoadGeneration(),
+    });
+  }, [focusPlainFile, getFolderLoadGeneration, handleFileAreaContextMenu, scan.raws, scan.sidecars]);
+  const closePhotoMenu = useCallback((restoreFocus = false) => {
+    if (restoreFocus) (photoMenu?.anchor.isConnected ? photoMenu.anchor : fileAreaRef.current)?.focus({ preventScroll: true });
+    setPhotoMenu(null);
+  }, [fileAreaRef, photoMenu]);
+  useEffect(() => {
+    if (!bridgeActive || awaitingFolderScan) setPhotoMenu(null);
+  }, [awaitingFolderScan, bridgeActive]);
 
   const {
     fullscreenPhoto,
@@ -800,13 +836,14 @@ export default function OliviaBridgeWorkspace({
   }, []);
 
   const closeDialogs = useCallback(() => {
+    closeFileActions();
     closeFolderDialogs();
     closeNasLinkPicker();
     if (visibleNasLinkCandidates) dismissNasLinkCandidates();
     closePersonSelectImport();
     closeGallerySelectImport();
     rootRef.current?.focus();
-  }, [closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
+  }, [closeFileActions, closeFolderDialogs, closeGallerySelectImport, closeNasLinkPicker, closePersonSelectImport, dismissNasLinkCandidates, visibleNasLinkCandidates]);
   const focusBridgePhoto = useCallback((photoId = focusedId) => {
     const root = rootRef.current;
     const photo = photoId ? root?.querySelector<HTMLElement>(`[data-bridge-photo-id="${CSS.escape(photoId)}"]`) : null;
@@ -871,16 +908,17 @@ export default function OliviaBridgeWorkspace({
     else window.location.assign(href);
   }, [clientId, desktopWindowMode, launchApp, workflowRunId]);
 
-  const openStandalone = useCallback(async (tool: BridgeStandaloneTool, wholeFolder = false, handoff?: string) => {
+  const openStandalone = useCallback(async (tool: BridgeStandaloneTool, wholeFolder = false, handoff?: string, paths?: readonly string[]) => {
     const request = ++launchRequest.current;
     const generation = getFolderLoadGeneration();
     const row = tool === "classification" ? null : await saveSelectionNow();
     if (request !== launchRequest.current || generation !== getFolderLoadGeneration()) return;
     const folderKey = tool === "classification" ? selectionFolderKey : row?.folder_key;
     if (!folderKey) throw new Error(tool === "classification" ? "분류할 폴더를 다시 열어 주세요." : "셀렉 저장을 확인하지 못했습니다. 다시 시도해 주세요.");
+    const fileScope = paths ? rememberBridgePhotoToolFiles(folderKey, paths) : undefined;
     const href = bridgePhotoToolHref(tool, {
       folderKey, selectionId: row?.id, localKey: remoteFolder ? undefined : localSelectionKey,
-      wholeFolder, handoff,
+      wholeFolder, handoff, fileScope,
     });
     launchPhotoTool(href);
   }, [getFolderLoadGeneration, launchPhotoTool, localSelectionKey, remoteFolder, saveSelectionNow, selectionFolderKey]);
@@ -966,7 +1004,42 @@ export default function OliviaBridgeWorkspace({
       .catch((error: unknown) => showTopNotice(error instanceof Error ? error.message : "사진 분류 작업을 열지 못했습니다."));
   }, [openStandalone, showTopNotice]);
 
-  const dialogOpen = folderSourceOpen || nasPickerOpen || nasLinkPickerOpen || Boolean(visibleNasLinkCandidates) || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen;
+  const dialogOpen = folderSourceOpen || nasPickerOpen || nasLinkPickerOpen || Boolean(visibleNasLinkCandidates)
+    || personSelectDialogOpen || gallerySelectDialogOpen || rawRootPromptOpen || fileActions.busy;
+  const activePhotoMenu = bridgeActive && !dialogOpen && !awaitingFolderScan
+    && photoMenu?.folderGeneration === getFolderLoadGeneration() ? photoMenu : null;
+  const contextFileIds = activePhotoMenu ? new Set(activePhotoMenu.files.map(({ id }) => id)) : undefined;
+  const contextRating = activePhotoMenu ? effectiveRatings[activePhotoMenu.photo.id] ?? 0 : 0;
+  const contextSendReason = (tool: BridgeToolCommand) => (activePhotoMenu?.files.length ?? 0) > BRIDGE_FILE_ACTION_LIMIT
+    ? "파일을 10,000개 이하로 나눠 주세요."
+    : canSendFolder ? disabledReasonFor(tool) : "사진이 든 폴더를 먼저 열어 주세요.";
+  const sendContextFiles = (tool: BridgeToolCommand, context: BridgePhotoContext) => {
+    if (contextSendReason(tool) || context.folderGeneration !== getFolderLoadGeneration()) return;
+    const paths = bridgeSelectionPaths(context.files).map(({ path }) => path);
+    if (paths.length !== context.files.length) {
+      showTopNotice("보낼 사진 경로를 확인하지 못했습니다.");
+      return;
+    }
+    void openStandalone(tool, false, undefined, paths).catch((cause: unknown) =>
+      showTopNotice(cause instanceof Error ? cause.message : "선택한 사진을 보내지 못했습니다."));
+  };
+  const contextFileReason = (action: BridgeFileAction, context: BridgePhotoContext) => {
+    if (context.files.length > BRIDGE_FILE_ACTION_LIMIT) return "파일을 10,000개 이하로 나눠 주세요.";
+    if (action === "rename" && context.files.length > 1) return contextSendReason("rename");
+    if (context.files.some((file) => !isBridgeActionFile(file.name))) return "사진 또는 XMP 파일을 선택해 주세요.";
+    if (remoteFolder) return workerPresence.online === true ? undefined : "Mac Studio Worker를 연결해 주세요.";
+    if (!activeFolder || context.files.some((file) => !file.handle || !file.parentHandle)) return "사진이 들어 있는 폴더를 열어 주세요.";
+    if ((action === "copy" || action === "move") && !fileActions.pickerSupported) return "Chrome 또는 Edge에서 폴더를 선택해 주세요.";
+    return undefined;
+  };
+  const runContextFileAction = (action: BridgeFileAction, context: BridgePhotoContext) => {
+    if (contextFileReason(action, context) || context.folderGeneration !== getFolderLoadGeneration()) return;
+    if (action === "rename" && context.files.length > 1) {
+      sendContextFiles("rename", context);
+      return;
+    }
+    void fileActions.begin({ action, files: context.files, folder: activeFolder, remotePath: remoteFolder?.path, folderGeneration: context.folderGeneration });
+  };
   const handleKeyboard = useOliviaBridgeKeyboard({
     compactFiltersOpen,
     closeCompactFilters,
@@ -1223,7 +1296,7 @@ export default function OliviaBridgeWorkspace({
           onRestoreLastFolder={restoreBrowserFolder}
           onFileAreaClickCapture={handleFileAreaClickCapture}
           onFileAreaClick={handleFileAreaClick}
-          onFileAreaContextMenu={handleFileAreaContextMenu}
+          onFileAreaContextMenu={openFileAreaMenu}
           onFileAreaPointerDown={handleFileAreaPointerDown}
           onFileAreaPointerMove={handleFileAreaPointerMove}
           onFileAreaPointerUp={handleFileAreaPointerUp}
@@ -1263,7 +1336,7 @@ export default function OliviaBridgeWorkspace({
           selectedColorMixed={selectedColorMixed}
           commonSelectedColor={commonSelectedColor}
           onApplyColorLabel={applyColorLabel}
-          onClearColorLabels={clearColorLabels}
+          onClearColorLabels={() => clearColorLabels()}
           allSelectedExcluded={allSelectedExcluded}
           onToggleExcluded={toggleExcluded}
           onOpenFullscreen={openFullscreenPreview}
@@ -1282,7 +1355,7 @@ export default function OliviaBridgeWorkspace({
 
       <OliviaBridgeActionBar
         active={bridgeActive}
-        blocked={dialogOpen || sceneReviewOpen || selectionReviewOpen || fullscreenPreviewOpen || Boolean(toolKey)}
+        blocked={dialogOpen || sceneReviewOpen || selectionReviewOpen || fullscreenPreviewOpen || Boolean(toolKey) || Boolean(activePhotoMenu)}
         onRun={openTool}
         disabledReasonFor={disabledReasonFor}
         folderName={hasActiveFolder ? activeFolderName : undefined}
@@ -1293,6 +1366,17 @@ export default function OliviaBridgeWorkspace({
         unreadableFolderCount={localView ? 0 : scan.unreadableFolderCount}
         ignoredCount={scan.ignoredCount}
       />
+      {activePhotoMenu && contextFileIds ? <OliviaBridgePhotoMenu
+        context={activePhotoMenu} onClose={closePhotoMenu} onOpen={openFullscreenPreview}
+        onRating={(value) => applyRating(value, false, contextFileIds)}
+        onColor={(value) => value === null ? clearColorLabels(contextFileIds) : applyColorLabel(value, false, contextFileIds)}
+        onExcluded={() => toggleExcluded(false, contextFileIds)}
+        onSend={(tool) => sendContextFiles(tool, activePhotoMenu)}
+        onFileAction={(action) => runContextFileAction(action, activePhotoMenu)}
+        sendReason={contextSendReason} fileReason={(action) => contextFileReason(action, activePhotoMenu)}
+        rating={activePhotoMenu.files.every(({ id }) => (effectiveRatings[id] ?? 0) === contextRating) ? contextRating : null}
+      /> : null}
+      {fileActions.dialogs}
 
       <OliviaBridgeViewLayer
         sceneReview={sceneReviewOpen ? {

@@ -388,7 +388,7 @@ export function PlainFileCard({
 }) {
   const color = mark?.colorLabel ? BRIDGE_COLOR_LABELS[mark.colorLabel] : null;
   return (
-    <button type="button" className={styles.plainFileCard} data-active={active} onClick={onClick}>
+    <button type="button" className={styles.plainFileCard} data-bridge-plain-file-id={file.id} data-active={active} onClick={onClick}>
       <File size={30} strokeWidth={1.5} aria-hidden="true" />
       <span>{file.extension}</span>
       <strong title={file.name}>{file.name}</strong>

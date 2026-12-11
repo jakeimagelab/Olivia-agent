@@ -30,6 +30,8 @@ import { moveFirstRoundJpgsOnWorker } from "@/lib/photo-workspace/node/firstRoun
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 import { executeBridgeRawCopy, openBridgeRawOutput } from "@/lib/selectMatch/node/bridgeRawCopy";
 import { listBridgeRawSearchFolders } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
+import { executeBridgeFileAction } from "@/lib/photo-bridge/node/bridgeFileActions";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload, type CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import type { RemoteRawMatchCopyPayload } from "@/lib/selectMatch/remoteRawMatch";
 import type { RemoteBridgeRawMatchPayload } from "@/lib/selectMatch/remoteBridgeRawMatchTypes";
@@ -231,6 +233,12 @@ export async function executeWorkerBuiltIn(
     return listFolder(job.payload);
   }
   if (job.action === "PERSON_SELECT_LIST_FOLDER") return listPersonSelectFolder(job.payload);
+  if (job.action === BRIDGE_FILE_ACTION) {
+    return executeBridgeFileAction(job.payload, {
+      shouldCancel: options.shouldCancel,
+      onProgress: async (current, total, name) => options.onProgress?.({ stage: "ORGANIZING", current, total, message: name }),
+    });
+  }
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
   if (job.action === FIRST_ROUND_JPG_ACTION) {
     return moveFirstRoundJpgsOnWorker(job.payload as FirstRoundJpgPayload, {

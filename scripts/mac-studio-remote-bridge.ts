@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 import {
   createRunnerInvocation,
   type RunnerInvocation,
@@ -110,7 +111,8 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
   // 기존 Worker action의 HTTP 계약에는 추가 요청을 끼워 넣지 않아 회귀를 막는다.
   const isBridgeRawCopy = job.action === BRIDGE_RAW_COPY_ACTION || job.action === BRIDGE_RAW_CHECKED_ACTION;
   const isFirstRound = job.action === FIRST_ROUND_JPG_ACTION;
-  const reportsFileProgress = isBridgeRawCopy || isFirstRound;
+  const isBridgeFileAction = job.action === BRIDGE_FILE_ACTION;
+  const reportsFileProgress = isBridgeRawCopy || isFirstRound || isBridgeFileAction;
   const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY" || reportsFileProgress;
   if (supportsSafeCancellation && await isCancellationRequested(job.job_id)) {
     await reportJob(job.job_id, { status: "CANCELED", message: "사용자 취소 요청으로 작업을 시작하지 않았습니다." });
@@ -145,7 +147,8 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
         await coalescedProgress?.flush();
       }
       await reportJob(job.job_id, canceled
-        ? { status: "CANCELED", result, message: isFirstRound ? "남은 1차보정본 이동을 취소했습니다."
+        ? { status: "CANCELED", result, message: isBridgeFileAction ? "남은 Bridge 파일 작업을 취소했습니다."
+          : isFirstRound ? "남은 1차보정본 이동을 취소했습니다."
           : job.payload.mode === "preview" ? "RAW 미리 확인을 취소했습니다."
             : job.payload.mode === "move" ? "남은 RAW 이동을 취소했습니다." : "남은 RAW 복사를 취소했습니다." }
         : { status: "COMPLETED", result, message: `${job.action} 완료` });

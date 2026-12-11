@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { PHOTO_TASK_ACTIONS, photoTaskNeedsAttention } from "@/lib/remote-jobs/photoTaskQueue";
+import type { BridgeFileAction } from "@/lib/photo-bridge/fileActions";
 
 export const PHOTO_TASK_JOBS_CHANGED = "olivia:photo-task-jobs-changed";
 
@@ -12,6 +13,8 @@ export type PhotoTaskJob = {
   target_worker?: string;
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED" | string;
   payload?: {
+    action?: BridgeFileAction;
+    source?: string;
     mode?: string;
     source_relative_path?: string;
     source_folder?: string;

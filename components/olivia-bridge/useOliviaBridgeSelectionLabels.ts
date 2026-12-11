@@ -52,8 +52,8 @@ export function useOliviaBridgeSelectionLabels({
     return selectedIds.size ? new Set(selectedIds) : focusedId ? new Set([focusedId]) : new Set<string>();
   }, [focusedId, selectedIds]);
 
-  const applyRating = useCallback((rating: number, focusedOnly = false) => {
-    const targets = labelTargets(focusedOnly);
+  const applyRating = useCallback((rating: number, focusedOnly = false, targetIds?: ReadonlySet<string>) => {
+    const targets = targetIds ?? labelTargets(focusedOnly);
     if (!targets.size) return;
     setRatingEdits((previous) => {
       const next = updateBridgeRatingEdits(previous, targets, rating);
@@ -75,14 +75,14 @@ export function useOliviaBridgeSelectionLabels({
     );
   }, [jpgs, labelTargets, setJpgRatingsByName]);
 
-  const applyColorLabel = useCallback((label: BridgeColorLabel, focusedOnly = false) => {
-    const targets = labelTargets(focusedOnly);
+  const applyColorLabel = useCallback((label: BridgeColorLabel, focusedOnly = false, targetIds?: ReadonlySet<string>) => {
+    const targets = targetIds ?? labelTargets(focusedOnly);
     if (!targets.size) return;
     setColorLabels((previous) => toggleBridgeColorLabel(previous, targets, label));
   }, [labelTargets]);
 
-  const clearColorLabels = useCallback(() => {
-    const targets = labelTargets(false);
+  const clearColorLabels = useCallback((targetIds?: ReadonlySet<string>) => {
+    const targets = targetIds ?? labelTargets(false);
     if (!targets.size) return;
     setColorLabels((previous) => {
       const next = { ...previous };
@@ -91,8 +91,8 @@ export function useOliviaBridgeSelectionLabels({
     });
   }, [labelTargets]);
 
-  const toggleExcluded = useCallback((focusedOnly = false) => {
-    const targets = labelTargets(focusedOnly);
+  const toggleExcluded = useCallback((focusedOnly = false, targetIds?: ReadonlySet<string>) => {
+    const targets = targetIds ?? labelTargets(focusedOnly);
     if (!targets.size) return;
     setExcludedIds((previous) => {
       const next = new Set(previous);

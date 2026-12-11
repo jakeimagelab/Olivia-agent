@@ -216,8 +216,11 @@ export type BridgeNasFolderLink = {
   selection: RemoteNasSelection;
 };
 
-export async function readBridgeNasFolderLinks(): Promise<BridgeNasFolderLink[]> {
-  const value = await transact<unknown>("readonly", (store) => store.get(NAS_LINKS_KEY));
+type BridgeFolderLinkPurpose = "photos" | "raw-search";
+const folderLinkKey = (purpose: BridgeFolderLinkPurpose) => purpose === "raw-search" ? "raw-search-folder-links" : NAS_LINKS_KEY;
+
+export async function readBridgeNasFolderLinks(purpose: BridgeFolderLinkPurpose = "photos"): Promise<BridgeNasFolderLink[]> {
+  const value = await transact<unknown>("readonly", (store) => store.get(folderLinkKey(purpose)));
   if (!Array.isArray(value)) return [];
   return value.filter((entry): entry is BridgeNasFolderLink => entry?.directory?.kind === "directory"
     && typeof entry.selection?.path === "string" && Boolean(entry.selection.path)
@@ -226,12 +229,12 @@ export async function readBridgeNasFolderLinks(): Promise<BridgeNasFolderLink[]>
 
 let nasFolderLinkWrites = Promise.resolve();
 
-export function rememberBridgeNasFolderLink(link: BridgeNasFolderLink): Promise<void> {
+export function rememberBridgeNasFolderLink(link: BridgeNasFolderLink, purpose: BridgeFolderLinkPurpose = "photos"): Promise<void> {
   const queued = nasFolderLinkWrites.catch(() => undefined).then(async () => {
-    const previous = await readBridgeNasFolderLinks();
+    const previous = await readBridgeNasFolderLinks(purpose);
     const matches = await Promise.all(previous.map((entry) => isSameFolder(entry.directory, link.directory)));
     const links = [link, ...previous.filter((_, index) => !matches[index])].slice(0, SNAPSHOT_LIMIT);
-    await transact("readwrite", (store) => store.put(links, NAS_LINKS_KEY));
+    await transact("readwrite", (store) => store.put(links, folderLinkKey(purpose)));
   });
   nasFolderLinkWrites = queued;
   return queued;

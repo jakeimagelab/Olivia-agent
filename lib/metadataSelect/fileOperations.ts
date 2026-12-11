@@ -10,6 +10,7 @@ export type MetadataFileTransfer = {
   destinationName?: string;
   /** 같은 배치에서 하위 폴더별 목적지가 다를 때 사용한다. */
   destinationDirectory?: FileSystemDirectoryHandle;
+  expectedSource?: { size: number; lastModified: number };
 };
 
 export type FileOperationProgress = (completed: number, total: number, name: string) => void;
@@ -90,6 +91,18 @@ export async function assertNoDestinationCollisions(
   }
 }
 
+async function verifyOriginal(transfer: MetadataFileTransfer): Promise<void> {
+  const expected = transfer.expectedSource;
+  if (!expected) return;
+  const name = sourceNameOf(transfer);
+  const current = await transfer.sourceDirectory.getFileHandle(name);
+  const snapshot = await current.getFile();
+  if (!await transfer.sourceHandle.isSameEntry(current) || snapshot.size !== expected.size
+    || snapshot.lastModified !== expected.lastModified) {
+    throw new Error(name + " 파일이 바뀌었습니다. 폴더를 다시 읽어 주세요.");
+  }
+}
+
 type CreatedFile = { directory: FileSystemDirectoryHandle; name: string };
 
 async function removeCreatedFiles(created: readonly CreatedFile[]): Promise<string[]> {
@@ -106,7 +119,7 @@ async function removeCreatedFiles(created: readonly CreatedFile[]): Promise<stri
 }
 
 /**
- * Browser File System Access API에는 rename/transaction이 없으므로 copy→size verify→delete로 이동한다.
+ * Browser File System Access API에서 복사본의 크기와 SHA-256을 확인한 뒤 원본을 제거한다.
  * 정상 API 오류는 가능한 범위에서 되돌리고, 되돌리지 못한 파일은 예외에 정확히 기록한다.
  */
 export async function transferFilesSafely({
@@ -128,6 +141,10 @@ export async function transferFilesSafely({
     for (const [index, transfer] of transfers.entries()) {
       const targetDirectory = destinationDirectoryOf(transfer, destination);
       const targetName = destinationNameOf(transfer);
+      await verifyOriginal(transfer);
+      if (await fileExists(targetDirectory, targetName)) {
+        throw new Error("대상 폴더에 같은 이름의 파일이 있습니다. " + targetName);
+      }
       attempted.push({ directory: targetDirectory, name: targetName });
       await copyFileStreamedAndVerify(transfer.sourceHandle, targetDirectory, targetName);
       created.push({ directory: targetDirectory, name: targetName });
@@ -146,7 +163,8 @@ export async function transferFilesSafely({
   const deleted: MetadataFileTransfer[] = [];
   try {
     for (const transfer of transfers) {
-      await (transfer.sourceDirectory as any).removeEntry(sourceNameOf(transfer));
+      await verifyOriginal(transfer);
+      await transfer.sourceDirectory.removeEntry(sourceNameOf(transfer));
       deleted.push(transfer);
     }
   } catch (error) {
@@ -156,7 +174,11 @@ export async function transferFilesSafely({
       try {
         const targetDirectory = destinationDirectoryOf(transfer, destination);
         const copiedHandle = await (targetDirectory as any).getFileHandle(destinationNameOf(transfer)) as FileSystemFileHandle;
-        await copyFileStreamedAndVerify(copiedHandle, transfer.sourceDirectory, sourceNameOf(transfer));
+        const name = sourceNameOf(transfer);
+        if (await fileExists(transfer.sourceDirectory, name)) {
+          throw new Error("원래 위치에 같은 이름의 파일이 있습니다. 복사본을 보존했습니다.");
+        }
+        await copyFileStreamedAndVerify(copiedHandle, transfer.sourceDirectory, name);
         restored.add(transfer);
       } catch (restoreError) {
         restoreFailures.push(`${sourceNameOf(transfer)}: ${restoreError instanceof Error ? restoreError.message : "원본 복원 실패"}`);

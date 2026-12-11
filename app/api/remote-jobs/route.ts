@@ -9,6 +9,7 @@ import {
 } from "@/lib/remote-jobs/requestValidation";
 import { normalizeRemoteJobRequestPayload } from "@/lib/remote-jobs/requestPayload";
 import { BRIDGE_RAW_CHECKED_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 import { RAW_LOCAL_WORKER_OFFLINE, RAW_NAS_DISCONNECTED, RAW_STUDIO_WORKER_OFFLINE } from "@/lib/photo-bridge/rawMatchWorkerMessages";
 import { isRemoteWorkerOnline } from "@/lib/remote-jobs/workerPresence";
 import { PHOTO_TASK_ACTIONS } from "@/lib/remote-jobs/photoTaskQueue";
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = getSupabaseAdmin();
 
-    if (action === BRIDGE_RAW_CHECKED_ACTION) {
+    if (action === BRIDGE_RAW_CHECKED_ACTION || action === BRIDGE_FILE_ACTION) {
       const { data: worker, error: presenceError } = await supabase.from("remote_workers")
         .select("last_seen_at,nas_connected").eq("worker_id", targetWorker).maybeSingle();
       if (presenceError) throw presenceError;

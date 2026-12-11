@@ -47,6 +47,7 @@ export type RemoteNasBrowserProps = {
   rootLabel?: string;
   workerLabel?: string;
   folderPickerTitle?: string;
+  folderPickerHint?: string;
   onFolderOpened?: (path: string) => void;
   locationControl?: ReactNode;
 };
@@ -112,6 +113,7 @@ export default function RemoteNasBrowser({
   rootLabel,
   workerLabel = "Mac Studio",
   folderPickerTitle,
+  folderPickerHint,
   onFolderOpened,
   locationControl,
 }: RemoteNasBrowserProps) {
@@ -301,6 +303,9 @@ export default function RemoteNasBrowser({
         </label>
       </div>
 
+      {folderPickerHint ? <div className={styles.selectionHint} role="status">
+        <Info size={16} aria-hidden="true" /><span>{folderPickerHint}</span>
+      </div> : null}
       {hintVisible && !explicitSelection ? (
         <div className={styles.selectionHint}>
           <Info size={16} strokeWidth={1.8} aria-hidden="true" />

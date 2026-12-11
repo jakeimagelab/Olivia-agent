@@ -1,5 +1,6 @@
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 
 const REMOTE_JOB_ACTIONS = [
   "PING",
@@ -8,6 +9,7 @@ const REMOTE_JOB_ACTIONS = [
   "PHOTO_XMP_RATINGS",
   "PHOTO_XMP_RATING_WRITE",
   "PHOTO_CHECK_WORK_FOLDER",
+  BRIDGE_FILE_ACTION,
   "COPY_TEST",
   "LIST_FOLDER",
   "PHOTO_PREPARE_SOURCE",

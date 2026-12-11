@@ -9,6 +9,8 @@ import { safeFileNames, safeProjectSubpath, type RemoteJobAction } from "./reque
 import { FIRST_ROUND_JPG_ACTION, FIRST_ROUND_JPG_LIMIT, isFirstRoundJpgName } from "@/lib/photo-workspace/firstRoundJpg";
 import { normalizePhotoXmpRatingWritePayload } from "./photoXmpRatingWriteRequestPayload";
 import { normalizeVideoRequestPayload } from "./videoRequestPayload";
+import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
+import { normalizeBridgeFileRequestPayload } from "./bridgeFileRequestPayload";
 
 type RemoteJobPayload = Record<string, unknown>;
 
@@ -16,6 +18,7 @@ export function normalizeRemoteJobRequestPayload(
   action: RemoteJobAction,
   requested: RemoteJobPayload,
 ): RemoteJobPayload {
+  if (action === BRIDGE_FILE_ACTION) return normalizeBridgeFileRequestPayload(requested);
   if (action === FIRST_ROUND_JPG_ACTION) {
     const names = safeFileNames(requested.reference_names, { required: true, max: FIRST_ROUND_JPG_LIMIT });
     if (!names || names.some((name) => name.length > 255 || !isFirstRoundJpgName(name))) throw new Error("1차작업본의 JPG 파일명을 확인해 주세요.");
