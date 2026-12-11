@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, ChevronRight, Copy, FolderInput, Maximize2, PencilLine, Send, Star, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, ChevronRight, Copy, FolderInput, Maximize2, PencilLine, Send, Star, Tag, Trash2, Wrench } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
@@ -117,12 +117,13 @@ export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onCo
   };
 
   const heading = context.files.length === 1 ? context.photo.name : `파일 ${context.files.length.toLocaleString("ko-KR")}개 선택`;
-  return createPortal(<div ref={menuRef} role="menu" aria-label={page === "send" ? "선택 사진 보내기" : page === "labels" ? "사진 레이블" : "Bridge 파일 메뉴"}
+  return createPortal(<div ref={menuRef} role="menu" aria-label={page === "send" ? "사진 작업" : page === "labels" ? "사진 레이블" : "Bridge 파일 메뉴"}
     className={styles.photoContextMenu} onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>
     <div className={styles.photoMenuHeading} title={heading}>{heading}</div>
     {page === "send" ? <>
-      <MenuItem icon={<ArrowLeft size={16} />} onClick={() => setPage("actions")}>보내기</MenuItem>
-      {sendTools.map(({ tool, label }) => <MenuItem key={tool} icon={<Send size={15} />} disabledReason={sendReason(tool)}
+      <MenuItem icon={<ArrowLeft size={16} />} onClick={() => setPage("actions")}>사진 작업</MenuItem>
+      {sendTools.map(({ tool, label }) => <MenuItem key={tool} icon={tool === "gallery-send" ? <Send size={15} aria-hidden="true" /> : <Wrench size={15} aria-hidden="true" />}
+        disabledReason={sendReason(tool)}
         onClick={() => run(() => onSend(tool))}>{label}</MenuItem>)}
     </> : page === "labels" ? <>
       <MenuItem icon={<ArrowLeft size={16} />} onClick={() => setPage("actions")}>레이블</MenuItem>
@@ -133,7 +134,7 @@ export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onCo
     </> : <>
       {context.isPhoto ? <>
         <MenuItem icon={<Maximize2 size={16} />} onClick={() => run(onOpen)}>크게 보기</MenuItem>
-        <MenuItem icon={<Send size={16} />} submenu onClick={() => setPage("send")}>보내기</MenuItem>
+        <MenuItem icon={<Wrench size={16} aria-hidden="true" />} submenu onClick={() => setPage("send")}>사진 작업</MenuItem>
         <div className={styles.photoMenuRating} role="group" aria-label="별점">
           <button type="button" role="menuitem" tabIndex={-1} title="별점 지우기" aria-label="별점 지우기" onClick={() => run(() => onRating(0))}><Ban size={15} /></button>
           {stars.map((star) => <button type="button" role="menuitem" tabIndex={-1} key={star} title={`별점 ${star}점`} aria-label={`별점 ${star}점`}
