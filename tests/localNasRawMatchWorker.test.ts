@@ -104,6 +104,40 @@ describe("RAW matching in an explicitly selected worker folder", () => {
     expect(again.preview?.files?.every(({ alreadyCopied }) => alreadyCopied)).toBe(true);
   });
 
+  it.runIf(process.platform === "darwin")("copies verified RAW and XMP when macOS gives the copies different provenance", async () => {
+    const { rawDirectory, scope } = await fixture();
+    const output = path.join(rawDirectory, "Selected_RAW");
+    const rawName = "R5K07994.CR3";
+    const xmpName = "R5K07994.xmp";
+    await Promise.all([
+      writeFile(path.join(rawDirectory, rawName), "raw photo"),
+      writeFile(path.join(rawDirectory, xmpName), "companion metadata"),
+    ]);
+    scope.files = [{ name: "R5K07994" }];
+
+    const readSnapshot = fileAttributes.readFileAttributeSnapshot;
+    const snapshots = vi.spyOn(fileAttributes, "readFileAttributeSnapshot").mockImplementation(async (filePath) => {
+      const snapshot = await readSnapshot(filePath);
+      return {
+        ...snapshot,
+        xattrs: { ...snapshot.xattrs, "com.apple.provenance": path.dirname(filePath) === output ? "02" : "01" },
+      };
+    });
+    try {
+      const preview = await run(scope, { mode: "preview" });
+      expect(preview.preview?.found).toBe(1);
+      const result = await run(scope, { mode: "copy", previewKey: preview.preview!.key });
+      expect(result).toMatchObject({ copied: 1, failed: 0 });
+      for (const name of [rawName, xmpName]) {
+        expect(await readFile(path.join(output, name))).toEqual(await readFile(path.join(rawDirectory, name)));
+      }
+      const retry = await run(scope, { mode: "preview" });
+      expect(retry).toMatchObject({ alreadyCopied: 1, failed: 0 });
+    } finally {
+      snapshots.mockRestore();
+    }
+  });
+
   it("reads a known JPG capture time only to distinguish matching RAW candidates", async () => {
     const { rawDirectory, agent, scope } = await fixture();
     const matching = Buffer.from(makeTiff("2026:11:18 12:00:00"));

@@ -72,9 +72,10 @@ export function verifyFileAttributeSnapshot(
   const xattrNames = new Set([...Object.keys(source.xattrs), ...Object.keys(destination.xattrs)]);
   for (const name of xattrNames) {
     if (!strict && FORBIDDEN_ADDED_XATTRS.includes(name as typeof FORBIDDEN_ADDED_XATTRS[number])) continue;
-    if (source.xattrs[name] !== destination.xattrs[name]) {
-      (strict ? reasons : warnings).push(`확장속성 차이: ${name}`);
-    }
+    if (source.xattrs[name] === destination.xattrs[name]) continue;
+    // macOS can assign its own provenance to the copy. Strict copies still verify SHA-256.
+    const mismatches = strict && name !== "com.apple.provenance" ? reasons : warnings;
+    mismatches.push(`확장속성 차이: ${name}`);
   }
   return { ok: reasons.length === 0, reasons, warnings };
 }

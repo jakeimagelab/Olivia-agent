@@ -57,6 +57,19 @@ describe("RAW 속성 비교 허용 범위", () => {
     expect(verifyFileAttributeSnapshot(snapshot(), snapshot({ xattrs: { "com.apple.quarantine": "added" } })).ok).toBe(false);
     expect(verifyFileAttributeSnapshot(snapshot(), snapshot({ xattrs: { "com.apple.metadata:kMDItemWhereFroms": "added" } })).ok).toBe(false);
   });
+
+  it("엄격 검증은 provenance 차이를 경고로 남기고 Finder 속성 차이는 실패로 처리한다", () => {
+    const result = verifyFileAttributeSnapshot(
+      snapshot({ xattrs: { "com.apple.FinderInfo": "01" } }),
+      snapshot({ xattrs: { "com.apple.FinderInfo": "02", "com.apple.provenance": "03" } }),
+      true,
+    );
+    expect(result).toEqual({
+      ok: false,
+      reasons: ["확장속성 차이: com.apple.FinderInfo"],
+      warnings: ["확장속성 차이: com.apple.provenance"],
+    });
+  });
 });
 
 describe("RAW 매칭 실행 가능 조건", () => {
