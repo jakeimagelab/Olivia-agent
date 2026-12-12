@@ -4,6 +4,7 @@ import { followDockedParent, type WindowDockLayout } from "@/components/olivia-o
 import { calculateWindowTileBounds } from "@/lib/olivia/desktop/windowTiling";
 import { createWindowLaunchRequestId } from "@/lib/olivia/desktop/windowContext";
 import { bridgePhotoToolWindowId } from "@/lib/photo-bridge/photoToolLink";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { useBackgroundJobsStore } from "./useBackgroundJobsStore";
 
 // OLIVIA OS Phase 0/1/2 — Desktop Shell의 Window Manager 상태. 기존 lib/store/*.ts 컨벤션(순수
@@ -546,6 +547,9 @@ function migratePersistedWindow(win: PersistedWindow): PersistedWindow {
   if (win.appId === "person-select") {
     return {
       ...win,
+      title: typeof win.title === "string"
+        ? win.title.replace(/^(?:개인별 사진 셀렉|사진선택|사진공유)(?=$| · )/u, PHOTO_PROJECTS_LABEL)
+        : PHOTO_PROJECTS_LABEL,
       context: withoutPersistedDocumentTarget({
         ...win.context,
         routeHref: win.context?.routeHref || "/person-select",

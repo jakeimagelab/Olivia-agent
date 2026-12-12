@@ -3,13 +3,14 @@
 import { AppIcon as DesktopAppIcon, type IconName } from "@/components/AppIcon";
 import { CalendarAppIcon } from "@/components/olivia-os/CalendarAppIcon";
 import type { MobilePrimaryView } from "@/lib/olivia/mobile/navigation";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import styles from "./OliviaMobileShell.module.css";
 
 const ITEMS: Array<{ view: MobilePrimaryView; label: string; iconName?: IconName; calendar?: boolean }> = [
   { view: "home", label: "홈", iconName: "today" },
   { view: "clients", label: "고객", iconName: "clients" },
   { view: "calendar", label: "일정", calendar: true },
-  { view: "person-select", label: "사진선택", iconName: "select-gallery" },
+  { view: "person-select", label: PHOTO_PROJECTS_LABEL, iconName: "select-gallery" },
   { view: "chat", label: "Olivia", iconName: "olivia" },
 ];
 

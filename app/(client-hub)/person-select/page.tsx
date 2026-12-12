@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, ChevronRight, Plus, UserCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
-import { categoriesForProjectType, DEFAULT_PERSON_SELECT_RETOUCH_OPTIONS, type PersonSelectAccessMode, type PersonSelectCustomerViewMode, type PersonSelectProjectType } from "@/lib/person-select/types";
+import { categoriesForProjectType, DEFAULT_PERSON_SELECT_RETOUCH_OPTIONS, PHOTO_PROJECTS_LABEL, type PersonSelectAccessMode, type PersonSelectCustomerViewMode, type PersonSelectProjectType } from "@/lib/person-select/types";
 import { PERSON_SELECT_ACCESS_MODE_LABELS, PERSON_SELECT_CUSTOMER_VIEW_LABELS, PERSON_SELECT_PROJECT_TYPE_LABELS } from "@/lib/person-select/projectSettings";
 import { defaultSeoulDeadlineInput, formatSeoulDeadline } from "@/lib/person-select/date";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
@@ -37,14 +37,14 @@ export default function PersonSelectPage() {
     project_type: "general" as PersonSelectProjectType, access_mode: "individual" as PersonSelectAccessMode,
     customer_view_mode: "classic" as PersonSelectCustomerViewMode,
   }));
-  const navigate = (href: string) => windowRoute.navigate ? windowRoute.navigate(href, "사진선택") : router.push(href);
+  const navigate = (href: string) => windowRoute.navigate ? windowRoute.navigate(href, PHOTO_PROJECTS_LABEL) : router.push(href);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
         const response = await fetch("/api/person-select", { cache: "no-store" });
-        const data = await readApiResponse<{ events: EventRow[] }>(response, "사진선택 프로젝트");
+        const data = await readApiResponse<{ events: EventRow[] }>(response, PHOTO_PROJECTS_LABEL);
         if (active) setEvents(data.events);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "프로젝트를 불러오지 못했습니다.");
@@ -80,7 +80,7 @@ export default function PersonSelectPage() {
       sourceWindowId: "person-select",
       itemId: "event-list",
       title: "프로젝트 목록",
-      subtitle: "사진선택 프로젝트",
+      subtitle: PHOTO_PROJECTS_LABEL,
       next: "프로젝트를 고르면 진행 현황과 사진을 확인할 수 있습니다.",
       context: { contextScope: "none", routeHref: "/person-select", documentTitle: "프로젝트 목록" },
     });
@@ -138,7 +138,7 @@ export default function PersonSelectPage() {
       <header className={styles.header}>
         <div className={styles.headerLeft}>
           <div className={styles.emptyIcon} style={{ margin: 0, width: 44, height: 44 }}><UserCheck size={21} /></div>
-          <div><h1>사진선택</h1><p>개인별 또는 프로젝트 공용 사진선택을 관리합니다.</p></div>
+          <div><h1>{PHOTO_PROJECTS_LABEL}</h1><p>사진 셀렉과 현장 키오스크 프로젝트를 관리합니다.</p></div>
         </div>
         <button className={showForm ? styles.secondary : styles.primary} onClick={() => setShowForm((value) => !value)}>
           <Plus size={16} strokeWidth={2} />{showForm ? "입력 닫기" : "새 프로젝트"}

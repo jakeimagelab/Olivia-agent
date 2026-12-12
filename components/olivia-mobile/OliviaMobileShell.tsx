@@ -17,6 +17,7 @@ import MobileAllApps from "./MobileAllApps";
 import MobilePersonSelect from "./MobilePersonSelect";
 import MobileBridgeStatus from "./MobileBridgeStatus";
 import { OliviaUiSurfaceProvider } from "@/lib/olivia/surfaceContext";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import {
   buildMobileNavigationUrl,
   parseMobileNavigation,
@@ -95,7 +96,7 @@ export default function OliviaMobileShell({ initialLaunch }: { initialLaunch?: O
   const navigatePrimary = useCallback((view: MobilePrimaryView) => {
     if (view === "chat") {
       const labels: Partial<Record<MobilePrimaryView, string>> = {
-        home: "홈", clients: "고객관리", calendar: "일정", "person-select": "사진선택",
+        home: "홈", clients: "고객관리", calendar: "일정", "person-select": PHOTO_PROJECTS_LABEL,
         bridge: "Bridge", "photo-workspace": "사진작업실", "video-workspace": "영상작업실",
         documents: "문서", conti: "촬영 콘티", prompter: "프롬프터",
       };

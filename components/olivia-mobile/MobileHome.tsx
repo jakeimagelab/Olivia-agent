@@ -14,6 +14,7 @@ import { CalendarAppIcon } from "@/components/olivia-os/CalendarAppIcon";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
 import type { MobilePrimaryView, MobileResourceType } from "@/lib/olivia/mobile/navigation";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import {
   isOpenMobileResourceStatus,
   normalizeContractResource,
@@ -34,7 +35,7 @@ type PersonSelectEvent = { id: string; title: string; deadline_at: string; statu
 
 const QUICK_ITEMS = [
   { id: "clients", label: "고객", description: "고객과 진행 상황", iconName: "clients" },
-  { id: "person-select", label: "사진선택", description: "행사 제출 관리", iconName: "select-gallery" },
+  { id: "person-select", label: PHOTO_PROJECTS_LABEL, description: "행사 제출 관리", iconName: "select-gallery" },
   { id: "bridge", label: "Bridge 상태", description: "Mac Studio 원격 작업", iconName: "photo-studio" },
   { id: "all-apps", label: "전체 기능", description: "모든 모바일 기능", iconName: "workspace" },
 ] as const;
@@ -273,7 +274,7 @@ export default function MobileHome({
       />
 
       <section className={styles.homeSection}>
-        <div className={styles.homeSectionHeading}><h2 className={styles.sectionLabel}>사진선택</h2><button type="button" onClick={() => onNavigate("person-select")}>전체 보기 <ChevronRight size={14} /></button></div>
+        <div className={styles.homeSectionHeading}><h2 className={styles.sectionLabel}>{PHOTO_PROJECTS_LABEL}</h2><button type="button" onClick={() => onNavigate("person-select")}>전체 보기 <ChevronRight size={14} /></button></div>
         {activePersonSelect ? <button type="button" className={styles.mobileHomePersonSelect} onClick={() => onNavigate("person-select")}>
           <span><strong>{activePersonSelect.title}</strong><small>{activePersonSelect.submitted_count} / {activePersonSelect.people_count} 제출</small></span>
           <span className={styles.mobileProgressLabel}><b>{activePersonSelect.people_count ? Math.round(activePersonSelect.submitted_count / activePersonSelect.people_count * 100) : 0}%</b><small>{new Date(activePersonSelect.deadline_at).getTime() - Date.now() < 3 * 86400000 ? "마감 임박" : "진행 중"}</small></span>

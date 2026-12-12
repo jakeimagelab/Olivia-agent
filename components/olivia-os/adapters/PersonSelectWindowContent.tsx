@@ -3,10 +3,11 @@
 import dynamic from "next/dynamic";
 import { Suspense } from "react";
 import type { WindowContext } from "@/lib/store/useOliviaDesktopStore";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { DesktopWindowProvider, DesktopWindowRouteProvider } from "@/lib/desktopWindowContext";
 import { useDesktopAppLauncher } from "../useDesktopAppLauncher";
 
-const loading = <div style={{ padding: 24, color: "var(--muted)" }}>개인별 사진 셀렉을 준비하는 중...</div>;
+const loading = <div style={{ padding: 24, color: "var(--muted)" }}>{PHOTO_PROJECTS_LABEL}를 준비하는 중…</div>;
 const ListPage = dynamic(() => import("@/app/(client-hub)/person-select/page"), { ssr: false, loading: () => loading });
 const DetailPage = dynamic(() => import("@/app/(client-hub)/person-select/[id]/page"), { ssr: false, loading: () => loading });
 

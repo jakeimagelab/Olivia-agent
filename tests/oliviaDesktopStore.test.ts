@@ -213,7 +213,9 @@ describe("OLIVIA OS persisted workspace migration", () => {
     }));
 
     loadDesktopState(new Set(["person-select"]));
-    expect(useOliviaDesktopStore.getState().windows["person-select"].context).toEqual({
+    const window = useOliviaDesktopStore.getState().windows["person-select"];
+    expect(window.title).toBe("사진프로젝트");
+    expect(window.context).toEqual({
       routeHref: "/person-select", contextScope: "none", launchIntent: "new", targetVerified: false,
     });
   });

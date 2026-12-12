@@ -53,7 +53,6 @@ const APP_LABELS: Record<string, string> = {
   quote: "견적서",
   conti: "촬영 콘티",
   "select-galleries": "사진 셀렉",
-  "person-select": "개인별 사진 셀렉",
   "work-journal": "업무일지",
   "all-apps": "모든 앱",
 };
@@ -258,7 +257,7 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
   const headerTarget = appId === "home" ? todayLabel() : appId === "olivia-bridge" ? header.bridge?.folder : contextSubtitle;
   const headerPath = <>
     <ChevronRight size={13} aria-hidden="true" />
-    <strong>{isGallery ? "사진공유" : contextTitle}</strong>
+    <strong>{contextTitle}</strong>
     {headerTarget ? <><ChevronRight size={13} aria-hidden="true" /><span title={headerTarget}>{headerTarget}</span></> : null}
   </>;
   const headerActions = toolChat ? (

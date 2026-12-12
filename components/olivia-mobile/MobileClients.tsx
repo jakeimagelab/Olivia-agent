@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, CalendarDays, ChevronLeft, ChevronRight, FileSignature, FileText, Images, Layers3, MessageCircle, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
 import ClientFormModal, { type ClientEditSource } from "@/app/(client-hub)/clients/_components/ClientFormModal";
 import type { MobileResourceType } from "@/lib/olivia/mobile/navigation";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import MobileBottomSheet from "./MobileBottomSheet";
 import styles from "./OliviaMobileShell.module.css";
@@ -266,7 +267,7 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
               <button type="button" disabled={!detail?.resourceIds?.quote && !detail?.quotes?.[0]?.id} onClick={() => { const id = detail?.resourceIds?.quote || detail?.quotes?.[0]?.id; if (id) onOpenPreview({ resourceType: "quote", resourceId: id }); }}><FileText size={18} /><span><strong>견적서</strong><small>{detail?.resourceIds?.quote || detail?.quotes?.[0]?.id ? "문서 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
               <button type="button" disabled={!detail?.resourceIds?.contract && !detail?.contracts?.[0]?.id} onClick={() => { const id = detail?.resourceIds?.contract || detail?.contracts?.[0]?.id; if (id) onOpenPreview({ resourceType: "contract", resourceId: id }); }}><FileSignature size={18} /><span><strong>계약서</strong><small>{detail?.resourceIds?.contract || detail?.contracts?.[0]?.id ? "서명·공개 상태 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
               <button type="button" disabled={!detail?.resourceIds?.conti} onClick={() => detail?.resourceIds?.conti && onOpenConti(detail.resourceIds.conti)}><CalendarDays size={18} /><span><strong>촬영 콘티</strong><small>{detail?.resourceIds?.conti ? "장면 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
-              <button type="button" disabled={!detail?.personSelectEvent} onClick={() => detail?.personSelectEvent && onOpenPersonSelect(detail.personSelectEvent.id)}><Images size={18} /><span><strong>사진선택</strong><small>{detail?.personSelectEvent?.title || "연결 행사 없음"}</small></span><ChevronRight size={17} /></button>
+              <button type="button" disabled={!detail?.personSelectEvent} onClick={() => detail?.personSelectEvent && onOpenPersonSelect(detail.personSelectEvent.id)}><Images size={18} /><span><strong>{PHOTO_PROJECTS_LABEL}</strong><small>{detail?.personSelectEvent?.title || "연결 행사 없음"}</small></span><ChevronRight size={17} /></button>
             </section>
           </article>
         )}

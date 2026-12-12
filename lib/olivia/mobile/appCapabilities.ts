@@ -1,4 +1,5 @@
 import type { IconName } from "@/components/AppIcon";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import type { MobilePrimaryView } from "./navigation";
 
 export type MobileMode = "manage" | "viewer" | "request" | "full" | "status" | "desktop-only" | "hidden";
@@ -26,7 +27,7 @@ export const MOBILE_APP_CAPABILITIES: readonly MobileAppCapability[] = [
   { appId: "customer", title: "고객관리", description: "고객과 연결 문서 관리", group: "manage", modes: ["manage", "full"], mobileView: "clients", iconName: "clients", status: "ready", issues: [] },
   { appId: "calendar", title: "일정", description: "일정과 할 일 관리", group: "manage", modes: ["manage", "full"], mobileView: "calendar", iconName: "work-calendar", status: "ready", issues: [] },
   { appId: "work-journal", title: "업무일지", description: "Olivia를 통한 기록 요청", group: "manage", modes: ["request"], mobileView: "chat", iconName: "work-log", status: "limited", issues: ["직접 편집 화면은 데스크톱 전용"] },
-  { appId: "person-select", title: "사진선택", description: "행사와 제출 현황 관리", group: "photo", modes: ["manage", "full"], mobileView: "person-select", iconName: "select-gallery", status: "ready", issues: [] },
+  { appId: "person-select", title: PHOTO_PROJECTS_LABEL, description: "행사와 제출 현황 관리", group: "photo", modes: ["manage", "full"], mobileView: "person-select", iconName: "select-gallery", status: "ready", issues: [] },
   { appId: "olivia-bridge", title: "Bridge 상태", description: "Mac Studio와 현재 작업 확인", group: "photo", modes: ["status", "request"], mobileView: "bridge", iconName: "photo-studio", status: "ready", issues: [] },
   { appId: "photo-retouching", title: "사진 보정", description: "보정 작업은 데스크톱에서 사용", group: "photo", modes: ["desktop-only"], iconName: "retouch", status: "desktop-only", issues: ["모바일 전용 보정 화면 없음"] },
   { appId: "photo-workspace", title: "사진작업실", description: "사진 작업 상태와 결과", group: "photo", modes: ["status", "request"], mobileView: "photo-workspace", iconName: "photo-studio", status: "ready", issues: [] },

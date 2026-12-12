@@ -25,6 +25,7 @@ import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { buildPersonSelectAdminPresentation } from "@/lib/person-select/adminPresentation";
 import { buildPersonSelectGallerySetup } from "@/lib/person-select/gallerySetup";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { consumePhotoRetouchReturn } from "@/lib/photo-retouch/handoff";
 import type { PersonSelectImportLayout } from "@/lib/person-select/localImport";
 import { loadRemoteWorkerStatus } from "@/lib/remote-jobs/workerStatusClient";
@@ -52,7 +53,7 @@ export default function PersonSelectDetailPage() {
   const [pinListOpen, setPinListOpen] = useState(false);
   const [layout, setLayout] = useState<Layout | null>(null);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
-  const navigate = (href: string) => windowRoute.navigate ? windowRoute.navigate(href, "개인별 사진 셀렉") : router.push(href);
+  const navigate = (href: string) => windowRoute.navigate ? windowRoute.navigate(href, PHOTO_PROJECTS_LABEL) : router.push(href);
   const {
     data,
     setData,

@@ -1,5 +1,7 @@
 import type { PersonSelectDeliveryMode, PersonSelectGallerySettings } from "./gallery";
 
+export const PHOTO_PROJECTS_LABEL = "사진프로젝트";
+
 export type PersonSelectCategory = {
   key: string;
   label: string;

@@ -39,7 +39,6 @@ const DOCK_ICONS: Record<string, LucideIcon> = {
 const DOCK_LABELS: Record<string, string> = {
   "olivia-bridge": "브릿지",
   "photo-retouching": "사진보정",
-  "person-select": "사진선택",
   "video-studio": "영상",
   documents: "문서함",
 };
@@ -50,7 +49,6 @@ export function DesktopDock({ appChatOpen, toggleAppChat }: { appChatOpen: boole
   const [layout, setLayout] = useState<{ iconSize: DockIconSize; scrollable: boolean }>({ iconSize: 48, scrollable: false });
   const [revealed, setRevealed] = useState(false);
   const activeWindowId = useOliviaDesktopStore((state) => state.activeWindowId);
-  const isGallery = useOliviaDesktopStore((state) => state.activeWindowId === "person-select" && state.windows["person-select"]?.context?.resourceType === "person-select-gallery");
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const toggleShowDesktop = useOliviaDesktopStore((state) => state.toggleShowDesktop);
   const apps = getDockApps();
@@ -137,7 +135,7 @@ export function DesktopDock({ appChatOpen, toggleAppChat }: { appChatOpen: boole
           <span className={styles.dockLabel}>홈</span>
         </button>
         {apps.map((app, index) => {
-          const label = isGallery && app.id === "person-select" ? "사진공유" : DOCK_LABELS[app.id] ?? app.title;
+          const label = DOCK_LABELS[app.id] ?? app.title;
           return (
           <div className={styles.dockItemGroup} key={app.id}>
             {index === 2 || index === 5 ? <span className={styles.dockDivider} aria-hidden="true" /> : null}

@@ -1,4 +1,5 @@
 import { resolveBridgeStandaloneTool } from "@/lib/photo-bridge/photoToolLink";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import type { IconName } from "@/components/Icon";
 import { AppIcon } from "@/components/AppIcon";
@@ -147,7 +148,7 @@ export const oliviaAppRegistry: OliviaAppDefinition[] = [
   },
   {
     id: "person-select",
-    title: "개인별 사진 셀렉",
+    title: PHOTO_PROJECTS_LABEL,
     icon: appIcon("select-gallery"),
     route: "/person-select",
     defaultSize: { width: 1120, height: 760 },

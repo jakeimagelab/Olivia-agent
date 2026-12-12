@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { ArrowLeft, CalendarClock, ChevronRight, Clipboard, Plus, Search, UserCheck } from "lucide-react";
 import { defaultSeoulDeadlineInput, formatSeoulDeadline, formatSeoulDateTimeInput } from "@/lib/person-select/date";
-import type { PersonSelectAccessMode, PersonSelectCustomerViewMode, PersonSelectProjectType } from "@/lib/person-select/types";
+import { PHOTO_PROJECTS_LABEL, type PersonSelectAccessMode, type PersonSelectCustomerViewMode, type PersonSelectProjectType } from "@/lib/person-select/types";
 import { PERSON_SELECT_ACCESS_MODE_LABELS, PERSON_SELECT_CUSTOMER_VIEW_LABELS, PERSON_SELECT_PROJECT_TYPE_LABELS } from "@/lib/person-select/projectSettings";
 import type { MobileOliviaTarget } from "@/lib/olivia/mobile/navigation";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
@@ -163,10 +163,10 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
     const progress = percentage(submitted, total);
     const sharedPath = detail?.event.shared_token ? `/pick/shared/${detail.event.shared_token}` : "";
     const publicPath = shared ? sharedPath : `/pick/${detail?.event.slug ?? ""}`;
-    return <section className={`${styles.screenWithHeader} ${styles.mobilePersonSelect}`} aria-label="사진선택 행사 관리자" data-mobile-swipe-lock>
+    return <section className={`${styles.screenWithHeader} ${styles.mobilePersonSelect}`} aria-label={`${PHOTO_PROJECTS_LABEL} 행사 관리`} data-mobile-swipe-lock>
       <header className={styles.mobileSubHeader}>
         <button type="button" onClick={() => { setSelectedId(null); setDetail(null); setSelectedPerson(null); setNotice(""); onEventChange?.(null); }} aria-label="행사 목록"><ArrowLeft size={21} /></button>
-        <div><small>사진선택</small><h1>{detail?.event.title || "행사"}</h1></div>
+        <div><small>{PHOTO_PROJECTS_LABEL}</small><h1>{detail?.event.title || "행사"}</h1></div>
         <button type="button" onClick={() => detail && onRequestOlivia({ source: "person-select", title: detail.event.title, eventId: detail.event.id })} aria-label="Olivia에게 행사 요청">Olivia</button>
       </header>
       <div className={styles.mobilePersonSelectBody}>
@@ -208,8 +208,8 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
     </section>;
   }
 
-  return <section className={`${styles.screenWithHeader} ${styles.mobilePersonSelect}`} aria-label="사진선택 행사 목록" data-mobile-swipe-lock>
-    <header className={styles.mobilePageHeading}><div><small>관리</small><h1>사진선택</h1></div><button type="button" onClick={() => setCreating(true)} aria-label="새 행사"><Plus size={21} /></button></header>
+  return <section className={`${styles.screenWithHeader} ${styles.mobilePersonSelect}`} aria-label={`${PHOTO_PROJECTS_LABEL} 목록`} data-mobile-swipe-lock>
+    <header className={styles.mobilePageHeading}><div><small>관리</small><h1>{PHOTO_PROJECTS_LABEL}</h1></div><button type="button" onClick={() => setCreating(true)} aria-label="새 행사"><Plus size={21} /></button></header>
     <div className={styles.mobilePersonSelectBody}>
       <div className={styles.filterChips}>{(["all", "open", "urgent", "closed"] as const).map((filter) => <button type="button" key={filter} className={eventFilter === filter ? styles.filterActive : undefined} onClick={() => setEventFilter(filter)}>{filter === "all" ? "전체" : filter === "open" ? "진행 중" : filter === "urgent" ? "마감 임박" : "완료"}</button>)}</div>
       {error ? <div className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void loadEvents()}>다시 시도</button></div> : loading ? <div className={styles.emptyState}>행사를 불러오고 있어요...</div> : <div className={styles.mobileEventList}>{filteredEvents.map((event) => {
@@ -224,7 +224,7 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
       })}</div>}
       {!loading && !error && !filteredEvents.length ? <div className={styles.emptyState}>해당하는 행사가 없어요.</div> : null}
     </div>
-    <MobileBottomSheet open={creating} title="새 사진선택 프로젝트" onClose={() => setCreating(false)}>
+    <MobileBottomSheet open={creating} title="새 프로젝트" onClose={() => setCreating(false)}>
       <label className={styles.mobileSheetField}><span>프로젝트명</span><input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="예: 건축사협회 프로필 촬영" /></label>
       <label className={styles.mobileSheetField}><span>공개 주소</span><input value={form.slug} onChange={(event) => setForm({ ...form, slug: event.target.value })} placeholder="seogongye-2026" /></label>
       <label className={styles.mobileSheetField}><span>마감</span><input type="datetime-local" value={form.deadline_at} onChange={(event) => setForm({ ...form, deadline_at: event.target.value })} /></label>

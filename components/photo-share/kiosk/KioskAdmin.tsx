@@ -5,6 +5,7 @@ import { ArrowLeft, Download, ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import {
   KIOSK_API, kioskAdminLoginHref, kioskMediaUrl, kioskRequestTime,
   type KioskAdminPhoto, type KioskProject, type KioskRequest,
@@ -131,8 +132,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
           <Link className={styles.crumbBack} href="/person-select" onClick={(event) => {
             if (!windowRoute.navigate || event.metaKey || event.ctrlKey) return;
             event.preventDefault();
-            windowRoute.navigate("/person-select", "사진선택");
-          }}><ArrowLeft size={15} /> 사진선택</Link>
+            windowRoute.navigate("/person-select", PHOTO_PROJECTS_LABEL);
+          }}><ArrowLeft size={15} /> {PHOTO_PROJECTS_LABEL}</Link>
           <span aria-hidden="true">›</span><span>현장 키오스크</span>
         </nav>
         <header className={styles.titleRow}>

@@ -34,6 +34,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import {
   PERSON_SELECT_ADMIN_STATUS_LABELS,
   compactPersonSelectFilename,
@@ -472,7 +473,7 @@ export function PersonSelectAdminBridgeWorkspace({
           onClick={() => gallerySettingsOpen ? closeGallerySettings() : setModal("gallery-settings")}><Settings size={15} />설정</button>
       </div>
     </header> : <header className={`${bridgeStyles.bridgeBar} ${styles.topBar}`}>
-      <button className={styles.backButton} aria-label="사진선택으로 돌아가기" onClick={onBack}><ArrowLeft size={17} /></button>
+      <button className={styles.backButton} aria-label={`${PHOTO_PROJECTS_LABEL}로 돌아가기`} onClick={onBack}><ArrowLeft size={17} /></button>
       <div className={styles.projectSummary}><strong>{data.event.title}</strong><span>{`${data.event.categories.map((category) => category.label).join(" · ") || "고객 사진"} · ${totalOwners}명 · 마감 ${formatSeoulDeadlineCompact(data.event.deadline_at)}`}</span></div>
       <div className={styles.topControls}>
         {filenameSearch}
