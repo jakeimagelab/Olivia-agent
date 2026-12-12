@@ -2305,10 +2305,7 @@ export default function CalendarWorkspace() {
     boundsW: number; boundsH: number;
   } | null>(null);
   const loadedKeys = useRef<Set<string>>(new Set());
-  // 채팅에서 삭제→재등록처럼 갱신 이벤트가 짧은 시간에 연속으로 오면
-  // 이전 fetch가 더 늦게 도착해 최신 월간 그리드를 덮어쓸 수 있다. 요청 번호가
-  // 가장 최신인 응답만 상태에 반영해 월간/일간 화면이 같은 DB 스냅샷을 유지한다.
-  const monthRefreshRequest = useRef(0);
+  const periodRefreshVersion = useRef(0);
   const dayRefreshRequest = useRef(0);
   // OS 창(embedded) 안에서는 framer-motion이 창 자체에 transform을 걸어두기 때문에, 팝업이
   // position:fixed를 쓰면 "브라우저 전체 화면" 기준이 아니라 이 창 기준으로 붙으면서도 클램프
@@ -2405,25 +2402,21 @@ export default function CalendarWorkspace() {
   }, [allTasks, year, month]);
 
 
-  const loadMonth = useCallback(async (y: number, m: number) => {
-    const key = `${y}-${String(m+1).padStart(2,"0")}`;
+  const loadPeriod = useCallback(async (y: number, m?: number) => {
+    const key = m === undefined ? String(y) : `${y}-${String(m + 1).padStart(2, "0")}`;
     if (loadedKeys.current.has(key)) return;
     loadedKeys.current.add(key);
-    const r = await fetch(`/api/calendar?month=${key}`);
-    const d = await r.json();
-    if (d.ok) setAllTasks(prev => {
-      const others = prev.filter(t => !t.date.startsWith(key));
-      return [...others, ...(d.tasks as CalTask[])];
-    });
-  }, []);
-
-  const loadYear = useCallback(async (y: number) => {
-    const key = `year-${y}`;
-    if (loadedKeys.current.has(key)) return;
-    loadedKeys.current.add(key);
-    const r = await fetch(`/api/calendar?year=${y}`);
-    const d = await r.json();
-    if (d.ok) setAllTasks(d.tasks as CalTask[]);
+    const version = periodRefreshVersion.current;
+    try {
+      const response = await fetch(`/api/calendar?${m === undefined ? "year" : "month"}=${key}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !Array.isArray(data.tasks)) throw new Error("일정을 불러오지 못했습니다.");
+      if (version === periodRefreshVersion.current) {
+        setAllTasks((previous) => [...previous.filter((task) => !task.date.startsWith(key)), ...(data.tasks as CalTask[])]);
+      }
+    } catch {
+      if (version === periodRefreshVersion.current) loadedKeys.current.delete(key);
+    }
   }, []);
 
   const loadDay = useCallback(async (date: string) => {
@@ -2432,20 +2425,12 @@ export default function CalendarWorkspace() {
     try {
       const r = await fetch(`/api/calendar?date=${date}`, { cache: "no-store" });
       const d = await r.json();
-      if (requestId === dayRefreshRequest.current && d.ok) setDayTasks(d.tasks as CalTask[]);
+      if (requestId === dayRefreshRequest.current && r.ok && d.ok && Array.isArray(d.tasks)) setDayTasks(d.tasks as CalTask[]);
+    } catch {
+      // The latest successful calendar data remains available while recovering the connection.
     } finally {
       if (requestId === dayRefreshRequest.current) setDayLoading(false);
     }
-  }, []);
-
-  const refreshMonth = useCallback(async (y: number, m: number) => {
-    const requestId = ++monthRefreshRequest.current;
-    const key = `${y}-${String(m + 1).padStart(2, "0")}`;
-    const response = await fetch(`/api/calendar?month=${key}`, { cache: "no-store" });
-    const data = await response.json();
-    // 연속 변경 중 먼저 시작된 오래된 응답은 버린다.
-    if (requestId !== monthRefreshRequest.current || !data.ok) return;
-    setAllTasks(data.tasks as CalTask[]);
   }, []);
 
   const loadTodos = useCallback(async () => {
@@ -2466,18 +2451,18 @@ export default function CalendarWorkspace() {
   // refresh trigger (from OliviaChat)
   useEffect(() => {
     const handler = () => {
+      periodRefreshVersion.current += 1;
       loadedKeys.current.clear();
-      void refreshMonth(year, month);
+      void loadPeriod(year, viewMode === "year" ? undefined : month);
       void loadDay(selectedDate);
     };
     window.addEventListener("olivia-calendar-updated", handler);
     return () => window.removeEventListener("olivia-calendar-updated", handler);
-  }, [year, month, selectedDate, loadDay, refreshMonth]);
+  }, [year, month, selectedDate, viewMode, loadDay, loadPeriod]);
 
   useEffect(() => {
-    if (viewMode === "year") loadYear(year);
-    else { loadMonth(year, month); }
-  }, [year, month, viewMode, loadMonth, loadYear]);
+    void loadPeriod(year, viewMode === "year" ? undefined : month);
+  }, [year, month, viewMode, loadPeriod]);
 
   useEffect(() => { loadDay(selectedDate); }, [selectedDate, loadDay]);
   useEffect(() => { void loadTodos(); }, [loadTodos]);

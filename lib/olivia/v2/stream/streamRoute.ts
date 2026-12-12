@@ -20,7 +20,7 @@ import { executeAgentTool } from "@/lib/olivia/v2/toolExecutor";
 import { TRANSACTION_STATEMENT_TOOL } from "@/lib/olivia/v2/toolExecutors/transactionStatement";
 import { statementChatRequest, statementChoiceFromHistory } from "@/lib/olivia/v2/transactionStatementIntent";
 import { classifyOliviaRequest } from "@/lib/olivia/v2/modelRouter";
-import { resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
+import { isDirectToolExecutionEnabled, resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
 import type { OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
@@ -74,7 +74,7 @@ import {
 } from "@/lib/core/context/clientTarget";
 import { buildAssistantEngineMetadata } from "@/lib/olivia/v2/fallbackMetadata";
 import { buildExecutedToolsContext, withExecutedToolsMetadata } from "@/lib/olivia/v2/executionEvidence";
-import { verifiedWorkSummaryFromMetadata, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
+import { summarizeVerifiedWork, verifiedWorkFromMetadata, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 import { handlePendingActionTurn } from "@/lib/olivia/v2/stream/pendingAction";
 import { runHermesTurn, type ChatRouteLabel } from "@/lib/olivia/v2/stream/hermesTurn";
 import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadata";
@@ -82,6 +82,7 @@ import { isDirectQuoteCandidate, isQuoteCreationTurn, resolveDirectQuoteRequest 
 import { createRemoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 import { internalFetcher } from "@/lib/olivia/v2/toolExecutors/http";
 import { resolveRemovedChatFeatureNotice } from "@/lib/olivia/removedChatFeature";
+import { parseDirectCalendarRegistration } from "./calendarRegistration";
 
 const photoDirectDataSource = createRemoteWorkerNasDataSource({ fetcher: internalFetcher });
 
@@ -160,6 +161,8 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const directQuoteCandidate = isDirectQuoteCandidate(rawMessage);
   const statementCommand = statementChatRequest(rawMessage);
   const quoteCreationTurn = isQuoteCreationTurn(rawMessage);
+  const calendarRegistration = !inboundAttachments.length && !directQuoteCandidate && !statementCommand && isDirectToolExecutionEnabled()
+    ? parseDirectCalendarRegistration(rawMessage, oliviaRuntime.todayISO) : undefined;
   const persistentAgentRun = shouldCreatePersistentAgentRun(message, requestClass);
   const recentUserText = optionalString(body.recentUserText);
   let selectedTools = selectOliviaTools({ requestClass, message, context, recentText: recentUserText });
@@ -173,11 +176,11 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const memoryScopes = getOliviaToolDomains(message, context, recentUserText);
   const databaseFastPath = hasDatabaseFastPath(message, messageChannel === "web");
   const removedFeatureNotice = resolveRemovedChatFeatureNotice(rawMessage);
-  const engineRoute = resolveOliviaEngineRoute({ deterministicAction: Boolean(deterministic), databaseFastPath });
+  const engineRoute = resolveOliviaEngineRoute({ deterministicAction: Boolean(deterministic || calendarRegistration), databaseFastPath });
 
   console.info("[OliviaRouter]", {
     requestKind,
-    routeDecision: deterministic?.routeDecision ?? "HERMES",
+    routeDecision: calendarRegistration ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "HERMES",
     requestClass,
     clientId: context.activeClientId,
     projectId: context.activeProjectId,
@@ -340,7 +343,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               pageContext,
               requestClass,
               requestKind,
-              routeDecision: deterministic?.routeDecision ?? "GPT_FALLBACK",
+              routeDecision: calendarRegistration ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "GPT_FALLBACK",
               requestId,
               resolvedMessage: message !== rawMessage ? message : undefined,
               ...(replyContext ? { replyContext } : {}),
@@ -348,10 +351,10 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             },
           });
         const [historyRows, userMessageResult, conversationMetadataResult, taughtMemories] = await Promise.all([
-          listAssistantMessages(db, owner.id, conversation.id, 30),
+          calendarRegistration ? [] : listAssistantMessages(db, owner.id, conversation.id, 30),
           userMessagePromise,
-          db.from("assistant_conversations").select("metadata").eq("id",conversation.id).maybeSingle(),
-          listActiveMemories(db, { scopes: memoryScopes }),
+          calendarRegistration ? { data: null } : db.from("assistant_conversations").select("metadata").eq("id",conversation.id).maybeSingle(),
+          calendarRegistration ? [] : listActiveMemories(db, { scopes: memoryScopes }),
         ]);
         // Telegram inbound는 v2 호출 전에, Web inbound도 이 병렬 구간에서 canonical store에
         // 저장된다. 현재 메시지가 history 조회에 잡히더라도 message 인자와 중복되지 않게 제외한다.
@@ -416,7 +419,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         // 자동으로 agentEngine/fallbackReason을 DB metadata와 SSE 이벤트 둘 다에 싣는다.
         // 호출부의 오래된 "cloud" 같은 표기가 실제 route 판정을 덮어쓰지 못하게 여기서 강제한다.
         const saveTurnAssistant = async (content: string, metadata: Record<string, unknown>) => {
-          const verifiedWorkSummary = verifiedWorkSummaryFromMetadata(metadata);
+          const verifiedWork = verifiedWorkFromMetadata(metadata.verifiedWork);
+          const verifiedWorkSummary = summarizeVerifiedWork(verifiedWork);
+          if (verifiedWork.some((work) => work.kind === "calendar")) send({ type: "calendar_updated" });
           const enrichedMetadata = withExecutedToolsMetadata(
             buildAssistantEngineMetadata({ ...metadata, requestId }, {
               agentEngine: activeAgentEngine,
@@ -447,6 +452,38 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           });
           return saved.message;
         };
+
+        if (calendarRegistration) {
+          chatRouteLabel = "DIRECT_TOOL";
+          if (userMessageResult.duplicate && !persistedUserMessageId) {
+            send({ type: "calendar_updated" });
+            send({ type: "text_delta", messageId, delta: "이미 접수된 일정 요청이에요. 달력에서 확인해 주세요." });
+            send({ type: "message_complete", messageId, conversationId: conversation.id });
+            return;
+          }
+          if (req.signal.aborted) return;
+          const name = calendarRegistration.length > 1 ? "calendar_add_bulk" : "calendar_add";
+          const input = name === "calendar_add_bulk" ? { tasks: calendarRegistration } : calendarRegistration[0];
+          const id = crypto.randomUUID();
+          const started = performance.now();
+          toolRounds += 1;
+          send({ type: "agent_status", status: "일정을 저장하는 중…" });
+          send({ type: "tool_start", tool: name, toolCallId: id });
+          const { result } = await executeAgentTool({ id, name, arguments: JSON.stringify(input) }, effectiveContext);
+          toolExecutionMs += performance.now() - started;
+          const work = verifiedWorkFromTool(result);
+          const verifiedWork = work ? [work] : [];
+          const text = summarizeVerifiedWork(verifiedWork) || result.error || "일정 저장 여부를 확인하지 못했어요. 달력에서 확인해 주세요.";
+          send({ type: "tool_result", tool: name, toolCallId: id, success: result.success });
+          send({ type: "text_delta", messageId, delta: text });
+          await saveTurnAssistant(text, {
+            blocks: [{ type: "text", text }],
+            routeDecision: "CALENDAR_DIRECT",
+            toolCalls: [{ id, name, success: result.success, verification: result.verification }],
+            verifiedWork,
+          });
+          return;
+        }
 
         if (!directQuoteCandidate && !statementCommand) {
           const previousPhoto = readBridgePhotoFlow(conversationMetadata[bridgePhotoFlowKey]);

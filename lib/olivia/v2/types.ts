@@ -153,6 +153,7 @@ export type OliviaStreamEvent =
   | { type: "agent_status"; status: string }
   | { type: "tool_start"; tool: string; toolCallId: string }
   | { type: "tool_result"; tool: string; toolCallId: string; success: boolean; result?: unknown }
+  | { type: "calendar_updated" }
   | { type: "ui_action"; action: OliviaUiAction }
   | { type: "bridge_photo_block"; messageId: string; block: BridgePhotoMessageBlock }
   | {

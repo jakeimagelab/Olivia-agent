@@ -101,13 +101,8 @@ function visibleChatFailure(error: unknown): string {
 // tool_start 시점에 미리 알아서 워크스페이스 자리에 스켈레톤을 보여주기 위한 용도(Phase 4).
 const WORKSPACE_OPENING_TOOLS = new Set(["create_quote", "create_contract", "create_conti", "show_workspace"]);
 
-// CalendarWorkspace listens for this browser event so a calendar opened beside
-// Olivia Chat can refresh immediately after a successful chat mutation.  The
-// database write is still the source of truth; this is only the local UI
-// invalidation signal (a page reload remains safe and fetches the same rows).
+// Calendar creation is also reported from verified writes without a streamed tool result.
 const CALENDAR_MUTATION_TOOLS = new Set([
-  "calendar_add",
-  "calendar_add_bulk",
   "calendar_update",
   "calendar_complete",
   "calendar_delete",
@@ -559,12 +554,13 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
               notifyCoreSnapshotUpdated(completion.workflowRunId);
             }
           }
-          if (event.success && CALENDAR_MUTATION_TOOLS.has(event.tool) && typeof window !== "undefined") {
+          const toolName = event.tool.replace(/^mcp_olivia_/, "").replaceAll(".", "_");
+          if (event.success && CALENDAR_MUTATION_TOOLS.has(toolName) && typeof window !== "undefined") {
             const result = event.result && typeof event.result === "object" && !Array.isArray(event.result)
               ? event.result as { taskId?: string; resourceId?: string }
               : {};
             window.dispatchEvent(new CustomEvent("olivia-calendar-updated", {
-              detail: { tool: event.tool, taskId: result.taskId || result.resourceId },
+              detail: { tool: toolName, taskId: result.taskId || result.resourceId },
             }));
           }
           // "그거 다시 해줘"/"그것도" 같은 팔로우업이 방금 실행된 도구를 가리킬 수 있게, 성공한
@@ -624,6 +620,8 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
           } else if (event.success && event.tool === "pause_task_session") {
             set({ activeTaskSessionId: undefined });
           }
+        } else if (event.type === "calendar_updated") {
+          if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("olivia-calendar-updated"));
         } else if (event.type === "bridge_photo_block") {
           set((state) => ({ messages: state.messages.map((message) => message.id === responseId
             ? { ...message, blocks: [...message.blocks, event.block] } : message) }));
