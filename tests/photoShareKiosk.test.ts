@@ -1,13 +1,28 @@
 import ExcelJS from "exceljs";
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { POST as createKioskAdminSession } from "@/app/api/photo-share/kiosk/admin-session/route";
 import { isKioskAdmin, setKioskAdminSession } from "@/lib/photo-share/kiosk/adminSession";
 import { buildKioskRequestsWorkbook } from "@/lib/photo-share/kiosk/excel";
 import { kioskRequestSchema, kioskUploadData } from "@/lib/photo-share/kiosk/validation";
 
 const url = "https://example.test/api/photo-share/kiosk";
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+function sessionRequest(body: object, ip: string, forwarded = ip) {
+  return new NextRequest(url + "/admin-session", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json", cookie: "pc_admin_session=active",
+      "x-vercel-forwarded-for": ip, "x-forwarded-for": forwarded,
+    },
+    body: JSON.stringify(body),
+  });
+}
 
 describe("photo-sharing kiosk", () => {
   it("requires a signed cookie for private contact data", () => {
@@ -28,6 +43,52 @@ describe("photo-sharing kiosk", () => {
     expect(isKioskAdmin(request(cookie.name + "=" + cookie.value))).toBe(false);
     setKioskAdminSession(response, false);
     expect(response.cookies.get("pc_kiosk_admin")?.maxAge).toBe(0);
+  });
+
+  it("creates only the kiosk cookie after the correct password is submitted", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+    vi.stubEnv("ADMIN_PASSWORD", "한글-password");
+
+    for (const body of [{}, { password: 123 }, { password: "too-short" }, { password: "다른-password" }]) {
+      const refused = await createKioskAdminSession(sessionRequest(body, "192.0.2.10"));
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ ok: false, error: "비밀번호를 다시 확인해주세요." });
+      expect(refused.cookies.getAll()).toEqual([]);
+    }
+
+    const confirmed = await createKioskAdminSession(sessionRequest({ password: "한글-password" }, "192.0.2.10"));
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.cookies.getAll().map(({ name }) => name)).toEqual(["pc_kiosk_admin"]);
+    const cookie = confirmed.cookies.get("pc_kiosk_admin")!;
+    expect(cookie).toMatchObject({ httpOnly: true, path: "/api/photo-share/kiosk" });
+    expect(isKioskAdmin(new NextRequest(url, { headers: { cookie: `${cookie.name}=${cookie.value}` } }))).toBe(true);
+  });
+
+  it("limits a client IP to five attempts in a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+    vi.stubEnv("ADMIN_PASSWORD", "test-password");
+
+    for (let index = 0; index < 5; index += 1) {
+      const response = await createKioskAdminSession(sessionRequest({ password: "wrong" }, "192.0.2.20", `192.0.2.${30 + index}`));
+      expect(response.status).toBe(401);
+    }
+    const blocked = await createKioskAdminSession(sessionRequest({ password: "test-password" }, "192.0.2.20"));
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("60");
+    expect(blocked.cookies.getAll()).toEqual([]);
+    expect((await createKioskAdminSession(sessionRequest({ password: "test-password" }, "192.0.2.21"))).status).toBe(200);
+
+    vi.advanceTimersByTime(60_000);
+    expect((await createKioskAdminSession(sessionRequest({ password: "test-password" }, "192.0.2.20"))).status).toBe(200);
+  });
+
+  it("fails without issuing a cookie when the signing key is unavailable", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.stubEnv("ADMIN_PASSWORD", "test-password");
+    const response = await createKioskAdminSession(sessionRequest({ password: "test-password" }, "192.0.2.22"));
+    expect(response.status).toBe(503);
+    expect(response.cookies.getAll()).toEqual([]);
   });
 
   it("preserves uploaded original filenames and rejects directory paths", () => {

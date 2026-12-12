@@ -38,10 +38,6 @@ export function kioskMediaUrl(slug: string, photoId: string, assetId: string, th
   return KIOSK_API + "/public/" + encodeURIComponent(slug) + "/media/" + photoId + "?" + params;
 }
 
-export function kioskAdminLoginHref(path: string) {
-  return "/?reauth=kiosk&returnTo=" + encodeURIComponent(path);
-}
-
 const seoulTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",

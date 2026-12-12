@@ -12,6 +12,11 @@
 .panel + .panel { margin-top: 14px; }
 .panel h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
 .panel form { min-width: 0; }
+.passwordForm { display: grid; gap: 10px; max-width: 420px; margin-block: 14px; }
+.passwordForm p { margin-bottom: 0; }
+.passwordFields { display: flex; align-items: flex-end; gap: 8px; }
+.passwordFields label { flex: 1; min-width: 0; }
+.passwordFields button { flex: none; min-height: 40px; }
 .table td { overflow-wrap: anywhere; }
 .table tbody tr { cursor: default; }
 .photos { list-style: none; padding: 9px 0; margin: 0; display: grid; gap: 6px; }

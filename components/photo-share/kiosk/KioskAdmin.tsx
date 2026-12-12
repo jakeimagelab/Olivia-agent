@@ -7,10 +7,11 @@ import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import {
-  KIOSK_API, kioskAdminLoginHref, kioskMediaUrl, kioskRequestTime,
+  KIOSK_API, kioskMediaUrl, kioskRequestTime,
   type KioskAdminPhoto, type KioskProject, type KioskRequest,
 } from "@/lib/photo-share/kiosk/types";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
+import { KioskAdminPasswordForm } from "./KioskAdminPasswordForm";
 import KioskProjectFields from "./KioskProjectFields";
 import { KioskUploadCredentials } from "./KioskUploadCredentials";
 import adminStyles from "./KioskAdmin.module.css";
@@ -82,14 +83,24 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
         setAuthRequired(false);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        setAuthRequired(cause instanceof ApiResponseError && cause.status === 401);
-        setError(cause instanceof Error ? cause.message : "프로젝트를 불러오지 못했습니다.");
+        if (cause instanceof ApiResponseError && cause.status === 401) setAuthRequired(true);
+        else setError(cause instanceof Error ? cause.message : "프로젝트를 불러오지 못했습니다.");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
     return () => controller.abort();
   }, [api, refresh]);
+
+  function resumeAfterAuthentication() {
+    setError("");
+    if (details) {
+      setAuthRequired(false);
+      return;
+    }
+    setLoading(true);
+    setRefresh((value) => value + 1);
+  }
 
   async function update<T extends { ok?: boolean; [key: string]: unknown }>(
     key: string,
@@ -106,8 +117,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
       const result = await readApiResponse<T>(response, "키오스크 변경");
       apply(result);
     } catch (cause) {
-      setAuthRequired(cause instanceof ApiResponseError && cause.status === 401);
-      setError(cause instanceof Error ? cause.message : "변경사항을 저장하지 못했습니다.");
+      if (cause instanceof ApiResponseError && cause.status === 401) setAuthRequired(true);
+      else setError(cause instanceof Error ? cause.message : "변경사항을 저장하지 못했습니다.");
     } finally {
       setPending(null);
     }
@@ -149,14 +160,14 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
         </header>
         {error && <div className={styles.warning} role="alert">{error}</div>}
         {authRequired && (
-          <a className={styles.primary} href={kioskAdminLoginHref("/person-select/kiosk/" + projectId)} target="_top">
-            관리자 비밀번호로 로그인
-          </a>
+          <section className={styles.panel + " " + adminStyles.panel}>
+            <KioskAdminPasswordForm onAuthenticated={resumeAfterAuthentication} loading={loading} />
+          </section>
         )}
         {notice && <div className={styles.notice} role="status">{notice}</div>}
-        {loading && !project && <div className={styles.loading}>프로젝트를 불러오는 중입니다.</div>}
-        {details && project && !authRequired && (
-          <>
+        {loading && !project && !authRequired && <div className={styles.loading}>프로젝트를 불러오는 중입니다.</div>}
+        {details && project && (
+          <div hidden={authRequired}>
             <div className={adminStyles.toolbar}>
               <div className={styles.segment} role="group" aria-label="키오스크 관리 화면">
                 {tabs.map(({ id, label }) => (
@@ -265,7 +276,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                 </section>
               </>
             )}
-          </>
+          </div>
         )}
       </section>
     </main>
