@@ -18,7 +18,14 @@ import {
   type CheckedBridgeRawOptions,
 } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { resolveBridgeRawSearchDirectory } from "./bridgeRawSearchFolders";
-import { checkExistingPreservedCopy, copyOrMovePreservingMetadata, removeSourceAfterVerifiedCopies } from "@/lib/selectMatch/node/preservedFileOperation";
+import {
+  assertVerifiedMoveCopies,
+  checkExistingPreservedCopy,
+  copyOrMovePreservingMetadata,
+  prepareVerifiedMoveCopy,
+  removeSourceAfterVerifiedCopies,
+  type VerifiedMoveCopies,
+} from "@/lib/selectMatch/node/preservedFileOperation";
 import {
   existingAllowedRoots,
   matchingXmp,
@@ -352,29 +359,51 @@ export async function executeBridgeRawCopy(
   }
 
   const verb = moving ? "이동" : "복사";
+  const preparedMoves: Array<{ jpg: MatchFile; copies: VerifiedMoveCopies }> = [];
   for (const [index, { jpg, raw, sidecar, moveSnapshot }] of transferPlan.entries()) {
     if (await options.shouldCancel?.()) break;
-    await refreshProgress(selectedJpgs.length - transferPlan.length + index, `${jpg.name} RAW를 ${verb}하는 중`);
+    await refreshProgress(selectedJpgs.length - transferPlan.length + index, moving
+      ? `${jpg.name} RAW를 이동하는 중 · 복사·검증 ${index + 1}/${transferPlan.length}` : `${jpg.name} RAW를 복사하는 중`);
     try {
       const output = result.outputDir ?? await resolveDestinationDirectory(outputRoot, outputFolder, "RAW 결과 폴더");
       result.outputDir = output;
+      if (moveSnapshot) {
+        const original = await prepareVerifiedMoveCopy({ source: raw, metadata: moveSnapshot.raw, destinationDirectory: output });
+        const companion = sidecar && moveSnapshot.sidecar
+          ? await prepareVerifiedMoveCopy({ source: sidecar, metadata: moveSnapshot.sidecar, destinationDirectory: output, allowExisting: true })
+          : null;
+        preparedMoves.push({ jpg, copies: { original, companion, destinationDirectory: output } });
+        continue;
+      }
       const copied = await copyOrMovePreservingMetadata({ source: raw, destinationDirectory: output, move: false, strictAttributes: true });
       if (copied.alreadyExisted) result.alreadyCopied += 1;
-      else if (!moveSnapshot) result.copied += 1;
-      if (moveSnapshot && copied.alreadyExisted) continue;
+      else result.copied += 1;
       if (sidecar) await copyOrMovePreservingMetadata({ source: sidecar, destinationDirectory: output, move: false, strictAttributes: true });
-      if (moveSnapshot) {
-        const removed = await removeSourceAfterVerifiedCopies({
-          original: { source: raw, metadata: moveSnapshot.raw },
-          companion: sidecar && moveSnapshot.sidecar ? { source: sidecar, metadata: moveSnapshot.sidecar } : null,
-          destinationDirectory: output,
-          shouldCancel: options.shouldCancel,
-        });
-        if (!removed) break;
-        result.moved = (result.moved ?? 0) + 1;
-      }
     } catch (error) {
       report(jpg, "error", error instanceof Error ? error.message : `RAW를 ${verb}하지 못했습니다.`);
+      if (moving) break;
+    }
+  }
+  if (moving && preparedMoves.length && preparedMoves.length === transferPlan.length) {
+    await refreshProgress(selectedJpgs.length, "RAW 전체 복사·검증 완료 · 원본 삭제 전 확인 중");
+    for (const { jpg, copies } of preparedMoves) {
+      if (await options.shouldCancel?.()) return result;
+      try {
+        await assertVerifiedMoveCopies(copies);
+      } catch (error) {
+        report(jpg, "error", error instanceof Error ? error.message : "복사한 RAW의 상태가 바뀌었습니다.");
+        return result;
+      }
+    }
+    for (const [index, { jpg, copies }] of preparedMoves.entries()) {
+      await refreshProgress(selectedJpgs.length, `검증한 원본 RAW를 삭제하는 중 ${index + 1}/${preparedMoves.length}`);
+      try {
+        if (!await removeSourceAfterVerifiedCopies(copies, options.shouldCancel)) break;
+        result.moved = (result.moved ?? 0) + 1;
+      } catch (error) {
+        report(jpg, "error", error instanceof Error ? error.message : "검증한 원본 RAW를 삭제하지 못했습니다.");
+        break;
+      }
     }
   }
   if (!await options.shouldCancel?.()) await refreshProgress(selectedJpgs.length, "RAW 매칭 결과 확인 완료");

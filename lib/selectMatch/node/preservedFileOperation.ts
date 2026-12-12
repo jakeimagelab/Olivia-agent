@@ -158,45 +158,44 @@ export async function checkExistingPreservedCopy(source: string, destinationDire
 }
 
 type CopySourceSnapshot = { source: string; metadata: Stats };
-
-/** The RAW and any companion must both be intact at the destination before removing the RAW. */
-export async function removeSourceAfterVerifiedCopies({
-  original, companion, destinationDirectory, shouldCancel,
-}: {
-  original: CopySourceSnapshot;
-  companion: CopySourceSnapshot | null;
+type VerifiedMoveCopy = CopySourceSnapshot & { destination: string; destinationMetadata: Stats };
+export type VerifiedMoveCopies = {
+  original: VerifiedMoveCopy;
+  companion: VerifiedMoveCopy | null;
   destinationDirectory: string;
-  shouldCancel?: () => Promise<boolean>;
-}): Promise<boolean> {
+};
+
+/** Recheck the exact versions that passed the strict copy verification. */
+export async function assertVerifiedMoveCopies({ original, companion, destinationDirectory }: VerifiedMoveCopies) {
   const canonical = await realpath(destinationDirectory);
   if (canonical.normalize("NFC") !== destinationDirectory.normalize("NFC")) {
     throw new Error("결과 폴더의 위치가 바뀌었습니다.");
   }
   const sources = companion ? [original, companion] : [original];
-  const verified = [];
-  for (const { source, metadata } of sources) {
-    const destination = path.join(canonical, path.basename(source));
-    if (destination === source) throw new Error("원본과 결과 위치가 같습니다.");
-    await assertUnchanged(source, metadata);
-    const destinationMetadata = await lstat(destination);
-    await verifyExistingCopy(source, await readFileAttributeSnapshot(source), metadata, destination, destinationMetadata, true, false);
-    verified.push({ source, metadata, destination, destinationMetadata });
-  }
+  await Promise.all(sources.map(async ({ source, metadata, destination, destinationMetadata }) => {
+    if (source === destination || path.dirname(destination).normalize("NFC") !== canonical.normalize("NFC")) {
+      throw new Error("검증한 결과 파일 위치가 일치하지 않습니다.");
+    }
+    await Promise.all([assertUnchanged(source, metadata), assertUnchanged(destination, destinationMetadata)]);
+  }));
+}
+
+/** The RAW and its companion must both still match the verified copies before removing the RAW. */
+export async function removeSourceAfterVerifiedCopies(
+  copies: VerifiedMoveCopies,
+  shouldCancel?: () => Promise<boolean>,
+): Promise<boolean> {
   if (await shouldCancel?.()) return false;
-  for (const { source, metadata, destination, destinationMetadata } of verified) {
-    await assertUnchanged(source, metadata);
-    await assertUnchanged(destination, destinationMetadata);
-  }
+  await assertVerifiedMoveCopies(copies);
   try {
-    await unlink(original.source);
+    await unlink(copies.original.source);
   } catch (error) {
     throw new Error("결과 파일은 검증했지만 원본 RAW를 제거하지 못했습니다. 두 위치를 확인해 주세요.", { cause: error });
   }
   return true;
 }
 
-/** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
-export async function copyOrMovePreservingMetadata(input: {
+type PreservedFileOperationInput = {
   source: string;
   destinationDirectory: string;
   destinationName?: string;
@@ -204,18 +203,28 @@ export async function copyOrMovePreservingMetadata(input: {
   move: boolean;
   keepAddedQuarantine?: boolean;
   strictAttributes?: boolean;
-}): Promise<PreservedOperationResult> {
+};
+
+function matchesRenamedCopy(published: Stats, verified: Stats) {
+  // The rename updates ctime. Match the inode and content-related metadata across publication.
+  return verified.ino !== 0 && published.dev === verified.dev && published.ino === verified.ino
+    && published.size === verified.size && published.mtimeMs === verified.mtimeMs && published.mode === verified.mode;
+}
+
+async function preserveFile(input: PreservedFileOperationInput, expectedSource?: Stats): Promise<PreservedOperationResult & { verification?: VerifiedMoveCopy }> {
   const strict = input.strictAttributes === true;
   const keepAddedQuarantine = !strict && !input.move && input.keepAddedQuarantine === true;
   const sourceMetadata = await lstat(input.source);
   if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
+  if (expectedSource && !isSameFile(sourceMetadata, expectedSource)) throw new Error("복사 준비 중 원본이 변경되었습니다");
   const source = await realpath(input.source);
   const destinationDirectory = await realpath(input.destinationDirectory);
   const name = input.destinationName ?? path.basename(source);
   if (!name || name === "." || name === ".." || /[/\\\0]/u.test(name)) throw new Error("대상 파일 이름이 올바르지 않습니다.");
   const destination = path.join(destinationDirectory, name);
-  if (input.rejectExisting && source === destination) throw new Error(DESTINATION_CONFLICT);
+  if ((input.rejectExisting || expectedSource) && source === destination) throw new Error(DESTINATION_CONFLICT);
   if (source === destination) return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings: [] };
+  const verified = (destinationMetadata: Stats): VerifiedMoveCopy => ({ source, metadata: sourceMetadata, destination, destinationMetadata });
   const sourceSnapshot = await readFileAttributeSnapshot(source);
   const existingDestination = await entryIfPresent(destination);
   if (existingDestination) {
@@ -224,7 +233,8 @@ export async function copyOrMovePreservingMetadata(input: {
       source, sourceSnapshot, sourceMetadata, destination, existingDestination, strict, keepAddedQuarantine,
     );
     if (input.move) await unlink(source);
-    return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings };
+    return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings,
+      ...(expectedSource ? { verification: verified(existingDestination) } : {}) };
   }
 
   const destinationDirectoryMetadata = await stat(destinationDirectory);
@@ -260,24 +270,48 @@ export async function copyOrMovePreservingMetadata(input: {
     // 원본은 건드리지 않고 복사본의 수정일만 원본과 재동기화한다.
     await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
     const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings, false, strict);
+    const temporaryVersion = expectedSource ? await lstat(temporary) : null;
     if (strict) {
       if (!await sameContents(source, temporary)) throw new Error("복사본 SHA-256 불일치");
       if (((await lstat(temporary)).mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
+      if (temporaryVersion) await assertUnchanged(temporary, temporaryVersion);
     }
     await assertUnchanged(source, sourceMetadata);
     await renameIntoFreePath(temporary, destination);
     published = await lstat(destination);
     const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, strict || checked.bytesAlreadyVerified, strict);
+    if (temporaryVersion) {
+      if (!published.isFile() || (published.mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
+      if (!matchesRenamedCopy(published, temporaryVersion) && !await sameContents(source, destination)) {
+        throw new Error("복사본 SHA-256 불일치");
+      }
+      await Promise.all([assertUnchanged(source, sourceMetadata), assertUnchanged(destination, published)]);
+    }
     if (input.move) {
       if (!await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
       await assertUnchanged(source, sourceMetadata);
       await assertUnchanged(destination, published);
       await unlink(source);
     }
-    return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: false, warnings: finalCheck.warnings };
+    return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: false, warnings: finalCheck.warnings,
+      ...(temporaryVersion ? { verification: verified(published) } : {}) };
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     if (published && (!input.move || await fileSystemEntryExists(source))) await removeIfUnchanged(destination, published).catch(() => undefined);
     throw error;
   }
+}
+
+/** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
+export function copyOrMovePreservingMetadata(input: PreservedFileOperationInput): Promise<PreservedOperationResult> {
+  return preserveFile(input);
+}
+
+export async function prepareVerifiedMoveCopy({ source, metadata, destinationDirectory, allowExisting = false }: CopySourceSnapshot & {
+  destinationDirectory: string;
+  allowExisting?: boolean;
+}): Promise<VerifiedMoveCopy> {
+  const copy = await preserveFile({ source, destinationDirectory, move: false, strictAttributes: true, rejectExisting: !allowExisting }, metadata);
+  if (!copy.verification) throw new Error("이동 전 복사 검증을 완료하지 못했습니다.");
+  return copy.verification;
 }

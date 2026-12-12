@@ -511,6 +511,63 @@ describe.runIf(process.platform === "darwin")("Bridge RAW 복사", () => {
     }
   });
 
+  it.each(["완료", "후속 XMP 충돌", "복사 후 결과 변경", "삭제 전 취소"] as const)("전체 복사·검증 뒤에만 RAW 원본을 삭제한다 (%s)", async (scenario) => {
+    const root = await realpath(await temporaryRoot());
+    const source = path.join(root, "1212_일괄이동");
+    const outputFolder = "Selected_RAW";
+    const output = path.join(source, outputFolder);
+    const first = path.join(source, "A.CR3");
+    const second = path.join(source, "B.CR3");
+    await mkdir(output, { recursive: true });
+    await Promise.all([
+      writeFile(first, "RAW A"),
+      writeFile(second, "RAW B"),
+      writeFile(path.join(source, "B.xmp"), "XMP B"),
+      writeFile(path.join(source, "다른사진.CR3"), "다른 RAW"),
+    ]);
+    vi.stubEnv("SOURCE_ROOT", root);
+    const payload: BridgeRawSearchPayload = {
+      sourceKind: "local", rawSearch: { path: source, includeSubfolders: true },
+      files: [{ name: "A" }, { name: "B" }],
+    };
+    try {
+      const preview = await executeBridgeRawCopy(payload, {}, { mode: "preview", outputFolder });
+      expect(preview.preview?.movable).toBe(2);
+      let beforeDeletion = false;
+      let originalsAtSecondCopy: string[] | undefined;
+      let copiesAtDeletionGate: string[] | undefined;
+      const result = await executeBridgeRawCopy(payload, {
+        async onProgress({ message }) {
+          if (message.startsWith("B RAW를 이동하는 중")) {
+            originalsAtSecondCopy = await Promise.all([readFile(first, "utf8"), readFile(second, "utf8")]);
+            if (scenario === "후속 XMP 충돌") await writeFile(path.join(output, "B.xmp"), "기존 XMP 유지");
+          }
+          if (message.startsWith("RAW 전체 복사·검증 완료")) {
+            beforeDeletion = true;
+            copiesAtDeletionGate = await Promise.all(["A.CR3", "B.CR3", "B.xmp"].map((name) => readFile(path.join(output, name), "utf8")));
+            if (scenario === "복사 후 결과 변경") await writeFile(path.join(output, "A.CR3"), "변경한 RAW");
+          }
+        },
+        async shouldCancel() { return scenario === "삭제 전 취소" && beforeDeletion; },
+      }, { mode: "move", outputFolder, previewKey: preview.preview!.key });
+      expect(originalsAtSecondCopy).toEqual(["RAW A", "RAW B"]);
+      if (scenario !== "후속 XMP 충돌") expect(copiesAtDeletionGate).toEqual(["RAW A", "RAW B", "XMP B"]);
+      expect(await readFile(path.join(source, "B.xmp"), "utf8")).toBe("XMP B");
+      expect(await readFile(path.join(source, "다른사진.CR3"), "utf8")).toBe("다른 RAW");
+      if (scenario === "완료") {
+        expect(result).toMatchObject({ moved: 2, failed: 0 });
+        await expect(readFile(first)).rejects.toMatchObject({ code: "ENOENT" });
+        await expect(readFile(second)).rejects.toMatchObject({ code: "ENOENT" });
+      } else {
+        expect(result).toMatchObject({ moved: 0, failed: scenario === "삭제 전 취소" ? 0 : 1 });
+        expect(await readFile(first, "utf8")).toBe("RAW A");
+        expect(await readFile(second, "utf8")).toBe("RAW B");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("중복과 시간 불일치, 미발견을 구분하고 기존 파일과 원본을 보호한다", async () => {
     const root = await realpath(await temporaryRoot());
     const shoot = path.join(root, "1116_촬영");
