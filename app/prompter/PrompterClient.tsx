@@ -986,8 +986,9 @@ export function PrompterWorkspace({ embedded = false }: { embedded?: boolean }) 
   /* ── 씬 드래그 순서 변경 ── */
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const handleDragOver = (e: React.DragEvent, i: number) => {
+    if (dragIndex === null) return;
     e.preventDefault();
-    if (dragIndex === null || dragIndex === i) return;
+    if (dragIndex === i) return;
     setScenes((prev) => {
       const next = [...prev];
       const [moved] = next.splice(dragIndex, 1);
@@ -1266,7 +1267,7 @@ export function PrompterWorkspace({ embedded = false }: { embedded?: boolean }) 
                     draggable
                     onDragStart={() => setDragIndex(i)}
                     onDragOver={(e) => handleDragOver(e, i)}
-                    onDrop={(e) => e.preventDefault()}
+                    onDrop={(e) => { if (dragIndex !== null) e.preventDefault(); }}
                     onDragEnd={handleDragEnd}
                   >
                     <label className="pt-nav-item-shot" title={s.is_shot ? "촬영 완료 해제" : "촬영 완료"} onPointerDown={(e) => e.stopPropagation()}>

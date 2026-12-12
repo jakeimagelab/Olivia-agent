@@ -422,6 +422,7 @@ export default function ContiBuilder({
     dragRef.current = { type, index };
   }, []);
   const handleDragOver = useCallback((e: React.DragEvent, type: string, index: number) => {
+    if (dragRef.current?.type !== type) return;
     e.preventDefault();
     setDragOver({ type, index });
   }, []);

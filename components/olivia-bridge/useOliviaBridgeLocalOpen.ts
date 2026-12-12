@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
-import { bridgeFileKind } from "@/lib/photo-bridge/bridgeFiles";
+import { BRIDGE_DROP_READY, bridgeDropError, hasStagedBridgeDrop, readBridgeDrop, takeBridgeDrop, type BridgeDrop } from "@/lib/photo-bridge/bridgeDrop";
 import {
   findBridgeFileParentTrail,
   queryBridgeFolderTrailPermission,
@@ -14,8 +14,6 @@ import {
   type BridgeRecentFolder,
 } from "@/lib/photo-bridge/recentFolder";
 
-const UNSUPPORTED_DROP = "이 브라우저는 끌어다 놓기를 지원하지 않습니다. [폴더 열기]를 사용하세요.";
-type DropFileSystemItem = DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
 type IterableDirectory = FileSystemDirectoryHandle & { values: () => AsyncIterableIterator<FileSystemHandle> };
 
 function isLocalFileMatchTarget(target: EventTarget | null) {
@@ -23,6 +21,7 @@ function isLocalFileMatchTarget(target: EventTarget | null) {
 }
 
 export function useOliviaBridgeLocalOpen({
+  active,
   loadDirectory,
   openPhotoFolder,
   localTrail,
@@ -30,6 +29,7 @@ export function useOliviaBridgeLocalOpen({
   folderId,
   getFolderLoadGeneration,
 }: {
+  active: boolean;
   loadDirectory: (directory: FileSystemDirectoryHandle, trail: BridgeFolderTrailItem[]) => Promise<void>;
   openPhotoFolder: (trail: BridgeFolderTrailItem[], file: FileSystemFileHandle) => Promise<void>;
   localTrail: readonly BridgeFolderTrailItem[];
@@ -39,6 +39,8 @@ export function useOliviaBridgeLocalOpen({
 }) {
   const dragDepth = useRef(0);
   const openAttempt = useRef(0);
+  const openedByDrop = useRef(false);
+  const hasExplicitFolderDrop = useCallback(() => openedByDrop.current || hasStagedBridgeDrop(), []);
   const [dragging, setDragging] = useState(false);
   const [dropMessage, setDropMessage] = useState("");
   const [droppedPhoto, setDroppedPhoto] = useState<{ file: FileSystemFileHandle; generation: number } | null>(null);
@@ -159,55 +161,30 @@ export function useOliviaBridgeLocalOpen({
     if (!dragDepth.current) setDragging(false);
   }, []);
 
-  const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
-    if (!acceptsFiles(event)) return;
-    event.preventDefault();
-    dragDepth.current = 0;
-    setDragging(false);
-    // The matching window owns its input folders independently of the active Bridge folder.
-    if (isLocalFileMatchTarget(event.target)) return;
+  const openDrop = useCallback((read: Promise<BridgeDrop | null>) => {
+    openedByDrop.current = true;
     setRecentOpen(false);
     const attempt = ++openAttempt.current;
     const generation = getFolderLoadGeneration();
     setDroppedPhoto(null);
-    const items = (Array.from(event.dataTransfer.items) as DropFileSystemItem[]).filter(({ kind }) => kind === "file");
-    if (!items.length || items.some((item) => typeof item.getAsFileSystemHandle !== "function")) {
-      setDropMessage(UNSUPPORTED_DROP);
-      return;
-    }
     setDropMessage("");
-    // The browser only grants access to the handles during the drop event.
-    const reads = items.map((item) => {
-      try {
-        return item.getAsFileSystemHandle!();
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    });
-    void Promise.allSettled(reads).then(async (results) => {
+    void read.then(async (drop) => {
       if (openAttempt.current !== attempt || getFolderLoadGeneration() !== generation) return;
-      const directories: FileSystemDirectoryHandle[] = [];
-      const files: FileSystemFileHandle[] = [];
-      for (const result of results) {
-        if (result.status !== "fulfilled" || !result.value) continue;
-        if (result.value.kind === "directory") directories.push(result.value as FileSystemDirectoryHandle);
-        else files.push(result.value as FileSystemFileHandle);
-      }
-      if (directories.length) {
-        const trails = directories.map((handle) => [{ name: handle.name, handle }]);
-        const read = loadDirectory(directories[0], trails[0]);
-        if (trails.length > 1) {
-          void rememberBridgeRecentFolders(trails).catch(() => setDropMessage("함께 놓은 폴더를 최근 목록에 저장하지 못했습니다."));
-        }
-        await read;
-        return;
-      }
-
-      const file = files.find(({ name }) => bridgeFileKind(name) !== "other");
-      if (!file) {
+      if (!drop) {
         setDropMessage("사진 파일 또는 사진이 든 폴더를 놓아 주세요.");
         return;
       }
+      if (drop.kind === "folders") {
+        const trails = drop.directories.map((handle) => [{ name: handle.name, handle }]);
+        const opened = loadDirectory(drop.directories[0], trails[0]);
+        if (trails.length > 1) {
+          void rememberBridgeRecentFolders(trails).catch(() => setDropMessage("함께 놓은 폴더를 최근 목록에 저장하지 못했습니다."));
+        }
+        await opened;
+        return;
+      }
+
+      const { file } = drop;
       let trail = await findBridgeFileParentTrail(file, [localTrail]);
       if (!trail) {
         const recents = await readBridgeRecentFolders().catch(() => []);
@@ -223,12 +200,33 @@ export function useOliviaBridgeLocalOpen({
     }).catch((error: unknown) => {
       if (attempt !== openAttempt.current) return;
       console.warn("[olivia-bridge] Failed to open dropped folder", error);
-      setDropMessage("놓은 폴더를 읽지 못했습니다. 연결을 확인하고 다시 시도해 주세요.");
+      setDropMessage(bridgeDropError(error));
     });
   }, [getFolderLoadGeneration, loadDirectory, localTrail, openPhotoFolder]);
 
+  useEffect(() => {
+    if (!active) return;
+    const openPendingDrop = () => {
+      const drop = takeBridgeDrop();
+      if (drop) openDrop(Promise.resolve(drop));
+    };
+    window.addEventListener(BRIDGE_DROP_READY, openPendingDrop);
+    openPendingDrop();
+    return () => window.removeEventListener(BRIDGE_DROP_READY, openPendingDrop);
+  }, [active, openDrop]);
+
+  const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!acceptsFiles(event)) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    // The matching window owns its input folders independently of the active Bridge folder.
+    if (!isLocalFileMatchTarget(event.target)) openDrop(readBridgeDrop(event.dataTransfer));
+  }, [openDrop]);
+
   return {
     dragEvents: { onDragEnter, onDragOver, onDragLeave, onDrop },
+    hasExplicitFolderDrop,
     dragging,
     dropMessage: droppedPhoto && pickerError ? "폴더를 열지 못했습니다. 연결을 확인하고 다시 선택해 주세요." : dropMessage,
     pickDroppedPhotoFolder: droppedPhoto ? pickDroppedPhotoFolder : undefined,

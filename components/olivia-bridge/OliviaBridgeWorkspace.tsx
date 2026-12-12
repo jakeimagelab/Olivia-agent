@@ -614,8 +614,8 @@ export default function OliviaBridgeWorkspace({
     setFocusedPlainId(null);
     return loadDirectory(trail[trail.length - 1].handle, trail, undefined, file.name.normalize("NFC"));
   }, [applyLabelFilterCommand, loadDirectory, setFilenameSearch]);
-  const { dragEvents, dragging, recentFolders, dropMessage, pickDroppedPhotoFolder } = useOliviaBridgeLocalOpen({
-    loadDirectory, openPhotoFolder: openDroppedPhotoFolder, localTrail: breadcrumbs,
+  const { dragEvents, dragging, recentFolders, dropMessage, pickDroppedPhotoFolder, hasExplicitFolderDrop } = useOliviaBridgeLocalOpen({
+    active: bridgeActive, loadDirectory, openPhotoFolder: openDroppedPhotoFolder, localTrail: breadcrumbs,
     pickLocalFolder, folderId: localView?.id, getFolderLoadGeneration,
   });
   const revealedDropView = useRef<string | null>(null);
@@ -761,6 +761,7 @@ export default function OliviaBridgeWorkspace({
   const restoreLastFolder = useOliviaBridgeFolderRestore({
     remoteFolderQuery,
     getFolderLoadGeneration,
+    hasExplicitFolderDrop,
     restoreTrail,
     setRestoreTrail,
     setRestoreMessage,

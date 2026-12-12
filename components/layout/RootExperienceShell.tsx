@@ -8,6 +8,7 @@ import OliviaWorkspaceShell from "@/components/olivia/OliviaWorkspaceShell";
 import { isOliviaShellRoute } from "@/lib/olivia/navigation/clientRoute";
 
 const LegacyAppChrome = dynamic(() => import("./LegacyAppChrome"));
+const OliviaBridgeDrop = dynamic(() => import("./OliviaBridgeDrop"), { ssr: false });
 
 // 외부 공유 화면과 Remote Files처럼 자기 완결적인 전체화면 도구는 내부 관리자
 // 사이드바(LegacyAppChrome)가 같이 보이면 안 되므로 chrome 없이 페이지 자신의 전체
@@ -50,17 +51,17 @@ export default function RootExperienceShell({ children }: { children: ReactNode 
 
   // Desktop compatibility Window의 iframe 안에서는 기존 페이지의 기능 내용만 렌더한다.
   // Global sidebar/header와 두 번째 Olivia shell을 넣지 않아 OS chrome이 중복되지 않는다.
-  if (embedded) return <>{children}</>;
-
-  // 외부 공개 페이지는 embedded 여부와 무관하게 항상 chrome 없이 그린다.
-  if (isBarePage) return <>{children}</>;
-
+  // 외부 공개 페이지도 chrome 없이 그린다.
   // OS 루트는 사이드바/스플래시 등 나머지 Legacy chrome은 다 건너뛰지만,
   // OliviaWorkspaceShell만은 항상 마운트돼야 한다 — 앱 전체에 단 하나뿐인 <OliviaConversation>
   // 인스턴스를 소유하는 곳이 여기라서, 이게 없으면 OLIVIA OS의 Olivia AppWindow가
   // 등록만 되고 받아줄 대화 대상이 없어 빈 화면이 된다.
-  if (isOliviaShellRoute(pathname)) {
-    return <><CursorEffect />{children}<OliviaWorkspaceShell /></>;
+  let content = children;
+  if (!embedded && !isBarePage) {
+    content = isOliviaShellRoute(pathname)
+      ? <><CursorEffect />{children}<OliviaWorkspaceShell /></>
+      : <><CursorEffect /><LegacyAppChrome>{children}</LegacyAppChrome></>;
   }
-  return <><CursorEffect /><LegacyAppChrome>{children}</LegacyAppChrome></>;
+  const supportsBridgeDrop = (!isBarePage || pathname === "/remote-files") && !pathname?.startsWith("/k/");
+  return <>{content}{supportsBridgeDrop ? <OliviaBridgeDrop /> : null}</>;
 }

@@ -1100,11 +1100,15 @@ function MonthView({ year, month, todayStr, selectedDate, tasksByDate, onSelectD
                   if (selectedTask) { e.preventDefault(); onRequestDelete(selectedTask.id); }
                 }
               }}
-              onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDragOverDate(dateStr); }}
+              onDragOver={e => {
+                if (!dragTask) return;
+                e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDragOverDate(dateStr);
+              }}
               onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOverDate(null); }}
               onDrop={e => {
+                if (!dragTask) return;
                 e.preventDefault();
-                if (dragTask && dragTask.date !== dateStr) onUpdateTask(dragTask.id, { date: dateStr });
+                if (dragTask.date !== dateStr) onUpdateTask(dragTask.id, { date: dateStr });
                 setDragTask(null); setDragOverDate(null);
               }}
               style={{

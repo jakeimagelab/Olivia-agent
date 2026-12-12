@@ -973,7 +973,23 @@ export default function ReviewStoryWorkspace({ initialReviewId, initialContentId
           <section className={styles.section}>
             <div className={styles.sectionHeader}><h2 className={styles.sectionTitle}>선택된 사진 ({photos.length})</h2><button type="button" className={styles.subtleButton} onClick={() => photoInputRef.current?.click()}><Upload size={12} /> 사진 추가</button></div>
             <div className={styles.photoGrid}>
-              {photos.map((photo) => <button type="button" key={photo.id} draggable className={styles.photoThumb} title={`${photo.name} · 드래그해서 순서 변경`} onDragStart={(event) => event.dataTransfer.setData("text/review-photo", photo.id)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const sourceId = event.dataTransfer.getData("text/review-photo"); setPhotos((current) => { const from = current.findIndex((item) => item.id === sourceId); const to = current.findIndex((item) => item.id === photo.id); if (from < 0 || to < 0) return current; const next = [...current]; const [moving] = next.splice(from, 1); next.splice(to, 0, moving); return next; }); }} onClick={() => applyPhoto(photo)}><img src={photo.src} alt={photo.name} /><span className={styles.photoDelete} onClick={(event) => { event.stopPropagation(); setPhotos((current) => current.filter((item) => item.id !== photo.id)); }}>×</span></button>)}
+              {photos.map((photo) => <button type="button" key={photo.id} draggable className={styles.photoThumb} title={`${photo.name} · 드래그해서 순서 변경`}
+                onDragStart={(event) => event.dataTransfer.setData("text/review-photo", photo.id)}
+                onDragOver={(event) => { if (event.dataTransfer.types.includes("text/review-photo")) event.preventDefault(); }}
+                onDrop={(event) => {
+                  const sourceId = event.dataTransfer.getData("text/review-photo");
+                  if (!sourceId) return;
+                  event.preventDefault();
+                  setPhotos((current) => {
+                    const from = current.findIndex((item) => item.id === sourceId);
+                    const to = current.findIndex((item) => item.id === photo.id);
+                    if (from < 0 || to < 0) return current;
+                    const next = [...current];
+                    const [moving] = next.splice(from, 1);
+                    next.splice(to, 0, moving);
+                    return next;
+                  });
+                }} onClick={() => applyPhoto(photo)}><img src={photo.src} alt={photo.name} /><span className={styles.photoDelete} onClick={(event) => { event.stopPropagation(); setPhotos((current) => current.filter((item) => item.id !== photo.id)); }}>×</span></button>)}
               <button type="button" className={styles.photoAdd} onClick={() => photoInputRef.current?.click()} aria-label="사진 추가"><ImagePlus size={20} /></button>
             </div>
             <input ref={photoInputRef} hidden type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={(event) => void uploadPhotos(event.target.files)} />
@@ -1109,7 +1125,15 @@ export default function ReviewStoryWorkspace({ initialReviewId, initialContentId
           <section className={styles.storyStrip} aria-label="콘텐츠 페이지">
             <div className={styles.storyStripHeader}><h2 className={styles.sectionTitle}>페이지 ({activePage ? pages.findIndex((page) => page.id === activePage.id) + 1 : 0}/{pages.length})</h2><div className={styles.toolbarGroup}><button className={styles.iconButton} onClick={() => void reorderPage(-1)} disabled={!activePage} aria-label="앞으로 이동"><ArrowUp size={13} /></button><button className={styles.iconButton} onClick={() => void reorderPage(1)} disabled={!activePage} aria-label="뒤로 이동"><ArrowDown size={13} /></button><button className={styles.iconButton} onClick={() => void removePage()} disabled={!activePage || pages.length <= 1} aria-label="페이지 삭제"><Trash2 size={13} /></button></div></div>
             <div className={styles.storyList}>
-              {pages.map((page, index) => <button key={page.id} type="button" draggable className={`${styles.storyThumb} ${activePage?.id === page.id ? styles.storyThumbActive : ""}`} title="드래그해서 페이지 순서 변경" onDragStart={(event) => event.dataTransfer.setData("text/review-page", page.id)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void movePageTo(event.dataTransfer.getData("text/review-page"), page.id); }} onClick={() => { setActivePageId(page.id); setSelectedElementId(null); setHistory([]); setFuture([]); }}><ReviewCanvasThumbnail className={styles.storyPreview} document={page.document} assetUrls={{ ...assetUrls, ...(page.assetUrls || {}) }} /><span className={styles.storyNumber}>{String(index + 1).padStart(2, "0")} · {page.pageName}{page.is_selected ? " · 대표" : ""}</span></button>)}
+              {pages.map((page, index) => <button key={page.id} type="button" draggable className={`${styles.storyThumb} ${activePage?.id === page.id ? styles.storyThumbActive : ""}`} title="드래그해서 페이지 순서 변경"
+                onDragStart={(event) => event.dataTransfer.setData("text/review-page", page.id)}
+                onDragOver={(event) => { if (event.dataTransfer.types.includes("text/review-page")) event.preventDefault(); }}
+                onDrop={(event) => {
+                  const sourceId = event.dataTransfer.getData("text/review-page");
+                  if (!sourceId) return;
+                  event.preventDefault();
+                  void movePageTo(sourceId, page.id);
+                }} onClick={() => { setActivePageId(page.id); setSelectedElementId(null); setHistory([]); setFuture([]); }}><ReviewCanvasThumbnail className={styles.storyPreview} document={page.document} assetUrls={{ ...assetUrls, ...(page.assetUrls || {}) }} /><span className={styles.storyNumber}>{String(index + 1).padStart(2, "0")} · {page.pageName}{page.is_selected ? " · 대표" : ""}</span></button>)}
               <button type="button" className={styles.pageAction} onClick={() => setStudioModal("cover")} disabled={!activeContent}><Plus size={17} /><strong>커버 추가</strong><span>첫 페이지용</span></button>
               <button type="button" className={styles.pageAction} onClick={() => setStudioModal("page")} disabled={!activeContent}><Plus size={17} /><strong>페이지 추가</strong><span>빈 페이지/템플릿</span></button>
               <button type="button" className={styles.pageAction} onClick={() => setStudioModal("design")} disabled={!activeContent}><Layers3 size={17} /><strong>디자인 추가</strong><span>CTA·브랜드</span></button>
