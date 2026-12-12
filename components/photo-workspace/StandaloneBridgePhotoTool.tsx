@@ -268,8 +268,13 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
     : !target ? "작업 폴더를 선택해 주세요."
     : "이 Mac에서 작업 폴더에 접근을 허용해 주세요.";
 
-  return <PhotoToolCommandContext.Provider value={commandSlot}>
-  <WorkPanel tone="light" className={`${toolTheme.lightTool} ${styles.embeddedToolPanel}`} {...drop.events}>
+  const panelClass = `${toolTheme.lightTool} ${styles.embeddedToolPanel}`;
+  const canDropReferenceJpg = raw && drop.canDrop && !folder && !target && !filenameInput[0].active;
+  const folderHint = raw
+    ? canDropReferenceJpg ? "참고 JPG 폴더를 여기에 놓으세요."
+      : drop.canDrop ? "RAW 폴더를 ‘RAW 찾는 위치’에 놓으세요." : "참고 JPG 폴더를 선택할 수 있습니다."
+    : drop.canDrop ? "작업 폴더를 이 창에 끌어다 놓으세요." : "이 Mac에서 작업할 폴더를 선택하세요.";
+  const header = <>
     <header className={toolTheme.titleBar}>
       <div><strong>{BRIDGE_STANDALONE_TOOL_TITLES[tool]}</strong><small>{drop.openingFolderName ?? target?.row?.local_label ?? target?.localPath ?? target?.nasPath}</small></div>
       <span className={toolTheme.titleScope}>{raw && filenameInput[0].active
@@ -277,8 +282,9 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
           : selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : ""}</span>
       <PhotoToolButton variant="cancel" className={toolTheme.returnButton} onClick={onReturn}>ESC Bridge로</PhotoToolButton>
     </header>
-    {drop.canDrop || drop.canPick ? <div className={toolTheme.folderDrop} data-dragging={drop.dragging}>
-      <span>{drop.isOpening ? "폴더를 확인하고 있습니다." : drop.canDrop ? "작업 폴더를 이 창에 끌어다 놓으세요." : "이 Mac에서 작업할 폴더를 선택하세요."}</span>
+    {drop.canDrop || drop.canPick ? <div className={toolTheme.folderDrop} data-dragging={drop.dragging}
+      {...(canDropReferenceJpg ? drop.events : undefined)}>
+      <span>{drop.isOpening ? "폴더를 확인하고 있습니다." : folderHint}</span>
       {drop.canPick ? <PhotoToolButton onClick={drop.choose} disabledReason={drop.isOpening ? "폴더를 확인하고 있습니다." : null}>{raw ? "참고 JPG 폴더 선택" : "폴더 선택"}</PhotoToolButton> : null}
       {dropped && photoToolFolderPermission(tool) === "readwrite" && !showScope && !canAutostart
         ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>폴더 접근 허용</PhotoToolButton> : null}
@@ -290,10 +296,20 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       <p>이 Mac에서 작업 폴더에 접근을 허용해 주세요.</p>
       {target.root || supported ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>폴더 접근 허용</PhotoToolButton> : null}
     </div> : null}
-    {raw ? <RawMatch target={drop.isOpening ? null : workingTarget} onReturn={onReturn} chat={chat}
+  </>;
+
+  if (raw) return <PhotoToolCommandContext.Provider value={commandSlot}>
+    <RawMatch target={workingTarget} changingJpgFolder={drop.isOpening} panelClass={panelClass} onReturn={onReturn} chat={chat}
       jpgFolderHint={folder?.replace(/^nas:|^local:[^/]+\//u, "")}
-      filenameInput={filenameInput[0]} setFilenameInput={filenameInput[1]} /> : null}
-    {tool !== "raw-match" && !toolReady ? <div className={styles.workspaceLoading}>
+      filenameInput={filenameInput[0]} setFilenameInput={filenameInput[1]}>
+      {header}
+    </RawMatch>
+  </PhotoToolCommandContext.Provider>;
+
+  return <PhotoToolCommandContext.Provider value={commandSlot}>
+  <WorkPanel tone="light" className={panelClass} {...drop.events}>
+    {header}
+    {!toolReady ? <div className={styles.workspaceLoading}>
       <PhotoToolButton disabledReason={folderReason}>미리 확인</PhotoToolButton>
       <PhotoToolButton variant="primary" disabledReason={folderReason}>실행</PhotoToolButton>
     </div> : null}

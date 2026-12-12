@@ -29,8 +29,6 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
   const generation = useRef({ revision: 0 }).current;
   const dragDepth = useRef(0);
   const fileTransfer = (event: DragEvent<HTMLElement>) => event.dataTransfer.types.includes("Files");
-  const rawSearchDrop = (event: DragEvent<HTMLElement>) => tool === "raw-match" && event.target instanceof Element
-    && Boolean(event.target.closest("[data-raw-search-drop]"));
   const target = picked?.href === href ? picked : undefined;
 
   useEffect(() => {
@@ -88,18 +86,18 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
     },
     events: {
       onDragEnter(event: DragEvent<HTMLElement>) {
-        if (!fileTransfer(event) || rawSearchDrop(event)) return;
+        if (!fileTransfer(event)) return;
         event.preventDefault();
         dragDepth.current++;
         setDragging(true);
       },
       onDragOver(event: DragEvent<HTMLElement>) {
-        if (!fileTransfer(event) || rawSearchDrop(event)) return;
+        if (!fileTransfer(event)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = canDrop && !running() ? "copy" : "none";
       },
       onDragLeave(event: DragEvent<HTMLElement>) {
-        if (!fileTransfer(event) || rawSearchDrop(event)) return;
+        if (!fileTransfer(event)) return;
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (!dragDepth.current) setDragging(false);
       },
@@ -109,7 +107,6 @@ export function usePhotoToolFolderDrop(tool: BridgeStandaloneTool, href: string)
         event.stopPropagation();
         dragDepth.current = 0;
         setDragging(false);
-        if (rawSearchDrop(event)) return;
         if (running()) {
           setError("현재 작업이 끝난 뒤 폴더를 바꿀 수 있습니다.");
           return;

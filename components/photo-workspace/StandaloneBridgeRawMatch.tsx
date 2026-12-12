@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from "react";
 import { FolderOpen, Link2, ScanSearch } from "lucide-react";
 import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs";
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
 import { ConfirmDialog } from "@/components/workspace-shell/Feedback";
+import { WorkPanel } from "@/components/workspace-shell/WorkPanel";
 import { bridgeChatSourceNames, bridgeChatTargetLabel } from "@/lib/photo-bridge/chatPhotoScope";
 import { reportBridgeChatJob, trackBridgeChatRemoteJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
@@ -39,6 +40,7 @@ type Job = {
 };
 
 type SourceKind = BridgeRawSearchPayload["sourceKind"];
+type RawSearchDirectory = { sourceKind: SourceKind; path: string; label: string };
 type RawOperation = CheckedBridgeRawCopyPayload | { mode: "open"; sourceKind: SourceKind; copyJobId: string };
 type Checked = { input: BridgeRawSearchPayload; payload: BridgeRawSearchPayload; result: BridgeRawCopyResult };
 type TransferJob = { input: BridgeRawSearchPayload; id: string; mode: "copy" | "move"; sourceKind: SourceKind; result: BridgeRawCopyResult };
@@ -98,7 +100,7 @@ function hasImageItem(transfer: DataTransfer) {
 }
 
 export default function StandaloneBridgeRawMatch({
-  target, chat, jpgFolderHint, onReturn, filenameInput, setFilenameInput,
+  target, chat, jpgFolderHint, onReturn, filenameInput, setFilenameInput, panelClass, changingJpgFolder, children,
 }: {
   target: BridgePhotoToolTarget | null;
   chat?: BridgeChatTaskHandoff;
@@ -106,10 +108,13 @@ export default function StandaloneBridgeRawMatch({
   onReturn: () => void;
   filenameInput: RawMatchFilenameInput;
   setFilenameInput: Dispatch<SetStateAction<RawMatchFilenameInput>>;
+  panelClass: string;
+  changingJpgFolder: boolean;
+  children: ReactNode;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const { workers, state: connection } = useSharedPhotoWorkerStatus();
-  const [rawDirectory, setRawDirectory] = useState<{ sourceKind: SourceKind; path: string; label: string }>();
+  const [rawDirectory, setRawDirectory] = useState<RawSearchDirectory>();
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerWorker, setPickerWorker] = useState<string>();
@@ -167,7 +172,9 @@ export default function StandaloneBridgeRawMatch({
     : !sourceKind ? "RAW 찾을 폴더를 선택해 주세요."
     : !output || output === "." || output === ".." || /[/\\]/u.test(output) ? "결과 폴더 이름만 입력해 주세요."
     : unavailableWorker(sourceKind);
-  const busyReason = operation ? "RAW 작업을 처리하고 있습니다." : readingImage ? "이미지에서 파일명을 읽고 있습니다." : null;
+  const busyReason = operation ? "RAW 작업을 처리하고 있습니다."
+    : readingImage ? "이미지에서 파일명을 읽고 있습니다."
+    : changingJpgFolder ? "참고 JPG 폴더를 확인하고 있습니다." : null;
   const needsPreview = "미리 확인으로 RAW 찾는 위치와 작업 대상을 확인해 주세요.";
   const copyReason = busyReason ?? previewReason
     ?? (!previewResult ? needsPreview
@@ -365,7 +372,7 @@ export default function StandaloneBridgeRawMatch({
     await execute(task);
   });
 
-  const changeTarget = () => {
+  const resetVerification = () => {
     setChecked(null);
     setTransferJob(null);
     setConfirmMove(false);
@@ -376,13 +383,27 @@ export default function StandaloneBridgeRawMatch({
     rawFolderRequest.current += 1;
     folderAwaitingWorker.current = droppedFolder ?? null;
     setDroppedRawFolder(droppedFolder?.name.normalize("NFC"));
-    setPickerWorker(rawDirectory?.sourceKind === "local" || !rawDirectory && workerPresence.online === false && localWorker?.online === true
-      ? BRIDGE_LOCAL_WORKER_ID : undefined);
+    if (!pickerOpen) {
+      setPickerWorker(rawDirectory?.sourceKind === "local" || !rawDirectory && workerPresence.online === false && localWorker?.online === true
+        ? BRIDGE_LOCAL_WORKER_ID : undefined);
+    }
     setPickerOpen(true);
   };
-  const dropRawFolder = async (event: DragEvent<HTMLDivElement>) => {
+  const closeRawFolderPicker = () => {
+    rawFolderRequest.current += 1;
+    folderAwaitingWorker.current = null;
+    setDroppedRawFolder(undefined);
+    setPickerOpen(false);
+  };
+  const selectRawDirectory = (directory: RawSearchDirectory) => {
+    resetVerification();
+    setRawDirectory(directory);
+    closeRawFolderPicker();
+  };
+  const dropRawFolder = async (event: DragEvent<HTMLElement>) => {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    event.stopPropagation();
     if (busyReason) return;
     const request = ++rawFolderRequest.current;
     try {
@@ -391,8 +412,7 @@ export default function StandaloneBridgeRawMatch({
       const linked = await findBridgeNasFolderLink(folder, links).catch(() => undefined);
       if (request !== rawFolderRequest.current || active.current || imageRequest.current) return;
       if (linked?.selection.workerPath) {
-        changeTarget();
-        setRawDirectory({
+        selectRawDirectory({
           path: [linked.selection.workerPath, ...linked.childNames].join("/"),
           label: [linked.selection.displayPath, ...linked.childNames].join("/").normalize("NFC"),
           sourceKind: "nas",
@@ -410,7 +430,7 @@ export default function StandaloneBridgeRawMatch({
     if (active.current || imageRequest.current) return;
     const request = new AbortController();
     imageRequest.current = request;
-    changeTarget();
+    resetVerification();
     setReadingImage(true);
     setImageMessage(null);
     try {
@@ -432,7 +452,14 @@ export default function StandaloneBridgeRawMatch({
   };
   const result = transferResult ?? previewResult;
   const moved = transferJob?.mode === "move";
-  return <section className={styles.workspace} aria-labelledby="bridge-raw-match-title">
+  return <WorkPanel tone="light" className={panelClass}
+    onDragOver={(event) => {
+      if (event.defaultPrevented || !event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = busyReason ? "none" : "copy";
+    }} onDrop={(event) => void dropRawFolder(event)}>
+  {children}
+  <section className={styles.workspace} aria-labelledby="bridge-raw-match-title">
     <div className={styles.card}>
       <h2 id="bridge-raw-match-title"><Link2 size={18} aria-hidden="true" />{folderName ?? "RAW 매칭"}</h2>
       <div className={styles.settings}>
@@ -442,20 +469,14 @@ export default function StandaloneBridgeRawMatch({
             : targetLabel(target, chat) + " · " + showCount(count)}</p>
           <PhotoToolButton aria-expanded={manual} aria-controls={manual ? filenameId : undefined} disabled={Boolean(busyReason)} onClick={() => {
             setFilenameInput((current) => ({ ...current, active: !current.active }));
-            changeTarget();
+            resetVerification();
           }}>{manual ? "파일명 입력 닫기" : "파일명 직접 입력"}</PhotoToolButton>
           {files.length ? <details open={showFiles} onToggle={(event) => setShowFiles(event.currentTarget.open)}>
             <summary>대상 파일 목록 보기</summary>
             {showFiles ? <ul className={styles.files}>{files.map(({ name, relativePath }, index) => <li key={index}>{relativePath ?? name}</li>)}</ul> : null}
           </details> : null}
         </div>
-        <div className={styles.rawLocation} data-raw-search-drop
-          onDragOver={(event) => {
-            if (!event.dataTransfer.types.includes("Files")) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = busyReason ? "none" : "copy";
-          }}
-          onDrop={(event) => void dropRawFolder(event)}>
+        <div className={styles.rawLocation} data-raw-search-drop>
           <h3>RAW 찾는 위치</h3>
           <input aria-label="RAW 찾을 폴더" readOnly value={rawDirectory?.label ?? ""} title={rawDirectory?.label}
             placeholder="폴더를 선택해 주세요" />
@@ -464,7 +485,7 @@ export default function StandaloneBridgeRawMatch({
           <label className={styles.scope}>
             <input type="checkbox" checked={includeSubfolders} disabled={Boolean(operation)} onChange={(event) => {
               setIncludeSubfolders(event.target.checked);
-              changeTarget();
+              resetVerification();
             }} />하위 폴더 포함
           </label>
         </div>
@@ -472,7 +493,7 @@ export default function StandaloneBridgeRawMatch({
           <strong>결과 폴더</strong>
           <input value={outputFolder} disabled={Boolean(operation)} placeholder={BRIDGE_RAW_OUTPUT_FOLDER} onChange={(event) => {
             setOutputFolder(event.target.value);
-            changeTarget();
+            resetVerification();
           }} />
           <span>선택한 RAW 폴더 안에 저장</span>
         </label>
@@ -499,7 +520,7 @@ export default function StandaloneBridgeRawMatch({
           onChange={(event) => {
             setFilenameInput({ active: true, text: event.target.value });
             setImageMessage(null);
-            changeTarget();
+            resetVerification();
           }}
           onPaste={(event) => {
             const file = Array.from(event.clipboardData.files).find(({ type }) => type.startsWith("image/"));
@@ -561,23 +582,17 @@ export default function StandaloneBridgeRawMatch({
     </div> : null}
     {pickerOpen ? <PhotoSourcePicker sourceScope="raw-search" purpose="raw-match" rootLabel="사진 저장소"
       folderHint={droppedRawFolder ? `드래그한 ‘${droppedRawFolder}’ 폴더를 워커 목록에서 선택해 주세요.` : undefined}
-      targetWorker={pickerWorker} onWorkerChange={setPickerWorker} onCancel={() => {
-        folderAwaitingWorker.current = null;
-        setPickerOpen(false);
-      }} onSelectRemote={(selection) => {
+      targetWorker={pickerWorker} onWorkerChange={setPickerWorker} onCancel={closeRawFolderPicker} onSelectRemote={(selection) => {
         const dropped = folderAwaitingWorker.current;
-        folderAwaitingWorker.current = null;
         if (!selection.workerPath) {
           setError("워커에서 RAW 폴더 경로를 받지 못했습니다. 폴더를 다시 골라 주세요.");
-          setPickerOpen(false);
+          closeRawFolderPicker();
           return;
         }
-        changeTarget();
-        setRawDirectory({ path: selection.workerPath, label: selection.displayPath, sourceKind: pickerWorker ? "local" : "nas" });
+        selectRawDirectory({ path: selection.workerPath, label: selection.displayPath, sourceKind: pickerWorker ? "local" : "nas" });
         if (!pickerWorker && dropped && dropped.name.normalize("NFC") === selection.workerPath.split("/").at(-1)?.normalize("NFC")) {
           void rememberBridgeNasFolderLink({ directory: dropped, selection }, "raw-search").catch(() => undefined);
         }
-        setPickerOpen(false);
       }} /> : null}
     {confirmMove && !moveReason && moveCount ? <ConfirmDialog
       title={"RAW " + showCount(moveCount) + "을 이동할까요?"}
@@ -589,5 +604,6 @@ export default function StandaloneBridgeRawMatch({
       }}
       onConfirm={() => void run("move")}
     /> : null}
-  </section>;
+  </section>
+  </WorkPanel>;
 }
