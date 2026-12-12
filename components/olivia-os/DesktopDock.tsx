@@ -144,7 +144,7 @@ export function DesktopDock({ appChatOpen, toggleAppChat }: { appChatOpen: boole
                 const Icon = DOCK_ICONS[app.id] ?? FileText;
                 return <Icon size={Math.min(24, Math.round(layout.iconSize * .55))} strokeWidth={1.75} />;
               })()}</span>
-              <span className={styles.dockLabel}>{label}</span>
+              <span className={app.id === "person-select" ? `${styles.dockLabel} ${styles.photoProjectsDockLabel}` : styles.dockLabel}>{label}</span>
             </button>
           </div>
           );

@@ -3376,6 +3376,7 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .desktop .casePanelInfo section > strong { font-size: var(--ui2-f4); }
 .desktop .homeHeading h1 { font-size: var(--ui2-f5); }
 .desktop .dockLabel { line-height: 1.1; }
+.desktop .photoProjectsDockLabel { width: calc(100% + 20px); }
 
 .desktop :where(button, input, textarea, select):focus-visible {
   outline: 2px solid var(--ui2-green);
