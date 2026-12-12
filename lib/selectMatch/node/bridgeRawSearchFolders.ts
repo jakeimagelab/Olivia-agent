@@ -5,8 +5,10 @@ import path from "node:path";
 import { getPersonSelectRoots } from "@/lib/person-select/sourceRoots";
 import { isHiddenSystemFile } from "@/lib/photo/extensions";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
+import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { BRIDGE_RAW_STORAGE_ROOT } from "@/lib/selectMatch/bridgeRawCopyTypes";
-import { existingAllowedRoots } from "./rawMatchPathResolution";
+import { normalizeRawSearchFolderLookup } from "@/lib/selectMatch/rawSearchFolderLookup";
+import { existingAllowedRoots, RawMatchRootMissingError, resolveWorkerRootByLocator } from "./rawMatchPathResolution";
 
 function containsPath(root: string, directory: string) {
   const relative = path.relative(root.normalize("NFC"), directory.normalize("NFC"));
@@ -46,6 +48,36 @@ export async function resolveBridgeRawSearchDirectory(directory: string) {
 
 function storageId(root: string) {
   return "drive-" + createHash("sha256").update(root.normalize("NFC")).digest("hex").slice(0, 20);
+}
+
+export async function lookupBridgeRawSearchFolder(request: unknown): Promise<{
+  mode: "raw-search-drop"; selection: RemoteNasSelection | null;
+}> {
+  const { folderName, samples } = normalizeRawSearchFolderLookup(request);
+  const signal = AbortSignal.timeout(8_000);
+  const roots = await photoStorageRoots();
+  try {
+    const found = await resolveWorkerRootByLocator({ projectKey: folderName, folderName, kind: "raw" }, roots,
+      "드롭한 RAW 폴더", samples.map(({ relativePath, size, headerSha256 }) => ({
+        relativePath, expectedSize: size, expectedCaptureTimeMs: null, expectedHeaderSha256: headerSha256,
+      })), { dropLookupSignal: signal });
+    const workerPath = await resolveDirectory(found, roots);
+    const root = roots.filter((location) => containsPath(location, workerPath)).sort((a, b) => b.length - a.length)[0];
+    const relative = path.relative(root, workerPath);
+    return {
+      mode: "raw-search-drop",
+      selection: {
+        path: path.join(storageId(root), relative),
+        displayPath: path.join(path.basename(root), relative).normalize("NFC"),
+        rootName: BRIDGE_RAW_STORAGE_ROOT,
+        workerPath,
+      },
+    };
+  } catch (error) {
+    if (signal.aborted) throw new Error("워커에서 드롭한 폴더 확인이 지연됐습니다. 다시 놓거나 폴더 선택을 사용해 주세요.");
+    if (error instanceof RawMatchRootMissingError) return { mode: "raw-search-drop", selection: null };
+    throw error;
+  }
 }
 
 export async function listBridgeRawSearchFolders(requestedPath: string) {

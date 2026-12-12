@@ -6,6 +6,7 @@ import {
   type BridgeNasMapResult,
 } from "@/lib/photo-bridge/nasFolderLink";
 import { BRIDGE_RAW_STORAGE_ROOT } from "@/lib/selectMatch/bridgeRawCopyTypes";
+import type { RawSearchFolderLookup } from "@/lib/selectMatch/rawSearchFolderLookup";
 import {
   joinRemoteNasPath,
   normalizeRemoteNasRelativePath,
@@ -23,6 +24,7 @@ import {
   type RemoteNasEntry,
   type RemoteNasEntryKind,
   type RemoteNasFolderResult,
+  type RemoteNasSelection,
 } from "./types";
 
 export const REMOTE_WORKER_NAS_POLL_INTERVAL_MS = 800;
@@ -499,6 +501,25 @@ export function createRemoteWorkerNasDataSource(
       return fetchFolder(relativePath, requestOptions, false);
     },
     lookupBridgeFolder,
+    lookupRawSearchFolder(request: RawSearchFolderLookup, signal: AbortSignal): Promise<RemoteNasSelection | null> {
+      return fetchResult({ raw_folder_lookup: request }, signal, (value) => {
+        const result = parseWorkerResult(value);
+        if (result.mode === "raw-search-drop") {
+          const selection = result.selection;
+          if (selection === null) return null;
+          if (isRecord(selection) && selection.rootName === BRIDGE_RAW_STORAGE_ROOT
+            && typeof selection.path === "string" && selection.path
+            && typeof selection.displayPath === "string"
+            && typeof selection.workerPath === "string" && selection.workerPath.startsWith("/")) {
+            return {
+              path: normalizeRemoteNasRelativePath(selection.path), displayPath: selection.displayPath,
+              rootName: selection.rootName, workerPath: selection.workerPath,
+            };
+          }
+        }
+        throw new Error("드롭으로 RAW 폴더를 지정하려면 Olivia Worker를 업데이트해 주세요.");
+      }, true);
+    },
   };
 }
 

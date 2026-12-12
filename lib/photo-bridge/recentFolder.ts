@@ -1,6 +1,7 @@
 import type { BridgeFolderScan } from "@/lib/photo-bridge/bridgeFiles";
 import type { AdobeBridgeMark } from "@/lib/selectMatch/bridgeMarkTypes";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
+import type { BridgeRawSearchPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 
 export type BridgeFolderTrailItem = {
   name: string;
@@ -239,6 +240,7 @@ async function isSameFolder(left: FileSystemDirectoryHandle, right: FileSystemDi
 export type BridgeNasFolderLink = {
   directory: FileSystemDirectoryHandle;
   selection: RemoteNasSelection;
+  sourceKind?: BridgeRawSearchPayload["sourceKind"];
 };
 
 type BridgeFolderLinkPurpose = "photos" | "raw-search";
@@ -266,11 +268,12 @@ export function rememberBridgeNasFolderLink(link: BridgeNasFolderLink, purpose: 
 }
 
 export async function findBridgeNasFolderLink(directory: FileSystemDirectoryHandle, links: readonly BridgeNasFolderLink[]) {
-  let best: { selection: RemoteNasSelection; childNames: string[] } | undefined;
+  let best: { selection: RemoteNasSelection; childNames: string[]; sourceKind?: BridgeRawSearchPayload["sourceKind"] } | undefined;
   for (const link of links) {
-    if (await isSameFolder(link.directory, directory)) return { selection: link.selection, childNames: [] };
+    const source = { selection: link.selection, ...(link.sourceKind ? { sourceKind: link.sourceKind } : {}) };
+    if (await isSameFolder(link.directory, directory)) return { ...source, childNames: [] };
     const childNames = await link.directory.resolve?.(directory).catch(() => null);
-    if (childNames?.length && (!best || childNames.length < best.childNames.length)) best = { selection: link.selection, childNames };
+    if (childNames?.length && (!best || childNames.length < best.childNames.length)) best = { ...source, childNames };
   }
   return best;
 }

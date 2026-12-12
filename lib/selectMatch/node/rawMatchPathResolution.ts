@@ -1,4 +1,5 @@
-import type { Dirent } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants, type Dirent } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -14,6 +15,7 @@ import path from "node:path";
 
 import { resolvePhotoWorkPath } from "@/lib/person-select/sourceRoots";
 import { parseCaptureTime } from "@/lib/selectMatch/captureTime";
+import { isRawSearchSourceName, RAW_FOLDER_SAMPLE_BYTES } from "@/lib/selectMatch/rawSearchFolderLookup";
 import type { LocalRawMatchRootRelation, RemoteRawMatchRootLocator } from "@/lib/selectMatch/remoteRawMatchTypes";
 
 const RAW_HEADER_BYTES = 4 * 1024 * 1024;
@@ -21,6 +23,7 @@ const WORKER_ROOT_SEARCH_DEPTH = 4;
 const WORKER_ROOT_SEARCH_LIMIT = 50_000;
 
 export class RawMatchSourceMissingError extends Error {}
+export class RawMatchRootMissingError extends Error {}
 
 function isInside(root: string, candidate: string): boolean {
   // macOS/SMB에서 동일한 한글 경로가 directory entry에서는 NFD,
@@ -155,13 +158,27 @@ export type RootIdentitySample = {
   alternativeRelativePaths?: string[];
   expectedSize: number;
   expectedCaptureTimeMs: number | null;
+  expectedHeaderSha256?: string;
 };
+
+async function matchesSampleHeader(source: string, size: number, expectedSha256: string) {
+  const handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const length = Math.min(size, RAW_FOLDER_SAMPLE_BYTES);
+    const buffer = Buffer.allocUnsafe(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return bytesRead === length && createHash("sha256").update(buffer).digest("hex") === expectedSha256;
+  } finally {
+    await handle.close();
+  }
+}
 
 export async function sampleMatches(root: string, sample: RootIdentitySample): Promise<boolean> {
   for (const relativePath of [sample.relativePath, ...(sample.alternativeRelativePaths ?? [])]) {
     try {
       const source = await resolveSourceFile(root, relativePath, "표본 파일");
       await assertRawIdentity(source, sample.expectedSize, sample.expectedCaptureTimeMs);
+      if (sample.expectedHeaderSha256 && !await matchesSampleHeader(source, sample.expectedSize, sample.expectedHeaderSha256)) continue;
       return true;
     } catch (error) {
       if (error instanceof Error && error.message.includes("기준 폴더 밖")) throw error;
@@ -290,7 +307,7 @@ export async function resolveWorkerRootByLocator(
   allowedRoots: readonly string[],
   label: string,
   samples: readonly RootIdentitySample[],
-  options: { cacheFilePath?: string; requirePathHint?: boolean } = {},
+  options: { cacheFilePath?: string; requirePathHint?: boolean; dropLookupSignal?: AbortSignal } = {},
 ): Promise<string> {
   const canonicalAllowedRoots = await Promise.all(allowedRoots.map((root) => realpath(root)));
   const volumesRoot = canonicalAllowedRoots.find((root) => path.basename(root) === "Volumes");
@@ -326,8 +343,12 @@ export async function resolveWorkerRootByLocator(
   const matchedCandidates: string[] = [];
   const queue = await workerRootSearchQueue(canonicalAllowedRoots);
   const visited = new Set<string>();
-  while (queue.length && visited.size < WORKER_ROOT_SEARCH_LIMIT) {
-    const current = queue.shift()!;
+  for (const current of queue) {
+    options.dropLookupSignal?.throwIfAborted();
+    if (visited.size >= WORKER_ROOT_SEARCH_LIMIT) {
+      if (options.dropLookupSignal) throw new Error("워커에서 드롭한 폴더의 위치를 모두 확인하지 못했습니다. 폴더 선택으로 위치를 지정해 주세요.");
+      break;
+    }
     const canonicalKey = current.directory.normalize("NFC");
     if (visited.has(canonicalKey)) continue;
     visited.add(canonicalKey);
@@ -335,6 +356,7 @@ export async function resolveWorkerRootByLocator(
     if (candidateName === requestedName || (volumesRoot === path.dirname(current.directory) && mountIdentity(candidateName) === mountIdentity(requestedName))) {
       nameCandidates.push(current.directory);
       if (await candidateMatchesSamples(current.directory, samples)) matchedCandidates.push(current.directory);
+      if (options.dropLookupSignal && matchedCandidates.length > 1) break;
     }
     if (current.depth >= WORKER_ROOT_SEARCH_DEPTH) continue;
     let entries: Dirent[];
@@ -345,9 +367,11 @@ export async function resolveWorkerRootByLocator(
     }
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+      if (options.dropLookupSignal && !isRawSearchSourceName(entry.name)) continue;
       queue.push({ directory: path.join(current.directory, entry.name), depth: current.depth + 1 });
     }
   }
+  options.dropLookupSignal?.throwIfAborted();
 
   const exact = matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath));
   const preferred = exact.length ? exact : matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath, volumesRoot));
@@ -362,7 +386,7 @@ export async function resolveWorkerRootByLocator(
     if (matchedCandidates.length > 1) {
       throw new Error(`${label} '${locator.folderName}' 후보가 여러 곳입니다. 찾은 후보: ${candidateText}`);
     }
-    throw new Error(`${label} '${locator.folderName}'을 찾지 못했습니다. 찾은 후보: ${candidateText}`);
+    throw new RawMatchRootMissingError(`${label} '${locator.folderName}'을 찾지 못했습니다. 찾은 후보: ${candidateText}`);
   }
 
   cache[cacheKey] = resolved;

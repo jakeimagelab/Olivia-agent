@@ -29,7 +29,7 @@ import { FIRST_ROUND_JPG_ACTION, type FirstRoundJpgPayload } from "@/lib/photo-w
 import { moveFirstRoundJpgsOnWorker } from "@/lib/photo-workspace/node/firstRoundJpgWorker";
 import { executeRemoteBridgeRawMatch } from "@/lib/selectMatch/node/remoteBridgeRawMatch";
 import { executeBridgeRawCopy, openBridgeRawOutput } from "@/lib/selectMatch/node/bridgeRawCopy";
-import { listBridgeRawSearchFolders } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
+import { listBridgeRawSearchFolders, lookupBridgeRawSearchFolder } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
 import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 import { executeBridgeFileAction } from "@/lib/photo-bridge/node/bridgeFileActions";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION, type BridgeRawCopyPayload, type CheckedBridgeRawCopyPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
@@ -228,6 +228,7 @@ export async function executeWorkerBuiltIn(
   }
   if (job.action === "COPY_TEST") return copyTest();
   if (job.action === "LIST_FOLDER") {
+    if (job.payload.raw_folder_lookup !== undefined) return lookupBridgeRawSearchFolder(job.payload.raw_folder_lookup);
     if (job.payload.bridge_nas_link !== undefined) return lookupBridgeNasFolder(job.payload.bridge_nas_link);
     if (job.payload.raw_search_folders === true) return listBridgeRawSearchFolders(workerStringValue(job.payload, "remote_path") ?? "");
     return listFolder(job.payload);

@@ -1,5 +1,6 @@
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import { normalizeBridgeNasLinkRequest, normalizeBridgeNasPhotoPaths } from "@/lib/photo-bridge/nasFolderLink";
+import { normalizeRawSearchFolderLookup } from "@/lib/selectMatch/rawSearchFolderLookup";
 import { finiteNumber, type RemoteJobAction } from "./requestValidation";
 
 type RemoteJobPayload = Record<string, unknown>;
@@ -86,6 +87,9 @@ export function normalizePhotoBrowseRequestPayload(
 ): RemoteJobPayload | null {
   switch (action) {
     case "LIST_FOLDER":
+      if (requested.raw_folder_lookup !== undefined) {
+        return { raw_folder_lookup: normalizeRawSearchFolderLookup(requested.raw_folder_lookup) };
+      }
       if (requested.bridge_nas_link !== undefined) {
         return { bridge_nas_link: normalizeBridgeNasLinkRequest(requested.bridge_nas_link) };
       }
