@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
-  kioskAdminResponse, kioskJson, listKioskAdminPhotos, listKioskRequests,
+  deleteKioskPhoto, kioskAdminResponse, kioskJson, listKioskAdminPhotos, listKioskRequests,
   requireKioskProject, rotateKioskToken, updateKioskProject,
 } from "@/lib/photo-share/kiosk/server";
 import { KioskError, kioskFormData, kioskName, kioskUuid } from "@/lib/photo-share/kiosk/validation";
@@ -15,6 +15,7 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rotate-token") }),
   z.object({ action: z.literal("request"), id: kioskUuid, sent: z.boolean() }),
   z.object({ action: z.literal("photo"), id: kioskUuid, matched_name: kioskName.nullable() }),
+  z.object({ action: z.literal("delete-photo"), id: kioskUuid }),
 ]);
 
 export function GET(request: NextRequest, context: Context) {
@@ -40,6 +41,9 @@ export function PATCH(request: NextRequest, context: Context) {
     const action = parsed.data;
     if (action.action === "rotate-token") {
       return kioskJson({ ok: true, uploadToken: await rotateKioskToken(projectId) });
+    }
+    if (action.action === "delete-photo") {
+      return kioskJson({ ok: true, ...await deleteKioskPhoto(project.id, action.id) });
     }
 
     const db = getSupabaseAdmin();

@@ -31,6 +31,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<SearchQuery>({ name: "" });
   const [list, setList] = useState<PhotoList | null>(null);
+  const [allPhotos, setAllPhotos] = useState<KioskPhoto[] | null>(null);
   const [listError, setListError] = useState<PhotoError | null>(null);
   const [viewer, setViewer] = useState<KioskPhoto | null>(null);
   const [draft, setDraft] = useState<RequestDraft | null>(null);
@@ -40,9 +41,10 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const modal = useRef<HTMLDialogElement>(null);
   const submitController = useRef<AbortController | null>(null);
   const api = KIOSK_API + "/public/" + project.slug;
-  const photos = list?.query === query ? list.photos : [];
+  const currentPhotos = list?.query === query ? list.photos : query.name ? null : allPhotos;
+  const photos = currentPhotos ?? [];
   const error = listError?.query === query ? listError.message : "";
-  const loading = list?.query !== query && !error;
+  const loading = currentPhotos === null && !error;
   const hasDialog = Boolean(viewer || draft || success);
 
   const close = useCallback(() => {
@@ -101,6 +103,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         const result = await readApiResponse<{ photos: KioskPhoto[] }>(response, "키오스크 사진");
         if (controller.signal.aborted) return;
         setList({ photos: result.photos, query });
+        if (!query.name) setAllPhotos(result.photos);
         setListError(null);
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -119,6 +122,11 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setQuery({ name: input.trim() });
+  }
+
+  function changeSearch(value: string) {
+    setInput(value);
+    if (!value.trim() && query.name) setQuery({ name: "" });
   }
 
   function requestPhotos(selectedPhotos: KioskPhoto[]) {
@@ -164,7 +172,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     // The server provides its own resized, versioned image variants.
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, thumb)}
-      alt={thumb ? "" : photo.file_name} loading={thumb ? "lazy" : "eager"} draggable={false} />;
+      alt={thumb ? "" : "선택한 사진"} loading={thumb ? "lazy" : "eager"} draggable={false} />;
   }
 
   return (
@@ -186,7 +194,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         <form className={css.search} onSubmit={search}>
           <label htmlFor="kiosk-name">성함으로 내 사진 찾기</label>
           <div className={css.searchRow}>
-            <input id="kiosk-name" value={input} maxLength={80} onChange={(event) => setInput(event.target.value)}
+            <input id="kiosk-name" type="search" value={input} maxLength={80} onChange={(event) => changeSearch(event.target.value)}
               placeholder="성함을 입력해 주세요" autoComplete="off" enterKeyHint="search" />
             <button className={css.brandButton} type="submit"><Search size={20} /> 검색</button>
           </div>
@@ -205,9 +213,9 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         )}
         {photos.length > 0 && (
           <div className={css.grid}>
-            {photos.map((photo) => (
+            {photos.map((photo, index) => (
               <button key={photo.id} className={css.tile} type="button" onClick={() => setViewer(photo)}
-                aria-label={photo.file_name + " 크게 보기"} onContextMenu={(event) => event.preventDefault()}>
+                aria-label={`사진 ${index + 1} 크게 보기`} onContextMenu={(event) => event.preventDefault()}>
                 {photoImage(photo, true)}
               </button>
             ))}
@@ -220,7 +228,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         {viewer && (
           <>
             <header className={css.lightboxBar}>
-              <h2 id="kiosk-dialog-title">{viewer.file_name}</h2>
+              <h2 id="kiosk-dialog-title">사진 보기</h2>
               <MailButton onClick={() => requestPhotos([viewer])} />
               <button className={css.close} type="button" aria-label="사진 닫기" onClick={close}><X size={25} /></button>
             </header>
@@ -236,7 +244,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             <ul className={css.requestPhotos}>
               {draft.photos.map((photo) => (
                 <li key={photo.id} onContextMenu={(event) => event.preventDefault()}>
-                  {photoImage(photo, true)}<span>{photo.file_name}</span>
+                  {photoImage(photo, true)}
                 </li>
               ))}
             </ul>

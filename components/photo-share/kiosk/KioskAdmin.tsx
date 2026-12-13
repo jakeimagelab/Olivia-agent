@@ -119,6 +119,9 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
     } catch (cause) {
       if (cause instanceof ApiResponseError && cause.status === 401) setAuthRequired(true);
       else setError(cause instanceof Error ? cause.message : "변경사항을 저장하지 못했습니다.");
+      if (cause instanceof ApiResponseError && cause.status === 409 && key.startsWith("delete:")) {
+        setRefresh((value) => value + 1);
+      }
     } finally {
       setPending(null);
     }
@@ -134,7 +137,21 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   }
 
   const photoById = new Map(details?.photos.map((photo) => [photo.id, photo]));
+  const requestedPhotoIds = new Set(details?.requests.flatMap((request) => request.items.map((item) => item.photo_id)));
   const project = details?.project;
+
+  function deletePhoto(photo: KioskAdminPhoto) {
+    if (pending || requestedPhotoIds.has(photo.id) || !window.confirm(`“${photo.file_name}” 사진을 삭제할까요?`)) return;
+    void update<{ photoId: string; storagePending: boolean }>(
+      `delete:${photo.id}`, { action: "delete-photo", id: photo.id },
+      ({ photoId, storagePending }) => {
+        setDetails((current) => current && { ...current, photos: current.photos.filter((row) => row.id !== photoId) });
+        setNotice(storagePending
+          ? "사진을 목록에서 삭제했습니다. 저장소 파일 삭제에 실패했습니다."
+          : "키오스크와 저장소에서 사진을 삭제했습니다.");
+      },
+    );
+  }
 
   return (
     <main className={styles.shell}>
@@ -229,7 +246,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                 {details.photos.length ? (
                   <div className={styles.tableWrap}>
                     <table className={styles.table + " " + adminStyles.table}>
-                      <thead><tr>{["파일명", "명찰 OCR", "상태", "매칭 이름"].map((label) =>
+                      <thead><tr>{["파일명", "명찰 OCR", "상태", "매칭 이름", "관리"].map((label) =>
                         <th key={label} scope="col">{label}</th>)}</tr></thead>
                       <tbody>{details.photos.map((photo) => (
                         <tr key={photo.id}>
@@ -245,6 +262,12 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                               }),
                             );
                           }} /></td>
+                          <td className={adminStyles.nowrap}>{requestedPhotoIds.has(photo.id) ? "요청 연결됨" : (
+                            <button type="button" className={styles.danger} disabled={pending !== null}
+                              aria-label={photo.file_name + " 삭제"} onClick={() => deletePhoto(photo)}>
+                              {pending === `delete:${photo.id}` ? "삭제 중…" : "삭제"}
+                            </button>
+                          )}</td>
                         </tr>
                       ))}</tbody>
                     </table>

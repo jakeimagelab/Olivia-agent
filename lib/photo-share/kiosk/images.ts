@@ -63,7 +63,9 @@ export async function removeKioskAssets(db: SupabaseClient, paths: string[]) {
   try {
     const { error } = await db.storage.from(KIOSK_BUCKET).remove(paths);
     if (error) throw error;
+    return true;
   } catch {
     console.error("[photo-kiosk] Retired asset cleanup failed", paths);
+    return false;
   }
 }

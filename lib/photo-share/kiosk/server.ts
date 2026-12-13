@@ -5,6 +5,7 @@ import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelectionValidation";
 import { isKioskAdmin } from "./adminSession";
 import { kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskLogo, storeKioskPhoto } from "./images";
+import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
 import type { KioskAdminPhoto, KioskPhoto, KioskProject, KioskRequest } from "./types";
 
@@ -26,7 +27,15 @@ export async function kioskResponse(action: () => Promise<Response>) {
       return kioskJson({ ok: false, error: error.message }, error.status);
     }
     const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-    console.error("[photo-kiosk] Request failed", typeof code === "string" ? code : "unexpected");
+    const message = error && typeof error === "object" && "message" in error && typeof error.message === "string"
+      ? error.message.split(/[\r\n]/, 1)[0]
+        .replace(/"[^"]*"|'[^']*'|https?:\/\/\S+/gi, "[가림]")
+        .replace(/[\w.+-]+@[\w.-]+\.[A-Z]{2,}/gi, "[가림]")
+        .replace(/\+?\d[\d .()-]{7,}\d/g, "[가림]")
+        .replace(/\S+\.(?:jpe?g|png|webp)\b/gi, "[가림]")
+        .replace(/\p{Script=Hangul}+/gu, "[가림]").slice(0, 240)
+      : "";
+    console.error("[photo-kiosk] Request failed", typeof code === "string" ? code : "unexpected", message);
     return kioskJson({ ok: false, error: "키오스크 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." }, 503);
   }
 }
@@ -60,13 +69,10 @@ export async function listKioskProjects() {
 export async function listKioskPhotos(projectId: string, name: string) {
   const db = getSupabaseAdmin();
   if (name) {
-    return readAllPersonSelectRows<KioskPhoto>(async (from, to) => {
-      const { data, error } = await db
-        .rpc("kiosk_find_photos", { p_project_id: projectId, p_name: name }).select(PHOTO_FIELDS)
-        .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
-      if (data !== null && !Array.isArray(data)) throw new Error("Expected a kiosk photo list");
-      return { data, error };
-    });
+    const photos = await readAllPersonSelectRows<KioskSearchPhoto>((from, to) => db.from("kiosk_photos")
+      .select(`${PHOTO_FIELDS},created_at,ocr_text,matched_name`).eq("project_id", projectId)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
+    return searchKioskPhotos(photos, name);
   }
   return readAllPersonSelectRows<KioskPhoto>((from, to) => db.from("kiosk_photos")
     .select(PHOTO_FIELDS).eq("project_id", projectId).order("created_at", { ascending: false })
@@ -77,6 +83,19 @@ export async function listKioskAdminPhotos(projectId: string) {
   return readAllPersonSelectRows<KioskAdminPhoto>((from, to) => getSupabaseAdmin().from("kiosk_photos")
     .select("id,file_name,asset_id,ocr_text,matched_name,match_status").eq("project_id", projectId)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
+}
+
+export async function deleteKioskPhoto(projectId: string, photoId: string) {
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.from("kiosk_photos").delete()
+    .eq("project_id", projectId).eq("id", photoId).select("asset_id").maybeSingle<{ asset_id: string }>();
+  // Clear storage only after the database confirms the deletion. The request-items foreign key also protects concurrent requests.
+  if (error?.code === "23503") throw new KioskError("메일요청에 연결된 사진입니다.", 409);
+  if (error) throw error;
+  if (!data) throw new KioskError("사진을 찾지 못했습니다.", 404);
+  const paths = Object.values(kioskPhotoPaths(projectId, data.asset_id));
+  const removed = await removeKioskAssets(db, paths) || await removeKioskAssets(db, paths);
+  return { photoId, storagePending: !removed };
 }
 
 export async function listKioskRequests(projectId: string) {
