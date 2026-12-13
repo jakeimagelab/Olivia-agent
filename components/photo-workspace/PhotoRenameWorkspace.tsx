@@ -4,15 +4,19 @@ import { useBridgeChatAutostart } from "./useBridgeChatAutostart";
 import { PhotoToolButton } from "./PhotoToolTheme";
 import { usePhotoToolRunCommand } from "./usePhotoToolRunCommand";
 import { reportBridgeChatJob } from "@/lib/photo-bridge/chatPhotoJob";
+import { resolveBridgeLocalJpgs } from "@/lib/photo-bridge/standaloneLocalFiles";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FolderOpen, Loader2, PencilLine, ShieldCheck, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CheckCircle2, ChevronLeft, ChevronRight, FolderOpen, Loader2, TriangleAlert } from "lucide-react";
 import { executeRenamePlan } from "@/lib/photoRename/executeRenamePlan";
 import {
   buildRenamePlan,
+  collectRenameSourceFiles,
+  planRenameFilename,
   type RenamePlan,
   type RenamePreviewStatus,
   type RenameSettings,
+  type RenameSourceFile,
   type RenameTransferMode,
 } from "@/lib/photoRename/renamePlan";
 import type { RenameMode } from "@/lib/photoRename/naming";
@@ -20,6 +24,7 @@ import styles from "./PhotoRenameWorkspace.module.css";
 import { usePhotoToolProgress } from "./usePhotoToolProgress";
 
 type Phase = "idle" | "previewing" | "ready" | "running" | "done" | "failed";
+const PREVIEW_PAGE_SIZE = 25;
 
 const STATUS_LABEL: Record<RenamePreviewStatus, string> = {
   READY: "변경",
@@ -42,33 +47,12 @@ async function ensureWritePermission(directory: FileSystemDirectoryHandle): Prom
   if (permission !== "granted") throw new Error(`${directory.name} 폴더의 읽기·쓰기 권한이 필요합니다.`);
 }
 
-function ModeCard({
-  active,
-  title,
-  description,
-  icon,
-  onClick,
-}: {
-  active: boolean;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" className={`${styles.modeCard} ${active ? styles.modeCardActive : ""}`} onClick={onClick}>
-      <span className={styles.modeIcon}>{icon}</span>
-      <span><strong>{title}</strong><small>{description}</small></span>
-    </button>
-  );
-}
-
-function Stat({ label, value, tone }: { label: string; value: number; tone: "ready" | "skip" | "danger" }) {
-  return <div className={`${styles.stat} ${styles[`stat${tone[0].toUpperCase()}${tone.slice(1)}`]}`}><small>{label}</small><strong>{value.toLocaleString("ko-KR")}</strong></div>;
-}
-
-export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, canAutostart = false }: {
-  rootDir: FileSystemDirectoryHandle | null; selectedPaths?: readonly string[]; chat?: BridgeChatTaskHandoff; canAutostart?: boolean;
+export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, canAutostart = false, embedded = false }: {
+  rootDir: FileSystemDirectoryHandle | null;
+  selectedPaths?: readonly string[];
+  chat?: BridgeChatTaskHandoff;
+  canAutostart?: boolean;
+  embedded?: boolean;
 }) {
   // 이름변경은 항상 현재 작업 폴더 안에서만 안전하게 처리한다. T컷에서 임시로
   // 고른 폴더를 이 화면의 대상 폴더로 전파하지 않는다.
@@ -82,9 +66,14 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
   const [customText, setCustomText] = useState(chat?.options.prefix ?? "");
   const [includeSubdirectories, setIncludeSubdirectories] = useState(true);
   const [plan, setPlan] = useState<RenamePlan | null>(null);
+  const [sample, setSample] = useState<RenameSourceFile | null>(null);
+  const [page, setPage] = useState(0);
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState({ current: 0, total: 0, name: "" });
+  const previewVersion = useRef(0);
+  const executing = useRef(false);
+  const statusId = useId();
   usePhotoToolProgress("이름변경", !chat && phase === "running", progress.current, progress.total, progress.name);
 
   const settings = useMemo<RenameSettings>(() => ({
@@ -95,38 +84,62 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
     transferMode,
   }), [customText, digits, includeSubdirectories, pattern, renameMode, startNumber, templateText]);
   const running = phase === "previewing" || phase === "running";
+  const emptySelection = selectedPaths?.length === 0;
+  const firstSelectedPath = selectedPaths?.[0];
   const previewReason = !rootDir ? "작업 폴더를 선택해 주세요."
-    : selectedPaths?.length === 0 ? "선택된 JPG가 없습니다."
-    : running ? "이름변경 작업을 처리하고 있습니다." : null;
+    : emptySelection ? "선택된 JPG가 없습니다."
+    : phase === "previewing" ? "파일명과 충돌을 확인하고 있습니다."
+    : phase === "running" ? "파일 이름을 변경하고 있습니다." : null;
 
   const invalidate = () => {
     if (running) return;
+    previewVersion.current += 1;
     setPlan(null);
+    setPage(0);
     setMessage("");
     setPhase("idle");
   };
 
   useEffect(() => {
+    previewVersion.current += 1;
     setPlan(null);
-    setMessage("");
-    setPhase("idle");
-  }, [rootDir]);
+    setPage(0);
+    if (!executing.current) {
+      setMessage("");
+      setPhase("idle");
+    }
+  }, [rootDir, selectedPaths]);
+
+  useEffect(() => {
+    let active = true;
+    setSample(null);
+    if (rootDir && !emptySelection) {
+      const readSample = firstSelectedPath
+        ? resolveBridgeLocalJpgs(rootDir, [firstSelectedPath])
+        : collectRenameSourceFiles(rootDir, includeSubdirectories, 1);
+      void readSample.then(([first]) => {
+        if (active) setSample(first ?? null);
+      }).catch(() => {
+        if (active) setSample(null);
+      });
+    }
+    return () => { active = false; };
+  }, [emptySelection, firstSelectedPath, includeSubdirectories, rootDir]);
 
   const preview = async () => {
-    if (!rootDir || previewReason) {
-      setMessage("사진 작업실에서 먼저 작업 폴더를 선택해주세요.");
-      setPhase("failed");
-      return;
-    }
+    if (!rootDir || previewReason || executing.current) return;
+    const version = ++previewVersion.current;
     setPhase("previewing");
     setMessage("");
     try {
       const nextPlan = await buildRenamePlan({ root: rootDir, destination: null, settings, selectedPaths });
+      if (version !== previewVersion.current) return;
       setPlan(nextPlan);
+      setPage(0);
       setPhase("ready");
-      if (nextPlan.blocked) setMessage("중복 또는 오류가 있어 실행할 수 없습니다. 목록을 확인해주세요.");
       return nextPlan;
     } catch (error) {
+      if (version !== previewVersion.current) return;
       setPlan(null);
       setMessage(errorMessage(error));
       setPhase("failed");
@@ -135,13 +148,14 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
   };
 
   const execute = async (approvedPlan = plan, command = chat) => {
-    if (!rootDir || !approvedPlan?.readyCount || approvedPlan.blocked || running) return;
+    if (!rootDir || !approvedPlan?.readyCount || approvedPlan.blocked || running || executing.current) return;
     const confirmed = window.confirm(`${approvedPlan.readyCount.toLocaleString("ko-KR")}개 파일의 이름을 같은 폴더에서 변경합니다.\n\n원본을 직접 바꾸지 않고 복사 → size·SHA-256 검증 → 전체 검증 성공 후 기존 이름을 정리하는 방식으로 처리합니다.\n\n계속하시겠습니까?`);
     if (!confirmed) {
       reportBridgeChatJob(command, "cancelled", "이름 변경을 취소했습니다.");
       return;
     }
 
+    executing.current = true;
     setPhase("running");
     setMessage("");
     setProgress({ current: 0, total: approvedPlan.readyCount, name: "" });
@@ -157,8 +171,10 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
       setPhase("done");
     } catch (error) {
       reportBridgeChatJob(command, "error", errorMessage(error));
-      setMessage(`${errorMessage(error)}\n원본 파일은 변경되지 않았습니다.`);
+      setMessage(errorMessage(error));
       setPhase("failed");
+    } finally {
+      executing.current = false;
     }
   };
 
@@ -188,69 +204,132 @@ export default function PhotoRenameWorkspace({ rootDir, selectedPaths, chat, can
     await execute(plan, task);
   });
 
-  const visibleRows = plan?.rows.slice(0, 16) ?? [];
+  const sampleSource = sample ?? { name: "IMG_0001.jpg", parent: { name: rootDir?.name ?? "촬영 폴더" } };
+  const sampleChange = planRenameFilename(sampleSource, settings, 0);
+  const firstRow = plan?.rows[0];
+  const pageStart = page * PREVIEW_PAGE_SIZE;
+  const visibleRows = plan?.rows.slice(pageStart, pageStart + PREVIEW_PAGE_SIZE) ?? [];
+  const pageCount = Math.ceil((plan?.rows.length ?? 0) / PREVIEW_PAGE_SIZE);
 
   return (
     <section className={styles.surface} aria-label="사진 이름변경">
-      <header className={styles.header}>
-        <span className={styles.headerIcon}><PencilLine size={22} aria-hidden="true" /></span>
-        <div><h2>이름변경</h2><p>원하는 규칙으로 사진 파일 이름을 일괄 변경합니다.</p></div>
-        <span className={styles.folder}><FolderOpen size={14} aria-hidden="true" />현재 작업 폴더: <strong>{rootDir?.name ?? "선택 안 됨"}</strong></span>
-      </header>
+      {!embedded ? <h2 className={styles.title}>이름변경</h2> : null}
+      <div className={styles.scope}>
+        <FolderOpen size={15} aria-hidden="true" />
+        <strong>{rootDir?.name ?? "작업 폴더 미지정"}</strong>
+        <span>{selectedPaths ? `선택 JPG ${selectedPaths.length.toLocaleString("ko-KR")}장` : "폴더 전체"}</span>
+        <span>같은 폴더에서 이름 변경</span>
+      </div>
+      {!rootDir && !embedded ? <p className={styles.notice}>사진 셀렉 또는 사진 분류에서 작업 폴더를 지정하면 이름을 변경할 수 있습니다.</p> : null}
 
       <div className={styles.layout}>
-        <div className={styles.controls}>
-          {!rootDir ? <div className={styles.noFolderNotice}><FolderOpen size={16} /><span>사진 셀렉 또는 사진 분류에서 작업 폴더를 지정하면 미리보기와 이름 변경을 실행할 수 있습니다.</span></div> : null}
-          <section className={styles.section}>
-            <h3>1. 이름 변경 방식</h3>
-            <div className={styles.cardGrid}>
-              <ModeCard active={renameMode === "template"} title="일반 이름 변경" description="Lightroom / Bridge 방식" icon={<PencilLine size={17} />} onClick={() => { setRenameMode("template"); invalidate(); }} />
-              <ModeCard active={renameMode === "parent-prefix"} title="상위 폴더명 붙이기" description="직속 폴더명_기존파일명" icon={<FolderOpen size={17} />} onClick={() => { setRenameMode("parent-prefix"); invalidate(); }} />
-              <ModeCard active={renameMode === "custom-prefix"} title="직접 텍스트 붙이기" description="텍스트_기존파일명" icon={<PencilLine size={17} />} onClick={() => { setRenameMode("custom-prefix"); invalidate(); }} />
+        <fieldset className={styles.settings} disabled={running}>
+          <legend>새 파일 이름</legend>
+          <label className={styles.field}>
+            이름 규칙
+            <select value={renameMode} onChange={(event) => { setRenameMode(event.target.value as RenameMode); invalidate(); }}>
+              <option value="template">텍스트 + 일련번호</option>
+              <option value="custom-prefix">텍스트 + 기존 파일명</option>
+              <option value="parent-prefix">직속 폴더명 + 기존 파일명</option>
+            </select>
+          </label>
+          {renameMode === "template" ? <>
+            <label className={styles.field}>
+              {pattern ? "파일명 패턴" : "텍스트"}
+              <input value={templateText} placeholder="예: 촬영명_" onChange={(event) => {
+                setTemplateText(event.target.value);
+                setPattern(undefined);
+                invalidate();
+              }} />
+            </label>
+            <div className={styles.sequence}>
+              <label className={styles.field}>
+                시작 번호
+                <input type="number" min={0} value={startNumber} onChange={(event) => { setStartNumber(Number(event.target.value)); invalidate(); }} />
+              </label>
+              <label className={styles.field}>
+                번호 자릿수
+                <select value={digits} onChange={(event) => { setDigits(Number(event.target.value)); invalidate(); }}>
+                  {[1, 2, 3, 4, 5].map((digit) => <option key={digit} value={digit}>{digit}자리</option>)}
+                </select>
+              </label>
             </div>
+          </> : null}
+          {renameMode === "custom-prefix" ? <label className={styles.field}>
+            파일명 앞에 붙일 텍스트
+            <input value={customText} placeholder="예: 촬영명_" onChange={(event) => { setCustomText(event.target.value); invalidate(); }} />
+          </label> : null}
+          {!selectedPaths ? <label className={styles.option}>
+            <input type="checkbox" checked={includeSubdirectories} onChange={(event) => {
+              setIncludeSubdirectories(event.target.checked);
+              invalidate();
+            }} />
+            하위 폴더 포함
+          </label> : null}
+        </fieldset>
 
-            {renameMode === "template" ? (
-              <div className={styles.fields}>
-                <label>텍스트<input value={templateText} onChange={(event) => { setTemplateText(event.target.value); setPattern(undefined); invalidate(); }} disabled={running} /></label>
-                <label>시작 번호<input type="number" min={0} value={startNumber} onChange={(event) => { setStartNumber(Number(event.target.value)); invalidate(); }} disabled={running} /></label>
-                <label>번호 자릿수<select value={digits} onChange={(event) => { setDigits(Number(event.target.value)); invalidate(); }} disabled={running}>{[1, 2, 3, 4, 5].map((digit) => <option key={digit} value={digit}>{digit}자리</option>)}</select></label>
-              </div>
-            ) : null}
-            {renameMode === "parent-prefix" ? <p className={styles.rule}><FolderOpen size={15} />각 사진이 들어 있는 바로 위 직속 부모 폴더명을 사용합니다. 이미 같은 접두사가 있으면 건너뜁니다.</p> : null}
-            {renameMode === "custom-prefix" ? <label className={styles.customField}>파일명 앞에 붙일 텍스트<input value={customText} onChange={(event) => { setCustomText(event.target.value); invalidate(); }} placeholder="예: 서공예_증명" disabled={running} /></label> : null}
-          </section>
-
-          <section className={styles.optionRow}>
-            <h3>2. 추가 옵션</h3>
-            <label><input type="checkbox" checked={includeSubdirectories} onChange={(event) => { setIncludeSubdirectories(event.target.checked); invalidate(); }} disabled={running} />하위 폴더까지 모두 처리 <small>번호 폴더 안의 사진을 순서대로 먼저 처리하고, 폴더 밖 단독 사진은 마지막에 처리합니다.</small></label>
-          </section>
-        </div>
-
-        <aside className={styles.preview}>
-          <div className={styles.previewHeading}><h3>3. 변경 미리보기</h3><span>총 {plan?.discoveredCount ?? 0}개 파일</span></div>
-          <div className={styles.stats}>
-            <Stat label="변경 예정" value={plan?.readyCount ?? 0} tone="ready" />
-            <Stat label="건너뜀" value={plan?.skipCount ?? 0} tone="skip" />
-            <Stat label="중복" value={plan?.duplicateCount ?? 0} tone="danger" />
-            <Stat label="오류" value={plan?.errorCount ?? 0} tone="danger" />
+        <section className={styles.preview} aria-label="새 파일 이름 미리보기">
+          <h3>{firstRow || sample ? "첫 파일 미리보기" : "파일명 예시"}</h3>
+          <dl className={styles.sample}>
+            <div><dt>현재 이름</dt><dd>{firstRow?.name ?? sampleSource.name}</dd></div>
+            <div><dt>새 이름</dt><dd>{firstRow?.targetName ?? (sampleChange.status === "ERROR" ? "—" : sampleChange.targetName)}</dd></div>
+          </dl>
+          <div className={styles.actions}>
+            <PhotoToolButton onClick={() => void preview()} disabled={Boolean(previewReason)}
+              aria-describedby={previewReason ? statusId : undefined}>
+              {phase === "previewing" ? "확인 중…" : "미리보기"}
+            </PhotoToolButton>
+            <PhotoToolButton variant="primary" onClick={() => void execute()} disabled={Boolean(runReason)}
+              aria-describedby={runReason ? statusId : undefined}>
+              {plan?.readyCount ? `이름 변경 (${plan.readyCount.toLocaleString("ko-KR")}개)` : "이름 변경"}
+            </PhotoToolButton>
           </div>
-          <div className={styles.table}>
-            <div className={styles.tableHead}><span>#</span><span>현재 경로</span><span>변경될 파일명</span><span>상태</span></div>
-            {visibleRows.length === 0 ? <div className={styles.noPreview}>미리보기를 누르면 전체 파일명을 먼저 확인합니다.</div> : visibleRows.map((row, index) => <div className={styles.tableRow} key={`${row.path}:${row.targetName}`}><span>{index + 1}</span><span title={row.path}>{row.path}</span><span title={row.targetName}>{row.targetName}</span><span className={`${styles.badge} ${styles[`badge${row.status[0]}${row.status.slice(1).toLowerCase()}`]}`}>{STATUS_LABEL[row.status]}</span></div>)}
-            {plan && plan.rows.length > visibleRows.length ? <div className={styles.more}>… 외 {plan.rows.length - visibleRows.length}개 파일</div> : null}
+          <div id={statusId} className={styles.feedback} data-phase={phase} role="status">
+            {phase === "running" ? <>
+              <Loader2 size={15} className="spin-icon" aria-hidden="true" />
+              <span>복사 및 무결성 검사 {progress.current} / {progress.total} {progress.name}</span>
+            </> : <>
+              {phase === "done" ? <CheckCircle2 size={15} aria-hidden="true" /> : null}
+              {phase === "failed" || plan?.blocked ? <TriangleAlert size={15} aria-hidden="true" /> : null}
+              <span>{message || runReason}</span>
+            </>}
           </div>
-          {phase === "running" ? <div className={styles.progress}><Loader2 size={15} className="spin-icon" /><span>복사 및 무결성 검사 {progress.current} / {progress.total}</span><small>{progress.name}</small></div> : null}
-          {message ? <div className={`${styles.message} ${phase === "failed" ? styles.messageError : phase === "done" ? styles.messageDone : ""}`}>{phase === "failed" ? <TriangleAlert size={16} /> : phase === "done" ? <CheckCircle2 size={16} /> : <ShieldCheck size={16} />}<span>{message}</span></div> : null}
-        </aside>
+        </section>
       </div>
 
-      <footer className={styles.actions}>
-        <span>{!rootDir ? "작업 폴더를 지정하면 파일 미리보기를 시작할 수 있습니다." : plan ? `${plan.discoveredCount.toLocaleString("ko-KR")}개 파일을 확인했습니다.` : "미리보기로 변경 대상과 중복을 확인하세요."}</span>
-        <div>
-          <PhotoToolButton onClick={() => void preview()} disabledReason={previewReason}>미리보기</PhotoToolButton>
-          <PhotoToolButton variant="primary" onClick={() => void execute()} disabledReason={runReason}>{`이름 변경 (${plan?.readyCount ?? 0}개)`}</PhotoToolButton>
+      {plan ? <section className={styles.results} aria-label="변경 목록">
+        <div className={styles.resultsHeading}>
+          <h3>변경 목록 <span>{plan.discoveredCount.toLocaleString("ko-KR")}개</span></h3>
+          <ul className={styles.stats}>
+            <li>변경 대상 <strong>{plan.readyCount.toLocaleString("ko-KR")}</strong></li>
+            <li>건너뜀 <strong>{plan.skipCount.toLocaleString("ko-KR")}</strong></li>
+            <li data-issue={plan.duplicateCount > 0}>중복 <strong>{plan.duplicateCount.toLocaleString("ko-KR")}</strong></li>
+            <li data-issue={plan.errorCount > 0}>오류 <strong>{plan.errorCount.toLocaleString("ko-KR")}</strong></li>
+          </ul>
         </div>
-      </footer>
+        {visibleRows.length ? <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead><tr><th scope="col">현재 경로</th><th scope="col">새 파일 이름</th><th scope="col">상태</th></tr></thead>
+            <tbody>{visibleRows.map((row) => <tr key={row.path}>
+              <td>{row.path}</td>
+              <td>{row.targetName}</td>
+              <td>
+                <span className={styles.badge} data-status={row.status}>{STATUS_LABEL[row.status]}</span>
+                {row.status !== "READY" ? <small>{row.message}</small> : null}
+              </td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className={styles.notice}>변경 목록에 표시할 JPG가 없습니다.</p>}
+        {pageCount > 1 ? <nav className={styles.pagination} aria-label="변경 목록 페이지">
+          <PhotoToolButton disabled={page === 0} onClick={() => setPage((current) => current - 1)} aria-label="이전 페이지">
+            <ChevronLeft size={15} aria-hidden="true" />
+          </PhotoToolButton>
+          <span>{page + 1} / {pageCount}</span>
+          <PhotoToolButton disabled={page + 1 === pageCount} onClick={() => setPage((current) => current + 1)} aria-label="다음 페이지">
+            <ChevronRight size={15} aria-hidden="true" />
+          </PhotoToolButton>
+        </nav> : null}
+      </section> : null}
     </section>
   );
 }

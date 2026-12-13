@@ -4,7 +4,7 @@ import {
   buildParentPrefixFilename,
   buildTemplateFilename,
 } from "@/lib/photoRename/naming";
-import { buildRenamePlan, type RenameSettings } from "@/lib/photoRename/renamePlan";
+import { buildRenamePlan, collectRenameSourceFiles, planRenameFilename, type RenameSettings } from "@/lib/photoRename/renamePlan";
 
 function notFound(name: string): Error {
   return Object.assign(new Error(`${name} not found`), { name: "NotFoundError" });
@@ -57,6 +57,21 @@ describe("photo rename filename rules", () => {
 });
 
 describe("photo rename preflight", () => {
+  it("shows the same first filename in the live sample and the full rename plan", async () => {
+    const root = new DirectoryHandleStub("촬영");
+    root.file("R5K06257.jpg");
+    root.directory("10. 공연").file("R5K06400.jpg");
+    root.directory("2. 포토존").file("R5K06360.jpg").file("R5K06355.jpg");
+    const directory = root as unknown as FileSystemDirectoryHandle;
+    const settings = base({ mode: "template", template: { text: "EVOICL_ICLEYE_1212_", startNumber: 20, digits: 3 } });
+    const sample = await collectRenameSourceFiles(directory, true, 1);
+    const plan = await buildRenamePlan({ root: directory, destination: null, settings });
+
+    expect(sample.map(({ path }) => path)).toEqual(["2. 포토존/R5K06355.jpg"]);
+    expect(planRenameFilename(sample[0], settings, 0).targetName).toBe("EVOICL_ICLEYE_1212_020.jpg");
+    expect(plan.rows[0]).toMatchObject({ path: sample[0].path, targetName: "EVOICL_ICLEYE_1212_020.jpg" });
+  });
+
   it("skips a file whose own parent prefix was already applied", async () => {
     const root = new DirectoryHandleStub("증명_1반");
     root.directory("증명_1반_1_김규리").file("증명_1반_1_김규리_[260415]서공예22099.jpg");

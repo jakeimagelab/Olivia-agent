@@ -339,7 +339,7 @@ function ToolSurface({ route, tool, onReturn, drop, filenameInput }: {
       {showScope ? <>
         {!canAutostart ? <PhotoToolButton onClick={() => void confirmFolderAccess()}>폴더 접근 허용</PhotoToolButton> : null}
         {tool === "resize" ? <Resize selectedPaths={selectedPaths} chat={chat} canAutostart={canAutostart} /> : null}
-        {tool === "rename" ? <Rename rootDir={workingTarget.root} selectedPaths={selectedPaths} chat={chat} canAutostart={canAutostart} /> : null}
+        {tool === "rename" ? <Rename embedded rootDir={workingTarget.root} selectedPaths={selectedPaths} chat={chat} canAutostart={canAutostart} /> : null}
         {tool === "tcut" ? <Tcut rootDir={workingTarget.root} selectedPaths={selectedPaths} chat={chat} canAutostart={canAutostart} /> : null}
       </> : null}
     </> : null}

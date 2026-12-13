@@ -76,6 +76,7 @@ function isPhoto(name: string): boolean {
 export async function collectRenameSourceFiles(
   root: FileSystemDirectoryHandle,
   includeSubdirectories: boolean,
+  limit = Number.POSITIVE_INFINITY,
 ): Promise<RenameSourceFile[]> {
   const output: RenameSourceFile[] = [];
 
@@ -91,6 +92,7 @@ export async function collectRenameSourceFiles(
       for (const [name, handle] of entries) {
         if (handle.kind !== "directory") continue;
         await walk(handle as FileSystemDirectoryHandle, prefix ? `${prefix}/${name}` : name);
+        if (output.length >= limit) return;
       }
     }
 
@@ -103,6 +105,7 @@ export async function collectRenameSourceFiles(
         parent: directory,
         handle: handle as FileSystemFileHandle,
       });
+      if (output.length >= limit) return;
     }
   };
 
@@ -110,7 +113,11 @@ export async function collectRenameSourceFiles(
   return output;
 }
 
-function planFilename(source: RenameSourceFile, settings: RenameSettings, sequenceIndex: number): Pick<RenamePlanRow, "targetName" | "status" | "message"> {
+export function planRenameFilename(
+  source: { name: string; parent: { name: string } },
+  settings: RenameSettings,
+  sequenceIndex: number,
+): Pick<RenamePlanRow, "targetName" | "status" | "message"> {
   if (settings.mode === "template") {
     if (!settings.template.text.trim() && !settings.template.pattern) return { targetName: source.name, status: "ERROR", message: "일반 이름 변경의 텍스트를 입력해주세요." };
     return {
@@ -150,7 +157,7 @@ export async function buildRenamePlan({
 }): Promise<RenamePlan> {
   const sourceFiles = selectedPaths ? await resolveBridgeLocalJpgs(root, selectedPaths) : await collectRenameSourceFiles(root, settings.includeSubdirectories);
   const rows = sourceFiles.map((source, sequenceIndex): RenamePlanRow => {
-    const filename = planFilename(source, settings, sequenceIndex);
+    const filename = planRenameFilename(source, settings, sequenceIndex);
     return {
       ...source,
       ...filename,
