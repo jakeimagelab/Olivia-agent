@@ -4,7 +4,12 @@ export const KIOSK_IMAGE_LIMIT = 4_000_000;
 export const KIOSK_MATCH_STATUSES = ["확정", "확인필요", "중복확인"] as const;
 export type KioskMatchStatus = typeof KIOSK_MATCH_STATUSES[number];
 
-export type KioskProject = {
+export type KioskFeatures = {
+  search_enabled: boolean;
+  mail_request_enabled: boolean;
+};
+
+export type KioskProject = KioskFeatures & {
   id: string;
   slug: string;
   title: string;

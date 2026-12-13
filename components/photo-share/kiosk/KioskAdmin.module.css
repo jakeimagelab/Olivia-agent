@@ -42,6 +42,7 @@
 .nowrap { white-space: nowrap; }
 .statusToggle { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .statusToggle input { accent-color: var(--ps-green); }
+.featureSwitches { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
 .kioskList { width: 100%; margin-top: 18px; }
 .kioskRow { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) auto 18px; width: 100%; }
 .kioskRow strong { overflow-wrap: anywhere; }

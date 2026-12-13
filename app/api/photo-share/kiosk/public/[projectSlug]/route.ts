@@ -15,9 +15,13 @@ export function GET(request: NextRequest, context: Context) {
   return kioskResponse(async () => {
     const { projectSlug } = await context.params;
     const project = await requireKioskProject("slug", projectSlug);
+    const features = { search_enabled: project.search_enabled, mail_request_enabled: project.mail_request_enabled };
     const query = request.nextUrl.searchParams.get("name");
     let name = "";
     if (query !== null) {
+      if (!features.search_enabled) {
+        return kioskJson({ ok: false, error: "검색을 사용하지 않는 행사입니다.", ...features }, 400);
+      }
       const parsed = kioskName.safeParse(query);
       if (!parsed.success) throw new KioskError("검색할 성함을 확인해 주세요.");
       name = normalizeLoginName(parsed.data);
@@ -25,7 +29,7 @@ export function GET(request: NextRequest, context: Context) {
         db: getSupabaseAdmin(), request, token: project.id, action: "kiosk-name-search", limit: 90,
       });
     }
-    return kioskJson({ ok: true, photos: await listKioskPhotos(project.id, name) });
+    return kioskJson({ ok: true, photos: await listKioskPhotos(project.id, name), ...features });
   });
 }
 
@@ -33,6 +37,7 @@ export function POST(request: NextRequest, context: Context) {
   return kioskResponse(async () => {
     const { projectSlug } = await context.params;
     const project = await requireKioskProject("slug", projectSlug);
+    if (!project.mail_request_enabled) throw new KioskError("메일요청을 받지 않는 행사입니다.", 403);
     const db = getSupabaseAdmin();
     await enforcePublicSelectionRateLimit({ db, request, token: project.id, action: "kiosk-request", limit: 20 });
 

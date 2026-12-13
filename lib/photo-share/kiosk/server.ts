@@ -9,7 +9,7 @@ import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
 import type { KioskAdminPhoto, KioskPhoto, KioskProject, KioskRequest } from "./types";
 
-const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id";
+const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled";
 const PHOTO_FIELDS = "id,file_name,asset_id";
 const REQUEST_FIELDS = "id,name,organization,phone,email,created_at,sent_at,items:kiosk_request_items(photo_id,file_name,position)";
 

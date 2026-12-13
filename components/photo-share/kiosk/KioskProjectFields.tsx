@@ -1,5 +1,6 @@
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import { KIOSK_BRAND_COLOR, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import adminStyles from "./KioskAdmin.module.css";
 
 const slugPattern = "[a-z0-9]+(?:-[a-z0-9]+)*";
 
@@ -40,6 +41,18 @@ export default function KioskProjectFields({ project }: { project?: KioskProject
         로고 이미지
         <input name="logo" type="file" className={styles.input} accept="image/jpeg,image/png,image/webp" />
       </label>
+      {project ? <div className={adminStyles.featureSwitches} role="group" aria-label="키오스크 기능">
+        <label className={adminStyles.statusToggle}>
+          <input type="hidden" name="search_enabled" value="false" />
+          <input type="checkbox" role="switch" name="search_enabled" value="true" defaultChecked={project.search_enabled} />
+          이름 검색 사용
+        </label>
+        <label className={adminStyles.statusToggle}>
+          <input type="hidden" name="mail_request_enabled" value="false" />
+          <input type="checkbox" role="switch" name="mail_request_enabled" value="true" defaultChecked={project.mail_request_enabled} />
+          메일요청 사용
+        </label>
+      </div> : null}
     </div>
   );
 }

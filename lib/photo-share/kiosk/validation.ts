@@ -11,12 +11,15 @@ export const kioskUuid = z.uuid();
 export const kioskSlug = z.string().trim().max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export const kioskName = z.string().trim().min(1).max(80);
 const optionalText = (length: number) => z.string().trim().max(length);
+const optionalToggle = z.enum(["true", "false"]).transform((value) => value === "true").optional();
 const projectSchema = z.object({
   title: z.string().trim().min(1).max(120),
   event_name: z.string().trim().min(1).max(150),
   event_datetime: optionalText(100),
   venue: optionalText(150),
   brand_color: z.string().regex(/^#[a-f0-9]{6}$/i),
+  search_enabled: optionalToggle,
+  mail_request_enabled: optionalToggle,
 });
 
 export function kioskProjectData(form: FormData) {
@@ -26,6 +29,8 @@ export function kioskProjectData(form: FormData) {
     event_datetime: form.get("event_datetime") ?? "",
     venue: form.get("venue") ?? "",
     brand_color: form.get("brand_color") ?? KIOSK_BRAND_COLOR,
+    search_enabled: form.getAll("search_enabled").at(-1),
+    mail_request_enabled: form.getAll("mail_request_enabled").at(-1),
   });
   if (!details.success) throw new KioskError("프로젝트명, 행사명과 브랜드 색상을 확인해 주세요.");
   return details.data;
