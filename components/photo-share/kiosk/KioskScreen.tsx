@@ -237,10 +237,10 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       </header>
       <section className={css.content}>
         {features.search_enabled && <form className={css.search} onSubmit={search}>
-          <label htmlFor="kiosk-name">성함으로 내 사진 찾기</label>
+          <label htmlFor="kiosk-name">이름으로 내 사진 찾기</label>
           <div className={css.searchRow}>
             <input id="kiosk-name" type="search" value={input} maxLength={80} onChange={(event) => changeSearch(event.target.value)}
-              placeholder="성함을 입력해 주세요" autoComplete="off" enterKeyHint="search" />
+              placeholder="이름을 입력해 주세요" autoComplete="off" enterKeyHint="search" />
             <button className={css.brandButton} type="submit"><Search size={20} /> 검색</button>
           </div>
         </form>}
@@ -254,7 +254,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         {loading && <p className={css.message} role="status">사진을 불러오는 중입니다.</p>}
         {error && <p className={css.message} role="status">{error}</p>}
         {!loading && !error && photos.length === 0 && (
-          <p className={css.message}>{query.name ? "이 성함으로 찾은 사진이 없습니다. 이름을 확인해 주세요." : "아직 올라온 사진이 없습니다."}</p>
+          <p className={css.message}>{query.name ? "찾은 사진이 없습니다. 이름을 확인해 주세요." : "아직 올라온 사진이 없습니다."}</p>
         )}
         {photos.length > 0 && (
           <div className={css.grid}>

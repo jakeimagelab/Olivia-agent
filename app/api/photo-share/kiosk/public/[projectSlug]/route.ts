@@ -23,7 +23,7 @@ export function GET(request: NextRequest, context: Context) {
         return kioskJson({ ok: false, error: "검색을 사용하지 않는 행사입니다.", ...features }, 400);
       }
       const parsed = kioskName.safeParse(query);
-      if (!parsed.success) throw new KioskError("검색할 성함을 확인해 주세요.");
+      if (!parsed.success) throw new KioskError("검색할 이름을 확인해 주세요.");
       name = normalizeLoginName(parsed.data);
       await enforcePublicSelectionRateLimit({
         db: getSupabaseAdmin(), request, token: project.id, action: "kiosk-name-search", limit: 90,
