@@ -112,8 +112,6 @@
 
 .tile {
   display: block;
-  position: relative;
-  isolation: isolate;
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 2 / 3;
@@ -125,15 +123,6 @@
   cursor: zoom-in;
 }
 
-.tile[data-photo-padding]::before {
-  content: "";
-  position: absolute;
-  inset: -24px;
-  z-index: -1;
-  background: var(--kiosk-tile-fill) center / 100% 100% no-repeat;
-  filter: blur(12px);
-}
-
 .kiosk img, .tile, .largePhoto, .requestPhotos {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -141,6 +130,7 @@
 }
 .kiosk img { pointer-events: none; -webkit-user-drag: none; }
 .tile img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.tile img[data-tile-zoom] { object-fit: cover; }
 
 .requestPhotos img {
   display: block;

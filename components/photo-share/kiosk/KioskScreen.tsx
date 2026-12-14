@@ -27,13 +27,11 @@ function MailButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className={css.brandButton} onClick={onClick}><Mail size={19} /> 메일요청</button>;
 }
 
-function setTileFill({ currentTarget: image }: SyntheticEvent<HTMLImageElement>) {
-  const tile = image.parentElement;
-  if (!tile) return;
-  // Allow a one-pixel thumbnail rounding difference and use the loaded image for larger gaps.
-  const needsPadding = Math.abs(image.naturalWidth * 3 - image.naturalHeight * 2) > 3;
-  tile.toggleAttribute("data-photo-padding", needsPadding);
-  tile.style.setProperty("--kiosk-tile-fill", needsPadding ? `url(${JSON.stringify(image.currentSrc)})` : "");
+function setTileZoom({ currentTarget: image }: SyntheticEvent<HTMLImageElement>) {
+  const tileRatio = 2 / 3;
+  const imageRatio = image.naturalWidth / image.naturalHeight;
+  // Fill the tile when doing so trims only a small amount from the sides.
+  image.toggleAttribute("data-tile-zoom", imageRatio >= tileRatio && tileRatio / imageRatio >= 0.9);
 }
 
 export default function KioskScreen({ project }: { project: KioskProject }) {
@@ -218,7 +216,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, thumb)}
       alt={thumb ? "" : "선택한 사진"} loading={thumb ? "lazy" : "eager"} draggable={false}
-      onLoad={placement === "tile" ? setTileFill : undefined} />;
+      onLoad={placement === "tile" ? setTileZoom : undefined} />;
   }
 
   return (
