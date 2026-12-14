@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Download, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
@@ -22,6 +22,9 @@ const tabs = [
   { id: "settings", label: "설정" },
 ] as const;
 
+const DELETE_BATCH_SIZE = 6;
+
+type PhotoDeletion = { photoId: string; storagePending: boolean };
 type Details = { project: KioskProject; photos: KioskAdminPhoto[]; requests: KioskRequest[]; ok?: boolean };
 
 function PhotoLink({ project, photo, name }: {
@@ -102,6 +105,13 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
     setRefresh((value) => value + 1);
   }
 
+  async function changeProject<T extends { ok?: boolean; [key: string]: unknown }>(data: FormData | object) {
+    const response = await fetch(api, data instanceof FormData ? { method: "PATCH", body: data } : {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+    });
+    return readApiResponse<T>(response, "키오스크 변경");
+  }
+
   async function update<T extends { ok?: boolean; [key: string]: unknown }>(
     key: string,
     data: FormData | object,
@@ -111,11 +121,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
     setError("");
     setNotice("");
     try {
-      const response = await fetch(api, data instanceof FormData ? { method: "PATCH", body: data } : {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
-      });
-      const result = await readApiResponse<T>(response, "키오스크 변경");
-      apply(result);
+      apply(await changeProject<T>(data));
     } catch (cause) {
       if (cause instanceof ApiResponseError && cause.status === 401) setAuthRequired(true);
       else setError(cause instanceof Error ? cause.message : "변경사항을 저장하지 못했습니다.");
@@ -139,10 +145,13 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   const photoById = new Map(details?.photos.map((photo) => [photo.id, photo]));
   const requestedPhotoIds = new Set(details?.requests.flatMap((request) => request.items.map((item) => item.photo_id)));
   const project = details?.project;
+  const deletablePhotos = tab === "photos"
+    ? (details?.photos ?? []).filter((photo) => !requestedPhotoIds.has(photo.id))
+    : [];
 
   function deletePhoto(photo: KioskAdminPhoto) {
     if (pending || requestedPhotoIds.has(photo.id) || !window.confirm(`“${photo.file_name}” 사진을 삭제할까요?`)) return;
-    void update<{ photoId: string; storagePending: boolean }>(
+    void update<PhotoDeletion>(
       `delete:${photo.id}`, { action: "delete-photo", id: photo.id },
       ({ photoId, storagePending }) => {
         setDetails((current) => current && { ...current, photos: current.photos.filter((row) => row.id !== photoId) });
@@ -151,6 +160,61 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
           : "키오스크와 저장소에서 사진을 삭제했습니다.");
       },
     );
+  }
+
+  async function deleteAllPhotos() {
+    if (!project || pending || loading || deletablePhotos.length === 0) return;
+    if (!window.confirm(
+      "“" + project.title + "”의 사진 " + deletablePhotos.length + "장을 키오스크와 저장소에서 삭제할까요?\n"
+      + "메일요청에 연결된 사진은 보존됩니다. 삭제한 사진은 복구할 수 없습니다.",
+    )) return;
+
+    setPending("delete:all");
+    setError("");
+    setNotice("");
+    const deletedIds = new Set<string>();
+    let protectedCount = (details?.photos.length ?? 0) - deletablePhotos.length;
+    let storagePending = 0;
+    let failed = 0;
+    let needsAuthentication = false;
+
+    try {
+      for (let offset = 0; offset < deletablePhotos.length; offset += DELETE_BATCH_SIZE) {
+        const batch = deletablePhotos.slice(offset, offset + DELETE_BATCH_SIZE);
+        const results = await Promise.allSettled(batch.map(({ id }) =>
+          changeProject<PhotoDeletion>({ action: "delete-photo", id }),
+        ));
+        for (const result of results) {
+          if (result.status === "fulfilled") {
+            deletedIds.add(result.value.photoId);
+            if (result.value.storagePending) storagePending++;
+          } else if (result.reason instanceof ApiResponseError && result.reason.status === 409) {
+            protectedCount++;
+          } else {
+            failed++;
+            if (result.reason instanceof ApiResponseError && result.reason.status === 401) needsAuthentication = true;
+          }
+        }
+        if (needsAuthentication) {
+          failed += deletablePhotos.length - offset - batch.length;
+          break;
+        }
+      }
+      setDetails((current) => current && {
+        ...current, photos: current.photos.filter((photo) => !deletedIds.has(photo.id)),
+      });
+      setNotice("사진 " + deletedIds.size + "장 삭제"
+        + (protectedCount ? " · 메일요청 연결 " + protectedCount + "장 보존" : "")
+        + (storagePending ? " · 저장소 파일 삭제 실패 " + storagePending + "장" : ""));
+      if (failed) setError(failed + "장을 삭제하지 못했습니다. 새로고침 후 다시 시도해 주세요.");
+      if (needsAuthentication) setAuthRequired(true);
+      else {
+        setLoading(true);
+        setRefresh((value) => value + 1);
+      }
+    } finally {
+      setPending(null);
+    }
   }
 
   return (
@@ -198,6 +262,10 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                   setLoading(true);
                   setRefresh((value) => value + 1);
                 }}><RefreshCw size={15} /> 새로고침</button>}
+                {tab === "photos" && <button type="button" className={styles.danger}
+                  disabled={loading || pending !== null || deletablePhotos.length === 0} onClick={() => void deleteAllPhotos()}>
+                  <Trash2 size={15} aria-hidden="true" />{pending === "delete:all" ? "사진 삭제 중…" : "사진 전체 삭제"}
+                </button>}
                 {tab === "requests" && <a className={styles.primary} href={api + "/export"} download>
                   <Download size={15} /> 엑셀 다운로드
                 </a>}
