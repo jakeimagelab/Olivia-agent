@@ -35,6 +35,7 @@ function setTileZoom({ currentTarget: image }: SyntheticEvent<HTMLImageElement>)
 }
 
 export default function KioskScreen({ project }: { project: KioskProject }) {
+  const showEventFooter = project.slug === "ihcf-2026";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<SearchQuery>({ name: "" });
   const [list, setList] = useState<PhotoList | null>(null);
@@ -220,7 +221,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   }
 
   return (
-    <main className={css.kiosk} style={{
+    <main className={showEventFooter ? `${css.kiosk} ${css.withFooter}` : css.kiosk} style={{
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
       <header className={css.hero}>
@@ -266,6 +267,13 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           </div>
         )}
       </section>
+
+      {showEventFooter && (
+        <footer className={css.eventFooter}>
+          <p>행사 종료 후, 전체 사진으로 공유됩니다.</p>
+          <p lang="en">Powered by JakeImageLab</p>
+        </footer>
+      )}
 
       <dialog ref={modal} className={viewer ? css.lightbox : css.dialog} aria-labelledby="kiosk-dialog-title"
         onCancel={(event) => { event.preventDefault(); if (success) reset(); else close(); }}

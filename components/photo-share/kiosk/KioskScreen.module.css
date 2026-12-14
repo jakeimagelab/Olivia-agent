@@ -45,6 +45,27 @@
   padding: 28px clamp(16px, 4vw, 42px) 42px;
 }
 
+.withFooter {
+  display: flex;
+  flex-direction: column;
+}
+
+.withFooter > .content {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.eventFooter {
+  margin-top: auto;
+  padding: 0 16px max(24px, env(safe-area-inset-bottom));
+  text-align: center;
+  color: var(--kiosk-muted);
+  font-size: 14px;
+}
+
+.eventFooter p { margin: 0; }
+.eventFooter p + p { margin-top: 4px; font-size: 12px; }
+
 .search {
   max-width: 640px;
   margin: 0 auto 30px;
