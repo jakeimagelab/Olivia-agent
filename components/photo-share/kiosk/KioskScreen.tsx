@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Mail, Search, X } from "lucide-react";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
@@ -25,6 +25,15 @@ function buttonInk(color: string) {
 
 function MailButton({ onClick }: { onClick: () => void }) {
   return <button type="button" className={css.brandButton} onClick={onClick}><Mail size={19} /> 메일요청</button>;
+}
+
+function setTileFill({ currentTarget: image }: SyntheticEvent<HTMLImageElement>) {
+  const tile = image.parentElement;
+  if (!tile) return;
+  // Allow a one-pixel thumbnail rounding difference and use the loaded image for larger gaps.
+  const needsPadding = Math.abs(image.naturalWidth * 3 - image.naturalHeight * 2) > 3;
+  tile.toggleAttribute("data-photo-padding", needsPadding);
+  tile.style.setProperty("--kiosk-tile-fill", needsPadding ? `url(${JSON.stringify(image.currentSrc)})` : "");
 }
 
 export default function KioskScreen({ project }: { project: KioskProject }) {
@@ -203,11 +212,13 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     }
   }
 
-  function photoImage(photo: KioskPhoto, thumb = false) {
+  function photoImage(photo: KioskPhoto, placement: "tile" | "request" | "viewer" = "viewer") {
+    const thumb = placement !== "viewer";
     // The server provides its own resized, versioned image variants.
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, thumb)}
-      alt={thumb ? "" : "선택한 사진"} loading={thumb ? "lazy" : "eager"} draggable={false} />;
+      alt={thumb ? "" : "선택한 사진"} loading={thumb ? "lazy" : "eager"} draggable={false}
+      onLoad={placement === "tile" ? setTileFill : undefined} />;
   }
 
   return (
@@ -251,7 +262,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             {photos.map((photo, index) => (
               <button key={photo.id} className={css.tile} type="button" onClick={() => setViewer(photo)}
                 aria-label={`사진 ${index + 1} 크게 보기`} onContextMenu={(event) => event.preventDefault()}>
-                {photoImage(photo, true)}
+                {photoImage(photo, "tile")}
               </button>
             ))}
           </div>
@@ -307,7 +318,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             <ul className={css.requestPhotos}>
               {draft.photos.map((photo) => (
                 <li key={photo.id} onContextMenu={(event) => event.preventDefault()}>
-                  {photoImage(photo, true)}
+                  {photoImage(photo, "request")}
                 </li>
               ))}
             </ul>
