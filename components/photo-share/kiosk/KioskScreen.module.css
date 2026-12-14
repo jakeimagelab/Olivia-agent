@@ -125,7 +125,8 @@
 
 .results { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .results h2 { margin: 0; font-size: clamp(18px, 2.5vw, 24px); overflow-wrap: anywhere; }
-.results > div { display: flex; gap: 8px; }
+.results > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.results .secondaryButton:disabled { color: var(--kiosk-muted); background: transparent; cursor: wait; }
 .message { margin: 16px 0; color: var(--kiosk-muted); }
 
 .grid {

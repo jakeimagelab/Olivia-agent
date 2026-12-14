@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
-import { Check, ChevronLeft, ChevronRight, Mail, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import css from "./KioskScreen.module.css";
@@ -45,6 +45,9 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     mail_request_enabled: project.mail_request_enabled !== false,
   }));
   const [listError, setListError] = useState<PhotoError | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshedKey, setRefreshedKey] = useState(0);
+  const refreshing = refreshKey !== refreshedKey;
   const [viewer, setViewer] = useState<KioskPhoto | null>(null);
   const [draft, setDraft] = useState<RequestDraft | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -146,7 +149,10 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         if (controller.signal.aborted) return;
         setListError({ query, message: cause instanceof Error ? cause.message : "사진을 불러오지 못했습니다." });
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(fetchPhotos, POLL_MS);
+        if (!controller.signal.aborted) {
+          setRefreshedKey(refreshKey);
+          timer = setTimeout(fetchPhotos, POLL_MS);
+        }
       }
     }
     void fetchPhotos();
@@ -154,7 +160,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, query]);
+  }, [api, query, refreshKey]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -248,6 +254,10 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           <h2>{query.name ? query.name + " 님의 사진" + (loading ? "" : " " + photos.length + "장") : "전체 사진"}</h2>
           <div>
             {query.name && <button type="button" className={css.secondaryButton} onClick={reset}>전체 사진</button>}
+            <button type="button" className={css.secondaryButton} disabled={refreshing}
+              onClick={() => setRefreshKey((key) => key + 1)}>
+              <RefreshCw size={18} aria-hidden="true" />{refreshing ? "불러오는 중…" : "새로고침"}
+            </button>
             {features.mail_request_enabled && query.name && photos.length > 0 && <MailButton onClick={() => requestPhotos(photos)} />}
           </div>
         </header>
