@@ -4,16 +4,21 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import KioskStandby from "./KioskStandby";
 import css from "./KioskScreen.module.css";
 
 const POLL_MS = 10_000;
 const IDLE_MS = 60_000;
 const SUCCESS_MS = 3_000;
+const noPhotos: readonly KioskPhoto[] = [];
 
 type SearchQuery = { name: string };
 type RequestDraft = { id: string; name: string; photos: KioskPhoto[] };
 type PhotoList = { query: SearchQuery; photos: KioskPhoto[] };
 type PhotoError = { query: SearchQuery; message: string };
+type KioskPresentation = Pick<KioskProject,
+  "event_name" | "logo_asset_id" | "grid_mode_enabled" | "grid_slogan" | "grid_background_asset_id"
+>;
 
 function buttonInk(color: string) {
   const [red, green, blue] = [1, 3, 5].map((start) => {
@@ -44,6 +49,17 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     search_enabled: project.search_enabled !== false,
     mail_request_enabled: project.mail_request_enabled !== false,
   }));
+  const [presentation, setPresentation] = useState<KioskPresentation>(() => ({
+    event_name: project.event_name,
+    logo_asset_id: project.logo_asset_id,
+    grid_mode_enabled: project.grid_mode_enabled,
+    grid_slogan: project.grid_slogan,
+    grid_background_asset_id: project.grid_background_asset_id,
+  }));
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const gridMode = presentation.grid_mode_enabled === true;
+  const standbyActive = gridMode && !galleryOpen;
+  const mailEnabled = features.mail_request_enabled && !gridMode;
   const [listError, setListError] = useState<PhotoError | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshedKey, setRefreshedKey] = useState(0);
@@ -63,7 +79,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const viewerPhoto = photos[viewerIndex] ?? viewer;
   const error = listError?.query === query ? listError.message : "";
   const loading = currentPhotos === null && !error;
-  const hasDialog = Boolean(viewer || (features.mail_request_enabled && draft) || success);
+  const hasDialog = !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
 
   const close = useCallback(() => {
     submitController.current?.abort();
@@ -82,12 +98,18 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     window.scrollTo(0, 0);
   }, [close]);
 
+  const returnToStandby = useCallback(() => {
+    reset();
+    setGalleryOpen(false);
+  }, [reset]);
+
   useEffect(() => {
+    if (standbyActive) return;
     let timer: ReturnType<typeof setTimeout>;
     const events = ["pointerdown", "keydown", "input", "touchstart", "scroll"] as const;
     const refreshTimer = () => {
       clearTimeout(timer);
-      timer = setTimeout(reset, IDLE_MS);
+      timer = setTimeout(gridMode ? returnToStandby : reset, IDLE_MS);
     };
     refreshTimer();
     for (const event of events) document.addEventListener(event, refreshTimer, { capture: true, passive: true });
@@ -96,7 +118,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       for (const event of events) document.removeEventListener(event, refreshTimer, true);
       submitController.current?.abort();
     };
-  }, [reset]);
+  }, [gridMode, reset, returnToStandby, standbyActive]);
 
   useEffect(() => {
     if (!success) return;
@@ -105,8 +127,8 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   }, [success, reset]);
 
   useEffect(() => {
-    if (draft && !features.mail_request_enabled) close();
-  }, [close, draft, features.mail_request_enabled]);
+    if (draft && !mailEnabled) close();
+  }, [close, draft, mailEnabled]);
 
   useEffect(() => {
     const dialog = modal.current;
@@ -139,9 +161,23 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             return;
           }
         }
-        const result = await readApiResponse<{ photos: KioskPhoto[] } & KioskFeatures>(response, "키오스크 사진");
+        const result = await readApiResponse<{ photos: KioskPhoto[] } & KioskFeatures & Partial<KioskPresentation>>(
+          response, "키오스크 사진",
+        );
         if (controller.signal.aborted) return;
         updateFeatures(result);
+        if (result.grid_mode_enabled !== undefined) {
+          setPresentation((previous) => ({
+            event_name: result.event_name ?? previous.event_name,
+            logo_asset_id: result.logo_asset_id === undefined ? previous.logo_asset_id : result.logo_asset_id,
+            grid_mode_enabled: result.grid_mode_enabled,
+            grid_slogan: result.grid_slogan ?? previous.grid_slogan,
+            grid_background_asset_id: result.grid_background_asset_id === undefined
+              ? previous.grid_background_asset_id
+              : result.grid_background_asset_id,
+          }));
+          if (!result.grid_mode_enabled) setGalleryOpen(false);
+        }
         setList({ photos: result.photos, query });
         if (!query.name) setAllPhotos(result.photos);
         setListError(null);
@@ -173,7 +209,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   }
 
   function requestPhotos(selectedPhotos: KioskPhoto[]) {
-    if (!features.mail_request_enabled) return;
+    if (!mailEnabled) return;
     setDraft({ id: crypto.randomUUID(), name: query.name, photos: [...selectedPhotos] });
     setSubmitError("");
     setViewer(null);
@@ -186,7 +222,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!features.mail_request_enabled || !draft || submitController.current) return;
+    if (!mailEnabled || !draft || submitController.current) return;
     const form = new FormData(event.currentTarget);
     const controller = new AbortController();
     submitController.current = controller;
@@ -223,20 +259,23 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={kioskMediaUrl(project.slug, photo.id, photo.asset_id, thumb)}
       alt={thumb ? "" : "선택한 사진"} loading={thumb ? "lazy" : "eager"} draggable={false}
-      onLoad={placement === "tile" ? setTileZoom : undefined} />;
+      onLoad={placement === "tile" && !gridMode ? setTileZoom : undefined} />;
   }
 
-  return (
-    <main className={showEventFooter ? `${css.kiosk} ${css.withFooter}` : css.kiosk} style={{
+  const gallery = !standbyActive && (
+    <main data-grid-gallery={gridMode || undefined} className={showEventFooter ? `${css.kiosk} ${css.withFooter}` : css.kiosk} style={{
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
       <header className={css.hero}>
-        {project.logo_asset_id && (
+        {gridMode && <button type="button" className={css.secondaryButton + " " + css.homeButton} onClick={returnToStandby}>
+          처음 화면
+        </button>}
+        {presentation.logo_asset_id && (
           /* eslint-disable-next-line @next/next/no-img-element */
-          <img className={css.logo} src={kioskMediaUrl(project.slug, "logo", project.logo_asset_id)}
+          <img className={css.logo} src={kioskMediaUrl(project.slug, "logo", presentation.logo_asset_id)}
             alt="" draggable={false} onContextMenu={(event) => event.preventDefault()} />
         )}
-        <h1>{project.event_name}</h1>
+        <h1>{presentation.event_name}</h1>
         {(project.event_datetime || project.venue) && (
           <p>{[project.event_datetime, project.venue].filter(Boolean).join(" · ")}</p>
         )}
@@ -258,7 +297,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
               onClick={() => setRefreshKey((key) => key + 1)}>
               <RefreshCw size={18} aria-hidden="true" />{refreshing ? "불러오는 중…" : "새로고침"}
             </button>
-            {features.mail_request_enabled && query.name && photos.length > 0 && <MailButton onClick={() => requestPhotos(photos)} />}
+            {mailEnabled && query.name && photos.length > 0 && <MailButton onClick={() => requestPhotos(photos)} />}
           </div>
         </header>
         {loading && <p className={css.message} role="status">사진을 불러오는 중입니다.</p>}
@@ -296,7 +335,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           <>
             <header className={css.lightboxBar}>
               <h2 id="kiosk-dialog-title">사진 보기</h2>
-              {features.mail_request_enabled && <MailButton onClick={() => requestPhotos([viewerPhoto])} />}
+              {mailEnabled && <MailButton onClick={() => requestPhotos([viewerPhoto])} />}
               <button className={css.close} type="button" aria-label="사진 닫기" onClick={close}><X size={25} /></button>
             </header>
             <div className={css.largePhoto} onContextMenu={(event) => event.preventDefault()}
@@ -325,7 +364,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             </div>
           </>
         )}
-        {features.mail_request_enabled && draft && (
+        {mailEnabled && draft && (
           <>
             <header className={css.dialogBar}>
               <h2 id="kiosk-dialog-title">요청 사진</h2>
@@ -358,5 +397,15 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
         )}
       </dialog>
     </main>
+  );
+
+  return (
+    <>
+      {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
+        logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
+        backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos}
+        onOpen={() => setGalleryOpen(true)} />}
+      {gallery}
+    </>
   );
 }

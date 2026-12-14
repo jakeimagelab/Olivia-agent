@@ -262,3 +262,27 @@
   .requestForm fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .requestForm label:nth-of-type(4), .requestForm button, .formError { grid-column: 1 / -1; }
 }
+
+.kiosk[data-grid-gallery] {
+  font-family: Inter, "Noto Sans KR", system-ui, sans-serif;
+}
+
+.kiosk[data-grid-gallery] .hero {
+  position: relative;
+  padding-inline: clamp(110px, 15vw, 160px);
+}
+
+.kiosk[data-grid-gallery] .homeButton {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+}
+
+.kiosk[data-grid-gallery] .tile img {
+  object-fit: contain;
+}
+
+@media (width < 600px) {
+  .kiosk[data-grid-gallery] .hero { padding: 64px 16px 20px; }
+  .kiosk[data-grid-gallery] .homeButton { top: 8px; }
+}

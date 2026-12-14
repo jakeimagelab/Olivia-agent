@@ -16,6 +16,7 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("request"), id: kioskUuid, sent: z.boolean() }),
   z.object({ action: z.literal("photo"), id: kioskUuid, matched_name: kioskName.nullable() }),
   z.object({ action: z.literal("delete-photo"), id: kioskUuid }),
+  z.object({ action: z.literal("photo-grid-span"), id: kioskUuid, grid_span_override: z.literal([1, 2]).nullable() }),
 ]);
 
 export function GET(request: NextRequest, context: Context) {
@@ -47,6 +48,14 @@ export function PATCH(request: NextRequest, context: Context) {
     }
 
     const db = getSupabaseAdmin();
+    if (action.action === "photo-grid-span") {
+      const { data, error } = await db.rpc("kiosk_set_photo_grid_span", {
+        p_project_id: project.id, p_photo_id: action.id, p_grid_span: action.grid_span_override,
+      }).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new KioskError("사진을 찾지 못했습니다.", 404);
+      return kioskJson({ ok: true, photo: data });
+    }
     if (action.action === "request") {
       const { data, error } = await db.from("kiosk_requests")
         .update({ sent_at: action.sent ? new Date().toISOString() : null }).eq("project_id", project.id)

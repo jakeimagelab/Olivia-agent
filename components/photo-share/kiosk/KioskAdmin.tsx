@@ -61,6 +61,28 @@ function PhotoNameForm({ photo, pending, save }: {
   );
 }
 
+function PhotoGridSpanSelect({ photo, pending, save }: {
+  photo: KioskAdminPhoto;
+  pending: boolean;
+  save: (span: 1 | 2 | null) => void;
+}) {
+  const automaticSpan = photo.width && photo.height && photo.width > photo.height ? 2 : 1;
+  return (
+    <div className={adminStyles.gridSpan}>
+      <select className={styles.select} aria-label={photo.file_name + " 그리드 크기"}
+        value={photo.grid_span_override ?? "auto"} disabled={pending} onChange={(event) => {
+          const value = event.currentTarget.value;
+          save(value === "auto" ? null : value === "1" ? 1 : 2);
+        }}>
+        <option value="auto">자동 ({automaticSpan}칸)</option>
+        <option value="1">1칸</option>
+        <option value="2">2칸</option>
+      </select>
+      {photo.grid_slot === null && <span className={styles.muted}>갤러리 전용</span>}
+    </div>
+  );
+}
+
 export default function KioskAdmin({ projectId }: { projectId: string }) {
   const windowRoute = useDesktopWindowRoute();
   const [details, setDetails] = useState<Details | null>(null);
@@ -137,6 +159,10 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
     event.preventDefault();
     void update<{ project: KioskProject }>("settings", new FormData(event.currentTarget), ({ project }) => {
       setDetails((current) => current && { ...current, project });
+      if (Boolean(project.grid_mode_enabled) !== Boolean(details?.project.grid_mode_enabled)) {
+        setLoading(true);
+        setRefresh((value) => value + 1);
+      }
       setSettingsVersion((version) => version + 1);
       setNotice("설정을 저장했습니다.");
     });
@@ -314,8 +340,11 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                 {details.photos.length ? (
                   <div className={styles.tableWrap}>
                     <table className={styles.table + " " + adminStyles.table}>
-                      <thead><tr>{["파일명", "명찰 OCR", "상태", "매칭 이름", "관리"].map((label) =>
-                        <th key={label} scope="col">{label}</th>)}</tr></thead>
+                      <thead><tr>
+                        {["파일명", "명찰 OCR", "상태", "매칭 이름"].map((label) => <th key={label} scope="col">{label}</th>)}
+                        {project.grid_mode_enabled && <th scope="col">그리드 크기</th>}
+                        <th scope="col">관리</th>
+                      </tr></thead>
                       <tbody>{details.photos.map((photo) => (
                         <tr key={photo.id}>
                           <td><PhotoLink project={project} photo={photo} name={photo.file_name} /></td>
@@ -330,6 +359,17 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                               }),
                             );
                           }} /></td>
+                          {project.grid_mode_enabled && <td>
+                            <PhotoGridSpanSelect photo={photo} pending={pending !== null || loading} save={(span) => {
+                              void update<{ photo: Pick<KioskAdminPhoto, "id" | "grid_span_override" | "grid_slot" | "grid_span"> }>(
+                                "grid-span:" + photo.id, { action: "photo-grid-span", id: photo.id, grid_span_override: span },
+                                ({ photo: changed }) => setDetails((current) => current && {
+                                  ...current,
+                                  photos: current.photos.map((row) => row.id === changed.id ? { ...row, ...changed } : row),
+                                }),
+                              );
+                            }} />
+                          </td>}
                           <td className={adminStyles.nowrap}>{requestedPhotoIds.has(photo.id) ? "요청 연결됨" : (
                             <button type="button" className={styles.danger} disabled={pending !== null}
                               aria-label={photo.file_name + " 삭제"} onClick={() => deletePhoto(photo)}>

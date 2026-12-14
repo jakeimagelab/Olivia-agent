@@ -71,3 +71,32 @@ describe("kiosk project features", () => {
     expect(kioskProjectData(fields)).toMatchObject({ search_enabled: false, mail_request_enabled: true });
   });
 });
+
+describe("grid standby photo API", () => {
+  it("serves grid positions and backdrop metadata without enabling mail", async () => {
+    requireKioskProject.mockResolvedValue({
+      id: "project", slug: "ihcf-2026", grid_mode_enabled: true, grid_slogan: "Smart Pivot 2027",
+      grid_background_asset_id: "background", event_name: "Metanet", search_enabled: true, mail_request_enabled: true,
+    });
+    listKioskPhotos.mockResolvedValue([{ id: "photo", file_name: "R5K01234-EVT.jpg", asset_id: "asset", grid_slot: 41, grid_span: 2 }]);
+    const result = await GET(new NextRequest(url), context);
+    expect(await result.json()).toMatchObject({
+      ok: true, grid_mode_enabled: true, search_enabled: true, mail_request_enabled: false,
+      grid_slogan: "Smart Pivot 2027", grid_background_asset_id: "background", photos: [{ grid_slot: 41, grid_span: 2 }],
+    });
+    expect(listKioskPhotos).toHaveBeenCalledWith("project", "", "ihcf-2026");
+    const post = await POST(new NextRequest(url, { method: "POST", body: "{}" }), context);
+    expect(post.status).toBe(403);
+  });
+
+  it("leaves settings absent on legacy project forms and validates the new grid fields", () => {
+    const form = new FormData();
+    form.set("title", "Metanet");
+    form.set("event_name", "Metanet");
+    expect(kioskProjectData(form).grid_mode_enabled).toBeUndefined();
+    form.append("grid_mode_enabled", "false");
+    form.append("grid_mode_enabled", "true");
+    form.set("grid_slogan", "  Smart Pivot 2027  ");
+    expect(kioskProjectData(form)).toMatchObject({ grid_mode_enabled: true, grid_slogan: "Smart Pivot 2027" });
+  });
+});

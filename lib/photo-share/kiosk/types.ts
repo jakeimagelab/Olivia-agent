@@ -18,10 +18,23 @@ export type KioskProject = KioskFeatures & {
   venue: string;
   brand_color: string;
   logo_asset_id: string | null;
+  grid_mode_enabled?: boolean;
+  grid_slogan?: string;
+  grid_background_asset_id?: string | null;
 };
 
-export type KioskPhoto = { id: string; file_name: string; asset_id: string };
+export type KioskPhoto = {
+  id: string;
+  file_name: string;
+  asset_id: string;
+  grid_slot?: number | null;
+  grid_span?: 1 | 2;
+  image_url?: string;
+};
 export type KioskAdminPhoto = KioskPhoto & {
+  width?: number | null;
+  height?: number | null;
+  grid_span_override?: 1 | 2 | null;
   ocr_text: string;
   matched_name: string | null;
   match_status: KioskMatchStatus;

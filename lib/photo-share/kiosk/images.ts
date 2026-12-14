@@ -13,11 +13,18 @@ export function kioskLogoPath(projectId: string, assetId: string) {
   return projectId + "/logos/" + assetId + ".webp";
 }
 
+export function kioskBackgroundPath(projectId: string, assetId: string) {
+  return projectId + "/backgrounds/" + assetId + ".webp";
+}
+
 async function decodeImage(file: File) {
   const input = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 24_000_000 });
   try {
-    const { format } = await input.metadata();
-    if (format === "jpeg" || format === "png" || format === "webp") return input.autoOrient();
+    const { format, width, height, orientation } = await input.metadata();
+    if (width && height && (format === "jpeg" || format === "png" || format === "webp")) {
+      const rotated = (orientation ?? 1) >= 5;
+      return { input: input.autoOrient(), width: rotated ? height : width, height: rotated ? width : height };
+    }
   } catch {
     // The decoder may reject files that claim to be supported image types.
   }
@@ -25,7 +32,7 @@ async function decodeImage(file: File) {
 }
 
 export async function storeKioskPhoto(db: SupabaseClient, projectId: string, assetId: string, file: File) {
-  const input = await decodeImage(file);
+  const { input, width, height } = await decodeImage(file);
   const [preview, thumb] = await Promise.all([
     input.clone().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80, mozjpeg: true }).toBuffer(),
     input.resize(480, 480, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 70, mozjpeg: true }).toBuffer(),
@@ -40,14 +47,16 @@ export async function storeKioskPhoto(db: SupabaseClient, projectId: string, ass
     await removeKioskAssets(db, Object.values(paths));
     throw new KioskError("사진을 저장하지 못했습니다. 다시 시도해 주세요.", 503);
   }
+  return { width, height };
 }
 
-export async function storeKioskLogo(db: SupabaseClient, path: string, file: File) {
-  const input = await decodeImage(file);
-  const logo = await input.resize(600, 600, { fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer()
-    .catch(() => { throw new KioskError("로고 이미지를 읽지 못했습니다."); });
+export async function storeKioskProjectImage(db: SupabaseClient, path: string, file: File, kind: "logo" | "background") {
+  const { input } = await decodeImage(file);
+  const [width, height] = kind === "logo" ? [600, 600] : [1600, 2200];
+  const image = await input.resize(width, height, { fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer()
+    .catch(() => { throw new KioskError("행사 이미지를 읽지 못했습니다."); });
   try {
-    await upload(db, path, logo, "image/webp");
+    await upload(db, path, image, "image/webp");
   } catch {
     await removeKioskAssets(db, [path]);
     throw new KioskError("로고를 저장하지 못했습니다. 다시 시도해 주세요.", 503);

@@ -18,6 +18,8 @@ const projectSchema = z.object({
   event_datetime: optionalText(100),
   venue: optionalText(150),
   brand_color: z.string().regex(/^#[a-f0-9]{6}$/i),
+  grid_mode_enabled: optionalToggle,
+  grid_slogan: optionalText(120).optional(),
   search_enabled: optionalToggle,
   mail_request_enabled: optionalToggle,
 });
@@ -29,6 +31,8 @@ export function kioskProjectData(form: FormData) {
     event_datetime: form.get("event_datetime") ?? "",
     venue: form.get("venue") ?? "",
     brand_color: form.get("brand_color") ?? KIOSK_BRAND_COLOR,
+    grid_mode_enabled: form.getAll("grid_mode_enabled").at(-1),
+    grid_slogan: form.get("grid_slogan") ?? undefined,
     search_enabled: form.getAll("search_enabled").at(-1),
     mail_request_enabled: form.getAll("mail_request_enabled").at(-1),
   });

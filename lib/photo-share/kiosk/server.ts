@@ -4,12 +4,12 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelectionValidation";
 import { isKioskAdmin } from "./adminSession";
-import { kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskLogo, storeKioskPhoto } from "./images";
+import { kioskBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
-import type { KioskAdminPhoto, KioskPhoto, KioskProject, KioskRequest } from "./types";
+import { kioskMediaUrl, type KioskAdminPhoto, type KioskPhoto, type KioskProject, type KioskRequest } from "./types";
 
-const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled";
+const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled,grid_mode_enabled,grid_slogan,grid_background_asset_id";
 const PHOTO_FIELDS = "id,file_name,asset_id";
 const REQUEST_FIELDS = "id,name,organization,phone,email,created_at,sent_at,items:kiosk_request_items(photo_id,file_name,position)";
 
@@ -66,7 +66,7 @@ export async function listKioskProjects() {
     .select(PROJECT_FIELDS).order("created_at", { ascending: false }).order("id").range(from, to));
 }
 
-export async function listKioskPhotos(projectId: string, name: string) {
+export async function listKioskPhotos(projectId: string, name: string, gridSlug?: string) {
   const db = getSupabaseAdmin();
   if (name) {
     const photos = await readAllPersonSelectRows<KioskSearchPhoto>((from, to) => db.from("kiosk_photos")
@@ -74,14 +74,21 @@ export async function listKioskPhotos(projectId: string, name: string) {
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
     return searchKioskPhotos(photos, name);
   }
-  return readAllPersonSelectRows<KioskPhoto>((from, to) => db.from("kiosk_photos")
-    .select(PHOTO_FIELDS).eq("project_id", projectId).order("created_at", { ascending: false })
-    .order("id", { ascending: false }).range(from, to));
+  const fields = gridSlug ? "id,file_name,asset_id,grid_slot,grid_span" : PHOTO_FIELDS;
+  const photos = await readAllPersonSelectRows<KioskPhoto>((from, to) => db.from("kiosk_photos")
+    .select(fields)
+    .eq("project_id", projectId).order("created_at", { ascending: false })
+    .order("id", { ascending: false }).range(from, to).overrideTypes<KioskPhoto[], { merge: false }>());
+  if (!gridSlug) return photos;
+  return photos.map(({ id, file_name, asset_id, grid_slot, grid_span }) => ({
+    id, file_name, asset_id, grid_slot, grid_span,
+    image_url: kioskMediaUrl(gridSlug, id, asset_id, true),
+  }));
 }
 
 export async function listKioskAdminPhotos(projectId: string) {
   return readAllPersonSelectRows<KioskAdminPhoto>((from, to) => getSupabaseAdmin().from("kiosk_photos")
-    .select("id,file_name,asset_id,ocr_text,matched_name,match_status").eq("project_id", projectId)
+    .select("id,file_name,asset_id,ocr_text,matched_name,match_status,width,height,grid_span_override,grid_slot,grid_span").eq("project_id", projectId)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
 }
 
@@ -114,13 +121,28 @@ function generateToken() {
   return { token, hash: hashToken(token) };
 }
 
-async function stageLogo(projectId: string, form: FormData) {
-  const logo = form.get("logo");
-  if (logo === null || (logo instanceof File && !logo.size)) return null;
-  const assetId = randomUUID();
-  const path = kioskLogoPath(projectId, assetId);
-  await storeKioskLogo(getSupabaseAdmin(), path, kioskImageFile(logo));
-  return { assetId, path };
+const projectImages = [
+  { field: "logo", column: "logo_asset_id", kind: "logo", path: kioskLogoPath },
+  { field: "grid_background", column: "grid_background_asset_id", kind: "background", path: kioskBackgroundPath },
+] as const;
+
+async function stageProjectImages(projectId: string, form: FormData) {
+  const db = getSupabaseAdmin();
+  const staged: Array<{ column: typeof projectImages[number]["column"]; assetId: string; path: string }> = [];
+  try {
+    for (const image of projectImages) {
+      const file = form.get(image.field);
+      if (file === null || (file instanceof File && !file.size)) continue;
+      const assetId = randomUUID();
+      const path = image.path(projectId, assetId);
+      await storeKioskProjectImage(db, path, kioskImageFile(file), image.kind);
+      staged.push({ column: image.column, assetId, path });
+    }
+  } catch (error) {
+    if (staged.length) await removeKioskAssets(db, staged.map(({ path }) => path));
+    throw error;
+  }
+  return staged;
 }
 
 export async function createKioskProject(form: FormData) {
@@ -129,13 +151,14 @@ export async function createKioskProject(form: FormData) {
   const details = kioskProjectData(form);
   const { token, hash } = generateToken();
   const id = randomUUID();
-  const logo = await stageLogo(id, form);
+  const staged = await stageProjectImages(id, form);
   const db = getSupabaseAdmin();
   const { data, error } = await db.from("kiosk_projects").insert({
-    ...details, id, slug: slug.data, upload_token_hash: hash, logo_asset_id: logo?.assetId ?? null,
+    ...details, id, slug: slug.data, upload_token_hash: hash,
+    ...Object.fromEntries(staged.map(({ column, assetId }) => [column, assetId])),
   }).select(PROJECT_FIELDS).single<KioskProject>();
   if (error?.code === "23505") {
-    if (logo) await removeKioskAssets(db, [logo.path]);
+    if (staged.length) await removeKioskAssets(db, staged.map(({ path }) => path));
     throw new KioskError("같은 공개 주소를 쓰는 키오스크가 있습니다.", 409);
   }
   if (error) throw error;
@@ -144,23 +167,27 @@ export async function createKioskProject(form: FormData) {
 
 export async function updateKioskProject(project: KioskProject, form: FormData) {
   const details = kioskProjectData(form);
-  const logo = await stageLogo(project.id, form);
+  const staged = await stageProjectImages(project.id, form);
   const db = getSupabaseAdmin();
   const update = db.from("kiosk_projects")
-    .update({ ...details, ...(logo ? { logo_asset_id: logo.assetId } : {}) }).eq("id", project.id);
-  if (logo) {
-    if (project.logo_asset_id) update.eq("logo_asset_id", project.logo_asset_id);
-    else update.is("logo_asset_id", null);
+    .update({ ...details, ...Object.fromEntries(staged.map(({ column, assetId }) => [column, assetId])) })
+    .eq("id", project.id);
+  for (const { column } of staged) {
+    const previousAssetId = project[column];
+    if (previousAssetId) update.eq(column, previousAssetId);
+    else update.is(column, null);
   }
   const { data, error } = await update.select(PROJECT_FIELDS).maybeSingle<KioskProject>();
   if (error) throw error;
   if (!data) {
-    if (logo) await removeKioskAssets(db, [logo.path]);
+    if (staged.length) await removeKioskAssets(db, staged.map(({ path }) => path));
     throw new KioskError("설정이 변경되었습니다. 새로고침 후 다시 시도해 주세요.", 409);
   }
-  if (logo && project.logo_asset_id) {
-    await removeKioskAssets(db, [kioskLogoPath(project.id, project.logo_asset_id)]);
-  }
+  const retired = projectImages.flatMap((image) => {
+    const assetId = project[image.column];
+    return assetId && staged.some(({ column }) => column === image.column) ? [image.path(project.id, assetId)] : [];
+  });
+  if (retired.length) await removeKioskAssets(db, retired);
   return data;
 }
 
@@ -192,10 +219,11 @@ export async function ingestKioskPhoto(projectId: string, tokenHash: string, for
   const file = kioskImageFile(form.get("file") ?? form.get("image"));
   const assetId = randomUUID();
   const db = getSupabaseAdmin();
-  await storeKioskPhoto(db, projectId, assetId, file);
+  const { width, height } = await storeKioskPhoto(db, projectId, assetId, file);
   const { data, error } = await db.rpc("kiosk_ingest_photo", {
     p_project_id: projectId, p_token_hash: tokenHash, p_file_name: input.file_name, p_asset_id: assetId,
     p_ocr_text: input.ocr_text, p_matched_name: input.matched_name, p_match_status: input.match_status,
+    p_width: width, p_height: height,
   }).maybeSingle<{ photo_id: string; retired_asset_id: string | null }>();
   // An ambiguous RPC failure may have committed. Retain the staged version in that case.
   if (error) throw error;
