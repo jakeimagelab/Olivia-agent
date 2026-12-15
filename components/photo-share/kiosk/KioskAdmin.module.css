@@ -50,7 +50,7 @@
 }
 .publicAddress label { flex: 1 1 280px; min-width: 0; gap: 9px; font-size: 16px; font-weight: 600; }
 .addressQualifier { color: var(--ps-sub); font-weight: 400; }
-.publicAddress input {
+.settingsPanel .publicAddress label input {
   --ps-surface: #f4f6f1;
   min-height: 52px;
   padding-inline: 16px;
@@ -78,7 +78,7 @@
   .settingsPanel h2 { margin-bottom: 20px; }
   .publicAddress { padding-bottom: 20px; margin-bottom: 22px; }
   .publicAddress label { flex-basis: 100%; }
-  .publicAddress input { min-height: 44px; padding-inline: 12px; font-size: 14px; }
+  .settingsPanel .publicAddress label input { min-height: 44px; padding-inline: 12px; font-size: 14px; }
   .publicAddressActions > :is(button, a) { min-height: 44px; padding-inline: 14px; }
   .settingsFooter { margin-top: 24px; gap: 10px; }
   .settingsFooter button { min-height: 44px; padding-inline: 18px; }
