@@ -272,13 +272,6 @@
   padding: 12px clamp(16px, 4vw, 42px) 30px;
 }
 
-.standbyControls {
-  position: fixed;
-  z-index: 10;
-  top: max(8px, env(safe-area-inset-top));
-  right: max(10px, env(safe-area-inset-right));
-}
-
 .galleryActions {
   display: flex;
   gap: 8px;

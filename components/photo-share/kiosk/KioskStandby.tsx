@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { kioskMediaUrl, type KioskPhoto } from "@/lib/photo-share/kiosk/types";
 import css from "./KioskStandby.module.css";
 
@@ -101,7 +101,7 @@ const StandbyPhoto = memo(function StandbyPhoto({ slot, span, src, delay }: {
 
 export default function KioskStandby({
   active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, photosReady = true,
-  orientation = "auto", onOpen,
+  orientation = "auto", controls, onOpen,
 }: {
   active: boolean;
   slug: string;
@@ -112,6 +112,7 @@ export default function KioskStandby({
   photos: readonly KioskPhoto[];
   photosReady?: boolean;
   orientation?: KioskOrientation;
+  controls?: ReactNode;
   onOpen?: () => void;
 }) {
   const { tiles, empty, filled } = useMemo(() => layoutPhotos(photos), [photos]);
@@ -119,34 +120,51 @@ export default function KioskStandby({
   const progress = Math.round(filled * 100 / photoSlots.length);
   const backgroundUrl = backgroundAssetId && kioskMediaUrl(slug, "background", backgroundAssetId);
   const celebrating = celebrationDelay !== null && filled === photoSlots.length;
+  const stageViewportRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const viewport = stageViewportRef.current;
+    if (!viewport) return;
+    const fit = () => {
+      viewport.style.setProperty("--stage-viewport-width", viewport.clientWidth + "px");
+      viewport.style.setProperty("--stage-viewport-height", viewport.clientHeight + "px");
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <main className={css.viewport} data-orientation={orientation} data-concealed={!active || undefined} data-interactive={onOpen ? true : undefined} inert={!active}
-      onClick={onOpen} onContextMenu={(event) => event.preventDefault()}>
-      <div className={css.screen} style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}>
-        <h1 className={css.title}>{title}</h1>
-        <div className={css.board}>
-          <div className={css.center} data-celebrating={celebrating || undefined}
-            style={celebrating ? { "--celebration-delay": celebrationDelay + "ms" } as CSSProperties : undefined}>
-            {logoAssetId && (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img className={css.logo} src={kioskMediaUrl(slug, "logo", logoAssetId)} alt="" draggable={false} />
-            )}
-            {slogan && <p className={css.slogan} style={{ "--slogan-length": slogan.length } as CSSProperties}>{slogan}</p>}
-            <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
-              {progress}<span>%</span>
-            </p>
-            {onOpen && <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>}
-          </div>
-          {empty.map((slot) => (
-            <div className={css.empty} key={slot} style={{ gridColumn: columnOf(slot), gridRow: rowOf(slot) }} aria-hidden="true">
-              {String(photoSlotNumbers.get(slot)).padStart(2, "0")}
+      onContextMenu={(event) => event.preventDefault()}>
+      {controls && <div className={css.toolbar}>{controls}</div>}
+      <div className={css.stageViewport} ref={stageViewportRef} onClick={onOpen}>
+        <div className={css.screen} style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}>
+          <h1 className={css.title}>{title}</h1>
+          <div className={css.board}>
+            <div className={css.center} data-celebrating={celebrating || undefined}
+              style={celebrating ? { "--celebration-delay": celebrationDelay + "ms" } as CSSProperties : undefined}>
+              {logoAssetId && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img className={css.logo} src={kioskMediaUrl(slug, "logo", logoAssetId)} alt="" draggable={false} />
+              )}
+              {slogan && <p className={css.slogan} style={{ "--slogan-length": slogan.length } as CSSProperties}>{slogan}</p>}
+              <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
+                {progress}<span>%</span>
+              </p>
+              {onOpen && <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>}
             </div>
-          ))}
-          {tiles.map(({ photo, slot, span }) => (
-            <StandbyPhoto key={photo.id} slot={slot} span={span} delay={arrivals.get(photo.id)}
-              src={photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true)} />
-          ))}
+            {empty.map((slot) => (
+              <div className={css.empty} key={slot} style={{ gridColumn: columnOf(slot), gridRow: rowOf(slot) }} aria-hidden="true">
+                {String(photoSlotNumbers.get(slot)).padStart(2, "0")}
+              </div>
+            ))}
+            {tiles.map(({ photo, slot, span }) => (
+              <StandbyPhoto key={photo.id} slot={slot} span={span} delay={arrivals.get(photo.id)}
+                src={photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true)} />
+            ))}
+          </div>
         </div>
       </div>
     </main>

@@ -442,10 +442,11 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
-        orientation={orientation} onOpen={presentationScreen ? undefined : () => setGalleryOpen(true)} />}
-      {standbyActive && (!presentationScreen || !fullscreen.active) && <KioskViewportControls className={css.standbyControls}
-        orientation={presentationScreen ? undefined : orientation}
-        onOrientationChange={presentationScreen ? undefined : setOrientation} fullscreen={fullscreen} />}
+        orientation={orientation} onOpen={presentationScreen ? undefined : () => setGalleryOpen(true)}
+        controls={standbyActive && (!presentationScreen || !fullscreen.active) && (
+          <KioskViewportControls orientation={presentationScreen ? undefined : orientation}
+            onOrientationChange={presentationScreen ? undefined : setOrientation} fullscreen={fullscreen} />
+        )} />}
       {gallery}
       {finale && <KioskFinalePlayback key={command?.commandId ?? "local"} api={api} slug={project.slug} source={finale} />}
       {disconnected && !hasDialog && !finaleActive && !presentationScreen && <KioskConnectionDot />}

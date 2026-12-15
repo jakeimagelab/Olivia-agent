@@ -10,18 +10,38 @@ body:has(.viewport:not([data-concealed])) {
   --stage-width: 1024;
   --stage-height: 1366;
   --stage-background-size: 100% 100%;
-  --unit: min(calc(100vw / var(--stage-width)), calc(100dvh / var(--stage-height)));
   position: fixed;
   inset: 0;
   display: grid;
-  place-items: center;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
   background: #26306e;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-.viewport[data-interactive] { cursor: pointer; }
+.toolbar {
+  display: flex;
+  grid-row: 1;
+  justify-content: flex-end;
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    0 max(10px, env(safe-area-inset-left));
+}
+
+.viewport:not([data-concealed]) > .toolbar { visibility: visible; }
+
+.stageViewport {
+  --unit: min(calc(var(--stage-viewport-width, 100vw) / var(--stage-width)),
+    calc(var(--stage-viewport-height, 100dvh) / var(--stage-height)));
+  display: grid;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  place-items: center;
+  overflow: hidden;
+}
+
+.viewport[data-interactive] .stageViewport { cursor: pointer; }
 
 .viewport[data-orientation="landscape"] {
   --stage-width: 1366;
