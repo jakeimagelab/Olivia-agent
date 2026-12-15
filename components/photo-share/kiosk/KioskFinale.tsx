@@ -117,10 +117,11 @@ export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, pho
             const pop = (3 + 17 * Math.pow(rank / (slots.length - 1), .35)).toFixed(2);
             const wave = (20.3 + distance * .12).toFixed(2);
             return (
-              /* The kiosk media endpoint already serves a sized thumbnail. */
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img key={index} src={photo.url} alt="" draggable={false} className={css.photo} data-group={photo.group || undefined}
-                style={{ gridRow: row, gridColumn: column, animationDelay: pop + "s, " + wave + "s, 23s, 30.6s" }} />
+              <div key={index} className={css.cell}
+                style={{ gridRow: row, gridColumn: column, animationDelay: pop + "s, " + wave + "s, 23s, 30.6s" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photo.url} alt="" draggable={false} className={css.photo} data-group={photo.group || undefined} />
+              </div>
             );
           })}
         </div>

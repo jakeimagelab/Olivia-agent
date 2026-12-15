@@ -46,18 +46,27 @@ body:has(.viewport) {
     zoom-out 1.6s cubic-bezier(.2, .8, .2, 1) 22.6s forwards;
 }
 
-.photo {
-  display: block;
-  width: 100%;
-  height: 100%;
+.cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   border-radius: 4px;
   opacity: 0;
-  object-fit: cover;
-  object-position: 50% 20%;
   animation: pop-in .55s cubic-bezier(.2, .8, .2, 1) both,
     sparkle .9s ease-in-out both,
     dim 2s ease forwards,
     hide .1s linear forwards;
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 20%;
 }
 
 .photo[data-group] { object-position: 50% 35%; }
