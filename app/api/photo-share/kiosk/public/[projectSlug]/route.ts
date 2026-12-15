@@ -24,6 +24,7 @@ export function GET(request: NextRequest, context: Context) {
         event_name: project.event_name,
         grid_slogan: project.grid_slogan,
         grid_background_asset_id: project.grid_background_asset_id,
+        grid_landscape_background_asset_id: project.grid_landscape_background_asset_id,
         logo_asset_id: project.logo_asset_id,
       } : {}),
     };

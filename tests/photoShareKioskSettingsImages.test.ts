@@ -11,12 +11,15 @@ vi.mock("@/lib/supabase", () => ({ getSupabaseAdmin }));
 const projectId = "10000000-0000-4000-8000-000000000011";
 const logoId = "10000000-0000-4000-8000-000000000012";
 const backgroundId = "10000000-0000-4000-8000-000000000013";
+const landscapeId = "10000000-0000-4000-8000-000000000014";
 const logoPath = `${projectId}/logos/${logoId}.webp`;
 const backgroundPath = `${projectId}/backgrounds/${backgroundId}.webp`;
+const landscapePath = `${projectId}/landscape-backgrounds/${landscapeId}.webp`;
 
 function fixtureDb(gridModeEnabled = false) {
   const project = {
-    id: projectId, logo_asset_id: logoId, grid_background_asset_id: backgroundId, grid_mode_enabled: gridModeEnabled,
+    id: projectId, logo_asset_id: logoId, grid_background_asset_id: backgroundId,
+    grid_landscape_background_asset_id: landscapeId, grid_mode_enabled: gridModeEnabled,
   };
   const write = {
     eq: vi.fn().mockReturnThis(),
@@ -82,9 +85,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("kiosk settings background preview", () => {
-  const url = `https://example.test/api/photo-share/kiosk/public/metanet/media/background?v=${backgroundId}`;
-  const context = { params: Promise.resolve({ projectSlug: "metanet", photoId: "background" }) };
+describe.each([
+  { photoId: "background", asset: backgroundId, path: backgroundPath },
+  { photoId: "landscape-background", asset: landscapeId, path: landscapePath },
+])("kiosk $photoId preview", ({ photoId, asset, path }) => {
+  const url = `https://example.test/api/photo-share/kiosk/public/metanet/media/${photoId}?v=${asset}`;
+  const context = { params: Promise.resolve({ projectSlug: "metanet", photoId }) };
 
   it("requires a signed kiosk admin session when the public grid is disabled", async () => {
     const { download } = fixtureDb();
@@ -95,7 +101,7 @@ describe("kiosk settings background preview", () => {
     const preview = await getMedia(new NextRequest(url, { headers: { cookie: kioskCookie(true) } }), context);
     expect(preview.status).toBe(200);
     expect(preview.headers.get("cache-control")).toBe("private, no-store");
-    expect(download).toHaveBeenCalledExactlyOnceWith(backgroundPath);
+    expect(download).toHaveBeenCalledExactlyOnceWith(path);
   });
 
   it("still serves versioned background images to the public when the grid is enabled", async () => {
@@ -103,7 +109,7 @@ describe("kiosk settings background preview", () => {
     const response = await getMedia(new NextRequest(url), context);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, max-age=3600, immutable");
-    expect(download).toHaveBeenCalledExactlyOnceWith(backgroundPath);
+    expect(download).toHaveBeenCalledExactlyOnceWith(path);
   });
 });
 
@@ -115,22 +121,24 @@ describe("kiosk settings images", () => {
     expect(getSupabaseAdmin).not.toHaveBeenCalled();
   });
 
-  it("removes both images after a single guarded update and accepts an empty file input", async () => {
+  it("removes project images after a single guarded update and accepts an empty file input", async () => {
     const { projects, write, upload, remove, storageFrom } = fixtureDb();
     const form = settingsForm();
     form.set("remove_logo", logoId);
     form.set("remove_grid_background", backgroundId);
+    form.set("remove_grid_landscape_background", landscapeId);
     form.set("logo", new File([], ""));
     const response = await saveSettings(form);
     expect(await response.json()).toMatchObject({
-      ok: true, project: { logo_asset_id: null, grid_background_asset_id: null },
+      ok: true, project: { logo_asset_id: null, grid_background_asset_id: null, grid_landscape_background_asset_id: null },
     });
     expect(projects.update).toHaveBeenCalledTimes(1);
     expect(write.eq.mock.calls).toEqual([
       ["id", projectId], ["logo_asset_id", logoId], ["grid_background_asset_id", backgroundId],
+      ["grid_landscape_background_asset_id", landscapeId],
     ]);
     expect(upload).not.toHaveBeenCalled();
-    expect(remove).toHaveBeenCalledExactlyOnceWith([logoPath, backgroundPath]);
+    expect(remove).toHaveBeenCalledExactlyOnceWith([logoPath, backgroundPath, landscapePath]);
     expect(storageFrom).toHaveBeenCalledWith("photo-kiosk");
     expect(write.maybeSingle.mock.invocationCallOrder[0]).toBeLessThan(remove.mock.invocationCallOrder[0]);
   });
@@ -151,6 +159,29 @@ describe("kiosk settings images", () => {
       ["id", projectId], ["logo_asset_id", logoId], ["grid_background_asset_id", backgroundId],
     ]);
     expect(remove).toHaveBeenCalledExactlyOnceWith([logoPath, backgroundPath]);
+  });
+
+  it("stores a versioned landscape WebP and retires the previous asset after the guarded update", async () => {
+    const { write, upload, remove } = fixtureDb(true);
+    const form = settingsForm();
+    form.set("grid_landscape_background", await replacementImage());
+    const response = await saveSettings(form);
+    const { ok, project } = await response.json();
+    expect(ok).toBe(true);
+    expect(project.grid_landscape_background_asset_id).not.toBe(landscapeId);
+    expect(upload.mock.calls[0]?.[0]).toBe(`${projectId}/landscape-backgrounds/${project.grid_landscape_background_asset_id}.webp`);
+    expect(write.eq).toHaveBeenCalledWith("grid_landscape_background_asset_id", landscapeId);
+    expect(remove).toHaveBeenCalledExactlyOnceWith([landscapePath]);
+  });
+
+  it("checks the combined request size before staging any of the three image uploads", async () => {
+    const { projects, upload } = fixtureDb(true);
+    const form = settingsForm();
+    const image = new File([new Uint8Array(1_350_000)], "image.png", { type: "image/png" });
+    for (const name of ["logo", "grid_background", "grid_landscape_background"]) form.set(name, image);
+    expect((await saveSettings(form)).status).toBe(413);
+    expect(upload).not.toHaveBeenCalled();
+    expect(projects.update).not.toHaveBeenCalled();
   });
 
   it("retries transient cleanup of a retired image", async () => {

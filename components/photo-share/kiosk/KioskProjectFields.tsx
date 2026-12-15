@@ -16,6 +16,19 @@ type ImageDraft = {
 };
 
 const unchangedImage: ImageDraft = { files: null, removeAssetId: null };
+const projectImages = {
+  logo: { label: "로고 이미지", field: "logo", column: "logo_asset_id" },
+  background: { label: "배경 이미지", field: "grid_background", column: "grid_background_asset_id" },
+  "landscape-background": {
+    label: "가로 배경 이미지",
+    field: "grid_landscape_background",
+    column: "grid_landscape_background_asset_id",
+  },
+} as const;
+
+function draftFileSize(draft: ImageDraft) {
+  return draft.files?.item(0)?.size ?? 0;
+}
 
 function normalizedHex(value: string) {
   return /^#?[0-9a-f]{6}$/i.test(value) ? "#" + value.replace(/^#/, "").toUpperCase() : null;
@@ -36,16 +49,16 @@ function useImagePreview(file: File | null) {
 }
 
 function ImageEditor({ kind, project, draft, otherFileSize, onChange }: {
-  kind: "logo" | "background";
+  kind: keyof typeof projectImages;
   project: KioskProject;
   draft: ImageDraft;
   otherFileSize: number;
   onChange: (value: ImageDraft) => void;
 }) {
   const logo = kind === "logo";
-  const label = logo ? "로고 이미지" : "배경 이미지";
-  const field = logo ? "logo" : "grid_background";
-  const savedAssetId = logo ? project.logo_asset_id : project.grid_background_asset_id;
+  const landscape = kind === "landscape-background";
+  const { label, field, column } = projectImages[kind];
+  const savedAssetId = project[column];
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const file = draft.files?.item(0) ?? null;
@@ -86,7 +99,8 @@ function ImageEditor({ kind, project, draft, otherFileSize, onChange }: {
         {src && (
           /* The saved project images are served by the kiosk media API. */
           /* eslint-disable-next-line @next/next/no-img-element */
-          <img className={logo ? css.logoPreview : css.backgroundPreview} src={src} loading={file ? "eager" : "lazy"} alt={(file ? "선택한 " : "현재 ") + label} />
+          <img className={logo ? css.logoPreview : css.backgroundPreview} data-landscape={landscape || undefined}
+            src={src} loading={file ? "eager" : "lazy"} alt={(file ? "선택한 " : "현재 ") + label} />
         )}
         <div className={css.imageControls}>
           <div className={css.imageActions}>
@@ -97,9 +111,10 @@ function ImageEditor({ kind, project, draft, otherFileSize, onChange }: {
             {(file || draft.removeAssetId) && <button className={css.secondary} type="button" aria-label={label + " 되돌리기"}
               onClick={() => clearImage(null)}>되돌리기</button>}
           </div>
-          {!logo && <span className={css.hint}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>}
+          {kind === "background" && <span className={css.hint}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>}
         </div>
       </div>
+      {landscape && <span className={css.hint}>피날레용 1920 × 1080 권장. 비워 두면 세로 배경을 사용합니다.</span>}
       {draft.removeAssetId && <span className={css.hint} role="status">설정을 저장하면 이미지가 삭제됩니다.</span>}
       {error && <span className={css.error} role="alert">{error}</span>}
     </div>
@@ -151,6 +166,7 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
   const [slogan, setSlogan] = useState(project?.grid_slogan ?? "");
   const [logo, setLogo] = useState(unchangedImage);
   const [background, setBackground] = useState(unchangedImage);
+  const [landscapeBackground, setLandscapeBackground] = useState(unchangedImage);
   const baseline = projectText(project);
   const brandColor = normalizedHex(brandHex);
   const originalColor = normalizedHex(project?.brand_color ?? KIOSK_BRAND_COLOR);
@@ -161,7 +177,8 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
     || searchEnabled !== project.search_enabled
     || mailEnabled !== project.mail_request_enabled
     || logo.files || logo.removeAssetId
-    || (gridEnabled && (slogan.trim() !== (project.grid_slogan ?? "") || background.files || background.removeAssetId))
+    || (gridEnabled && (slogan.trim() !== (project.grid_slogan ?? "")
+      || background.files || background.removeAssetId || landscapeBackground.files || landscapeBackground.removeAssetId))
   ));
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
@@ -249,6 +266,11 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
               <input name="grid_background" type="file" className={styles.input} accept={imageAccept} />
               <span className={styles.muted}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>
             </label>
+            <label className={styles.field}>
+              가로 배경 이미지
+              <input name="grid_landscape_background" type="file" className={styles.input} accept={imageAccept} />
+              <span className={styles.muted}>피날레용 1920 × 1080 권장. 비워 두면 세로 배경을 사용합니다.</span>
+            </label>
           </div>
         </fieldset>
       </div>
@@ -269,7 +291,8 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
               title="6자리 HEX 색상" onChange={(event) => setBrandHex(event.currentTarget.value)} />
           </div>
         </div>
-        <ImageEditor kind="logo" project={project} draft={logo} onChange={setLogo} otherFileSize={background.files?.item(0)?.size ?? 0} />
+        <ImageEditor kind="logo" project={project} draft={logo} onChange={setLogo}
+          otherFileSize={draftFileSize(background) + draftFileSize(landscapeBackground)} />
       </div>
       <fieldset className={css.features}>
         <legend className={css.fieldTitle}>기능</legend>
@@ -282,7 +305,12 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
       <fieldset className={css.gridDisplay} hidden={!gridEnabled} disabled={!gridEnabled}>
         <div className={css.columns}>
           {sloganField}
-          <ImageEditor kind="background" project={project} draft={background} onChange={setBackground} otherFileSize={logo.files?.item(0)?.size ?? 0} />
+          <div className={css.backgroundFields}>
+            <ImageEditor kind="background" project={project} draft={background} onChange={setBackground}
+              otherFileSize={draftFileSize(logo) + draftFileSize(landscapeBackground)} />
+            <ImageEditor kind="landscape-background" project={project} draft={landscapeBackground} onChange={setLandscapeBackground}
+              otherFileSize={draftFileSize(logo) + draftFileSize(background)} />
+          </div>
         </div>
       </fieldset>
     </div>

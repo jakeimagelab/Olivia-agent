@@ -17,6 +17,10 @@ export function kioskBackgroundPath(projectId: string, assetId: string) {
   return projectId + "/backgrounds/" + assetId + ".webp";
 }
 
+export function kioskLandscapeBackgroundPath(projectId: string, assetId: string) {
+  return projectId + "/landscape-backgrounds/" + assetId + ".webp";
+}
+
 async function decodeImage(file: File) {
   const input = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 24_000_000 });
   try {
@@ -50,16 +54,22 @@ export async function storeKioskPhoto(db: SupabaseClient, projectId: string, ass
   return { width, height };
 }
 
-export async function storeKioskProjectImage(db: SupabaseClient, path: string, file: File, kind: "logo" | "background") {
+const projectImageSizes = {
+  logo: [600, 600],
+  background: [1600, 2200],
+  "landscape-background": [1920, 1080],
+};
+
+export async function storeKioskProjectImage(db: SupabaseClient, path: string, file: File, kind: keyof typeof projectImageSizes) {
   const { input } = await decodeImage(file);
-  const [width, height] = kind === "logo" ? [600, 600] : [1600, 2200];
+  const [width, height] = projectImageSizes[kind];
   const image = await input.resize(width, height, { fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer()
     .catch(() => { throw new KioskError("행사 이미지를 읽지 못했습니다."); });
   try {
     await upload(db, path, image, "image/webp");
   } catch {
     await removeKioskAssets(db, [path]);
-    throw new KioskError("로고를 저장하지 못했습니다. 다시 시도해 주세요.", 503);
+    throw new KioskError("행사 이미지를 저장하지 못했습니다. 다시 시도해 주세요.", 503);
   }
 }
 

@@ -21,6 +21,7 @@ export type KioskProject = KioskFeatures & {
   grid_mode_enabled?: boolean;
   grid_slogan?: string;
   grid_background_asset_id?: string | null;
+  grid_landscape_background_asset_id?: string | null;
 };
 
 export type KioskPhoto = {

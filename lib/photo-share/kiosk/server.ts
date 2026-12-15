@@ -4,12 +4,12 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelectionValidation";
 import { isKioskAdmin } from "./adminSession";
-import { kioskBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
+import { kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
-import { kioskMediaUrl, type KioskAdminPhoto, type KioskPhoto, type KioskProject, type KioskRequest } from "./types";
+import { KIOSK_IMAGE_LIMIT, kioskMediaUrl, type KioskAdminPhoto, type KioskPhoto, type KioskProject, type KioskRequest } from "./types";
 
-const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled,grid_mode_enabled,grid_slogan,grid_background_asset_id";
+const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled,grid_mode_enabled,grid_slogan,grid_background_asset_id,grid_landscape_background_asset_id";
 const PHOTO_FIELDS = "id,file_name,asset_id";
 const REQUEST_FIELDS = "id,name,organization,phone,email,created_at,sent_at,items:kiosk_request_items(photo_id,file_name,position)";
 
@@ -124,25 +124,32 @@ function generateToken() {
 const projectImages = [
   { field: "logo", removeField: "remove_logo", column: "logo_asset_id", kind: "logo", path: kioskLogoPath },
   { field: "grid_background", removeField: "remove_grid_background", column: "grid_background_asset_id", kind: "background", path: kioskBackgroundPath },
+  { field: "grid_landscape_background", removeField: "remove_grid_landscape_background", column: "grid_landscape_background_asset_id", kind: "landscape-background", path: kioskLandscapeBackgroundPath },
 ] as const;
 
 type ProjectImageColumn = typeof projectImages[number]["column"];
 
 function projectImageInput(form: FormData, field: string) {
   const entry = form.get(field);
-  return entry instanceof File && !entry.size ? null : entry;
+  return entry === "" || (entry instanceof File && !entry.size) ? null : entry;
 }
 
 async function stageProjectImages(projectId: string, form: FormData) {
+  const files = projectImages.flatMap((image) => {
+    const entry = projectImageInput(form, image.field);
+    return entry === null ? [] : [{ image, file: kioskImageFile(entry) }];
+  });
+  if (files.reduce((total, { file }) => total + file.size, 0) > KIOSK_IMAGE_LIMIT) {
+    throw new KioskError("로고와 배경 이미지의 합계는 4MB 이하여야 합니다.", 413);
+  }
+
   const db = getSupabaseAdmin();
   const staged: Array<{ column: ProjectImageColumn; assetId: string; path: string }> = [];
   try {
-    for (const image of projectImages) {
-      const file = projectImageInput(form, image.field);
-      if (file === null) continue;
+    for (const { image, file } of files) {
       const assetId = randomUUID();
       const path = image.path(projectId, assetId);
-      await storeKioskProjectImage(db, path, kioskImageFile(file), image.kind);
+      await storeKioskProjectImage(db, path, file, image.kind);
       staged.push({ column: image.column, assetId, path });
     }
   } catch (error) {
@@ -176,8 +183,6 @@ export async function updateKioskProject(project: KioskProject, form: FormData) 
   const details = kioskProjectData(form);
   const assets: Partial<Record<ProjectImageColumn, string | null>> = {};
   for (const image of projectImages) {
-    // A multipart parser can read an unselected file input as an empty string.
-    if (form.get(image.field) === "") form.delete(image.field);
     const remove = form.get(image.removeField);
     if (remove === null || remove === "") continue;
     const expected = kioskUuid.safeParse(remove);

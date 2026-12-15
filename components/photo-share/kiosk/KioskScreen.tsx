@@ -5,6 +5,7 @@ import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lu
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen } from "./KioskFieldControls";
+import KioskFinalePlayback, { type FinaleSource } from "./KioskFinalePlayback";
 import KioskStandby, { type KioskOrientation } from "./KioskStandby";
 import css from "./KioskScreen.module.css";
 
@@ -18,7 +19,7 @@ type RequestDraft = { id: string; name: string; photos: KioskPhoto[] };
 type PhotoList = { query: SearchQuery; photos: KioskPhoto[] };
 type PhotoError = { query: SearchQuery; validationMessage?: string };
 type KioskPresentation = Pick<KioskProject,
-  "event_name" | "logo_asset_id" | "grid_mode_enabled" | "grid_slogan" | "grid_background_asset_id"
+  "event_name" | "logo_asset_id" | "grid_mode_enabled" | "grid_slogan" | "grid_background_asset_id" | "grid_landscape_background_asset_id"
 >;
 
 function buttonInk(color: string) {
@@ -56,12 +57,14 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     grid_mode_enabled: project.grid_mode_enabled,
     grid_slogan: project.grid_slogan,
     grid_background_asset_id: project.grid_background_asset_id,
+    grid_landscape_background_asset_id: project.grid_landscape_background_asset_id,
   }));
+  const [finale, setFinale] = useState<FinaleSource | null>(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [orientation, setOrientation] = useState<KioskOrientation>("auto");
   const fullscreen = useKioskFullscreen();
   const gridMode = presentation.grid_mode_enabled === true;
-  const standbyActive = gridMode && !galleryOpen;
+  const standbyActive = gridMode && !galleryOpen && !finale;
   const mailEnabled = features.mail_request_enabled && !gridMode;
   const [listError, setListError] = useState<PhotoError | null>(null);
   const [failedPolls, setFailedPolls] = useState(0);
@@ -84,7 +87,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const error = listError?.query === query ? listError : null;
   const loading = currentPhotos === null && !error;
   const disconnected = failedPolls >= 2;
-  const hasDialog = !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
+  const hasDialog = !finale && !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
 
   const close = useCallback(() => {
     submitController.current?.abort();
@@ -108,10 +111,17 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const returnToStandby = useCallback(() => {
     reset();
     setGalleryOpen(false);
+    setFinale(null);
   }, [reset]);
 
+  function playFinale() {
+    void fullscreen.enter();
+    close();
+    setFinale({ ...presentation, photos: allPhotos ?? noPhotos });
+  }
+
   useEffect(() => {
-    if (standbyActive) return;
+    if (standbyActive || finale) return;
     let timer: ReturnType<typeof setTimeout>;
     const events = ["pointerdown", "keydown", "input", "touchstart", "scroll"] as const;
     const refreshTimer = () => {
@@ -125,7 +135,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       for (const event of events) document.removeEventListener(event, refreshTimer, true);
       submitController.current?.abort();
     };
-  }, [gridMode, reset, returnToStandby, standbyActive]);
+  }, [finale, gridMode, reset, returnToStandby, standbyActive]);
 
   useEffect(() => {
     if (!success) return;
@@ -145,6 +155,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   }, [hasDialog]);
 
   useEffect(() => {
+    if (finale) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const search = query.name ? "?" + new URLSearchParams({ name: query.name }) : "";
@@ -183,6 +194,9 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
             grid_background_asset_id: result.grid_background_asset_id === undefined
               ? previous.grid_background_asset_id
               : result.grid_background_asset_id,
+            grid_landscape_background_asset_id: result.grid_landscape_background_asset_id === undefined
+              ? previous.grid_landscape_background_asset_id
+              : result.grid_landscape_background_asset_id,
           }));
           if (!result.grid_mode_enabled) setGalleryOpen(false);
         }
@@ -211,7 +225,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, query, refreshKey]);
+  }, [api, finale, query, refreshKey]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -277,7 +291,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       onLoad={placement === "tile" && !gridMode ? setTileZoom : undefined} />;
   }
 
-  const gallery = !standbyActive && (
+  const gallery = !finale && !standbyActive && (
     <main data-grid-gallery={gridMode || undefined} className={showEventFooter ? `${css.kiosk} ${css.withFooter}` : css.kiosk} style={{
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
@@ -425,9 +439,11 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       {standbyActive && <KioskViewportControls className={css.standbyControls}
         orientation={orientation} onOrientationChange={setOrientation} fullscreen={fullscreen} />}
       {gallery}
-      {disconnected && !hasDialog && <KioskConnectionDot />}
-      <KioskFieldControls onRefresh={refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
-        orientation={gridMode ? orientation : undefined} onOrientationChange={gridMode ? setOrientation : undefined} />
+      {finale && <KioskFinalePlayback api={api} slug={project.slug} source={finale} />}
+      {disconnected && !hasDialog && !finale && <KioskConnectionDot />}
+      <KioskFieldControls onRefresh={finale ? undefined : refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
+        onPlayFinale={gridMode && !finale ? playFinale : undefined}
+        orientation={gridMode && !finale ? orientation : undefined} onOrientationChange={gridMode && !finale ? setOrientation : undefined} />
     </>
   );
 }

@@ -89,6 +89,8 @@
   background: #222e69;
 }
 
+.backgroundFields { display: grid; gap: 18px; }
+
 .backgroundPreview {
   width: 84px;
   max-width: 100%;
@@ -97,6 +99,8 @@
   border: 1px solid var(--settings-border);
   border-radius: 7px;
 }
+
+.backgroundPreview[data-landscape] { width: min(208px, 100%); aspect-ratio: 16 / 9; }
 
 .secondary,
 .remove {
