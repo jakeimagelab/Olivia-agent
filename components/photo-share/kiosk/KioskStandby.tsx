@@ -24,18 +24,42 @@ const photoSlots = Array.from({ length: COLUMNS * ROWS }, (_, index) => index + 
 });
 const photoSlotNumbers = new Map(photoSlots.map((slot, index) => [slot, index + 1]));
 
+function distanceFromCenter(slot: number) {
+  const row = rowOf(slot);
+  const column = columnOf(slot);
+  return Math.max(5 - row, row - 8, 0) ** 2 + Math.max(4 - column, column - 7, 0) ** 2;
+}
+
+const centerOutSlots = [...photoSlots].sort((a, b) => distanceFromCenter(a) - distanceFromCenter(b));
+
 function layoutPhotos(photos: readonly KioskPhoto[]) {
   const occupied = new Set<number>();
-  const tiles = [];
+  const tiles: { photo: KioskPhoto; slot: number; span: 1 | 2 }[] = [];
+  const unplaced: { photo: KioskPhoto; span: 1 | 2 }[] = [];
+
+  function fits(slot: number, span: 1 | 2) {
+    if (!photoSlotNumbers.has(slot) || occupied.has(slot)) return false;
+    return span === 1 || (columnOf(slot) < COLUMNS && photoSlotNumbers.has(slot + 1) && !occupied.has(slot + 1));
+  }
+
+  function place(photo: KioskPhoto, slot: number, span: 1 | 2) {
+    occupied.add(slot);
+    if (span === 2) occupied.add(slot + 1);
+    tiles.push({ photo, slot, span });
+  }
 
   for (const photo of photos) {
     const slot = photo.grid_slot;
     const span = photo.grid_span === 2 ? 2 : 1;
-    if (slot == null || !photoSlotNumbers.has(slot) || occupied.has(slot)) continue;
-    if (span === 2 && (columnOf(slot) === COLUMNS || !photoSlotNumbers.has(slot + 1) || occupied.has(slot + 1))) continue;
-    occupied.add(slot);
-    if (span === 2) occupied.add(slot + 1);
-    tiles.push({ photo, slot, span });
+    if (slot != null && fits(slot, span)) place(photo, slot, span);
+    else unplaced.push({ photo, span });
+  }
+
+  // Reuse cells freed when older uploads lose their automatic two-cell span.
+  for (const { photo, span } of unplaced.reverse()) {
+    if (occupied.size === photoSlots.length) break;
+    const slot = centerOutSlots.find((candidate) => fits(candidate, span));
+    if (slot !== undefined) place(photo, slot, span);
   }
 
   return { tiles, empty: photoSlots.filter((slot) => !occupied.has(slot)), filled: occupied.size };

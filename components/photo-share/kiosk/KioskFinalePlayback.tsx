@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import { kioskMediaUrl, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
-import KioskFinale from "./KioskFinale";
+import KioskFinale, { type KioskFinalePhoto } from "./KioskFinale";
 import css from "./KioskScreen.module.css";
 
 const PHOTO_LIMIT = 104;
@@ -26,7 +26,7 @@ type FinaleMedia = {
   logoUrl?: string;
   closingMessage?: readonly [string, string];
   backgroundUrl?: string;
-  photos: { url: string; group: boolean }[];
+  photos: KioskFinalePhoto[];
 };
 
 async function latestSource(api: string, fallback: FinaleSource, signal: AbortSignal): Promise<FinaleSource> {
@@ -83,10 +83,7 @@ async function prepareFinale(slug: string, source: FinaleSource, signal: AbortSi
       const index = next++;
       const photo = selected[index];
       const url = photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true);
-      const image = await preloadImage(url, preload.signal);
-      if (!image) continue;
-      const group = photo.grid_span == null ? image.naturalWidth > image.naturalHeight : photo.grid_span === 2;
-      photos[index] = { url, group };
+      if (await preloadImage(url, preload.signal)) photos[index] = { url };
     }
   }
   function loadAsset(key: string, id?: string | null) {

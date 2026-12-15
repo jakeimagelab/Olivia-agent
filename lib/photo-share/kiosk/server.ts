@@ -74,14 +74,15 @@ export async function listKioskPhotos(projectId: string, name: string, gridSlug?
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
     return searchKioskPhotos(photos, name);
   }
-  const fields = gridSlug ? "id,file_name,asset_id,grid_slot,grid_span" : PHOTO_FIELDS;
-  const photos = await readAllPersonSelectRows<KioskPhoto>((from, to) => db.from("kiosk_photos")
+  const fields = gridSlug ? `${PHOTO_FIELDS},grid_slot,grid_span_override` : PHOTO_FIELDS;
+  type PhotoRow = KioskPhoto & Pick<KioskAdminPhoto, "grid_span_override">;
+  const photos = await readAllPersonSelectRows<PhotoRow>((from, to) => db.from("kiosk_photos")
     .select(fields)
     .eq("project_id", projectId).order("created_at", { ascending: false })
-    .order("id", { ascending: false }).range(from, to).overrideTypes<KioskPhoto[], { merge: false }>());
+    .order("id", { ascending: false }).range(from, to).overrideTypes<PhotoRow[], { merge: false }>());
   if (!gridSlug) return photos;
-  return photos.map(({ id, file_name, asset_id, grid_slot, grid_span }) => ({
-    id, file_name, asset_id, grid_slot, grid_span,
+  return photos.map(({ id, file_name, asset_id, grid_slot, grid_span_override }) => ({
+    id, file_name, asset_id, grid_slot, grid_span: grid_span_override === 2 ? 2 : 1,
     image_url: kioskMediaUrl(gridSlug, id, asset_id, true),
   }));
 }

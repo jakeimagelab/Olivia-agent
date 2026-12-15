@@ -16,7 +16,7 @@ const slots = Array.from({ length: ROWS * COLUMNS }, (_, index) => {
 }).filter(({ row, column }) => row < 3 || row > 6 || column < 6 || column > 11)
   .sort((left, right) => left.distance - right.distance);
 
-export type KioskFinalePhoto = { url: string; group: boolean };
+export type KioskFinalePhoto = { url: string };
 
 async function lightWordmark(source: string): Promise<Blob | null> {
   const logo = new Image();
@@ -122,7 +122,7 @@ export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, clo
               <div key={index} className={css.cell}
                 style={{ gridRow: row, gridColumn: column, animationDelay: pop + "s, " + wave + "s, 23s, 30.6s" }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photo.url} alt="" draggable={false} className={css.photo} data-group={photo.group || undefined} />
+                <img src={photo.url} alt="" draggable={false} className={css.photo} />
               </div>
             );
           })}

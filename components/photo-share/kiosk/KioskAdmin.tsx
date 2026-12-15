@@ -112,19 +112,14 @@ function PhotoGridSpanSelect({ photo, pending, save }: {
   pending: boolean;
   save: (span: 1 | 2 | null) => void;
 }) {
-  const automaticSpan = photo.width && photo.height && photo.width > photo.height ? 2 : 1;
   return (
     <div className={adminStyles.gridSpan}>
       <select className={styles.select} aria-label={photo.file_name + " 그리드 크기"}
-        value={photo.grid_span_override ?? "auto"} disabled={pending} onChange={(event) => {
-          const value = event.currentTarget.value;
-          save(value === "auto" ? null : value === "1" ? 1 : 2);
-        }}>
-        <option value="auto">자동 ({automaticSpan}칸)</option>
-        <option value="1">1칸</option>
-        <option value="2">2칸</option>
+        value={photo.grid_span_override === 2 ? 2 : 1} disabled={pending}
+        onChange={(event) => save(event.currentTarget.value === "2" ? 2 : 1)}>
+        <option value="1">개인 (1칸)</option>
+        <option value="2">단체 (2칸)</option>
       </select>
-      {photo.grid_slot === null && <span className={styles.muted}>갤러리 전용</span>}
     </div>
   );
 }

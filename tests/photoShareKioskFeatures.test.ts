@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/photo-share/kiosk/public/[projectSlug]/route";
+import { getSupabaseAdmin } from "@/lib/supabase";
 import { kioskProjectData } from "@/lib/photo-share/kiosk/validation";
 
 const { requireKioskProject, listKioskPhotos, enforcePublicSelectionRateLimit } = vi.hoisted(() => ({
@@ -73,6 +74,27 @@ describe("kiosk project features", () => {
 });
 
 describe("grid standby photo API", () => {
+  it("uses two cells only when an administrator marks a photo as a group", async () => {
+    const server = await vi.importActual<typeof import("@/lib/photo-share/kiosk/server")>("@/lib/photo-share/kiosk/server");
+    const photo = { file_name: "R5K01234-EVT.jpg", asset_id: "asset", grid_span: 2 };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockReturnThis(),
+      overrideTypes: vi.fn().mockResolvedValue({ data: [
+        { ...photo, id: "wide-person", grid_slot: 33, grid_span_override: null },
+        { ...photo, id: "group", grid_slot: 35, grid_span_override: 2 },
+      ], error: null }),
+    };
+    vi.mocked(getSupabaseAdmin).mockReturnValue({ from: () => query } as unknown as ReturnType<typeof getSupabaseAdmin>);
+
+    const photos = await server.listKioskPhotos("project", "", "metanet");
+    expect(query.select).toHaveBeenCalledWith("id,file_name,asset_id,grid_slot,grid_span_override");
+    expect(photos).toMatchObject([{ id: "wide-person", grid_span: 1 }, { id: "group", grid_span: 2 }]);
+    expect(photos[1]).not.toHaveProperty("grid_span_override");
+  });
+
   it("serves grid positions and backdrop metadata without enabling mail", async () => {
     requireKioskProject.mockResolvedValue({
       id: "project", slug: "ihcf-2026", grid_mode_enabled: true, grid_slogan: "Smart Pivot 2027",
