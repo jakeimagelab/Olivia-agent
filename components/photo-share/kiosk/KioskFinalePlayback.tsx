@@ -108,18 +108,19 @@ async function prepareFinale(slug: string, source: FinaleSource, signal: AbortSi
 }
 
 export default function KioskFinalePlayback({ api, slug, source }: { api: string; slug: string; source: FinaleSource }) {
+  const [initialSource] = useState(source);
   const [media, setMedia] = useState<FinaleMedia | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     async function prepare() {
-      const latest = await latestSource(api, source, controller.signal);
+      const latest = await latestSource(api, initialSource, controller.signal);
       if (controller.signal.aborted) return;
       const ready = await prepareFinale(slug, latest, controller.signal);
       if (!controller.signal.aborted) setMedia(ready);
     }
     void prepare();
     return () => controller.abort();
-  }, [api, slug, source]);
+  }, [api, slug, initialSource]);
 
   return media ? <KioskFinale {...media} /> : <div className={css.finaleLoading} role="status">피날레 준비 중…</div>;
 }

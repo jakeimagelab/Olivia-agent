@@ -17,10 +17,11 @@ body:has(.viewport:not([data-concealed])) {
   place-items: center;
   overflow: hidden;
   background: #26306e;
-  cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+.viewport[data-interactive] { cursor: pointer; }
 
 .viewport[data-orientation="landscape"] {
   --stage-width: 1366;

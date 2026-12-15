@@ -4,6 +4,13 @@ export const KIOSK_IMAGE_LIMIT = 4_000_000;
 export const KIOSK_MATCH_STATUSES = ["확정", "확인필요", "중복확인"] as const;
 export type KioskMatchStatus = typeof KIOSK_MATCH_STATUSES[number];
 
+export const KIOSK_PRESENTATION_MODES = ["standby", "finale"] as const;
+export type KioskPresentationMode = typeof KIOSK_PRESENTATION_MODES[number];
+export type KioskPresentationCommand = {
+  mode: KioskPresentationMode;
+  commandId: string | null;
+};
+
 export type KioskFeatures = {
   search_enabled: boolean;
   mail_request_enabled: boolean;

@@ -13,6 +13,7 @@ import {
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import { KioskAdminPasswordForm } from "./KioskAdminPasswordForm";
 import KioskProjectFields from "./KioskProjectFields";
+import { KioskScreenController } from "./KioskScreenController";
 import { KioskUploadCredentials } from "./KioskUploadCredentials";
 import adminStyles from "./KioskAdmin.module.css";
 
@@ -20,6 +21,7 @@ const tabs = [
   { id: "requests", label: "요청 목록" },
   { id: "photos", label: "사진" },
   { id: "settings", label: "설정" },
+  { id: "screen", label: "스크린 제어" },
 ] as const;
 
 const DELETE_BATCH_SIZE = 6;
@@ -27,8 +29,8 @@ const DELETE_BATCH_SIZE = 6;
 type PhotoDeletion = { photoId: string; storagePending: boolean };
 type Details = { project: KioskProject; photos: KioskAdminPhoto[]; requests: KioskRequest[]; ok?: boolean };
 
-function KioskPublicAddress({ slug }: { slug: string }) {
-  const url = "https://olivia.photoclinic.kr/k/" + encodeURIComponent(slug);
+function KioskPublicAddress({ slug, screen = false }: { slug: string; screen?: boolean }) {
+  const url = "https://olivia.photoclinic.kr/k/" + encodeURIComponent(slug) + (screen ? "?screen=1" : "");
   const input = useRef<HTMLInputElement>(null);
   const [copiedAt, setCopiedAt] = useState(0);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -55,7 +57,7 @@ function KioskPublicAddress({ slug }: { slug: string }) {
   return (
     <div className={adminStyles.publicAddress}>
       <label className={styles.field}>
-        <span>키오스크 주소 <span className={adminStyles.addressQualifier}>(아이패드용)</span></span>
+        {screen ? <span>스크린 주소</span> : <span>키오스크 주소 <span className={adminStyles.addressQualifier}>(아이패드용)</span></span>}
         <input ref={input} className={styles.input} value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
       </label>
       <div className={adminStyles.publicAddressActions}>
@@ -63,7 +65,7 @@ function KioskPublicAddress({ slug }: { slug: string }) {
           <span aria-live="polite">{copiedAt ? "복사됨" : "주소 복사"}</span>
         </button>
         <a className={styles.secondary} href={url} target="_blank" rel="noreferrer">
-          열기
+          {screen ? "스크린 열기" : "열기"}
         </a>
       </div>
       {copyFailed && <p className={styles.muted} role="status">선택된 주소를 직접 복사해 주세요.</p>}
@@ -127,10 +129,13 @@ function PhotoGridSpanSelect({ photo, pending, save }: {
   );
 }
 
-export default function KioskAdmin({ projectId }: { projectId: string }) {
+export default function KioskAdmin({ projectId, initialTab = "requests" }: {
+  projectId: string;
+  initialTab?: typeof tabs[number]["id"];
+}) {
   const windowRoute = useDesktopWindowRoute();
   const [details, setDetails] = useState<Details | null>(null);
-  const [tab, setTab] = useState<typeof tabs[number]["id"]>("requests");
+  const [activeTab, setTab] = useState(initialTab);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -218,6 +223,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   const photoById = new Map(details?.photos.map((photo) => [photo.id, photo]));
   const requestedPhotoIds = new Set(details?.requests.flatMap((request) => request.items.map((item) => item.photo_id)));
   const project = details?.project;
+  const tab = activeTab === "screen" && !project?.grid_mode_enabled ? "requests" : activeTab;
+  const formTab = tab === "settings" || tab === "screen";
   const deletablePhotos = tab === "photos"
     ? (details?.photos ?? []).filter((photo) => !requestedPhotoIds.has(photo.id))
     : [];
@@ -291,8 +298,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   }
 
   return (
-    <main className={tab === "settings" ? styles.shell + " " + adminStyles.settingsShell : styles.shell}>
-      <section className={tab === "settings" ? styles.body + " " + adminStyles.settingsBody : styles.body}>
+    <main className={formTab ? styles.shell + " " + adminStyles.settingsShell : styles.shell}>
+      <section className={formTab ? styles.body + " " + adminStyles.settingsBody : styles.body}>
         <nav className={styles.crumb} aria-label="현재 위치">
           <Link className={styles.crumbBack} href="/person-select" onClick={(event) => {
             if (!windowRoute.navigate || event.metaKey || event.ctrlKey) return;
@@ -306,7 +313,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
             <h1 className={styles.title}>{project?.title ?? "현장 키오스크"}</h1>
             {project && <p className={styles.subtitle}>{project.event_name}</p>}
           </div>
-          {project && !authRequired && (
+          {project && !authRequired && tab !== "screen" && (
             <a className={styles.secondary} href={"/k/" + project.slug} target="_blank" rel="noreferrer">
               <ExternalLink size={15} /> 키오스크 열기
             </a>
@@ -323,15 +330,15 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
         {details && project && (
           <div hidden={authRequired}>
             <div className={adminStyles.toolbar}>
-              <div className={tab === "settings" ? styles.segment + " " + adminStyles.settingsTabs : styles.segment}
+              <div className={styles.segment + " " + adminStyles.adminTabs + (formTab ? " " + adminStyles.settingsTabs : "")}
                 role="group" aria-label="키오스크 관리 화면">
-                {tabs.map(({ id, label }) => (
+                {tabs.filter(({ id }) => id !== "screen" || project.grid_mode_enabled).map(({ id, label }) => (
                   <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}
                     className={tab === id ? styles.segmentActive : undefined}>{label}</button>
                 ))}
               </div>
               <div className={styles.actions}>
-                {tab !== "settings" && <button className={styles.secondary} type="button" disabled={loading || pending !== null} onClick={() => {
+                {!formTab && <button className={styles.secondary} type="button" disabled={loading || pending !== null} onClick={() => {
                   setError("");
                   setLoading(true);
                   setRefresh((value) => value + 1);
@@ -429,6 +436,16 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                     </table>
                   </div>
                 ) : <div className={styles.loading}>업로드한 사진이 없습니다.</div>}
+              </section>
+            )}
+            {tab === "screen" && project.grid_mode_enabled && !authRequired && (
+              <section className={styles.panel + " " + adminStyles.settingsPanel} aria-label="스크린 제어">
+                <h2>스크린 제어</h2>
+                <p className={adminStyles.screenInstructions}>
+                  상영용 기기에서 스크린 주소를 열고 전체화면으로 전환해 두세요. 재생과 복귀는 여기서 조작합니다.
+                </p>
+                <KioskPublicAddress slug={project.slug} screen />
+                <KioskScreenController endpoint={api + "/presentation"} setAuthRequired={setAuthRequired} />
               </section>
             )}
             <div className={adminStyles.settingsStack} hidden={tab !== "settings"}>

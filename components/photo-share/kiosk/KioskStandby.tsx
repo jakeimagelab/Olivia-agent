@@ -112,7 +112,7 @@ export default function KioskStandby({
   photos: readonly KioskPhoto[];
   photosReady?: boolean;
   orientation?: KioskOrientation;
-  onOpen: () => void;
+  onOpen?: () => void;
 }) {
   const { tiles, empty, filled } = useMemo(() => layoutPhotos(photos), [photos]);
   const { arrivals, celebrationDelay } = useScreenMotion(slug, tiles, filled, photosReady);
@@ -121,7 +121,7 @@ export default function KioskStandby({
   const celebrating = celebrationDelay !== null && filled === photoSlots.length;
 
   return (
-    <main className={css.viewport} data-orientation={orientation} data-concealed={!active || undefined} inert={!active}
+    <main className={css.viewport} data-orientation={orientation} data-concealed={!active || undefined} data-interactive={onOpen ? true : undefined} inert={!active}
       onClick={onOpen} onContextMenu={(event) => event.preventDefault()}>
       <div className={css.screen} style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}>
         <h1 className={css.title}>{title}</h1>
@@ -136,7 +136,7 @@ export default function KioskStandby({
             <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
               {progress}<span>%</span>
             </p>
-            <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>
+            {onOpen && <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>}
           </div>
           {empty.map((slot) => (
             <div className={css.empty} key={slot} style={{ gridColumn: columnOf(slot), gridRow: rowOf(slot) }} aria-hidden="true">

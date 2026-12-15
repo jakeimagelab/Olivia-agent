@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
-import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen } from "./KioskFieldControls";
+import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useScreenWakeLock } from "./KioskFieldControls";
 import KioskFinalePlayback, { type FinaleSource } from "./KioskFinalePlayback";
 import KioskStandby, { type KioskOrientation } from "./KioskStandby";
+import { useKioskPresentationCommand } from "./useKioskPresentationCommand";
 import css from "./KioskScreen.module.css";
 
 const POLL_MS = 10_000;
@@ -41,7 +42,8 @@ function setTileZoom({ currentTarget: image }: SyntheticEvent<HTMLImageElement>)
   image.toggleAttribute("data-tile-zoom", imageRatio >= tileRatio && tileRatio / imageRatio >= 0.9);
 }
 
-export default function KioskScreen({ project }: { project: KioskProject }) {
+export default function KioskScreen({ project, screen = false }: { project: KioskProject; screen?: boolean }) {
+  useScreenWakeLock();
   const showEventFooter = project.slug === "ihcf-2026";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<SearchQuery>({ name: "" });
@@ -59,12 +61,17 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     grid_background_asset_id: project.grid_background_asset_id,
     grid_landscape_background_asset_id: project.grid_landscape_background_asset_id,
   }));
-  const [finale, setFinale] = useState<FinaleSource | null>(null);
+  const [localFinale, setLocalFinale] = useState<FinaleSource | null>(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [orientation, setOrientation] = useState<KioskOrientation>("auto");
   const fullscreen = useKioskFullscreen();
   const gridMode = presentation.grid_mode_enabled === true;
-  const standbyActive = gridMode && !galleryOpen && !finale;
+  const presentationScreen = screen && gridMode;
+  const command = useKioskPresentationCommand(presentationScreen ? project.slug : null);
+  const remoteFinale = command?.mode === "finale";
+  const finale = remoteFinale ? { ...presentation, photos: allPhotos ?? noPhotos } : localFinale;
+  const finaleActive = finale !== null;
+  const standbyActive = gridMode && !galleryOpen && !finaleActive;
   const mailEnabled = features.mail_request_enabled && !gridMode;
   const [listError, setListError] = useState<PhotoError | null>(null);
   const [failedPolls, setFailedPolls] = useState(0);
@@ -87,7 +94,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const error = listError?.query === query ? listError : null;
   const loading = currentPhotos === null && !error;
   const disconnected = failedPolls >= 2;
-  const hasDialog = !finale && !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
+  const hasDialog = !finaleActive && !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
 
   const close = useCallback(() => {
     submitController.current?.abort();
@@ -111,17 +118,17 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const returnToStandby = useCallback(() => {
     reset();
     setGalleryOpen(false);
-    setFinale(null);
+    setLocalFinale(null);
   }, [reset]);
 
   function playFinale() {
     void fullscreen.enter();
     close();
-    setFinale({ ...presentation, photos: allPhotos ?? noPhotos });
+    setLocalFinale({ ...presentation, photos: allPhotos ?? noPhotos });
   }
 
   useEffect(() => {
-    if (standbyActive || finale) return;
+    if (standbyActive || finaleActive || presentationScreen) return;
     let timer: ReturnType<typeof setTimeout>;
     const events = ["pointerdown", "keydown", "input", "touchstart", "scroll"] as const;
     const refreshTimer = () => {
@@ -135,7 +142,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       for (const event of events) document.removeEventListener(event, refreshTimer, true);
       submitController.current?.abort();
     };
-  }, [finale, gridMode, reset, returnToStandby, standbyActive]);
+  }, [finaleActive, gridMode, presentationScreen, reset, returnToStandby, standbyActive]);
 
   useEffect(() => {
     if (!success) return;
@@ -155,7 +162,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   }, [hasDialog]);
 
   useEffect(() => {
-    if (finale) return;
+    if (finaleActive) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const search = query.name ? "?" + new URLSearchParams({ name: query.name }) : "";
@@ -225,7 +232,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, finale, query, refreshKey]);
+  }, [api, finaleActive, query, refreshKey]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -291,7 +298,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       onLoad={placement === "tile" && !gridMode ? setTileZoom : undefined} />;
   }
 
-  const gallery = !finale && !standbyActive && (
+  const gallery = !finaleActive && !standbyActive && !presentationScreen && (
     <main data-grid-gallery={gridMode || undefined} className={showEventFooter ? `${css.kiosk} ${css.withFooter}` : css.kiosk} style={{
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
@@ -431,19 +438,22 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   );
 
   return (
-    <>
+    <div data-kiosk-presentation={presentationScreen || undefined}>
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
-        orientation={orientation} onOpen={() => setGalleryOpen(true)} />}
-      {standbyActive && <KioskViewportControls className={css.standbyControls}
-        orientation={orientation} onOrientationChange={setOrientation} fullscreen={fullscreen} />}
+        orientation={orientation} onOpen={presentationScreen ? undefined : () => setGalleryOpen(true)} />}
+      {standbyActive && (!presentationScreen || !fullscreen.active) && <KioskViewportControls className={css.standbyControls}
+        orientation={presentationScreen ? undefined : orientation}
+        onOrientationChange={presentationScreen ? undefined : setOrientation} fullscreen={fullscreen} />}
       {gallery}
-      {finale && <KioskFinalePlayback api={api} slug={project.slug} source={finale} />}
-      {disconnected && !hasDialog && !finale && <KioskConnectionDot />}
-      <KioskFieldControls onRefresh={finale ? undefined : refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
-        onPlayFinale={gridMode && !finale ? playFinale : undefined}
-        orientation={gridMode && !finale ? orientation : undefined} onOrientationChange={gridMode && !finale ? setOrientation : undefined} />
-    </>
+      {finale && <KioskFinalePlayback key={command?.commandId ?? "local"} api={api} slug={project.slug} source={finale} />}
+      {disconnected && !hasDialog && !finaleActive && !presentationScreen && <KioskConnectionDot />}
+      {!presentationScreen && <KioskFieldControls
+        onRefresh={finaleActive ? undefined : refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
+        onPlayFinale={gridMode && !finaleActive ? playFinale : undefined}
+        orientation={gridMode && !finaleActive ? orientation : undefined}
+        onOrientationChange={gridMode && !finaleActive ? setOrientation : undefined} />}
+    </div>
   );
 }

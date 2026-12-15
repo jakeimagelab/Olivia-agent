@@ -10,7 +10,7 @@ const HOLD_MS = 3_000;
 const MENU_IDLE_MS = 10_000;
 const FULLSCREEN_EVENTS = ["fullscreenchange", "webkitfullscreenchange"] as const;
 
-function useScreenWakeLock() {
+export function useScreenWakeLock() {
   useEffect(() => {
     const wakeLock = navigator.wakeLock;
     if (!wakeLock?.request) return;
@@ -206,7 +206,6 @@ export function KioskConnectionDot() {
 
 export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale, fullscreen, orientation, onOrientationChange }:
   FullscreenControls & OrientationControls & { onRefresh?: () => void; onStandby: () => void; onPlayFinale?: () => void }) {
-  useScreenWakeLock();
   const menu = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const { clearError } = fullscreen;

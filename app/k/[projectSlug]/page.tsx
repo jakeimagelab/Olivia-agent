@@ -5,9 +5,12 @@ import { findKioskProject } from "@/lib/photo-share/kiosk/server";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "현장 사진", robots: { index: false, follow: false } };
 
-export default async function KioskPage({ params }: { params: Promise<{ projectSlug: string }> }) {
-  const { projectSlug } = await params;
+export default async function KioskPage({ params, searchParams }: {
+  params: Promise<{ projectSlug: string }>;
+  searchParams: Promise<{ screen?: string | string[] }>;
+}) {
+  const [{ projectSlug }, query] = await Promise.all([params, searchParams]);
   const project = await findKioskProject("slug", projectSlug);
   if (!project) notFound();
-  return <KioskScreen project={project} />;
+  return <KioskScreen project={project} screen={query.screen === "1"} />;
 }
