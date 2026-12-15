@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { isKioskAdmin } from "@/lib/photo-share/kiosk/adminSession";
 import { KIOSK_BUCKET, kioskBackgroundPath, kioskLogoPath, kioskPhotoPaths } from "@/lib/photo-share/kiosk/images";
 import { kioskResponse, requireKioskProject } from "@/lib/photo-share/kiosk/server";
 import { KioskError, kioskUuid } from "@/lib/photo-share/kiosk/validation";
@@ -13,9 +14,11 @@ export function GET(request: NextRequest, context: Context) {
   return kioskResponse(async () => {
     const { projectSlug, photoId } = await context.params;
     const project = await requireKioskProject("slug", projectSlug);
-    const db = getSupabaseAdmin();
     const logo = photoId === "logo";
-    const background = photoId === "background" && project.grid_mode_enabled;
+    const background = photoId === "background";
+    const backgroundAdminOnly = background && !project.grid_mode_enabled;
+    if (backgroundAdminOnly && !isKioskAdmin(request)) throw new KioskError("사진을 찾지 못했습니다.", 404);
+    const db = getSupabaseAdmin();
     let assetId = background ? project.grid_background_asset_id : project.logo_asset_id;
     if (!logo && !background) {
       if (!kioskUuid.safeParse(photoId).success) throw new KioskError("사진을 찾지 못했습니다.", 404);
@@ -32,7 +35,7 @@ export function GET(request: NextRequest, context: Context) {
       : kioskPhotoPaths(project.id, assetId)[thumb ? "thumb" : "preview"];
     const { data, error } = await db.storage.from(KIOSK_BUCKET).download(path);
     if (error) throw error;
-    const versioned = request.nextUrl.searchParams.get("v") === assetId;
+    const versioned = !backgroundAdminOnly && request.nextUrl.searchParams.get("v") === assetId;
     return new Response(data, {
       headers: {
         "Content-Type": logo || background ? "image/webp" : "image/jpeg",

@@ -122,17 +122,24 @@ function generateToken() {
 }
 
 const projectImages = [
-  { field: "logo", column: "logo_asset_id", kind: "logo", path: kioskLogoPath },
-  { field: "grid_background", column: "grid_background_asset_id", kind: "background", path: kioskBackgroundPath },
+  { field: "logo", removeField: "remove_logo", column: "logo_asset_id", kind: "logo", path: kioskLogoPath },
+  { field: "grid_background", removeField: "remove_grid_background", column: "grid_background_asset_id", kind: "background", path: kioskBackgroundPath },
 ] as const;
+
+type ProjectImageColumn = typeof projectImages[number]["column"];
+
+function projectImageInput(form: FormData, field: string) {
+  const entry = form.get(field);
+  return entry instanceof File && !entry.size ? null : entry;
+}
 
 async function stageProjectImages(projectId: string, form: FormData) {
   const db = getSupabaseAdmin();
-  const staged: Array<{ column: typeof projectImages[number]["column"]; assetId: string; path: string }> = [];
+  const staged: Array<{ column: ProjectImageColumn; assetId: string; path: string }> = [];
   try {
     for (const image of projectImages) {
-      const file = form.get(image.field);
-      if (file === null || (file instanceof File && !file.size)) continue;
+      const file = projectImageInput(form, image.field);
+      if (file === null) continue;
       const assetId = randomUUID();
       const path = image.path(projectId, assetId);
       await storeKioskProjectImage(db, path, kioskImageFile(file), image.kind);
@@ -167,17 +174,36 @@ export async function createKioskProject(form: FormData) {
 
 export async function updateKioskProject(project: KioskProject, form: FormData) {
   const details = kioskProjectData(form);
+  const assets: Partial<Record<ProjectImageColumn, string | null>> = {};
+  for (const image of projectImages) {
+    // A multipart parser can read an unselected file input as an empty string.
+    if (form.get(image.field) === "") form.delete(image.field);
+    const remove = form.get(image.removeField);
+    if (remove === null || remove === "") continue;
+    const expected = kioskUuid.safeParse(remove);
+    if (!expected.success) throw new KioskError("삭제할 이미지 정보를 확인해 주세요.");
+    if (projectImageInput(form, image.field) !== null) {
+      throw new KioskError("같은 이미지를 변경하면서 삭제할 수 없습니다.");
+    }
+    if (expected.data.toLowerCase() !== project[image.column]) {
+      throw new KioskError("설정이 변경되었습니다. 새로고침 후 다시 시도해 주세요.", 409);
+    }
+    assets[image.column] = null;
+  }
   const staged = await stageProjectImages(project.id, form);
+  for (const { column, assetId } of staged) assets[column] = assetId;
   const db = getSupabaseAdmin();
   const update = db.from("kiosk_projects")
-    .update({ ...details, ...Object.fromEntries(staged.map(({ column, assetId }) => [column, assetId])) })
+    .update({ ...details, ...assets })
     .eq("id", project.id);
-  for (const { column } of staged) {
+  for (const { column } of projectImages) {
+    if (!(column in assets)) continue;
     const previousAssetId = project[column];
     if (previousAssetId) update.eq(column, previousAssetId);
     else update.is(column, null);
   }
   const { data, error } = await update.select(PROJECT_FIELDS).maybeSingle<KioskProject>();
+  // Keep the staged assets if it is unclear whether the update committed.
   if (error) throw error;
   if (!data) {
     if (staged.length) await removeKioskAssets(db, staged.map(({ path }) => path));
@@ -185,9 +211,9 @@ export async function updateKioskProject(project: KioskProject, form: FormData) 
   }
   const retired = projectImages.flatMap((image) => {
     const assetId = project[image.column];
-    return assetId && staged.some(({ column }) => column === image.column) ? [image.path(project.id, assetId)] : [];
+    return assetId && image.column in assets ? [image.path(project.id, assetId)] : [];
   });
-  if (retired.length) await removeKioskAssets(db, retired);
+  if (retired.length && !(await removeKioskAssets(db, retired))) await removeKioskAssets(db, retired);
   return data;
 }
 

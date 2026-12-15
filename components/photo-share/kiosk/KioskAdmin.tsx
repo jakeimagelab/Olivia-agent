@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Copy, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
@@ -55,15 +55,15 @@ function KioskPublicAddress({ slug }: { slug: string }) {
   return (
     <div className={adminStyles.publicAddress}>
       <label className={styles.field}>
-        키오스크 주소 (아이패드용)
+        <span>키오스크 주소 <span className={adminStyles.addressQualifier}>(아이패드용)</span></span>
         <input ref={input} className={styles.input} value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
       </label>
       <div className={adminStyles.publicAddressActions}>
         <button type="button" className={styles.secondary} onClick={() => void copyAddress()}>
-          <Copy size={14} aria-hidden="true" /><span aria-live="polite">{copiedAt ? "복사됨" : "주소 복사"}</span>
+          <span aria-live="polite">{copiedAt ? "복사됨" : "주소 복사"}</span>
         </button>
         <a className={styles.secondary} href={url} target="_blank" rel="noreferrer">
-          <ExternalLink size={14} aria-hidden="true" /> 열기
+          열기
         </a>
       </div>
       {copyFailed && <p className={styles.muted} role="status">선택된 주소를 직접 복사해 주세요.</p>}
@@ -135,6 +135,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   const [pending, setPending] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   const [token, setToken] = useState<string>();
   const [authRequired, setAuthRequired] = useState(false);
   const [error, setError] = useState("");
@@ -201,6 +202,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
 
   function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || !settingsDirty) return;
     void update<{ project: KioskProject }>("settings", new FormData(event.currentTarget), ({ project }) => {
       setDetails((current) => current && { ...current, project });
       if (Boolean(project.grid_mode_enabled) !== Boolean(details?.project.grid_mode_enabled)) {
@@ -208,6 +210,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
         setRefresh((value) => value + 1);
       }
       setSettingsVersion((version) => version + 1);
+      setSettingsDirty(false);
       setNotice("설정을 저장했습니다.");
     });
   }
@@ -288,8 +291,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
   }
 
   return (
-    <main className={styles.shell}>
-      <section className={styles.body}>
+    <main className={tab === "settings" ? styles.shell + " " + adminStyles.settingsShell : styles.shell}>
+      <section className={tab === "settings" ? styles.body + " " + adminStyles.settingsBody : styles.body}>
         <nav className={styles.crumb} aria-label="현재 위치">
           <Link className={styles.crumbBack} href="/person-select" onClick={(event) => {
             if (!windowRoute.navigate || event.metaKey || event.ctrlKey) return;
@@ -320,7 +323,8 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
         {details && project && (
           <div hidden={authRequired}>
             <div className={adminStyles.toolbar}>
-              <div className={styles.segment} role="group" aria-label="키오스크 관리 화면">
+              <div className={tab === "settings" ? styles.segment + " " + adminStyles.settingsTabs : styles.segment}
+                role="group" aria-label="키오스크 관리 화면">
                 {tabs.map(({ id, label }) => (
                   <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}
                     className={tab === id ? styles.segmentActive : undefined}>{label}</button>
@@ -427,31 +431,34 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
                 ) : <div className={styles.loading}>업로드한 사진이 없습니다.</div>}
               </section>
             )}
-            {tab === "settings" && (
-              <>
-                <section className={styles.panel + " " + adminStyles.panel}>
-                  <h2>행사 설정</h2>
-                  <KioskPublicAddress slug={project.slug} />
-                  <form key={settingsVersion} onSubmit={saveSettings}>
-                    <KioskProjectFields project={project} />
-                    <div className={styles.formActions}>
-                      <button className={styles.primary} type="submit" disabled={pending !== null}>설정 저장</button>
+            <div className={adminStyles.settingsStack} hidden={tab !== "settings"}>
+              <section className={styles.panel + " " + adminStyles.settingsPanel}>
+                <h2>행사 설정</h2>
+                <KioskPublicAddress slug={project.slug} />
+                <form key={project.id + ":" + settingsVersion} onSubmit={saveSettings}>
+                  <fieldset className={adminStyles.settingsFieldset} disabled={pending !== null}>
+                    <KioskProjectFields project={project} onDirtyChange={setSettingsDirty} />
+                    <div className={adminStyles.settingsFooter}>
+                      {settingsDirty && <span className={adminStyles.unsaved} role="status">변경사항 있음</span>}
+                      <button className={styles.primary} type="submit" disabled={!settingsDirty || pending !== null}>
+                        {pending === "settings" ? "저장 중…" : "설정 저장"}
+                      </button>
                     </div>
-                  </form>
-                </section>
-                <section className={styles.panel + " " + adminStyles.panel}>
-                  <h2>노트북 업로더</h2>
-                  <KioskUploadCredentials key={token ?? project.id} projectId={project.id} token={token} />
-                  <div className={styles.formActions}>
-                    <button className={styles.secondary} type="button" disabled={pending !== null} onClick={() => {
-                      if (!window.confirm("재발급과 동시에 기존 토큰이 만료됩니다. 재발급할까요?")) return;
-                      void update<{ uploadToken: string }>("token", { action: "rotate-token" },
-                        ({ uploadToken }) => setToken(uploadToken));
-                    }}>업로드 토큰 재발급</button>
-                  </div>
-                </section>
-              </>
-            )}
+                  </fieldset>
+                </form>
+              </section>
+              <section className={styles.panel + " " + adminStyles.settingsPanel}>
+                <h2>노트북 업로더</h2>
+                <KioskUploadCredentials key={token ?? project.id} projectId={project.id} token={token} />
+                <div className={styles.formActions}>
+                  <button className={styles.secondary} type="button" disabled={pending !== null} onClick={() => {
+                    if (!window.confirm("재발급과 동시에 기존 토큰이 만료됩니다. 재발급할까요?")) return;
+                    void update<{ uploadToken: string }>("token", { action: "rotate-token" },
+                      ({ uploadToken }) => setToken(uploadToken));
+                  }}>업로드 토큰 재발급</button>
+                </div>
+              </section>
+            </div>
           </div>
         )}
       </section>

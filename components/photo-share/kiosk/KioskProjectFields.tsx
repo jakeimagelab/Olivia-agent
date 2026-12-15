@@ -1,93 +1,288 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
-import { KIOSK_BRAND_COLOR, kioskMediaUrl, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import { KIOSK_BRAND_COLOR, KIOSK_IMAGE_LIMIT, kioskMediaUrl, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import adminStyles from "./KioskAdmin.module.css";
+import css from "./KioskProjectFields.module.css";
 
 const slugPattern = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+const imageAccept = imageTypes.join(",");
 
-export default function KioskProjectFields({ project }: { project?: KioskProject }) {
-  const [gridEnabled, setGridEnabled] = useState(project?.grid_mode_enabled ?? false);
-  const [mailEnabled, setMailEnabled] = useState(project?.mail_request_enabled ?? true);
-  const showFeatureSwitches = Boolean(project) || gridEnabled;
-  const background = project?.grid_background_asset_id;
+type ImageDraft = {
+  files: FileList | null;
+  removeAssetId: string | null;
+};
+
+const unchangedImage: ImageDraft = { files: null, removeAssetId: null };
+
+function normalizedHex(value: string) {
+  return /^#?[0-9a-f]{6}$/i.test(value) ? "#" + value.replace(/^#/, "").toUpperCase() : null;
+}
+
+function useImagePreview(file: File | null) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) {
+      setUrl(null);
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+  return url;
+}
+
+function ImageEditor({ kind, project, draft, otherFileSize, onChange }: {
+  kind: "logo" | "background";
+  project: KioskProject;
+  draft: ImageDraft;
+  otherFileSize: number;
+  onChange: (value: ImageDraft) => void;
+}) {
+  const logo = kind === "logo";
+  const label = logo ? "로고 이미지" : "배경 이미지";
+  const field = logo ? "logo" : "grid_background";
+  const savedAssetId = logo ? project.logo_asset_id : project.grid_background_asset_id;
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const file = draft.files?.item(0) ?? null;
+  const preview = useImagePreview(file);
+  const savedUrl = savedAssetId && !draft.removeAssetId ? kioskMediaUrl(project.slug, kind, savedAssetId) : null;
+  const src = file ? preview : savedUrl;
+
+  function selectImage(event: ChangeEvent<HTMLInputElement>) {
+    const target = event.currentTarget;
+    const selectedFile = target.files?.item(0);
+    const validFormat = selectedFile && (imageTypes.includes(selectedFile.type)
+      || (!selectedFile.type && /\.(?:jpe?g|png|webp)$/i.test(selectedFile.name)));
+    if (selectedFile && (!validFormat || !selectedFile.size || selectedFile.size + otherFileSize > KIOSK_IMAGE_LIMIT)) {
+      setError(!validFormat || !selectedFile.size
+        ? "JPG, PNG 또는 WebP 이미지를 올려 주세요."
+        : "로고와 배경 이미지의 합계는 4MB 이하여야 합니다.");
+      if (draft.files) target.files = draft.files;
+      else target.value = "";
+      return;
+    }
+    setError("");
+    if (selectedFile) onChange({ files: target.files, removeAssetId: null });
+    else if (draft.files) target.files = draft.files;
+  }
+
+  function clearImage(removeAssetId: string | null) {
+    if (input.current) input.current.value = "";
+    setError("");
+    onChange({ files: null, removeAssetId });
+  }
 
   return (
-    <div className={styles.formGrid}>
-      <label className={styles.field}>
-        프로젝트명
-        <input name="title" className={styles.input} defaultValue={project?.title} placeholder="IHCF 현장 키오스크" required maxLength={120} />
+    <div className={css.field}>
+      <span className={css.fieldTitle}>{label}</span>
+      <input ref={input} name={field} type="file" accept={imageAccept} aria-label={label + " 파일"} hidden onChange={selectImage} />
+      {draft.removeAssetId && <input type="hidden" name={"remove_" + field} value={draft.removeAssetId} />}
+      <div className={css.imageRow} data-background={!logo || undefined}>
+        {src && (
+          /* The saved project images are served by the kiosk media API. */
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img className={logo ? css.logoPreview : css.backgroundPreview} src={src} loading={file ? "eager" : "lazy"} alt={(file ? "선택한 " : "현재 ") + label} />
+        )}
+        <div className={css.imageControls}>
+          <div className={css.imageActions}>
+            <button className={css.secondary} type="button" aria-label={label + " 변경"}
+              onClick={() => input.current?.click()}>{src ? "변경" : "이미지 선택"}</button>
+            {src && <button className={css.remove} type="button" aria-label={label + " 삭제"}
+              onClick={() => clearImage(savedAssetId ?? null)}>삭제</button>}
+            {(file || draft.removeAssetId) && <button className={css.secondary} type="button" aria-label={label + " 되돌리기"}
+              onClick={() => clearImage(null)}>되돌리기</button>}
+          </div>
+          {!logo && <span className={css.hint}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>}
+        </div>
+      </div>
+      {draft.removeAssetId && <span className={css.hint} role="status">설정을 저장하면 이미지가 삭제됩니다.</span>}
+      {error && <span className={css.error} role="alert">{error}</span>}
+    </div>
+  );
+}
+
+function FeatureSwitch({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
+  return (
+    <label className={css.featureRow}>
+      <span className={css.featureText}>
+        <span className={css.fieldTitle}>{label}</span>
+        <span className={css.hint}>{hint}</span>
+      </span>
+      <span className={css.switch}>
+        {children}
+        <span className={css.track} aria-hidden="true" />
+      </span>
+    </label>
+  );
+}
+
+const textFields = [
+  { name: "title", label: "프로젝트명", maxLength: 120, required: true, placeholder: "IHCF 현장 키오스크" },
+  { name: "event_name", label: "행사명", maxLength: 150, required: true, hint: "대기화면 맨 위에 표시돼요" },
+  { name: "event_datetime", label: "행사 일시", maxLength: 100, placeholder: "2026년 12월 14일 월요일" },
+  { name: "venue", label: "장소", maxLength: 150, placeholder: "JW메리어트호텔 그랜드볼룸" },
+] as const;
+
+type TextFieldName = typeof textFields[number]["name"];
+
+function projectText(project?: KioskProject): Record<TextFieldName, string> {
+  return {
+    title: project?.title ?? "",
+    event_name: project?.event_name ?? "",
+    event_datetime: project?.event_datetime ?? "",
+    venue: project?.venue ?? "",
+  };
+}
+
+export default function KioskProjectFields({ project, onDirtyChange }: {
+  project?: KioskProject;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [text, setText] = useState(() => projectText(project));
+  const [brandHex, setBrandHex] = useState(project?.brand_color ?? KIOSK_BRAND_COLOR);
+  const [gridEnabled, setGridEnabled] = useState(project?.grid_mode_enabled ?? false);
+  const [searchEnabled, setSearchEnabled] = useState(project?.search_enabled ?? true);
+  const [mailEnabled, setMailEnabled] = useState(project?.mail_request_enabled ?? true);
+  const [slogan, setSlogan] = useState(project?.grid_slogan ?? "");
+  const [logo, setLogo] = useState(unchangedImage);
+  const [background, setBackground] = useState(unchangedImage);
+  const baseline = projectText(project);
+  const brandColor = normalizedHex(brandHex);
+  const originalColor = normalizedHex(project?.brand_color ?? KIOSK_BRAND_COLOR);
+  const dirty = Boolean(project && (
+    textFields.some(({ name }) => text[name].trim() !== baseline[name])
+    || brandColor !== originalColor
+    || gridEnabled !== Boolean(project.grid_mode_enabled)
+    || searchEnabled !== project.search_enabled
+    || mailEnabled !== project.mail_request_enabled
+    || logo.files || logo.removeAssetId
+    || (gridEnabled && (slogan.trim() !== (project.grid_slogan ?? "") || background.files || background.removeAssetId))
+  ));
+
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+
+  const fieldClass = project ? css.field : styles.field;
+  const inputClass = project ? css.input : styles.input;
+  const eventNamePlaceholder = gridEnabled ? "Metanet Executive Year-End Party 2026" : "IHCF 2026 정기총회 및 송년의 밤";
+
+  function renderTextField(item: typeof textFields[number]) {
+    return (
+      <label key={item.name} className={fieldClass}>
+        <span className={project ? css.fieldTitle : undefined}>{item.label}</span>
+        {project && "hint" in item && <span className={css.hint}>{item.hint}</span>}
+        <input name={item.name} className={inputClass} value={text[item.name]}
+          placeholder={"placeholder" in item ? item.placeholder : eventNamePlaceholder}
+          required={"required" in item} maxLength={item.maxLength}
+          onChange={(event) => setText((current) => ({ ...current, [item.name]: event.target.value }))} />
       </label>
-      {!project && (
+    );
+  }
+
+  const colorPicker = (
+    <input type="color" name={project ? undefined : "brand_color"} aria-label="브랜드 색상 선택"
+      className={project ? css.colorPicker : styles.input}
+      value={brandColor ?? originalColor ?? KIOSK_BRAND_COLOR}
+      onChange={(event) => setBrandHex(event.currentTarget.value.toUpperCase())} />
+  );
+  const gridSwitch = (
+    <>
+      <input type="hidden" name="grid_mode_enabled" value="false" />
+      <input type="checkbox" role="switch" aria-label="그리드 대기화면 사용" name="grid_mode_enabled" value="true"
+        checked={gridEnabled} onChange={(event) => setGridEnabled(event.currentTarget.checked)} />
+    </>
+  );
+  const showFeatureSwitches = Boolean(project) || gridEnabled;
+  const searchSwitch = (
+    <>
+      <input type="hidden" name="search_enabled" value="false" disabled={!showFeatureSwitches} />
+      <input type="checkbox" role="switch" aria-label="이름 검색 사용" name="search_enabled" value="true"
+        checked={searchEnabled} disabled={!showFeatureSwitches} onChange={(event) => setSearchEnabled(event.currentTarget.checked)} />
+    </>
+  );
+  const mailSwitch = (
+    <>
+      <input type="hidden" name="mail_request_enabled" value={String(mailEnabled)} disabled={!showFeatureSwitches} />
+      <input type="checkbox" role="switch" aria-label="메일요청 사용" checked={mailEnabled && !gridEnabled} disabled={gridEnabled || !showFeatureSwitches}
+        onChange={(event) => setMailEnabled(event.currentTarget.checked)} />
+    </>
+  );
+  const sloganField = (
+    <label className={fieldClass}>
+      <span className={project ? css.fieldTitle : undefined}>가운데 슬로건</span>
+      {project && <span className={css.hint}>로고 아래에 표시돼요</span>}
+      <input name="grid_slogan" className={inputClass} value={slogan}
+        onChange={(event) => setSlogan(event.currentTarget.value)} placeholder="Smart Pivot 2027" maxLength={120} />
+    </label>
+  );
+
+  if (!project) {
+    return (
+      <div className={styles.formGrid}>
+        {renderTextField(textFields[0])}
         <label className={styles.field}>
           공개 주소 (/k/)
           <input name="slug" className={styles.input} placeholder="ihcf-2026" pattern={slugPattern}
             title="영문 소문자, 숫자, 하이픈" autoCapitalize="none" spellCheck={false} required maxLength={80} />
         </label>
-      )}
-      <label className={styles.field}>
-        행사명
-        <input name="event_name" className={styles.input} defaultValue={project?.event_name}
-          placeholder={gridEnabled ? "Metanet Executive Year-End Party 2026" : "IHCF 2026 정기총회 및 송년의 밤"} required maxLength={150} />
-      </label>
-      <label className={styles.field}>
-        행사 일시
-        <input name="event_datetime" className={styles.input} defaultValue={project?.event_datetime}
-          placeholder="2026년 12월 14일 월요일" maxLength={100} />
-      </label>
-      <label className={styles.field}>
-        장소
-        <input name="venue" className={styles.input} defaultValue={project?.venue}
-          placeholder="JW메리어트호텔 그랜드볼룸" maxLength={150} />
-      </label>
-      <label className={styles.field}>
-        브랜드 색상
-        <input name="brand_color" type="color" className={styles.input} defaultValue={project?.brand_color ?? KIOSK_BRAND_COLOR} />
-      </label>
-      <label className={styles.field}>
-        로고 이미지
-        <input name="logo" type="file" className={styles.input} accept="image/jpeg,image/png,image/webp" />
-      </label>
-      <div className={adminStyles.featureSwitches} role="group" aria-label="키오스크 기능">
-        <label className={adminStyles.statusToggle}>
-          <input type="hidden" name="grid_mode_enabled" value="false" />
-          <input type="checkbox" role="switch" name="grid_mode_enabled" value="true"
-            checked={gridEnabled} onChange={(event) => setGridEnabled(event.currentTarget.checked)} />
-          그리드 대기화면 사용
+        {textFields.slice(1).map(renderTextField)}
+        <label className={styles.field}>브랜드 색상{colorPicker}</label>
+        <label className={styles.field}>
+          로고 이미지
+          <input name="logo" type="file" className={styles.input} accept={imageAccept} />
         </label>
-        <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>
-          <input type="hidden" name="search_enabled" value="false" disabled={!showFeatureSwitches} />
-          <input type="checkbox" role="switch" name="search_enabled" value="true" defaultChecked={project?.search_enabled ?? true}
-            disabled={!showFeatureSwitches} />
-          이름 검색 사용
-        </label>
-        <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>
-          <input type="hidden" name="mail_request_enabled" value={String(mailEnabled)} disabled={!showFeatureSwitches} />
-          <input type="checkbox" role="switch" checked={mailEnabled && !gridEnabled} disabled={gridEnabled}
-            onChange={(event) => setMailEnabled(event.currentTarget.checked)} />
-          메일요청 사용
-        </label>
-        {gridEnabled && <p className={styles.muted + " " + adminStyles.featureNote}>그리드 모드의 갤러리는 보기 전용입니다.</p>}
+        <div className={adminStyles.featureSwitches} role="group" aria-label="키오스크 기능">
+          <label className={adminStyles.statusToggle}>{gridSwitch}그리드 대기화면 사용</label>
+          <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>{searchSwitch}이름 검색 사용</label>
+          <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>{mailSwitch}메일요청 사용</label>
+          {gridEnabled && <p className={styles.muted + " " + adminStyles.featureNote}>그리드 모드의 갤러리는 보기 전용입니다.</p>}
+        </div>
+        <fieldset className={adminStyles.gridFields} hidden={!gridEnabled} disabled={!gridEnabled}>
+          <div className={styles.formGrid}>
+            {sloganField}
+            <label className={styles.field}>
+              배경 이미지
+              <input name="grid_background" type="file" className={styles.input} accept={imageAccept} />
+              <span className={styles.muted}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>
+            </label>
+          </div>
+        </fieldset>
       </div>
-      <fieldset className={adminStyles.gridFields} hidden={!gridEnabled} disabled={!gridEnabled}>
-        <div className={styles.formGrid}>
-          <label className={styles.field}>
-            가운데 슬로건
-            <input name="grid_slogan" className={styles.input} defaultValue={project?.grid_slogan}
-              placeholder="Smart Pivot 2027" maxLength={120} />
-          </label>
-          <label className={styles.field}>
-            배경 이미지
-            <input name="grid_background" type="file" className={styles.input} accept="image/jpeg,image/png,image/webp" />
-            <span className={styles.muted}>세로 1024 × 1366 권장 · 로고와 배경 합계 4MB 이하</span>
-            {project && background && (
-              /* The saved background is delivered through the kiosk image service. */
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img className={adminStyles.backgroundPreview} src={kioskMediaUrl(project.slug, "background", background)}
-                alt="현재 배경 이미지" loading="lazy" />
-            )}
-          </label>
+    );
+  }
+
+  return (
+    <div className={css.settings}>
+      <div className={css.columns}>
+        {textFields.map(renderTextField)}
+        <div className={css.field}>
+          <label className={css.fieldTitle} htmlFor="kiosk-brand-hex">브랜드 색상</label>
+          <div className={css.colorRow}>
+            {colorPicker}
+            <input type="hidden" name="brand_color" value={brandColor ?? brandHex} />
+            <input id="kiosk-brand-hex" aria-label="브랜드 색상 HEX" className={css.input} value={brandHex}
+              required pattern="#?[0-9A-Fa-f]{6}" maxLength={7} spellCheck={false}
+              title="6자리 HEX 색상" onChange={(event) => setBrandHex(event.currentTarget.value)} />
+          </div>
+        </div>
+        <ImageEditor kind="logo" project={project} draft={logo} onChange={setLogo} otherFileSize={background.files?.item(0)?.size ?? 0} />
+      </div>
+      <fieldset className={css.features}>
+        <legend className={css.fieldTitle}>기능</legend>
+        <div className={css.featureList}>
+          <FeatureSwitch label="그리드 대기화면" hint="대기화면을 사진 그리드로 표시">{gridSwitch}</FeatureSwitch>
+          <FeatureSwitch label="이름 검색" hint="갤러리에서 성함으로 사진 찾기">{searchSwitch}</FeatureSwitch>
+          <FeatureSwitch label="메일요청" hint={gridEnabled ? "그리드 모드에서는 메일요청이 꺼져 있어요" : "갤러리에서 사진을 메일로 요청"}>{mailSwitch}</FeatureSwitch>
+        </div>
+      </fieldset>
+      <fieldset className={css.gridDisplay} hidden={!gridEnabled} disabled={!gridEnabled}>
+        <div className={css.columns}>
+          {sloganField}
+          <ImageEditor kind="background" project={project} draft={background} onChange={setBackground} otherFileSize={logo.files?.item(0)?.size ?? 0} />
         </div>
       </fieldset>
     </div>

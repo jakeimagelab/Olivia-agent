@@ -12,18 +12,78 @@
 .panel + .panel { margin-top: 14px; }
 .panel h2 { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
 .panel form { min-width: 0; }
+.settingsShell.settingsShell {
+  --ps-bg: #f0f1eb;
+  --ps-surface: #fdfdfb;
+  --ps-header: #f4f6f1;
+  --ps-border: #d4d9cf;
+  --ps-text: #1b2a27;
+  --ps-sub: #596962;
+  --ps-green: #204a44;
+  --ps-orange: #bb4c26;
+}
+
+.settingsBody.settingsBody { max-width: 1560px; padding-inline: clamp(16px, 3.4vw, 52px); }
+.settingsTabs.settingsTabs { gap: 4px; padding: 5px; border-radius: 12px; }
+.settingsTabs.settingsTabs button { height: 44px; padding: 0 18px; border-radius: 8px; font-size: 15px; }
+.settingsTabs button[aria-pressed="true"] {
+  border-color: var(--ps-green);
+  background: var(--ps-green);
+  color: white;
+  font-weight: 600;
+}
+
+.settingsStack { display: grid; gap: 24px; }
+.settingsStack[hidden] { display: none; }
+.settingsPanel.settingsPanel { padding: clamp(18px, 2.7vw, 40px); border-radius: 16px; }
+.settingsPanel h2 { margin: 0 0 24px; font-size: clamp(19px, 1.5vw, 22px); font-weight: 600; line-height: 1.35; }
+.settingsFieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+
 .publicAddress {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  padding-bottom: 16px;
-  margin-bottom: 16px;
+  gap: 10px;
+  padding-bottom: 28px;
+  margin-bottom: 30px;
   border-bottom: 1px solid var(--ps-border);
 }
-.publicAddress label { flex: 1 1 280px; min-width: 0; }
-.publicAddressActions { display: flex; gap: 8px; }
+.publicAddress label { flex: 1 1 280px; min-width: 0; gap: 9px; font-size: 16px; font-weight: 600; }
+.addressQualifier { color: var(--ps-sub); font-weight: 400; }
+.publicAddress input {
+  --ps-surface: #f4f6f1;
+  min-height: 52px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  font-size: 17px;
+}
+.publicAddressActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.publicAddressActions > :is(button, a) { min-height: 52px; padding: 0 19px; border-radius: 12px; font-size: 15px; }
 .publicAddress p { flex-basis: 100%; margin: 0; }
+
+.settingsFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  margin-top: 32px;
+}
+.settingsFooter button { min-height: 52px; padding-inline: 27px; border-radius: 12px; font-size: 16px; }
+.unsaved { display: inline-flex; align-items: center; gap: 6px; color: #983d26; font-size: 15px; }
+.unsaved::before { width: 12px; height: 12px; border-radius: 50%; background: currentColor; content: ""; }
+
+@media (max-width: 600px) {
+  .settingsTabs.settingsTabs button { padding-inline: 12px; font-size: 14px; }
+  .settingsPanel h2 { margin-bottom: 20px; }
+  .publicAddress { padding-bottom: 20px; margin-bottom: 22px; }
+  .publicAddress label { flex-basis: 100%; }
+  .publicAddress input { min-height: 44px; padding-inline: 12px; font-size: 14px; }
+  .publicAddressActions > :is(button, a) { min-height: 44px; padding-inline: 14px; }
+  .settingsFooter { margin-top: 24px; gap: 10px; }
+  .settingsFooter button { min-height: 44px; padding-inline: 18px; }
+}
+
 .passwordForm { display: grid; gap: 10px; max-width: 420px; margin-block: 14px; }
 .passwordForm p { margin-bottom: 0; }
 .passwordFields { display: flex; align-items: flex-end; gap: 8px; }
@@ -58,7 +118,6 @@
 .featureSwitches [hidden] { display: none; }
 .featureNote { flex-basis: 100%; margin: 0; }
 .gridFields { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
-.backgroundPreview { width: 84px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 4px; }
 .gridSpan { min-width: 115px; display: grid; gap: 5px; }
 .gridSpan span { white-space: nowrap; }
 .kioskList { width: 100%; margin-top: 18px; }
