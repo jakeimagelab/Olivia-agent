@@ -7,7 +7,10 @@ body:has(.viewport:not([data-concealed])) {
 }
 
 .viewport {
-  --unit: min(calc(100vw / 1024), calc(100dvh / 1366));
+  --stage-width: 1024;
+  --stage-height: 1366;
+  --stage-background-size: 100% 100%;
+  --unit: min(calc(100vw / var(--stage-width)), calc(100dvh / var(--stage-height)));
   position: fixed;
   inset: 0;
   display: grid;
@@ -19,6 +22,20 @@ body:has(.viewport:not([data-concealed])) {
   -webkit-tap-highlight-color: transparent;
 }
 
+.viewport[data-orientation="landscape"] {
+  --stage-width: 1366;
+  --stage-height: 1024;
+  --stage-background-size: cover;
+}
+
+@media (orientation: landscape) {
+  .viewport[data-orientation="auto"] {
+    --stage-width: 1366;
+    --stage-height: 1024;
+    --stage-background-size: cover;
+  }
+}
+
 .viewport[data-concealed] {
   visibility: hidden;
   pointer-events: none;
@@ -28,11 +45,12 @@ body:has(.viewport:not([data-concealed])) {
   display: flex;
   flex-direction: column;
   gap: calc(8 * var(--unit));
-  width: calc(1024 * var(--unit));
-  height: calc(1366 * var(--unit));
+  width: calc(var(--stage-width) * var(--unit));
+  height: calc(var(--stage-height) * var(--unit));
+  container: kiosk-stage / size;
   box-sizing: border-box;
   padding: calc(10 * var(--unit));
-  background: center / 100% 100% no-repeat;
+  background: center / var(--stage-background-size) no-repeat;
   color: #fff;
   font-family: Inter, "Noto Sans KR", sans-serif;
   font-size: calc(16 * var(--unit));
@@ -169,6 +187,23 @@ body:has(.viewport:not([data-concealed])) {
   line-height: normal;
   white-space: nowrap;
   cursor: pointer;
+}
+
+@container kiosk-stage (orientation: landscape) {
+  .center {
+    gap: calc(10 * var(--unit));
+    padding: calc(18 * var(--unit));
+  }
+
+  .logo {
+    max-height: calc(82 * var(--unit));
+  }
+
+  .slogan {
+    --slogan-size: clamp(15, calc(1120 / var(--slogan-length)), 28);
+    font-size: calc(var(--slogan-size) * var(--unit));
+    line-height: 1.15;
+  }
 }
 
 .openButton:focus-visible {

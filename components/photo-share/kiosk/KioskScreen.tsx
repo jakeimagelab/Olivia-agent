@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
-import KioskFieldControls, { KioskConnectionDot } from "./KioskFieldControls";
-import KioskStandby from "./KioskStandby";
+import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen } from "./KioskFieldControls";
+import KioskStandby, { type KioskOrientation } from "./KioskStandby";
 import css from "./KioskScreen.module.css";
 
 const POLL_MS = 10_000;
@@ -58,6 +58,8 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     grid_background_asset_id: project.grid_background_asset_id,
   }));
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [orientation, setOrientation] = useState<KioskOrientation>("auto");
+  const fullscreen = useKioskFullscreen();
   const gridMode = presentation.grid_mode_enabled === true;
   const standbyActive = gridMode && !galleryOpen;
   const mailEnabled = features.mail_request_enabled && !gridMode;
@@ -280,9 +282,10 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
       <header className={css.hero}>
-        {gridMode && <button type="button" className={css.secondaryButton + " " + css.homeButton} onClick={returnToStandby}>
-          처음 화면
-        </button>}
+        {gridMode && <div className={css.galleryActions}>
+          <KioskViewportControls fullscreen={fullscreen} />
+          <button type="button" className={css.secondaryButton} onClick={returnToStandby}>처음 화면</button>
+        </div>}
         {presentation.logo_asset_id && (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img className={css.logo} src={kioskMediaUrl(project.slug, "logo", presentation.logo_asset_id)}
@@ -418,10 +421,13 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
-        onOpen={() => setGalleryOpen(true)} />}
+        orientation={orientation} onOpen={() => setGalleryOpen(true)} />}
+      {standbyActive && <KioskViewportControls className={css.standbyControls}
+        orientation={orientation} onOrientationChange={setOrientation} fullscreen={fullscreen} />}
       {gallery}
       {disconnected && !hasDialog && <KioskConnectionDot />}
-      <KioskFieldControls onRefresh={refreshPhotos} onStandby={returnToStandby} />
+      <KioskFieldControls onRefresh={refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
+        orientation={gridMode ? orientation : undefined} onOrientationChange={gridMode ? setOrientation : undefined} />
     </>
   );
 }

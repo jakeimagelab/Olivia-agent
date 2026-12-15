@@ -2,6 +2,8 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } 
 import { kioskMediaUrl, type KioskPhoto } from "@/lib/photo-share/kiosk/types";
 import css from "./KioskStandby.module.css";
 
+export type KioskOrientation = "auto" | "portrait" | "landscape";
+
 const COLUMNS = 10;
 const ROWS = 12;
 const ARRIVAL_DURATION_MS = 600;
@@ -98,7 +100,8 @@ const StandbyPhoto = memo(function StandbyPhoto({ slot, span, src, delay }: {
 });
 
 export default function KioskStandby({
-  active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, photosReady = true, onOpen,
+  active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, photosReady = true,
+  orientation = "auto", onOpen,
 }: {
   active: boolean;
   slug: string;
@@ -108,6 +111,7 @@ export default function KioskStandby({
   backgroundAssetId?: string | null;
   photos: readonly KioskPhoto[];
   photosReady?: boolean;
+  orientation?: KioskOrientation;
   onOpen: () => void;
 }) {
   const { tiles, empty, filled } = useMemo(() => layoutPhotos(photos), [photos]);
@@ -117,7 +121,7 @@ export default function KioskStandby({
   const celebrating = celebrationDelay !== null && filled === photoSlots.length;
 
   return (
-    <main className={css.viewport} data-concealed={!active || undefined} inert={!active}
+    <main className={css.viewport} data-orientation={orientation} data-concealed={!active || undefined} inert={!active}
       onClick={onOpen} onContextMenu={(event) => event.preventDefault()}>
       <div className={css.screen} style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}>
         <h1 className={css.title}>{title}</h1>
@@ -128,7 +132,7 @@ export default function KioskStandby({
               /* eslint-disable-next-line @next/next/no-img-element */
               <img className={css.logo} src={kioskMediaUrl(slug, "logo", logoAssetId)} alt="" draggable={false} />
             )}
-            {slogan && <p className={css.slogan}>{slogan}</p>}
+            {slogan && <p className={css.slogan} style={{ "--slogan-length": slogan.length } as CSSProperties}>{slogan}</p>}
             <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
               {progress}<span>%</span>
             </p>

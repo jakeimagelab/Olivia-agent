@@ -47,7 +47,9 @@
 
 .actions { display: grid; gap: 8px; }
 
-.actions button {
+.actions button,
+.viewportActions button,
+.orientation select {
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid rgba(255, 255, 255, .28);
@@ -59,7 +61,55 @@
   cursor: pointer;
 }
 
-.actions button:focus-visible { outline: 2px solid #4fd8b8; outline-offset: 2px; }
+.actions button:focus-visible,
+.viewportActions button:focus-visible,
+.orientation select:focus-visible { outline: 2px solid #4fd8b8; outline-offset: 2px; }
+.actions button:disabled,
+.viewportActions button:disabled {
+  border-color: rgba(255, 255, 255, .14);
+  color: rgba(255, 255, 255, .30);
+  cursor: wait;
+}
 .actions .primary { border-color: #37c39d; background: #37c39d; color: #103e36; }
 .actions .close { border-color: transparent; color: rgba(255, 255, 255, .60); }
 .error { margin: 0; color: rgba(255, 255, 255, .75); font-size: 13px; }
+
+.viewportControls {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, .10);
+  border-radius: 8px;
+  background: #2a2a2a;
+  color: #fff;
+  color-scheme: dark;
+  font: 600 13px/1.4 "Noto Sans KR", system-ui, sans-serif;
+}
+
+.viewportActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.viewportActions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.orientation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.orientation select { color-scheme: dark; }
+.orientation option { background: #2a2a2a; color: #fff; }
+.viewportActions .orientation { padding-inline-start: 6px; }
+.viewportControls .error { padding: 4px 6px 0; }

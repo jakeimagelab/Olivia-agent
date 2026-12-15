@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Maximize, Minimize } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { KioskOrientation } from "./KioskStandby";
 import css from "./KioskFieldControls.module.css";
 
 const CORNER_SIZE = 60;
 const HOLD_MS = 3_000;
 const MENU_IDLE_MS = 10_000;
+const FULLSCREEN_EVENTS = ["fullscreenchange", "webkitfullscreenchange"] as const;
 
 function useScreenWakeLock() {
   useEffect(() => {
@@ -60,15 +63,131 @@ type WebKitElement = HTMLElement & {
   webkitRequestFullscreen?: () => void | Promise<void>;
 };
 
-async function toggleFullscreen() {
+function isFullscreenActive() {
+  const doc: WebKitDocument = document;
+  return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function subscribeFullscreen(callback: () => void) {
+  for (const event of FULLSCREEN_EVENTS) document.addEventListener(event, callback);
+  return () => {
+    for (const event of FULLSCREEN_EVENTS) document.removeEventListener(event, callback);
+  };
+}
+
+function requestWebKitFullscreen(action: () => void | Promise<void>) {
+  const wasActive = isFullscreenActive();
+  return new Promise<void>((resolve, reject) => {
+    const unsubscribe = subscribeFullscreen(onChange);
+    const timeout = window.setTimeout(onError, 2_000);
+    document.addEventListener("webkitfullscreenerror", onError);
+
+    function cleanup() {
+      window.clearTimeout(timeout);
+      unsubscribe();
+      document.removeEventListener("webkitfullscreenerror", onError);
+    }
+
+    function onChange() {
+      if (isFullscreenActive() === wasActive) return;
+      cleanup();
+      resolve();
+    }
+
+    function onError() {
+      cleanup();
+      reject(new Error("WebKit fullscreen transition failed"));
+    }
+
+    try {
+      Promise.resolve(action()).then(onChange, onError);
+    } catch {
+      onError();
+    }
+  });
+}
+
+async function toggleNativeFullscreen() {
   const doc: WebKitDocument = document;
   const root: WebKitElement = doc.documentElement;
-  if (doc.fullscreenElement) await doc.exitFullscreen();
-  else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+  const exitWebKit = doc.webkitExitFullscreen;
+  const enterWebKit = root.webkitRequestFullscreen;
+  if (doc.fullscreenElement && doc.exitFullscreen) await doc.exitFullscreen();
+  else if (doc.webkitFullscreenElement && exitWebKit) await requestWebKitFullscreen(() => exitWebKit.call(doc));
   else if (doc.fullscreenEnabled && root.requestFullscreen) await root.requestFullscreen();
-  else if (doc.webkitFullscreenEnabled !== false && root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
+  else if (doc.webkitFullscreenEnabled !== false && enterWebKit) await requestWebKitFullscreen(() => enterWebKit.call(root));
   else return false;
   return true;
+}
+
+export function useKioskFullscreen() {
+  const active = useSyncExternalStore(subscribeFullscreen, isFullscreenActive, () => false);
+  const working = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const clearError = useCallback(() => setError(""), []);
+
+  const toggle = useCallback(async () => {
+    if (working.current) return false;
+    working.current = true;
+    setPending(true);
+    clearError();
+    try {
+      if (await toggleNativeFullscreen()) return true;
+      setError("이 브라우저에서는 전체화면 전환을 지원하지 않습니다.");
+    } catch {
+      setError("전체화면을 전환하지 못했습니다.");
+    } finally {
+      working.current = false;
+      setPending(false);
+    }
+    return false;
+  }, [clearError]);
+
+  return { active, pending, error, toggle, clearError };
+}
+
+type FullscreenControls = { fullscreen: ReturnType<typeof useKioskFullscreen> };
+type OrientationControls = {
+  orientation?: KioskOrientation;
+  onOrientationChange?: (orientation: KioskOrientation) => void;
+};
+
+function KioskOrientationSelect({ orientation, onOrientationChange }: OrientationControls) {
+  if (!orientation || !onOrientationChange) return null;
+  return (
+    <label className={css.orientation}>
+      <span>화면 방향</span>
+      <select value={orientation} onChange={(event) => onOrientationChange(event.currentTarget.value as KioskOrientation)}>
+        <option value="auto">자동</option>
+        <option value="portrait">세로</option>
+        <option value="landscape">가로</option>
+      </select>
+    </label>
+  );
+}
+
+function KioskFullscreenStatus({ fullscreen }: FullscreenControls) {
+  if (!fullscreen.pending && !fullscreen.error) return null;
+  return <p className={css.error} role="status">{fullscreen.pending ? "전체화면 전환 중…" : fullscreen.error}</p>;
+}
+
+export function KioskViewportControls({ fullscreen, orientation, onOrientationChange, className }: FullscreenControls & OrientationControls & {
+  className?: string;
+}) {
+  const FullscreenIcon = fullscreen.active ? Minimize : Maximize;
+  return (
+    <div className={className ? css.viewportControls + " " + className : css.viewportControls} aria-label="화면 설정" role="group">
+      <div className={css.viewportActions}>
+        <KioskOrientationSelect orientation={orientation} onOrientationChange={onOrientationChange} />
+        <button type="button" disabled={fullscreen.pending} onClick={() => void fullscreen.toggle()}>
+          <FullscreenIcon size={16} aria-hidden="true" />
+          {fullscreen.active ? "전체화면 종료" : "전체화면"}
+        </button>
+      </div>
+      <KioskFullscreenStatus fullscreen={fullscreen} />
+    </div>
+  );
 }
 
 function inCorner({ clientX, clientY }: PointerEvent) {
@@ -79,11 +198,12 @@ export function KioskConnectionDot() {
   return <span className={css.connectionDot} role="img" aria-label="키오스크 연결 상태 확인 필요" />;
 }
 
-export default function KioskFieldControls({ onRefresh, onStandby }: { onRefresh: () => void; onStandby: () => void }) {
+export default function KioskFieldControls({ onRefresh, onStandby, fullscreen, orientation, onOrientationChange }:
+  FullscreenControls & OrientationControls & { onRefresh: () => void; onStandby: () => void }) {
   useScreenWakeLock();
   const menu = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState("");
+  const { clearError } = fullscreen;
 
   useEffect(() => {
     let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined;
@@ -104,7 +224,7 @@ export default function KioskFieldControls({ onRefresh, onStandby }: { onRefresh
         timer: setTimeout(() => {
           press = undefined;
           suppressHoldClick = true;
-          setFullscreenError("");
+          clearError();
           setOpen(true);
         }, HOLD_MS),
       };
@@ -155,7 +275,7 @@ export default function KioskFieldControls({ onRefresh, onStandby }: { onRefresh
       document.removeEventListener("visibilitychange", cancelPress);
       window.removeEventListener("blur", cancelPress);
     };
-  }, []);
+  }, [clearError]);
 
   useEffect(() => {
     const dialog = menu.current;
@@ -178,19 +298,14 @@ export default function KioskFieldControls({ onRefresh, onStandby }: { onRefresh
     };
   }, [open]);
 
-  async function fullscreen() {
-    try {
-      if (await toggleFullscreen()) setOpen(false);
-      else setFullscreenError("이 브라우저에서는 전체화면 전환을 지원하지 않습니다.");
-    } catch {
-      setFullscreenError("전체화면을 전환하지 못했습니다.");
-    }
+  async function switchFullscreen() {
+    if (await fullscreen.toggle()) setOpen(false);
   }
 
   return (
     <>
       <button className={css.keyboardTrigger} type="button" onClick={() => {
-        setFullscreenError("");
+        clearError();
         setOpen(true);
       }}>키오스크 운영 메뉴</button>
       <dialog ref={menu} className={css.menu} aria-label="키오스크 운영 메뉴" onCancel={(event) => {
@@ -200,8 +315,11 @@ export default function KioskFieldControls({ onRefresh, onStandby }: { onRefresh
         <div className={css.actions}>
           <button type="button" className={css.primary} onClick={() => { onRefresh(); setOpen(false); }}>지금 새로고침</button>
           <button type="button" onClick={() => { onStandby(); setOpen(false); }}>대기화면으로</button>
-          <button type="button" onClick={() => void fullscreen()}>전체화면 전환</button>
-          {fullscreenError && <p className={css.error} role="status">{fullscreenError}</p>}
+          <KioskOrientationSelect orientation={orientation} onOrientationChange={onOrientationChange} />
+          <button type="button" disabled={fullscreen.pending} onClick={() => void switchFullscreen()}>
+            {fullscreen.active ? "전체화면 종료" : "전체화면 전환"}
+          </button>
+          <KioskFullscreenStatus fullscreen={fullscreen} />
           <button type="button" className={css.close} onClick={() => setOpen(false)}>닫기</button>
         </div>
       </dialog>

@@ -269,13 +269,22 @@
 
 .kiosk[data-grid-gallery] .hero {
   position: relative;
-  padding-inline: clamp(110px, 15vw, 160px);
+  padding: 12px clamp(16px, 4vw, 42px) 30px;
 }
 
-.kiosk[data-grid-gallery] .homeButton {
-  position: absolute;
-  top: 12px;
-  right: 16px;
+.standbyControls {
+  position: fixed;
+  z-index: 10;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+}
+
+.galleryActions {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  margin: 0 0 14px;
 }
 
 .kiosk[data-grid-gallery] .tile img {
@@ -283,6 +292,5 @@
 }
 
 @media (width < 600px) {
-  .kiosk[data-grid-gallery] .hero { padding: 64px 16px 20px; }
-  .kiosk[data-grid-gallery] .homeButton { top: 8px; }
+  .kiosk[data-grid-gallery] .hero { padding: 8px 16px 20px; }
 }
