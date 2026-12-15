@@ -33,6 +33,7 @@ async function lightWordmark(source: string): Promise<Blob | null> {
   ctx.drawImage(logo, 0, 0, canvas.width, canvas.height);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const rgba = pixels.data;
+  if (!rgba.some((alpha, index) => index % 4 === 3 && alpha < 255)) return null;
   for (let index = 0; index < rgba.length; index += 4) {
     if (!rgba[index + 3]) continue;
     const min = Math.min(rgba[index], rgba[index + 1], rgba[index + 2]);
@@ -69,16 +70,18 @@ function useLightWordmark(logoUrl?: string) {
   return converted?.source === logoUrl ? converted?.url : logoUrl;
 }
 
-export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, photos }: {
+export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, lightLogoUrl, photos }: {
   title: string;
   slogan: string;
   backgroundUrl?: string;
   logoUrl?: string;
+  lightLogoUrl?: string;
   photos: readonly KioskFinalePhoto[];
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const wordmark = useLightWordmark(logoUrl);
+  const convertedWordmark = useLightWordmark(lightLogoUrl ? undefined : logoUrl);
+  const wordmark = lightLogoUrl ?? convertedWordmark;
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;

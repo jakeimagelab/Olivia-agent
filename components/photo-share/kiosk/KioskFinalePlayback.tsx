@@ -10,6 +10,11 @@ const PHOTO_LIMIT = 104;
 const PRELOAD_CONCURRENCY = 12;
 const LIST_TIMEOUT_MS = 3_000;
 const IMAGE_TIMEOUT_MS = 12_000;
+const metanetWordmarks = {
+  white: "/kiosk/metanet-finale-wordmark-white.png",
+  navy: "/kiosk/metanet-finale-wordmark-navy.png",
+  slogan: "Smart Pivot 2027",
+};
 
 export type FinaleSource = Pick<KioskProject,
   "event_name" | "grid_slogan" | "logo_asset_id" | "grid_background_asset_id" | "grid_landscape_background_asset_id"
@@ -19,6 +24,7 @@ type FinaleMedia = {
   title: string;
   slogan: string;
   logoUrl?: string;
+  lightLogoUrl?: string;
   backgroundUrl?: string;
   photos: { url: string; group: boolean }[];
 };
@@ -88,16 +94,19 @@ async function prepareFinale(slug: string, source: FinaleSource, signal: AbortSi
   }
 
   try {
-    const [logo, landscape, portrait] = await Promise.all([
-      loadAsset("logo", source.logo_asset_id),
+    const wordmarks = slug === "mtn2026" ? metanetWordmarks : undefined;
+    const [logo, lightLogo, landscape, portrait] = await Promise.all([
+      wordmarks ? preloadImage(wordmarks.white, preload.signal) : loadAsset("logo", source.logo_asset_id),
+      preloadImage(wordmarks?.navy, preload.signal),
       loadAsset("landscape-background", source.grid_landscape_background_asset_id),
       loadAsset("background", source.grid_background_asset_id),
       ...Array.from({ length: Math.min(PRELOAD_CONCURRENCY, photos.length) }, loadPhotos),
     ]);
     return {
       title: source.event_name,
-      slogan: source.grid_slogan ?? "",
+      slogan: source.grid_slogan || wordmarks?.slogan || "",
       logoUrl: logo?.src,
+      lightLogoUrl: lightLogo?.src,
       backgroundUrl: (landscape ?? portrait)?.src,
       photos: photos.filter((photo) => photo !== undefined),
     };

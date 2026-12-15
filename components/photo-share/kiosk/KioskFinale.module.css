@@ -106,11 +106,14 @@ body:has(.viewport) {
 
 .heroTitle, .heroSlogan, .endTitle, .endSlogan { margin: 0; overflow-wrap: anywhere; }
 
+.heroTitle, .endTitle { align-self: stretch; text-align: center; }
+
 .heroTitle {
   color: #c9d3f2;
   font-size: 20px;
   font-weight: 600;
   letter-spacing: 2px;
+  text-indent: 2px;
   animation: rise-in 1.2s ease 24.8s both;
 }
 
@@ -149,6 +152,7 @@ body:has(.viewport) {
   font-size: 26px;
   font-weight: 600;
   letter-spacing: 3px;
+  text-indent: 3px;
 }
 
 .endSlogan {
