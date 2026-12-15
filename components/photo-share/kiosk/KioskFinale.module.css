@@ -161,6 +161,17 @@ body:has(.viewport) {
   font-weight: 800;
 }
 
+.closingMessage {
+  display: grid;
+  gap: 16px;
+  max-width: calc(100% - 112px);
+  line-height: 1.2;
+}
+
+.closingLead, .closingLine { margin: 0; }
+.closingLead { font-size: 56px; font-weight: 600; color: #1b2454; }
+.closingLine { font-size: 64px; font-weight: 800; color: #1a8dd8; }
+
 @keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }

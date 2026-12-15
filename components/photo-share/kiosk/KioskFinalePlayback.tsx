@@ -10,10 +10,10 @@ const PHOTO_LIMIT = 104;
 const PRELOAD_CONCURRENCY = 12;
 const LIST_TIMEOUT_MS = 3_000;
 const IMAGE_TIMEOUT_MS = 12_000;
-const metanetWordmarks = {
-  white: "/kiosk/metanet-finale-wordmark-white.png",
-  navy: "/kiosk/metanet-finale-wordmark-navy.png",
+const metanetBranding = {
+  logo: "/kiosk/metanet-finale-wordmark-white.png",
   slogan: "Smart Pivot 2027",
+  closingMessage: ["One Metanet,", "Transform the Core and Scale the New"] as const,
 };
 
 export type FinaleSource = Pick<KioskProject,
@@ -24,7 +24,7 @@ type FinaleMedia = {
   title: string;
   slogan: string;
   logoUrl?: string;
-  lightLogoUrl?: string;
+  closingMessage?: readonly [string, string];
   backgroundUrl?: string;
   photos: { url: string; group: boolean }[];
 };
@@ -94,19 +94,18 @@ async function prepareFinale(slug: string, source: FinaleSource, signal: AbortSi
   }
 
   try {
-    const wordmarks = slug === "mtn2026" ? metanetWordmarks : undefined;
-    const [logo, lightLogo, landscape, portrait] = await Promise.all([
-      wordmarks ? preloadImage(wordmarks.white, preload.signal) : loadAsset("logo", source.logo_asset_id),
-      preloadImage(wordmarks?.navy, preload.signal),
+    const branding = slug === "mtn2026" ? metanetBranding : undefined;
+    const [logo, landscape, portrait] = await Promise.all([
+      branding ? preloadImage(branding.logo, preload.signal) : loadAsset("logo", source.logo_asset_id),
       loadAsset("landscape-background", source.grid_landscape_background_asset_id),
       loadAsset("background", source.grid_background_asset_id),
       ...Array.from({ length: Math.min(PRELOAD_CONCURRENCY, photos.length) }, loadPhotos),
     ]);
     return {
       title: source.event_name,
-      slogan: source.grid_slogan || wordmarks?.slogan || "",
+      slogan: source.grid_slogan || branding?.slogan || "",
       logoUrl: logo?.src,
-      lightLogoUrl: lightLogo?.src,
+      closingMessage: branding?.closingMessage,
       backgroundUrl: (landscape ?? portrait)?.src,
       photos: photos.filter((photo) => photo !== undefined),
     };

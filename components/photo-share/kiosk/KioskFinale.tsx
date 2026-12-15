@@ -70,18 +70,17 @@ function useLightWordmark(logoUrl?: string) {
   return converted?.source === logoUrl ? converted?.url : logoUrl;
 }
 
-export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, lightLogoUrl, photos }: {
+export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, closingMessage, photos }: {
   title: string;
   slogan: string;
   backgroundUrl?: string;
   logoUrl?: string;
-  lightLogoUrl?: string;
+  closingMessage?: readonly [string, string];
   photos: readonly KioskFinalePhoto[];
 }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const convertedWordmark = useLightWordmark(lightLogoUrl ? undefined : logoUrl);
-  const wordmark = lightLogoUrl ?? convertedWordmark;
+  const wordmark = useLightWordmark(closingMessage ? undefined : logoUrl);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -130,12 +129,21 @@ export default function KioskFinale({ title, slogan, backgroundUrl, logoUrl, lig
         </div>
         <div className={css.white} aria-hidden="true" />
         <div className={css.end}>
-          {wordmark && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={wordmark} alt="" className={css.endLogo} draggable={false} />
+          {closingMessage ? (
+            <div className={css.closingMessage} lang="en">
+              <p className={css.closingLead}>{closingMessage[0]}</p>
+              <p className={css.closingLine}>{closingMessage[1]}</p>
+            </div>
+          ) : (
+            <>
+              {wordmark && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={wordmark} alt="" className={css.endLogo} draggable={false} />
+              )}
+              <p className={css.endTitle}>{title}</p>
+              {slogan && <p className={css.endSlogan}>{slogan}</p>}
+            </>
           )}
-          <p className={css.endTitle}>{title}</p>
-          {slogan && <p className={css.endSlogan}>{slogan}</p>}
         </div>
       </div>
     </div>
