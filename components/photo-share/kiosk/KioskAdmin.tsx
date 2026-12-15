@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Copy, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
@@ -26,6 +26,50 @@ const DELETE_BATCH_SIZE = 6;
 
 type PhotoDeletion = { photoId: string; storagePending: boolean };
 type Details = { project: KioskProject; photos: KioskAdminPhoto[]; requests: KioskRequest[]; ok?: boolean };
+
+function KioskPublicAddress({ slug }: { slug: string }) {
+  const url = "https://olivia.photoclinic.kr/k/" + encodeURIComponent(slug);
+  const input = useRef<HTMLInputElement>(null);
+  const [copiedAt, setCopiedAt] = useState(0);
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  useEffect(() => {
+    if (!copiedAt) return;
+    const timer = window.setTimeout(() => setCopiedAt(0), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedAt]);
+
+  async function copyAddress() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedAt(Date.now());
+      setCopyFailed(false);
+    } catch {
+      setCopiedAt(0);
+      setCopyFailed(true);
+      input.current?.focus();
+      input.current?.select();
+    }
+  }
+
+  return (
+    <div className={adminStyles.publicAddress}>
+      <label className={styles.field}>
+        키오스크 주소 (아이패드용)
+        <input ref={input} className={styles.input} value={url} readOnly onFocus={(event) => event.currentTarget.select()} />
+      </label>
+      <div className={adminStyles.publicAddressActions}>
+        <button type="button" className={styles.secondary} onClick={() => void copyAddress()}>
+          <Copy size={14} aria-hidden="true" /><span aria-live="polite">{copiedAt ? "복사됨" : "주소 복사"}</span>
+        </button>
+        <a className={styles.secondary} href={url} target="_blank" rel="noreferrer">
+          <ExternalLink size={14} aria-hidden="true" /> 열기
+        </a>
+      </div>
+      {copyFailed && <p className={styles.muted} role="status">선택된 주소를 직접 복사해 주세요.</p>}
+    </div>
+  );
+}
 
 function PhotoLink({ project, photo, name }: {
   project: KioskProject;
@@ -387,6 +431,7 @@ export default function KioskAdmin({ projectId }: { projectId: string }) {
               <>
                 <section className={styles.panel + " " + adminStyles.panel}>
                   <h2>행사 설정</h2>
+                  <KioskPublicAddress slug={project.slug} />
                   <form key={settingsVersion} onSubmit={saveSettings}>
                     <KioskProjectFields project={project} />
                     <div className={styles.formActions}>

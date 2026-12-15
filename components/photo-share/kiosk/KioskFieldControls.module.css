@@ -1,0 +1,65 @@
+.connectionDot {
+  position: fixed;
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 50;
+  width: 8px;
+  height: 8px;
+  background: #e53935;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.keyboardTrigger {
+  position: fixed;
+  z-index: 50;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.keyboardTrigger:focus-visible {
+  clip-path: none;
+  padding: 8px 12px;
+  border: 1px solid #155855;
+  border-radius: 6px;
+  background: #fff;
+  color: #155855;
+}
+
+.menu {
+  box-sizing: border-box;
+  position: fixed;
+  inset: max(12px, env(safe-area-inset-top)) auto auto max(12px, env(safe-area-inset-left));
+  width: min(248px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, .10);
+  border-radius: 10px;
+  background: #2a2a2a;
+  color: #fff;
+  font: inherit;
+}
+
+.menu::backdrop { background: rgba(0, 0, 0, .32); }
+
+.actions { display: grid; gap: 8px; }
+
+.actions button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actions button:focus-visible { outline: 2px solid #4fd8b8; outline-offset: 2px; }
+.actions .primary { border-color: #37c39d; background: #37c39d; color: #103e36; }
+.actions .close { border-color: transparent; color: rgba(255, 255, 255, .60); }
+.error { margin: 0; color: rgba(255, 255, 255, .75); font-size: 13px; }

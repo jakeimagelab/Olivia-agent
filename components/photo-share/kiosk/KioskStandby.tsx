@@ -1,9 +1,11 @@
-import { memo, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { kioskMediaUrl, type KioskPhoto } from "@/lib/photo-share/kiosk/types";
 import css from "./KioskStandby.module.css";
 
 const COLUMNS = 10;
 const ROWS = 12;
+const ARRIVAL_DURATION_MS = 600;
+const ARRIVAL_INTERVAL_MS = 300;
 
 function rowOf(slot: number) {
   return Math.floor((slot - 1) / COLUMNS) + 1;
@@ -18,7 +20,7 @@ const photoSlots = Array.from({ length: COLUMNS * ROWS }, (_, index) => index + 
   const column = columnOf(slot);
   return row < 5 || row > 8 || column < 4 || column > 7;
 });
-const photoSlotSet = new Set(photoSlots);
+const photoSlotNumbers = new Map(photoSlots.map((slot, index) => [slot, index + 1]));
 
 function layoutPhotos(photos: readonly KioskPhoto[]) {
   const occupied = new Set<number>();
@@ -27,8 +29,8 @@ function layoutPhotos(photos: readonly KioskPhoto[]) {
   for (const photo of photos) {
     const slot = photo.grid_slot;
     const span = photo.grid_span === 2 ? 2 : 1;
-    if (slot == null || !photoSlotSet.has(slot) || occupied.has(slot)) continue;
-    if (span === 2 && (columnOf(slot) === COLUMNS || !photoSlotSet.has(slot + 1) || occupied.has(slot + 1))) continue;
+    if (slot == null || !photoSlotNumbers.has(slot) || occupied.has(slot)) continue;
+    if (span === 2 && (columnOf(slot) === COLUMNS || !photoSlotNumbers.has(slot + 1) || occupied.has(slot + 1))) continue;
     occupied.add(slot);
     if (span === 2) occupied.add(slot + 1);
     tiles.push({ photo, slot, span });
@@ -37,9 +39,57 @@ function layoutPhotos(photos: readonly KioskPhoto[]) {
   return { tiles, empty: photoSlots.filter((slot) => !occupied.has(slot)), filled: occupied.size };
 }
 
-const StandbyPhoto = memo(function StandbyPhoto({ slot, span, src }: { slot: number; span: number; src: string }) {
+type ScreenMotion = {
+  arrivals: ReadonlyMap<string, number>;
+  celebrationDelay: number | null;
+};
+
+const noMotion: ScreenMotion = { arrivals: new Map(), celebrationDelay: null };
+
+function useScreenMotion(slug: string, tiles: ReturnType<typeof layoutPhotos>["tiles"], filled: number, photosReady: boolean) {
+  const last = useRef<{ slug: string; ids: ReadonlySet<string>; filled: number } | null>(null);
+  const [motion, setMotion] = useState(noMotion);
+
+  useLayoutEffect(() => {
+    if (!photosReady) return;
+    const previous = last.current;
+    const ids = new Set(tiles.map(({ photo }) => photo.id));
+    last.current = { slug, ids, filled };
+    if (previous?.slug !== slug) {
+      setMotion(noMotion);
+      return;
+    }
+
+    const newIds = Array.from(ids).filter((id) => !previous.ids.has(id));
+    const finished = filled === photoSlots.length;
+    const justFinished = finished && previous.filled < photoSlots.length;
+    setMotion((current) => {
+      const celebrationDelay = justFinished
+        ? newIds.length > 0 ? (newIds.length - 1) * ARRIVAL_INTERVAL_MS + ARRIVAL_DURATION_MS : 0
+        : finished ? current.celebrationDelay : null;
+
+      const arrivals = new Map(Array.from(current.arrivals).filter(([id]) => ids.has(id)));
+      newIds.forEach((id, index) => arrivals.set(id, index * ARRIVAL_INTERVAL_MS));
+
+      return newIds.length === 0 && arrivals.size === current.arrivals.size && celebrationDelay === current.celebrationDelay
+        ? current
+        : { arrivals, celebrationDelay };
+    });
+  }, [filled, photosReady, slug, tiles]);
+
+  return motion;
+}
+
+const StandbyPhoto = memo(function StandbyPhoto({ slot, span, src, delay }: {
+  slot: number;
+  span: number;
+  src: string;
+  delay: number | undefined;
+}) {
+  const style = { gridColumn: columnOf(slot) + " / span " + span, gridRow: rowOf(slot),
+    "--arrival-delay": delay === undefined ? undefined : delay + "ms" } as CSSProperties;
   return (
-    <div className={css.photo} data-span={span} style={{ gridColumn: columnOf(slot) + " / span " + span, gridRow: rowOf(slot) }}>
+    <div className={css.photo} data-span={span} data-arriving={delay === undefined ? undefined : true} style={style} aria-hidden="true">
       {/* The kiosk media endpoint serves the pre-sized thumbnail. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt="" draggable={false} decoding="async" />
@@ -48,7 +98,7 @@ const StandbyPhoto = memo(function StandbyPhoto({ slot, span, src }: { slot: num
 });
 
 export default function KioskStandby({
-  active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, onOpen,
+  active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, photosReady = true, onOpen,
 }: {
   active: boolean;
   slug: string;
@@ -57,36 +107,43 @@ export default function KioskStandby({
   logoAssetId: string | null;
   backgroundAssetId?: string | null;
   photos: readonly KioskPhoto[];
+  photosReady?: boolean;
   onOpen: () => void;
 }) {
   const { tiles, empty, filled } = useMemo(() => layoutPhotos(photos), [photos]);
+  const { arrivals, celebrationDelay } = useScreenMotion(slug, tiles, filled, photosReady);
   const progress = Math.round(filled * 100 / photoSlots.length);
   const backgroundUrl = backgroundAssetId && kioskMediaUrl(slug, "background", backgroundAssetId);
+  const celebrating = celebrationDelay !== null && filled === photoSlots.length;
 
   return (
-    <main className={css.screen} data-concealed={!active || undefined} inert={!active}
-      style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}
+    <main className={css.viewport} data-concealed={!active || undefined} inert={!active}
       onClick={onOpen} onContextMenu={(event) => event.preventDefault()}>
-      <h1 className={css.title}>{title}</h1>
-      <div className={css.board} aria-hidden="true">
-        {empty.map((slot) => (
-          <div className={css.empty} key={slot} style={{ gridColumn: columnOf(slot), gridRow: rowOf(slot) }} />
-        ))}
-        {tiles.map(({ photo, slot, span }) => (
-          <StandbyPhoto key={photo.id} slot={slot} span={span}
-            src={photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true)} />
-        ))}
-      </div>
-      <div className={css.center}>
-        {logoAssetId && (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img className={css.logo} src={kioskMediaUrl(slug, "logo", logoAssetId)} alt="" draggable={false} />
-        )}
-        {slogan && <p className={css.slogan}>{slogan}</p>}
-        <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
-          {progress}%
-        </p>
-        <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>
+      <div className={css.screen} style={backgroundUrl ? { backgroundImage: "url(" + JSON.stringify(backgroundUrl) + ")" } : undefined}>
+        <h1 className={css.title}>{title}</h1>
+        <div className={css.board}>
+          <div className={css.center} data-celebrating={celebrating || undefined}
+            style={celebrating ? { "--celebration-delay": celebrationDelay + "ms" } as CSSProperties : undefined}>
+            {logoAssetId && (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img className={css.logo} src={kioskMediaUrl(slug, "logo", logoAssetId)} alt="" draggable={false} />
+            )}
+            {slogan && <p className={css.slogan}>{slogan}</p>}
+            <p className={css.progress} role="progressbar" aria-label="사진 그리드 진행률" aria-valuenow={progress}>
+              {progress}<span>%</span>
+            </p>
+            <button className={css.openButton} type="button">화면을 눌러 내 사진 찾기</button>
+          </div>
+          {empty.map((slot) => (
+            <div className={css.empty} key={slot} style={{ gridColumn: columnOf(slot), gridRow: rowOf(slot) }} aria-hidden="true">
+              {String(photoSlotNumbers.get(slot)).padStart(2, "0")}
+            </div>
+          ))}
+          {tiles.map(({ photo, slot, span }) => (
+            <StandbyPhoto key={photo.id} slot={slot} span={span} delay={arrivals.get(photo.id)}
+              src={photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true)} />
+          ))}
+        </div>
       </div>
     </main>
   );

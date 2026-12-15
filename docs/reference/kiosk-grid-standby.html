@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1024">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+  body{margin:0}
+  .screen{display:flex;flex-direction:column;gap:8px;width:1024px;height:1366px;box-sizing:border-box;padding:10px;
+    background:#26306E url('BACKGROUND_URL') center/100% 100% no-repeat;
+    font-family:'Inter','Noto Sans KR',sans-serif;color:#fff;text-decoration:none}
+  .title{margin:0;padding:6px 0 2px;text-align:center;font-size:13px;font-weight:600;letter-spacing:1px;color:#C9D3F2}
+  .grid{flex:1;min-height:0;display:grid;gap:4px;grid-template-columns:repeat(10,minmax(0,1fr));
+    grid-template-rows:repeat(12,minmax(0,1fr));grid-auto-flow:row dense}
+  .center{grid-column:4/8;grid-row:5/9;border-radius:6px;background:rgba(15,18,48,.55);border:1px solid rgba(60,190,240,.35);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:28px;box-sizing:border-box;text-align:center}
+  .logo{width:300px;max-width:100%;height:auto;display:block}
+  .slogan{margin:0;font-size:34px;font-weight:800;color:#3BBDF0}
+  .progress{margin:6px 0 0;font-size:22px;font-weight:800;color:#fff}
+  .progress span{color:#8E9BD0;font-weight:600}
+  .cta{display:inline-flex;align-items:center;height:44px;padding:0 22px;border-radius:22px;background:#3BBDF0;color:#12163A;
+    font-size:16px;font-weight:700;font-family:'Noto Sans KR',sans-serif}
+  .cell{min-width:0;min-height:0}
+  .cell.group{grid-column:span 2}
+  .cell img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;border-radius:4px;display:block;background:#2C3470}
+  .cell.group img{object-position:50% 35%}
+  .empty{width:100%;height:100%;border-radius:4px;border:1px dashed rgba(140,160,230,.35);box-sizing:border-box;display:flex;
+    align-items:flex-end;justify-content:flex-end;padding:6px;font-size:11px;font-weight:600;color:rgba(170,185,235,.55)}
+</style>
+</head>
+<body>
+<a class="screen" href="#gallery">
+  <p class="title">Metanet Executive Year-End Party 2026</p>
+  <div class="grid">
+    <div class="center">
+      <img class="logo" src="LOGO_URL" alt="Metanet">
+      <p class="slogan">Smart Pivot 2027</p>
+      <p class="progress">50<span>%</span></p>
+      <span class="cta">화면을 눌러 내 사진 찾기</span>
+    </div>
+    <div class="cell"><img src="PHOTO_URL" alt=""></div>
+    <div class="cell group"><img src="GROUP_PHOTO_URL" alt=""></div>
+    <div class="cell"><div class="empty">03</div></div>
+    <!-- 104칸까지 반복 -->
+  </div>
+</a>
+</body>
+</html>

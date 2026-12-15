@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
-import { readApiResponse } from "@/lib/http/apiResponse";
+import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import KioskFieldControls, { KioskConnectionDot } from "./KioskFieldControls";
 import KioskStandby from "./KioskStandby";
 import css from "./KioskScreen.module.css";
 
@@ -15,7 +16,7 @@ const noPhotos: readonly KioskPhoto[] = [];
 type SearchQuery = { name: string };
 type RequestDraft = { id: string; name: string; photos: KioskPhoto[] };
 type PhotoList = { query: SearchQuery; photos: KioskPhoto[] };
-type PhotoError = { query: SearchQuery; message: string };
+type PhotoError = { query: SearchQuery; validationMessage?: string };
 type KioskPresentation = Pick<KioskProject,
   "event_name" | "logo_asset_id" | "grid_mode_enabled" | "grid_slogan" | "grid_background_asset_id"
 >;
@@ -61,6 +62,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const standbyActive = gridMode && !galleryOpen;
   const mailEnabled = features.mail_request_enabled && !gridMode;
   const [listError, setListError] = useState<PhotoError | null>(null);
+  const [failedPolls, setFailedPolls] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshedKey, setRefreshedKey] = useState(0);
   const refreshing = refreshKey !== refreshedKey;
@@ -77,8 +79,9 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
   const photos = currentPhotos ?? [];
   const viewerIndex = viewer ? photos.findIndex((photo) => photo.id === viewer.id) : -1;
   const viewerPhoto = photos[viewerIndex] ?? viewer;
-  const error = listError?.query === query ? listError.message : "";
+  const error = listError?.query === query ? listError : null;
   const loading = currentPhotos === null && !error;
+  const disconnected = failedPolls >= 2;
   const hasDialog = !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
 
   const close = useCallback(() => {
@@ -97,6 +100,8 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     setQuery({ name: "" });
     window.scrollTo(0, 0);
   }, [close]);
+
+  const refreshPhotos = useCallback(() => setRefreshKey((key) => key + 1), []);
 
   const returnToStandby = useCallback(() => {
     reset();
@@ -155,6 +160,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           if (controller.signal.aborted) return;
           if (blocked?.search_enabled === false) {
             updateFeatures(blocked);
+            setFailedPolls(0);
             setListError(null);
             setInput("");
             setQuery({ name: "" });
@@ -178,12 +184,19 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           }));
           if (!result.grid_mode_enabled) setGalleryOpen(false);
         }
+        setFailedPolls(0);
         setList({ photos: result.photos, query });
         if (!query.name) setAllPhotos(result.photos);
         setListError(null);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        setListError({ query, message: cause instanceof Error ? cause.message : "사진을 불러오지 못했습니다." });
+        if (query.name && cause instanceof ApiResponseError && cause.status === 400) {
+          setFailedPolls(0);
+          setListError({ query, validationMessage: cause.message });
+        } else {
+          setFailedPolls((count) => Math.min(2, count + 1));
+          setListError({ query });
+        }
       } finally {
         if (!controller.signal.aborted) {
           setRefreshedKey(refreshKey);
@@ -294,14 +307,14 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           <div>
             {query.name && <button type="button" className={css.secondaryButton} onClick={reset}>전체 사진</button>}
             <button type="button" className={css.secondaryButton} disabled={refreshing}
-              onClick={() => setRefreshKey((key) => key + 1)}>
+              onClick={refreshPhotos}>
               <RefreshCw size={18} aria-hidden="true" />{refreshing ? "불러오는 중…" : "새로고침"}
             </button>
             {mailEnabled && query.name && photos.length > 0 && <MailButton onClick={() => requestPhotos(photos)} />}
           </div>
         </header>
         {loading && <p className={css.message} role="status">사진을 불러오는 중입니다.</p>}
-        {error && <p className={css.message} role="status">{error}</p>}
+        {error?.validationMessage && <p className={css.message} role="status">{error.validationMessage}</p>}
         {!loading && !error && photos.length === 0 && (
           <p className={css.message}>{query.name ? "찾은 사진이 없습니다. 이름을 확인해 주세요." : "아직 올라온 사진이 없습니다."}</p>
         )}
@@ -331,6 +344,7 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
           event.preventDefault();
           movePhoto(event.key === "ArrowLeft" ? -1 : 1);
         }}>
+        {hasDialog && disconnected && <KioskConnectionDot />}
         {viewerPhoto && (
           <>
             <header className={css.lightboxBar}>
@@ -403,9 +417,11 @@ export default function KioskScreen({ project }: { project: KioskProject }) {
     <>
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
-        backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos}
+        backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
         onOpen={() => setGalleryOpen(true)} />}
       {gallery}
+      {disconnected && !hasDialog && <KioskConnectionDot />}
+      <KioskFieldControls onRefresh={refreshPhotos} onStandby={returnToStandby} />
     </>
   );
 }
