@@ -161,3 +161,39 @@
 @media (max-width: 400px) {
   .recipientForm .businessFields { grid-template-columns: 1fr; }
 }
+
+.receiptSurface {
+  padding: clamp(12px, 4vw, 48px) clamp(8px, 3vw, 24px);
+}
+
+.receiptCard {
+  width: min(100%, 940px);
+  padding: clamp(12px, 3vw, 28px);
+}
+
+.receiptPdfPanel {
+  container: statement-receipt-pdf / inline-size;
+  margin-top: 18px;
+}
+@container statement-receipt-pdf (min-width: 834px) {
+  .receiptZoomButton { display: none; }
+}
+.receiptPdfPanel .secondary {
+  gap: 5px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.receiptFormTitle {
+  margin: 0;
+  color: #155855;
+  font-size: 18px;
+  font-weight: 600;
+}
+.pdfFrame[data-receipt-view] {
+  min-height: 120px;
+  flex: none;
+}
+.pdfFrame[data-receipt-view="actual"] .pdfPages {
+  min-width: 826px;
+  padding: 16px;
+}

@@ -14,7 +14,12 @@ export async function GET(request: Request, { params }: Context) {
     const hash = statementReceiptTokenHash((await params).token);
     const statement = hash ? await loadStatementByReceiptHash(hash) : null;
     if (!statement) throw new TransactionStatementError("거래명세서 확인 링크가 유효하지 않습니다.", 404);
-    return await statementPdfResponse(statement, new URL(request.url).searchParams.get("download") === "1");
+    const query = new URL(request.url).searchParams;
+    const revision = query.get("revision");
+    if (revision !== null && revision !== statement.updated_at) {
+      throw new TransactionStatementError("거래명세서가 변경됐습니다. 화면을 새로고침해 주세요.", 409);
+    }
+    return await statementPdfResponse(statement, query.get("download") === "1");
   } catch (error) {
     return statementErrorResponse(error);
   }

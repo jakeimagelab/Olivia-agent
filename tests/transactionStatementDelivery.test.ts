@@ -5,7 +5,7 @@ import { buildTransactionStatementSnapshot } from "@/lib/quote/transactionStatem
 import { TransactionStatementError, type TransactionStatement } from "@/lib/quote/transactionStatementStore";
 import { newStatementReceiptToken } from "@/lib/quote/transactionStatementReceipt";
 import { sendTransactionStatement } from "@/lib/quote/sendTransactionStatement";
-import { PATCH as saveRecipient, POST as confirmReceipt } from "@/app/api/statement-receipts/[token]/route";
+import { GET as previewReceipt, PATCH as saveRecipient, POST as confirmReceipt } from "@/app/api/statement-receipts/[token]/route";
 import { POST as createStatement } from "@/app/api/transaction-statements/route";
 import { PATCH as saveDetails } from "@/app/api/transaction-statements/[id]/route";
 import { saveStatementRegistration } from "@/lib/quote/transactionStatementRegistration";
@@ -19,7 +19,10 @@ const mock = vi.hoisted(() => ({
 vi.mock("@/lib/mail/gmailTransport", () => ({
   gmailTransport: () => ({ user: "sender@example.test", client: { sendMail: mock.sendMail } }),
 }));
-vi.mock("@/lib/quote/renderTransactionStatementPdf", () => ({ renderTransactionStatementPdf: mock.renderPdf }));
+vi.mock("@/lib/quote/renderTransactionStatementPdf", async (original) => ({
+  ...await original<typeof import("@/lib/quote/renderTransactionStatementPdf")>(),
+  renderTransactionStatementPdf: mock.renderPdf,
+}));
 vi.mock("@/lib/supabase", () => ({ getSupabaseAdmin: mock.getDb }));
 
 const id = "00000000-0000-4000-8000-000000000002";
@@ -45,6 +48,7 @@ function fakeDb() {
     { ...initialStatement, send_attempt_id: null };
   const upload = vi.fn().mockResolvedValue({ error: null });
   const remove = vi.fn().mockResolvedValue({ error: null });
+  const download = vi.fn().mockResolvedValue({ data: new Blob([new Uint8Array(pdf)]), error: null });
   const db = {
     from: vi.fn(() => {
       type Column = keyof typeof row;
@@ -64,10 +68,10 @@ function fakeDb() {
         then: (resolve: (value: unknown) => void) => execute().then(resolve),
       };
     }),
-    storage: { from: vi.fn(() => ({ upload, remove })) },
+    storage: { from: vi.fn(() => ({ upload, remove, download })) },
   } as unknown as SupabaseClient;
   mock.getDb.mockReturnValue(db);
-  return { db, row, upload, remove };
+  return { db, row, upload, remove, download };
 }
 
 afterEach(() => vi.resetAllMocks());
@@ -163,6 +167,24 @@ describe("거래명세서 발송·수신확인", () => {
     });
     return receipt.token;
   }
+
+  it("서명 화면에 해당 버전의 보관 PDF를 보내고 변경 전 버전은 보여주지 않는다", async () => {
+    const { row, download } = fakeDb();
+    const token = sentReceipt(row);
+    const version = row.updated_at!;
+    const url = `${origin}/api/statement-receipts/${token}?revision=${encodeURIComponent(version)}`;
+    const context = { params: Promise.resolve({ token }) };
+
+    const preview = await previewReceipt(new Request(url), context);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("content-type")).toBe("application/pdf");
+    expect(await preview.text()).toBe(pdf.toString());
+    expect(download).toHaveBeenCalledExactlyOnceWith(row.pdf_path);
+
+    row.updated_at = "2026-11-25T00:01:00.000Z";
+    expect((await previewReceipt(new Request(url), context)).status).toBe(409);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
 
   function recipientRequest(token: string, recipient: Record<string, unknown>, updatedAt: string | undefined) {
     return saveRecipient(new Request(`${origin}/api/statement-receipts/${token}`, {

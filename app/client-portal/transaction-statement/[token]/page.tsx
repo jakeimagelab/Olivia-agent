@@ -21,13 +21,12 @@ export default async function TransactionStatementReceiptPage({ params }: { para
     ? { confirmedAt: statement.confirmed_at, confirmedBy: statement.confirmed_by, signed: Boolean(statement.signed_pdf_path) }
     : null;
   return (
-    <main className={styles.surface}>
-      <section className={styles.card}>
+    <main className={`${styles.surface} ${styles.receiptSurface}`}>
+      <section className={`${styles.card} ${styles.receiptCard}`}>
         <h1>{mode === "sign" ? "거래명세서 서명" : "거래명세서 수신확인"}</h1>
         <p className={styles.meta}>{recipient.name} · {statement.statement_number}<br />
           거래일 {statement.transaction_date} · {statement.snapshot.document.finalAmount.toLocaleString("ko-KR")}원
         </p>
-        <a className={styles.secondary} href={endpoint} target="_blank" rel="noreferrer">PDF 보기</a>
         <TransactionStatementReceiptForm
           endpoint={endpoint}
           initialReceipt={receipt}
