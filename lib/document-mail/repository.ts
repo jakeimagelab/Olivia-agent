@@ -116,6 +116,8 @@ async function describeSource(db: SupabaseClient, kind: DocumentMailKind, row: S
       title: (kind === "quote" && row.title) || `${customerName} ${DOCUMENT_MAIL_LABELS[kind]}`.trim(),
       requiresSignature: kind === "contract" && !signed,
       ...(statement?.status === "draft" && !statement.send_attempt_id ? { canRequestReceipt: true } : {}),
+      ...(statement?.status === "sent" && typeof row.sent_at === "string"
+        ? { pendingReceipt: { mode: statement.receipt_mode ?? "confirm", sentAt: row.sent_at } } : {}),
     },
   };
 }

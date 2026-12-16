@@ -50,6 +50,7 @@ function mailDb() {
   const upload = vi.fn<(path: string, body: Buffer) => Promise<{ error: null }>>(async () => ({ error: null }));
   const remove = vi.fn<(paths: string[]) => Promise<{ error: null }>>(async () => ({ error: null }));
   const createSignedUrl = vi.fn(async (path: string) => ({ data: { signedUrl: `https://storage.example.test/${path}` }, error: null }));
+  const download = vi.fn(async () => ({ data: new Blob(["%PDF-archive"]), error: null }));
   const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<{ data: string | null; error: { code: string } | null }>>();
   const db = {
     rpc,
@@ -74,9 +75,9 @@ function mailDb() {
       };
       return query;
     },
-    storage: { from: () => ({ upload, remove, createSignedUrl }) },
+    storage: { from: () => ({ upload, remove, download, createSignedUrl }) },
   };
-  return { db: db as never, data, upload, remove, createSignedUrl, rpc };
+  return { db: db as never, data, upload, remove, download, createSignedUrl, rpc };
 }
 
 describe("document mail", () => {
@@ -143,6 +144,20 @@ describe("document mail", () => {
     return { ...fixture, delivery, context, url, patch };
   }
 
+  it("shows the archived statement inline in an existing bundle after a separate signature request", async () => {
+    const { data, context, url, download, createSignedUrl } = receivedStatement();
+    data.transaction_statements[0].status = "sent";
+    const response = await receivedDocument(new NextRequest(url + "?kind=statement&inline=1"), context);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(await response.text()).toBe("%PDF-archive");
+    expect(download).toHaveBeenCalledExactlyOnceWith("statement.pdf");
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    const downloadResponse = await receivedDocument(new NextRequest(url + "?kind=statement&inline=1&download=1"), context);
+    expect(downloadResponse.status).toBe(303);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
   it("renders a revised statement for the recipient and serves the updated PDF through the same link", async () => {
     const { delivery, context, url, patch, rpc, upload, createSignedUrl } = receivedStatement();
     const newVersion = "2026-11-26T03:01:00.000Z";
@@ -194,6 +209,16 @@ describe("document mail", () => {
     expect(response.status).toBe(409);
     expect(remove).toHaveBeenCalledWith([upload.mock.calls[0][0]]);
     expect(delivery.documents[1].path).toBe("statement.pdf");
+  });
+
+  it("reports the original pending signature request separately from bundle deliveries", async () => {
+    const { db, data } = mailDb();
+    Object.assign(data.transaction_statements[0], { status: "sent", receipt_mode: "sign", sent_at: version });
+    const preview = await previewDocumentMail(db, { kind: "statement", id: statementId });
+    const choice = preview.documents.find(({ kind }) => kind === "statement");
+    expect(choice?.pendingReceipt).toEqual({ mode: "sign", sentAt: version });
+    expect(choice?.canRequestReceipt).toBeUndefined();
+    expect(preview.latest).toBeUndefined();
   });
 
   it("uses the direct quote linkage and rejects mismatched customers, stale versions and duplicates", () => {

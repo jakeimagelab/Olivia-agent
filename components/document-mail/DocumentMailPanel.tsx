@@ -83,11 +83,18 @@ export default function DocumentMailPanel({ anchor, preview, preferredContractId
   const defaultSelection = { [anchor.kind]: anchor.id, ...(defaultContract && { contract: defaultContract.id }) };
   const selected = { ...defaultSelection, ...selection };
   const documents = preview.documents.filter((document) => selected[document.kind] === document.id);
-  const suggestedSubject = preview.brandLabel
-    ? formatDocumentMailSubject(preview.brandLabel, preview.customerName, documents)
-    : preview.subject;
   const receiptStatement = documents.length === 1 && documents[0].canRequestReceipt ? documents[0] : null;
   const activeReceiptMode = receiptStatement ? receiptMode : "bundle";
+  const previousReceipt = documents.find((document) => document.kind === "statement")?.pendingReceipt;
+  const previousReceiptLabel = previousReceipt?.mode === "sign" ? "서명 요청" : "수신확인 요청";
+  const baseSubject = preview.brandLabel
+    ? formatDocumentMailSubject(preview.brandLabel, preview.customerName, documents)
+    : preview.subject;
+  const sendLabel = activeReceiptMode === "sign" ? "서명 요청 보내기"
+    : activeReceiptMode === "confirm" ? "수신확인 요청 보내기"
+    : `문서함 링크 보내기 (${documents.length}건)`;
+  const suggestedSubject = activeReceiptMode === "bundle" ? baseSubject
+    : `${baseSubject.replace(/ (송부 안내|문서 안내)$/, "")} ${activeReceiptMode === "sign" ? "서명 요청" : "수신확인 요청"}`;
 
   useEffect(() => {
     if (!pending || phase !== "preparing") return;
@@ -234,7 +241,11 @@ export default function DocumentMailPanel({ anchor, preview, preferredContractId
         <option value="confirm">수신확인 요청</option>
         <option value="sign">서명 요청</option>
       </select></label> : null}
-      {preview.latest && <p className={styles.notice}>최근 발송 · {preview.latest.recipient} · {new Date(preview.latest.sentAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</p>}
+      {previousReceipt && <p className={styles.notice}>
+        {previousReceiptLabel} 발송 · {new Date(previousReceipt.sentAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}<br />
+        고객은 이때 받은 메일의 링크에서 {previousReceipt.mode === "sign" ? "서명" : "수신확인"}할 수 있습니다.
+      </p>}
+      {preview.latest && <p className={styles.notice}>최근 문서함 발송 · {preview.latest.recipient} · {new Date(preview.latest.sentAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</p>}
       <p className={styles.notice}>{activeReceiptMode !== "bundle" ? "거래명세서 PDF와 확인 링크를 보냅니다." : documents.length ? "고객은 메일의 문서함에서 선택한 문서를 확인하고 내려받을 수 있습니다." : "보낼 문서를 선택해 주세요."}</p>
       <div className={styles.actions}>
         {error && <p className={styles.error} role="alert">{error}</p>}
@@ -244,7 +255,7 @@ export default function DocumentMailPanel({ anchor, preview, preferredContractId
             <button className={styles.button} type="button" onClick={() => void run("checking", () => reconcile(pending))}>발송 상태 확인</button>
             {retryAvailable && <button className={`${styles.button} ${styles.primary}`} type="button" onClick={() => void run("preparing", () => sendBundle(pending))}>같은 요청 다시 시도</button>}
           </> : <button className={`${styles.button} ${styles.primary}`} type="submit" disabled={!documents.length || sending}>
-            <Mail size={15} aria-hidden /> <span aria-live="polite">{phase ? PHASES[phase] : `선택한 문서 ${documents.length}건 보내기`}</span>
+            <Mail size={15} aria-hidden /> <span aria-live="polite">{phase ? PHASES[phase] : sendLabel}</span>
           </button>}
       </div>
     </form>

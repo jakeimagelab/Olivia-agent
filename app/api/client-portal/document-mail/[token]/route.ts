@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   documentMailErrorResponse, documentPdfLink, DocumentMailError, loadReceivedDocuments,
-  NO_DOCUMENT_CACHE, receivedPdfFileName, visibleDeliveredDocuments,
+  DOCUMENT_MAIL_BUCKET, NO_DOCUMENT_CACHE, receivedPdfFileName, visibleDeliveredDocuments,
 } from "@/lib/document-mail/repository";
 import { isDocumentMailKind } from "@/lib/document-mail/shared";
 import { signReceivedContract } from "@/lib/document-mail/sign";
@@ -56,6 +56,13 @@ export async function GET(request: NextRequest, { params }: Context) {
       }
       if (!delivery.contract_html) throw new DocumentMailError("계약서 내용을 열 수 없습니다. 담당자에게 새 링크를 요청해 주세요.", 404);
       return contractPreview(delivery.contract_html);
+    }
+    if (kind === "statement" && !download && request.nextUrl.searchParams.get("inline") === "1") {
+      const { data, error } = await db.storage.from(DOCUMENT_MAIL_BUCKET).download(document.path);
+      if (error || !data) throw new DocumentMailError("거래명세서 내용을 열 수 없습니다. 잠시 후 다시 시도해 주세요.", 502);
+      return new Response(data.stream(), { headers: {
+        ...NO_DOCUMENT_CACHE, "Content-Type": "application/pdf", "X-Content-Type-Options": "nosniff",
+      } });
     }
     const url = await documentPdfLink(db, document.path, download ? receivedPdfFileName(document) : undefined);
     return new Response(null, { status: 303, headers: { ...NO_DOCUMENT_CACHE, Location: url } });

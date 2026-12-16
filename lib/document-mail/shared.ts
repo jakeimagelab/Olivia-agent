@@ -10,6 +10,7 @@ export type DocumentMailChoice = DocumentMailSelection & {
   number: string;
   requiresSignature: boolean;
   canRequestReceipt?: boolean;
+  pendingReceipt?: { mode: "confirm" | "sign"; sentAt: string };
 };
 
 export type DocumentMailPreview = {

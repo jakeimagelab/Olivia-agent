@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Download, FileText } from "lucide-react";
 import ReceivedContractSignForm from "@/components/document-mail/ReceivedContractSignForm";
+import ReceivedStatementDetails from "@/components/document-mail/ReceivedStatementDetails";
 import { TransactionStatementRecipientForm } from "@/components/quote/TransactionStatementReceiptBusiness";
 import styles from "@/components/document-mail/DocumentMail.module.css";
 import { loadReceivedDocuments, visibleDeliveredDocuments } from "@/lib/document-mail/repository";
@@ -52,7 +53,12 @@ export default async function ReceivedDocumentsPage({ params }: { params: Promis
             {awaitingSignature && <small className={styles.small}>{canSign ? "전자서명 후 PDF 다운로드" : "담당자에게 서명 가능한 새 링크를 요청해 주세요."}</small>}
             {item.signed && <small className={styles.small}>서명 완료 · {item.signed.name} · {new Date(item.signed.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</small>}
           </div>
-          {!inlineStatement && <div className={styles.actions}>{awaitingSignature ? (
+          {item.kind === "statement" ? (
+            <ReceivedStatementDetails pdf={pdf}>
+              {inlineStatement ? <TransactionStatementRecipientForm endpoint={endpoint} initialRecipient={inlineStatement.recipient}
+                editorHtml={buildStatementEditorHtml(inlineStatement.statement)} updatedAt={inlineStatement.updatedAt} /> : null}
+            </ReceivedStatementDetails>
+          ) : <div className={styles.actions}>{awaitingSignature ? (
             delivery.contract_html && <a className={styles.button} href={`${pdf}&preview=1`} target="_blank" rel="noreferrer">계약서 내용 보기</a>
           ) : <>
             <a className={styles.button} href={pdf} target="_blank" rel="noreferrer" aria-label={`${DOCUMENT_MAIL_LABELS[item.kind]} PDF 보기`}>PDF 보기</a>
@@ -60,14 +66,6 @@ export default async function ReceivedDocumentsPage({ params }: { params: Promis
               <Download size={14} aria-hidden />{item.signed ? "서명본 다운로드" : "다운로드"}
             </a>
           </>}</div>}
-          {inlineStatement ? <details className={styles.statementRecipient}>
-            <summary>내용 확인</summary>
-            <TransactionStatementRecipientForm endpoint={endpoint} initialRecipient={inlineStatement.recipient}
-              editorHtml={buildStatementEditorHtml(inlineStatement.statement)} updatedAt={inlineStatement.updatedAt} />
-            <a className={styles.button} href={`${pdf}&download=1`} aria-label="거래명세서 PDF 다운로드">
-              <Download size={14} aria-hidden /> PDF 다운로드
-            </a>
-          </details> : null}
         </article>;
       })}
     </section>
