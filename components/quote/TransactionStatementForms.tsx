@@ -74,7 +74,10 @@ export function TransactionStatementReceiptForm({
   return (
     <>
       <section className={styles.receiptDocument} aria-labelledby="statement-review">
-        <h2 id="statement-review" className={styles.receiptFormTitle}>내용 확인</h2>
+        <div className={styles.receiptDocumentHeader}>
+          <h2 id="statement-review" className={styles.receiptFormTitle}>내용 확인</h2>
+          {signing && <a className={styles.secondary} href="#statement-signature">서명란 바로가기</a>}
+        </div>
         <p className={styles.message}>명세서 내용을 확인하고, 필요한 경우 공급받는자 정보를 문서에서 직접 수정해 주세요.</p>
         <TransactionStatementRecipientForm
           endpoint={endpoint}
@@ -91,8 +94,14 @@ export function TransactionStatementReceiptForm({
           }}
         />
       </section>
-      <form className={styles.form} onSubmit={(event) => void submit(event)}>
-        <h2 className={styles.receiptFormTitle}>{signing ? "거래명세서 서명" : "수신확인"}</h2>
+      <form
+        id={signing ? "statement-signature" : undefined}
+        className={styles.form}
+        aria-labelledby="statement-receipt-action"
+        tabIndex={signing ? -1 : undefined}
+        onSubmit={(event) => void submit(event)}
+      >
+        <h2 id="statement-receipt-action" className={styles.receiptFormTitle}>{signing ? "거래명세서 서명" : "수신확인"}</h2>
         <label className={styles.field}>{signing ? "서명자 이름" : "확인자 이름"}<input name="name" autoComplete="name" maxLength={80} required /></label>
         {signing ? <>
           <label className={styles.check}>
