@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { quoteDocumentDataFromRow } from "@/lib/quote/quoteDocumentData";
-import { buildStatementHtml, buildStatementPage } from "@/lib/quote/transactionStatementHtml";
+import { buildStatementEditorHtml, buildStatementHtml, buildStatementPage } from "@/lib/quote/transactionStatementHtml";
 import { newStatementReceiptToken, statementReceiptTokenHash } from "@/lib/quote/transactionStatementReceipt";
 import { buildTransactionStatementSnapshot } from "@/lib/quote/transactionStatementSnapshot";
 import { createTransactionStatement, type TransactionStatement } from "@/lib/quote/transactionStatementStore";
@@ -130,6 +130,25 @@ describe("거래명세서 전환", () => {
     expect(sheet).toContain("&lt;거래처&gt;");
     expect(sheet).toContain("서비스 · 사진 촬영");
     expect(buildStatementHtml(statement, assets)).toContain(sheet);
+  });
+
+  it("고객은 명세서 본문 안의 공급받는자 사업자 정보만 수정할 수 있다", () => {
+    const statement = {
+      statement_number: "TS-20261125-01", transaction_date: "2026-11-25", shoot_date: null,
+      snapshot: buildTransactionStatementSnapshot(quoteRow()), confirmed_at: null, confirmed_by: null,
+      business_details: { recipient: { name: '가상 업체"><script>bad()</script>' } },
+    };
+    const editable = buildStatementEditorHtml(statement);
+    const pdf = buildStatementHtml(statement, { logo: "/assets/photoclinic-logo.png" });
+    expect(Array.from(editable.matchAll(/data-recipient-field="([^"]+)"/g), ([, key]) => key))
+      .toEqual(["name", "businessNumber", "representative", "address", "businessCategory", "businessItem"]);
+    expect(editable).toContain("가상 업체&quot;&gt;&lt;script&gt;bad()&lt;/script&gt;");
+    expect(editable).not.toContain("<script>");
+    expect(pdf).not.toContain("data-recipient-field");
+    for (const content of ["프로필 촬영", "원장 및 의료진", "₩232,100", "공급가액", "잔금 70%"]) {
+      expect(editable).toContain(content);
+      expect(pdf).toContain(content);
+    }
   });
 
   it("수신확인 토큰은 무작위 값이고 DB 조회는 해시를 사용한다", () => {

@@ -1,6 +1,9 @@
 import { CONTRACT_BRAND_CONFIG } from "@/lib/contract/contractDocument";
 import { DOCUMENT_BRAND_COLORS, DOCUMENT_SUPPLIER } from "@/lib/contract/documentBrandStyle";
-import { matchesStatementSupplier, resolveStatementBusinessDetails } from "./transactionStatementDetails";
+import {
+  matchesStatementSupplier, resolveStatementBusinessDetails, STATEMENT_RECIPIENT_BUSINESS_FIELDS,
+  type StatementRecipientBusiness,
+} from "./transactionStatementDetails";
 import type { TransactionStatement } from "./transactionStatementStore";
 
 type StatementAssets = { logo: string; signature?: string; seal?: string; recipientSignature?: string; koreanFont?: string };
@@ -30,7 +33,7 @@ function koreanWon(value: number): string {
   return `일금 ${value < 0 ? "마이너스 " : ""}${parts.join("") || "영"}원정`;
 }
 
-export function buildStatementPage(statement: StatementPageData, assets: StatementAssets) {
+export function buildStatementPage(statement: StatementPageData, assets: StatementAssets, editableRecipient = false) {
   const { document: quote, quoteNumber, lines } = statement.snapshot;
   const brand = CONTRACT_BRAND_CONFIG[quote.brand];
   const { ink, accent } = DOCUMENT_BRAND_COLORS[quote.brand];
@@ -50,6 +53,13 @@ export function buildStatementPage(statement: StatementPageData, assets: Stateme
   );
   const row = (label: string, value: string, className = "") =>
     `<div class="row ${className}"><span>${html(label)}</span><b>${html(value || "—")}</b></div>`;
+  const recipientRow = (key: keyof StatementRecipientBusiness, label: string) => {
+    if (!editableRecipient) return row(label, recipient[key]);
+    const field = STATEMENT_RECIPIENT_BUSINESS_FIELDS.find((entry) => entry.key === key)!;
+    return `<label class="row editable-recipient"><span>${html(label)}</span><input name="${key}" data-recipient-field="${key}"
+      aria-label="${html(field.label)}" maxlength="${field.max}" value="${html(recipient[key])}"
+      placeholder="입력" readonly${key === "name" ? ' autocomplete="organization" required' : ""}${key === "businessNumber" ? ' inputmode="numeric"' : ""}></label>`;
+  };
   const amount = (label: string, value: number, className?: string) => row(label, money(value), className);
   const taxLabel = taxExcluded ? "세액 (부가세 제외)" : taxIncluded ? "세액 (10% 포함)" : "세액 (10%)";
   const shootDate = statement.shoot_date || quote.customer.shootDate;
@@ -108,9 +118,11 @@ export function buildStatementPage(statement: StatementPageData, assets: Stateme
   ${row("사업자번호", supplier.businessNumber)}${row("대표자", supplier.representative)}${seal}
   ${row("주소", supplier.address)}${business ? row("업태·종목", business) : ""}${row("연락처", supplier.phone)}
   ${supplier.managerName ? row("담당자", supplier.managerName) : ""}${supplier.email ? row("이메일", supplier.email) : ""}</section>
-  <section><h2>공급받는자</h2>${row("상호", recipient.name)}${row("사업자번호", recipient.businessNumber)}
-  ${row("대표자", recipient.representative)}${row("주소", recipient.address)}${recipientBusiness ? row("업태·종목", recipientBusiness) : ""}
-  ${row("담당자", recipient.managerName)}${row("이메일", recipient.email)}${recipient.phone ? row("연락처", recipient.phone) : ""}</section></div>
+  <section><h2>공급받는자</h2>${recipientRow("name", "상호")}${recipientRow("businessNumber", "사업자번호")}
+  ${recipientRow("representative", "대표자")}${recipientRow("address", "주소")}
+  ${editableRecipient ? recipientRow("businessCategory", "업태") + recipientRow("businessItem", "종목") : recipientBusiness ? row("업태·종목", recipientBusiness) : ""}
+  ${row("담당자", recipient.managerName)}${row("이메일", recipient.email)}${recipient.phone ? row("연락처", recipient.phone) : ""}
+  ${editableRecipient ? '<div data-recipient-actions></div>' : ""}</section></div>
   <div class="total"><div><b>합계금액</b><br><small>공급가액 + 세액</small></div><span class="words">${koreanWon(quote.finalAmount)}</span><strong>₩${money(quote.finalAmount)}</strong></div>
   <table><thead><tr><th>No</th><th>품목 / 내용</th><th class="numeric">수량</th><th class="numeric">단가</th><th class="numeric">공급가액</th><th class="numeric">세액</th><th>비고</th></tr></thead><tbody>
   ${lines.map((item, index) => {
@@ -142,4 +154,43 @@ export function buildStatementPage(statement: StatementPageData, assets: Stateme
 export function buildStatementHtml(statement: StatementPageData, assets: StatementAssets) {
   const { css, sheet } = buildStatementPage(statement, assets);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${html(statement.statement_number)} 거래명세서</title><style>${css}</style></head><body>${sheet}</body></html>`;
+}
+
+export function buildStatementEditorHtml(statement: StatementPageData) {
+  const { css, sheet } = buildStatementPage(statement, {
+    logo: statement.snapshot.document.brand === "jakeimage" ? "/assets/jakeimage-logo.png" : "/assets/photoclinic-logo.png",
+    signature: "/assets/ceo-signature.png",
+    seal: "/assets/jake-seal.png",
+  }, true);
+  const editorCss = `
+    body{background:white}
+    main{width:min(100%,793px);margin:0 auto}
+    .editable-recipient{align-items:center;cursor:text}
+    .editable-recipient input{width:100%;min-width:0;padding:3px 6px;border:1px solid #a9c8bf;border-radius:4px;background:#f0f7f5;color:inherit;font:inherit;font-weight:600}
+    .editable-recipient input[readonly]{opacity:.65}
+    .editable-recipient input:focus{outline:2px solid #155855;outline-offset:1px;background:white}
+    .recipient-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:9px 0 2px}
+    .recipient-actions button{border:1px solid #155855;border-radius:6px;background:#fff;color:#155855;font:inherit;font-weight:600;min-height:32px;padding:5px 9px;cursor:pointer}
+    .recipient-actions button:disabled{border-color:#d5e1de;color:#5a7470;cursor:default}
+    .recipient-actions p{flex-basis:100%;color:#5a7470}
+    .recipient-actions p[role="alert"]{color:#a33417}
+    @media(max-width:620px){
+      body{font-size:13px}
+      main{min-height:0;padding:16px 12px}
+      header{gap:10px;align-items:flex-start}
+      header img{width:72px}
+      h1{font-size:21px;letter-spacing:.08em}
+      h2{font-size:13px}
+      .columns{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+      .row{grid-template-columns:84px minmax(0,1fr)}
+      .editable-recipient input{min-height:38px;padding:6px 8px;font-size:16px}
+      .total{flex-wrap:wrap;gap:8px}
+      .total strong{margin-inline-start:auto}
+      table{display:block;overflow:auto;font-size:12px}
+      table td:nth-child(2){min-width:136px}
+      footer{margin-top:0}
+    }
+  `;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${html(statement.statement_number)} 거래명세서</title><style>${css}${editorCss}</style></head><body>${sheet}</body></html>`;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import {
   STATEMENT_RECIPIENT_BUSINESS_FIELDS,
@@ -9,41 +10,104 @@ import {
 import styles from "./TransactionStatement.module.css";
 
 type RecipientRevision = { recipient: StatementRecipientBusiness; updatedAt: string };
+type Editor = {
+  sheet: HTMLElement;
+  actions: HTMLElement;
+  inputs: Map<keyof StatementRecipientBusiness, HTMLInputElement>;
+};
+
+function differs(draft: StatementRecipientBusiness, saved: StatementRecipientBusiness) {
+  return STATEMENT_RECIPIENT_BUSINESS_FIELDS.some(({ key }) => draft[key] !== saved[key]);
+}
 
 export function TransactionStatementRecipientForm({
   endpoint,
+  editorHtml,
   initialRecipient,
   updatedAt,
   disabled,
   onSaved,
   onBlockingChange,
+  onReady,
 }: {
   endpoint: string;
+  editorHtml: string;
   initialRecipient: StatementRecipientBusiness;
   updatedAt: string;
   disabled?: boolean;
   onSaved?: (recipient: StatementRecipientBusiness, updatedAt: string) => void;
   onBlockingChange?: (blocking: boolean) => void;
+  onReady?: (ready: boolean) => void;
 }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [saved, setSaved] = useState<RecipientRevision>({ recipient: initialRecipient, updatedAt });
   const [draft, setDraft] = useState(initialRecipient);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const dirty = differs(draft, saved.recipient);
 
-  function hasChanges(recipient: StatementRecipientBusiness) {
-    return STATEMENT_RECIPIENT_BUSINESS_FIELDS.some(({ key }) => recipient[key] !== saved.recipient[key]);
-  }
+  const attachEditor = useCallback(() => {
+    const doc = frameRef.current?.contentDocument;
+    const sheet = doc?.querySelector<HTMLElement>(".statement-sheet");
+    const actions = doc?.querySelector<HTMLElement>("[data-recipient-actions]");
+    if (!doc || !sheet || !actions) return;
+    if (!doc.querySelector("[data-statement-font]")) {
+      const font = doc.createElement("style");
+      const fontUrl = new URL("../../lib/olivia/fonts/NanumSquare-Regular.ttf", import.meta.url).href;
+      font.dataset.statementFont = "";
+      font.textContent = `@font-face{font-family:"Statement Korean";src:url("${fontUrl}") format("truetype");font-display:swap}`;
+      doc.head.append(font);
+    }
+    const inputs = new Map<keyof StatementRecipientBusiness, HTMLInputElement>();
+    for (const { key } of STATEMENT_RECIPIENT_BUSINESS_FIELDS) {
+      const input = sheet.querySelector<HTMLInputElement>(`input[data-recipient-field="${key}"]`);
+      if (input) inputs.set(key, input);
+    }
+    if (inputs.size === STATEMENT_RECIPIENT_BUSINESS_FIELDS.length) setEditor({ sheet, actions, inputs });
+  }, []);
 
-  const dirty = hasChanges(draft);
+  useLayoutEffect(attachEditor, [attachEditor]);
 
-  function updateField(key: keyof StatementRecipientBusiness, value: string) {
-    const next = { ...draft, [key]: value };
-    setDraft(next);
-    setNotice("");
-    setError("");
-    onBlockingChange?.(hasChanges(next));
-  }
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!editor || !frame) return;
+    const fitHeight = () => {
+      const borderHeight = frame.offsetHeight - frame.clientHeight;
+      frame.style.height = `${Math.ceil(editor.sheet.getBoundingClientRect().height + borderHeight)}px`;
+    };
+    fitHeight();
+    const observer = new ResizeObserver(fitHeight);
+    observer.observe(editor.sheet);
+    onReady?.(true);
+    return () => {
+      observer.disconnect();
+      onReady?.(false);
+    };
+  }, [editor, onReady]);
+
+  useLayoutEffect(() => {
+    if (!editor) return;
+    const readInputs = () => {
+      const next = { ...saved.recipient };
+      for (const [key, input] of editor.inputs) next[key] = input.value;
+      setDraft(next);
+      setNotice("");
+      setError("");
+      onBlockingChange?.(differs(next, saved.recipient));
+    };
+    editor.sheet.addEventListener("input", readInputs);
+    return () => editor.sheet.removeEventListener("input", readInputs);
+  }, [editor, saved.recipient, onBlockingChange]);
+
+  useLayoutEffect(() => {
+    if (!editor) return;
+    for (const [key, input] of editor.inputs) {
+      if (input.value !== draft[key]) input.value = draft[key];
+      input.readOnly = Boolean(disabled || saving);
+    }
+  }, [editor, draft, disabled, saving]);
 
   function discardChanges() {
     setDraft(saved.recipient);
@@ -51,9 +115,13 @@ export function TransactionStatementRecipientForm({
     onBlockingChange?.(false);
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function save() {
     if (!dirty || saving || disabled) return;
+    if (!draft.name.trim()) {
+      setError("상호를 입력해 주세요.");
+      editor?.inputs.get("name")?.focus();
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -65,7 +133,7 @@ export function TransactionStatementRecipientForm({
       const result = await readApiResponse<RecipientRevision>(response, "사업자 정보 저장");
       setSaved(result);
       setDraft(result.recipient);
-      setNotice("사업자 정보를 저장했습니다. PDF에서 확인할 수 있습니다.");
+      setNotice("사업자 정보를 저장했습니다.");
       onSaved?.(result.recipient, result.updatedAt);
       onBlockingChange?.(false);
     } catch (cause) {
@@ -75,38 +143,19 @@ export function TransactionStatementRecipientForm({
     }
   }
 
-  return (
-    <details className={styles.recipientDetails}>
-      <summary>사업자 정보 입력</summary>
-      <form className={styles.recipientForm} onSubmit={(event) => void submit(event)}>
-        <p className={styles.message}>공급받는자 정보를 확인하고 필요한 항목을 입력해 주세요.</p>
-        <fieldset className={styles.partyPanel} disabled={disabled || saving}>
-          <legend>공급받는자</legend>
-          <div className={styles.businessFields}>
-            {STATEMENT_RECIPIENT_BUSINESS_FIELDS.map(({ key, label, max }) => (
-              <label className={styles.field} data-wide={key === "address" || undefined} key={key}>
-                <span>{label}</span>
-                <input
-                  autoComplete={key === "name" ? "organization" : key === "address" ? "street-address" : undefined}
-                  inputMode={key === "businessNumber" ? "numeric" : undefined}
-                  maxLength={max}
-                  required={key === "name"}
-                  value={draft[key]}
-                  onChange={(event) => updateField(key, event.target.value)}
-                />
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {notice && <p className={styles.message} role="status">{notice}</p>}
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        <div className={styles.actions}>
-          <button className={styles.secondary} type="submit" disabled={disabled || saving || !dirty}>
-            {saving ? "저장 중…" : "사업자 정보 저장"}
-          </button>
-          {dirty && <button className={styles.secondary} type="button" disabled={disabled || saving} onClick={discardChanges}>변경 취소</button>}
-        </div>
-      </form>
-    </details>
-  );
+  return <>
+    <iframe className={styles.receiptDocumentFrame} ref={frameRef} srcDoc={editorHtml} onLoad={attachEditor}
+      title="거래명세서 내용과 공급받는자 입력란" sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+    {editor ? createPortal(
+      <div className="recipient-actions">
+        <button type="button" onClick={() => void save()} disabled={disabled || saving || !dirty}>
+          {saving ? "저장 중…" : "사업자 정보 저장"}
+        </button>
+        {dirty && <button type="button" disabled={disabled || saving} onClick={discardChanges}>변경 취소</button>}
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+      </div>,
+      editor.actions,
+    ) : null}
+  </>;
 }

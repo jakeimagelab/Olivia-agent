@@ -5,11 +5,7 @@ import type { PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
 import { loadStatementPdf } from "@/lib/quote/transactionStatementClient";
 import styles from "./TransactionStatement.module.css";
 
-export function TransactionStatementPdfPreview({ source, receiptView, onReady }: {
-  source: string;
-  receiptView?: "fit" | "actual";
-  onReady?: (source: string) => void;
-}) {
+export function TransactionStatementPdfPreview({ source }: { source: string }) {
   const pagesRef = useRef<HTMLDivElement>(null);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ request: string; error?: string }>();
@@ -59,7 +55,6 @@ export function TransactionStatementPdfPreview({ source, receiptView, onReady }:
       }
 
       setResult({ request });
-      onReady?.(source);
     }
 
     void renderPdf(pages).catch((cause) => {
@@ -72,14 +67,9 @@ export function TransactionStatementPdfPreview({ source, receiptView, onReady }:
       destroyDocument();
       pages.replaceChildren();
     };
-  }, [request, source, onReady]);
+  }, [request]);
 
-  return <div className={styles.pdfFrame}
-    data-receipt-view={receiptView}
-    role={receiptView ? "region" : undefined}
-    aria-label={receiptView ? "거래명세서 본문" : undefined}
-    tabIndex={receiptView === "actual" ? 0 : undefined}
-  >
+  return <div className={styles.pdfFrame}>
     <div className={styles.pdfPages} ref={pagesRef} hidden={!current || Boolean(current.error)} />
     {!current || current.error ? <div className={styles.previewPlaceholder} role={current?.error ? "alert" : "status"}>
       <p>{current?.error || "PDF 미리보기를 만드는 중…"}</p>

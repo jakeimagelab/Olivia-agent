@@ -326,6 +326,8 @@
 .row svg { color: var(--ui2-green); flex: 0 0 auto; }
 .row .actions { justify-content: flex-start; }
 .statementRecipient { grid-column: 1 / -1; min-width: 0; }
+.statementRecipient summary { width: fit-content; cursor: pointer; padding: 8px 0; color: var(--ui2-green); font-weight: 600; }
+.statementRecipient > a { margin-top: 8px; }
 
 .check { display: flex; gap: 9px; font-size: 13px; line-height: 1.5; }
 
