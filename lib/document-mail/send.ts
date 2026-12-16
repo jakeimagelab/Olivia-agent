@@ -179,7 +179,10 @@ export async function sendDocumentMail(
   async function prepare(context?: BrowserContext) {
     const results = await Promise.allSettled(records.map(async ({ choice, row, signed }) => {
       const { kind, title, number } = choice;
-      const document: DeliveredDocument = { kind, title, number, path: `${id}/${kind}.pdf` };
+      const document: DeliveredDocument = {
+        kind, title, number, path: `${id}/${kind}.pdf`,
+        ...(kind === "statement" ? { sourceVersion: choice.version } : {}),
+      };
       if (signed) {
         return { document: { ...document, path: signed.signed_pdf_path, signed: { name: signed.signer_name, at: signed.signed_at } } };
       }

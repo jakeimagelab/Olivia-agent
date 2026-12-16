@@ -325,6 +325,7 @@
 .row h3 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .row svg { color: var(--ui2-green); flex: 0 0 auto; }
 .row .actions { justify-content: flex-start; }
+.statementRecipient { grid-column: 1 / -1; min-width: 0; }
 
 .check { display: flex; gap: 9px; font-size: 13px; line-height: 1.5; }
 

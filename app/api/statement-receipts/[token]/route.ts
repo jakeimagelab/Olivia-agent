@@ -1,9 +1,12 @@
 import { confirmTransactionStatement } from "@/lib/quote/confirmTransactionStatement";
 import { statementPdfResponse } from "@/lib/quote/renderTransactionStatementPdf";
+import { updateStatementReceiptRecipient } from "@/lib/quote/updateStatementReceiptRecipient";
 import { statementReceiptTokenHash } from "@/lib/quote/transactionStatementReceipt";
 import { loadStatementByReceiptHash, statementErrorResponse, TransactionStatementError } from "@/lib/quote/transactionStatementStore";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
+const privateHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
 type Context = { params: Promise<{ token: string }> };
 
 export async function GET(request: Request, { params }: Context) {
@@ -26,8 +29,25 @@ export async function POST(request: Request, { params }: Context) {
   try {
     const hash = statementReceiptTokenHash((await params).token);
     if (!hash) throw new TransactionStatementError("거래명세서 확인 링크가 유효하지 않습니다.", 404);
-    const receipt = await confirmTransactionStatement(hash, { name, signatureDataUrl: body?.signatureDataUrl, acknowledged: body?.acknowledged });
+    const receipt = await confirmTransactionStatement(hash, {
+      name, signatureDataUrl: body?.signatureDataUrl, acknowledged: body?.acknowledged, updatedAt: body?.updatedAt,
+    });
     return Response.json({ ok: true, ...receipt });
+  } catch (error) {
+    return statementErrorResponse(error);
+  }
+}
+
+export async function PATCH(request: Request, { params }: Context) {
+  try {
+    const hash = statementReceiptTokenHash((await params).token);
+    if (!hash) throw new TransactionStatementError("거래명세서 확인 링크가 유효하지 않습니다.", 404);
+    if (Number(request.headers.get("content-length")) > 16_384) {
+      throw new TransactionStatementError("사업자 정보가 너무 깁니다.", 413);
+    }
+    const body = await request.json().catch(() => null);
+    const saved = await updateStatementReceiptRecipient(hash, { recipient: body?.recipient, updatedAt: body?.updatedAt });
+    return Response.json({ ok: true, ...saved }, { headers: privateHeaders });
   } catch (error) {
     return statementErrorResponse(error);
   }

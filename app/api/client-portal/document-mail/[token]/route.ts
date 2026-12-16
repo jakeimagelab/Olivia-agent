@@ -6,6 +6,7 @@ import {
 } from "@/lib/document-mail/repository";
 import { isDocumentMailKind } from "@/lib/document-mail/shared";
 import { signReceivedContract } from "@/lib/document-mail/sign";
+import { saveBundleStatementRecipient } from "@/lib/document-mail/statementRecipient";
 
 type Context = { params: Promise<{ token: string }> };
 export const dynamic = "force-dynamic";
@@ -69,6 +70,22 @@ export async function POST(request: NextRequest, { params }: Context) {
     const input = await request.json().catch(() => null);
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new DocumentMailError("서명 내용을 확인해 주세요.");
     const result = await signReceivedContract(getSupabaseAdmin(), (await params).token, input);
+    return Response.json({ ok: true, ...result }, { headers: NO_DOCUMENT_CACHE });
+  } catch (error) {
+    return documentMailErrorResponse(error);
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: Context) {
+  try {
+    const maxBytes = 12_000;
+    if (Number(request.headers.get("content-length")) > maxBytes) throw new DocumentMailError("사업자 정보가 너무 깁니다.", 413);
+    const text = await request.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) throw new DocumentMailError("사업자 정보가 너무 깁니다.", 413);
+    let input: unknown;
+    try { input = JSON.parse(text); } catch { throw new DocumentMailError("사업자 정보를 확인해 주세요."); }
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new DocumentMailError("사업자 정보를 확인해 주세요.");
+    const result = await saveBundleStatementRecipient(getSupabaseAdmin(), (await params).token, input);
     return Response.json({ ok: true, ...result }, { headers: NO_DOCUMENT_CACHE });
   } catch (error) {
     return documentMailErrorResponse(error);

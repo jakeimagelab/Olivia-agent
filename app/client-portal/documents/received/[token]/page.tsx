@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { Download, FileText } from "lucide-react";
 import ReceivedContractSignForm from "@/components/document-mail/ReceivedContractSignForm";
+import { TransactionStatementRecipientForm } from "@/components/quote/TransactionStatementReceiptBusiness";
 import styles from "@/components/document-mail/DocumentMail.module.css";
 import { loadReceivedDocuments, visibleDeliveredDocuments } from "@/lib/document-mail/repository";
 import { DOCUMENT_MAIL_LABELS, receivedDocumentsApi } from "@/lib/document-mail/shared";
+import { loadEditableBundleStatement } from "@/lib/document-mail/statementRecipient";
+import { resolveStatementBusinessDetails, statementRecipientBusiness } from "@/lib/quote/transactionStatementDetails";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -11,13 +14,21 @@ export const metadata: Metadata = { title: "받은 문서 | Olivia", referrer: "
 
 export default async function ReceivedDocumentsPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const delivery = await loadReceivedDocuments(getSupabaseAdmin(), token);
+  const db = getSupabaseAdmin();
+  const delivery = await loadReceivedDocuments(db, token);
   if (!delivery) return <main className={styles.portal}><section className={styles.section}>
     <h2>문서를 열 수 없습니다</h2>
     <p className={styles.notice}>링크가 만료되었거나 올바르지 않습니다. 담당자에게 새 링크를 요청해 주세요.</p>
   </section></main>;
   const endpoint = receivedDocumentsApi(token);
   const documents = visibleDeliveredDocuments(delivery);
+  const editable = await loadEditableBundleStatement(db, delivery).catch((error: unknown) => {
+    console.error("[document-mail] statement editor unavailable", error instanceof Error ? error.name : "database");
+    return null;
+  });
+  const recipient = editable
+    ? statementRecipientBusiness(resolveStatementBusinessDetails(editable.statement.snapshot, editable.statement.business_details).recipient)
+    : null;
   const contract = documents.find((item) => item.kind === "contract");
   const canSign = Boolean(contract && !contract.signed && delivery.contract_id && delivery.contract_sha256 && delivery.contract_html);
 
@@ -47,6 +58,9 @@ export default async function ReceivedDocumentsPage({ params }: { params: Promis
               <Download size={14} aria-hidden />{item.signed ? "서명본 다운로드" : "다운로드"}
             </a>
           </>}</div>
+          {item.kind === "statement" && editable && recipient ? <div className={styles.statementRecipient}>
+            <TransactionStatementRecipientForm endpoint={endpoint} initialRecipient={recipient} updatedAt={editable.updatedAt} />
+          </div> : null}
         </article>;
       })}
     </section>

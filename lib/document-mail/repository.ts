@@ -59,7 +59,9 @@ export type DocumentMailDelivery = {
   token_hash: string;
   state: DocumentMailProgress["state"];
   customer_name: string;
+  created_at: string;
   expires_at: string;
+  statement_id: string | null;
   contract_id: string | null;
   contract_html: string | null;
   contract_sha256: string | null;
@@ -146,7 +148,7 @@ export async function loadDocumentMailSources(db: SupabaseClient, anchor: Docume
 export async function loadReceivedDocuments(db: SupabaseClient, token: string): Promise<DocumentMailDelivery | null> {
   if (!TOKEN.test(token)) return null;
   const { data, error } = await db.from(DOCUMENT_MAIL_TABLE)
-    .select("id,token_hash,state,customer_name,expires_at,contract_id,contract_html,contract_sha256,contract_version_at,signed_pdf_path,signed_at,signer_name,documents")
+    .select("id,token_hash,state,customer_name,created_at,expires_at,statement_id,contract_id,contract_html,contract_sha256,contract_version_at,signed_pdf_path,signed_at,signer_name,documents")
     .eq("token_hash", documentMailHash(token)).in("state", ["sending", "sent"])
     .gt("expires_at", new Date().toISOString()).maybeSingle();
   if (error) throw error;

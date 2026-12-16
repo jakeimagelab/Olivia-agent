@@ -33,6 +33,7 @@ export type DeliveredDocument = {
   title: string;
   number: string;
   path: string;
+  sourceVersion?: string | null;
   signed?: { name: string; at: string };
 };
 

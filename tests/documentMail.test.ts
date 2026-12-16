@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { GET as receivedDocument } from "@/app/api/client-portal/document-mail/[token]/route";
+import { GET as receivedDocument, PATCH as editStatementRecipient } from "@/app/api/client-portal/document-mail/[token]/route";
 import { applyCustomerContractSignature, buildContractHtmlFromRow } from "@/lib/contract/contractDocument";
 import {
   createDocumentMailToken, documentMailHash, loadReceivedDocuments, readDocumentMailProgress, receivedPdfFileName, shareDocumentScope,
@@ -45,12 +45,14 @@ const statement = {
 
 function mailDb() {
   const data: Record<string, Record<string, unknown>[]> = {
-    quotes: [quote], contracts: [contract], transaction_statements: [statement], document_mail_deliveries: [],
+    quotes: [quote], contracts: [contract], transaction_statements: [structuredClone(statement)], document_mail_deliveries: [],
   };
   const upload = vi.fn<(path: string, body: Buffer) => Promise<{ error: null }>>(async () => ({ error: null }));
   const remove = vi.fn<(paths: string[]) => Promise<{ error: null }>>(async () => ({ error: null }));
   const createSignedUrl = vi.fn(async (path: string) => ({ data: { signedUrl: `https://storage.example.test/${path}` }, error: null }));
+  const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<{ data: string | null; error: { code: string } | null }>>();
   const db = {
+    rpc,
     from(table: string) {
       const filters: Array<(row: Record<string, unknown>) => boolean> = [];
       let patch: Record<string, unknown> | null = null;
@@ -74,7 +76,7 @@ function mailDb() {
     },
     storage: { from: () => ({ upload, remove, createSignedUrl }) },
   };
-  return { db: db as never, data, upload, remove, createSignedUrl };
+  return { db: db as never, data, upload, remove, createSignedUrl, rpc };
 }
 
 describe("document mail", () => {
@@ -118,6 +120,80 @@ describe("document mail", () => {
     expect(signed.status).toBe(303);
     expect(signed.headers.get("location")).toBe("https://storage.example.test/signed.pdf");
     expect(createSignedUrl).toHaveBeenLastCalledWith("signed.pdf", 300, { download: `계약서_${quote.quote_number}_서명본.pdf` });
+  });
+
+  function receivedStatement() {
+    const fixture = mailDb();
+    const token = createDocumentMailToken();
+    const delivery = {
+      id: requestId, token_hash: documentMailHash(token), state: "sent",
+      statement_id: statementId, created_at: version, expires_at: new Date(Date.now() + 60_000).toISOString(),
+      documents: [
+        { kind: "quote", number: quote.quote_number, title: "견적서", path: "quote.pdf" },
+        { kind: "statement", number: statement.statement_number, title: "거래명세서", path: "statement.pdf", sourceVersion: version },
+      ],
+    };
+    fixture.data.document_mail_deliveries.push(delivery);
+    const context = { params: Promise.resolve({ token }) };
+    const url = `https://example.test/api/client-portal/document-mail/${token}`;
+    const patch = (recipient: object, updatedAt = version, usedContext = context) => editStatementRecipient(
+      new NextRequest(url, { method: "PATCH", body: JSON.stringify({ recipient, updatedAt }) }), usedContext,
+    );
+    mocks.adminDb.mockReturnValue(fixture.db);
+    return { ...fixture, delivery, context, url, patch };
+  }
+
+  it("renders a revised statement for the recipient and serves the updated PDF through the same link", async () => {
+    const { delivery, context, url, patch, rpc, upload, createSignedUrl } = receivedStatement();
+    const newVersion = "2026-11-26T03:01:00.000Z";
+    rpc.mockImplementationOnce(async (_, args) => {
+      delivery.documents[1].path = String(args.p_new_pdf_path);
+      delivery.documents[1].sourceVersion = newVersion;
+      return { data: newVersion, error: null };
+    });
+    const response = await patch({ name: "가상 법인", businessNumber: "123-45-67890", address: "테스트로 1" });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, recipient: { name: "가상 법인", businessNumber: "123-45-67890" }, updatedAt: newVersion });
+    expect(body.recipient).not.toHaveProperty("email");
+    expect(mocks.statement).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: statementId, business_details: { recipient: expect.objectContaining({ name: "가상 법인", email: "test@example.test" }) },
+    }), true);
+    expect(upload).toHaveBeenCalledWith(expect.stringMatching(/\/statement-recipient-.*\.pdf$/), Buffer.from("statement-pdf"), {
+      contentType: "application/pdf", upsert: false,
+    });
+    expect(rpc).toHaveBeenCalledWith("save_document_mail_statement_recipient", expect.objectContaining({
+      p_delivery_id: requestId, p_token_hash: delivery.token_hash, p_statement_id: statementId,
+      p_expected_pdf_path: "statement.pdf", p_expected_version: version,
+    }));
+    const download = await receivedDocument(new NextRequest(url + "?kind=statement&download=1"), context);
+    expect(download.status).toBe(303);
+    expect(createSignedUrl).toHaveBeenCalledWith(delivery.documents[1].path, 300, { download: `거래명세서_${statement.statement_number}.pdf` });
+    expect(delivery.documents[0].path).toBe("quote.pdf");
+  });
+
+  it("blocks unmatched links, forbidden fields, stale edits and confirmed statements before rendering a PDF", async () => {
+    const { data, delivery, patch, rpc, upload } = receivedStatement();
+    expect((await patch({ name: "가상 법인" }, version, { params: Promise.resolve({ token: createDocumentMailToken() }) })).status).toBe(404);
+    expect((await patch({ name: "가상 법인", email: "changed@example.test" })).status).toBe(400);
+    expect((await patch({ name: "가상 법인" }, "stale")).status).toBe(409);
+    delete delivery.documents[1].sourceVersion;
+    data.transaction_statements[0].updated_at = "2026-11-26T03:01:00.000Z";
+    expect((await patch({ name: "가상 법인" }, "2026-11-26T03:01:00.000Z")).status).toBe(409);
+    data.transaction_statements[0].updated_at = version;
+    data.transaction_statements[0].status = "confirmed";
+    expect((await patch({ name: "가상 법인" })).status).toBe(409);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("removes only the unused revision when the atomic bundle update detects a concurrent change", async () => {
+    const { delivery, patch, rpc, remove, upload } = receivedStatement();
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "PT409" } });
+    const response = await patch({ name: "가상 법인" });
+    expect(response.status).toBe(409);
+    expect(remove).toHaveBeenCalledWith([upload.mock.calls[0][0]]);
+    expect(delivery.documents[1].path).toBe("statement.pdf");
   });
 
   it("uses the direct quote linkage and rejects mismatched customers, stale versions and duplicates", () => {

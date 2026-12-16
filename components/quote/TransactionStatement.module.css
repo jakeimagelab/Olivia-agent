@@ -134,3 +134,30 @@
 .signaturePad[data-ink="true"] > span { display: none; }
 .signaturePad button { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px; border: 1px solid #c8ddd9; border-radius: 6px; padding: 5px 7px; background: #fff; color: #155855; font: inherit; font-size: 12px; }
 .signaturePad button:disabled { color: #5a7470; }
+
+.recipientDetails {
+  margin-top: 20px;
+  border: 1px solid #d5e1de;
+  border-radius: 10px;
+}
+.recipientDetails summary {
+  padding: 12px;
+  color: #155855;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.recipientForm {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px 12px;
+}
+.recipientForm .businessFields input {
+  min-height: 42px;
+  padding: 8px 10px;
+  font-size: 16px;
+}
+@media (max-width: 400px) {
+  .recipientForm .businessFields { grid-template-columns: 1fr; }
+}

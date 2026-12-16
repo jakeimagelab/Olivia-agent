@@ -10,12 +10,18 @@ function receipt(statement: Pick<TransactionStatement, "confirmed_at" | "confirm
 
 export async function confirmTransactionStatement(
   hash: string,
-  input: { name: string; signatureDataUrl?: unknown; acknowledged?: unknown },
+  input: { name: string; signatureDataUrl?: unknown; acknowledged?: unknown; updatedAt?: unknown },
   db = getSupabaseAdmin(),
 ) {
   const statement = await loadStatementByReceiptHash(hash, db);
   if (!statement) throw new TransactionStatementError("거래명세서 확인 링크가 유효하지 않습니다.", 404);
   if (statement.status === "confirmed") return receipt(statement);
+  const revision = statement.updated_at;
+  if (!revision) throw new TransactionStatementError("거래명세서 저장 시각을 읽지 못했습니다.", 500);
+  const hasRecipientRevision = statement.pdf_path?.startsWith(`${statement.id}/recipient/`);
+  if ((input.updatedAt !== undefined || hasRecipientRevision) && input.updatedAt !== revision) {
+    throw new TransactionStatementError("거래명세서 정보가 변경됐습니다. 새로고침한 뒤 PDF를 확인해 주세요.", 409);
+  }
 
   const confirmedAt = new Date().toISOString();
   const signing = statement.receipt_mode === "sign";
@@ -36,7 +42,7 @@ export async function confirmTransactionStatement(
 
   const { data, error } = await db.from("transaction_statements")
     .update(signedPath ? { ...patch, signed_pdf_path: signedPath } : patch)
-    .eq("id", statement.id).eq("receipt_token_hash", hash).eq("status", "sent")
+    .eq("id", statement.id).eq("receipt_token_hash", hash).eq("status", "sent").eq("updated_at", revision)
     .select("confirmed_at,confirmed_by,signed_pdf_path").maybeSingle();
   if (!error && data) return receipt(data);
   const current = await loadStatementByReceiptHash(hash, db);
@@ -46,5 +52,6 @@ export async function confirmTransactionStatement(
   }
   if (current?.status === "confirmed") return receipt(current);
   if (error) throw new TransactionStatementError(signing ? "서명을 저장하지 못했습니다." : "수신확인을 저장하지 못했습니다.", 500);
+  if (current) throw new TransactionStatementError("거래명세서 정보가 변경됐습니다. 새로고침한 뒤 PDF를 확인해 주세요.", 409);
   throw new TransactionStatementError("거래명세서 확인 링크가 유효하지 않습니다.", 404);
 }

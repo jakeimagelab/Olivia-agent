@@ -5,7 +5,7 @@ import { buildTransactionStatementSnapshot } from "@/lib/quote/transactionStatem
 import { TransactionStatementError, type TransactionStatement } from "@/lib/quote/transactionStatementStore";
 import { newStatementReceiptToken } from "@/lib/quote/transactionStatementReceipt";
 import { sendTransactionStatement } from "@/lib/quote/sendTransactionStatement";
-import { POST as confirmReceipt } from "@/app/api/statement-receipts/[token]/route";
+import { PATCH as saveRecipient, POST as confirmReceipt } from "@/app/api/statement-receipts/[token]/route";
 import { POST as createStatement } from "@/app/api/transaction-statements/route";
 import { PATCH as saveDetails } from "@/app/api/transaction-statements/[id]/route";
 import { saveStatementRegistration } from "@/lib/quote/transactionStatementRegistration";
@@ -44,6 +44,7 @@ function fakeDb() {
   const row: TransactionStatement & { receipt_token_hash?: string; send_attempt_id: string | null } =
     { ...initialStatement, send_attempt_id: null };
   const upload = vi.fn().mockResolvedValue({ error: null });
+  const remove = vi.fn().mockResolvedValue({ error: null });
   const db = {
     from: vi.fn(() => {
       type Column = keyof typeof row;
@@ -63,10 +64,10 @@ function fakeDb() {
         then: (resolve: (value: unknown) => void) => execute().then(resolve),
       };
     }),
-    storage: { from: vi.fn(() => ({ upload })) },
+    storage: { from: vi.fn(() => ({ upload, remove })) },
   } as unknown as SupabaseClient;
   mock.getDb.mockReturnValue(db);
-  return { db, row, upload };
+  return { db, row, upload, remove };
 }
 
 afterEach(() => vi.resetAllMocks());
@@ -153,6 +154,89 @@ describe("거래명세서 발송·수신확인", () => {
     expect(upload).toHaveBeenLastCalledWith(row.signed_pdf_path, pdf, { contentType: "application/pdf", upsert: false });
     expect(await (await submit({ name: "다른 이름", acknowledged: true, signatureDataUrl })).json()).toEqual(signed);
     expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  function sentReceipt(row: TransactionStatement & { receipt_token_hash?: string }) {
+    const receipt = newStatementReceiptToken();
+    Object.assign(row, {
+      status: "sent", receipt_token_hash: receipt.hash, pdf_path: `${id}/sent.pdf`, signed_pdf_path: null,
+    });
+    return receipt.token;
+  }
+
+  function recipientRequest(token: string, recipient: Record<string, unknown>, updatedAt: string | undefined) {
+    return saveRecipient(new Request(`${origin}/api/statement-receipts/${token}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient, updatedAt }),
+    }), { params: Promise.resolve({ token }) });
+  }
+
+  it("수신자가 입력한 사업자 정보로 PDF를 갱신하고 공급자·연락처·원본을 보존한다", async () => {
+    const { row, upload, remove } = fakeDb();
+    const token = sentReceipt(row);
+    row.business_details = {
+      supplier: { name: "테스트 공급자" },
+      recipient: { name: "기존 상호", email: to, phone: "02-555-5555", managerName: "기존 담당자" },
+    };
+    mock.renderPdf.mockResolvedValue(pdf);
+
+    const response = await recipientRequest(token, { name: "  새 상호  ", businessNumber: "123-45-67890" }, row.updated_at);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({
+      ok: true, recipient: {
+        name: "새 상호", businessNumber: "123-45-67890", representative: "", address: "", businessCategory: "", businessItem: "",
+      },
+      updatedAt: row.updated_at,
+    });
+    expect(row.business_details).toMatchObject({
+      supplier: { name: "테스트 공급자" },
+      recipient: { name: "새 상호", businessNumber: "123-45-67890", email: to, phone: "02-555-5555", managerName: "기존 담당자" },
+    });
+    expect(row.pdf_path).toMatch(/\/recipient\/[a-f\d-]+\.pdf$/);
+    expect(mock.renderPdf).toHaveBeenCalledWith(expect.objectContaining({ business_details: row.business_details }), true);
+    expect(upload).toHaveBeenCalledWith(row.pdf_path, pdf, { contentType: "application/pdf", upsert: false });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("수신자가 연락처를 바꾸거나 완료된 명세서의 사업자 정보를 수정할 수 없다", async () => {
+    const { row, upload } = fakeDb();
+    const token = sentReceipt(row);
+    expect((await recipientRequest(token, { name: "업체", email: "other@example.test" }, row.updated_at)).status).toBe(400);
+    expect((await recipientRequest(newStatementReceiptToken().token, { name: "업체" }, row.updated_at)).status).toBe(404);
+    row.status = "confirmed";
+    expect((await recipientRequest(token, { name: "업체" }, row.updated_at)).status).toBe(409);
+    expect(upload).not.toHaveBeenCalled();
+    expect(mock.renderPdf).not.toHaveBeenCalled();
+  });
+
+  it("정보 수정 중 수신확인이 완료되면 기존 PDF를 지키고 임시 파일을 정리한다", async () => {
+    const { row, upload, remove } = fakeDb();
+    const token = sentReceipt(row);
+    const originalPath = row.pdf_path;
+    mock.renderPdf.mockImplementationOnce(async () => {
+      row.status = "confirmed";
+      return pdf;
+    });
+    expect((await recipientRequest(token, { name: "업체" }, row.updated_at)).status).toBe(409);
+    expect(row.pdf_path).toBe(originalPath);
+    expect(row.business_details).toBeUndefined();
+    expect(remove).toHaveBeenCalledWith([upload.mock.calls[0][0]]);
+  });
+
+  it("사업자 정보 변경 전 버전의 수신확인을 막고 최신 버전을 허용한다", async () => {
+    const { row } = fakeDb();
+    const token = sentReceipt(row);
+    const before = row.updated_at;
+    mock.renderPdf.mockResolvedValue(pdf);
+    await recipientRequest(token, { name: "다시 확인할 업체" }, before);
+    const submit = (updatedAt: string | undefined) => confirmReceipt(new Request(`${origin}/api/statement-receipts/${token}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "고객", updatedAt }),
+    }), { params: Promise.resolve({ token }) });
+    expect((await submit(before)).status).toBe(409);
+    expect((await submit(undefined)).status).toBe(409);
+    expect(row.status).toBe("sent");
+    expect((await submit(row.updated_at)).status).toBe(200);
+    expect(row.status).toBe("confirmed");
   });
 
   it("관리자 작성 화면은 사업자 정보만 저장하고 발송 후에는 수정을 제한한다", async () => {
