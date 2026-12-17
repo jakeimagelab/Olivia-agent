@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { planPersonLoginNameUpdates } from "@/lib/person-select/loginNames";
+import { matchesPersonLoginName, planPersonLoginNameUpdates } from "@/lib/person-select/loginNames";
 
 describe("person select login name cleanup", () => {
+  it("accepts a manager's name and can replace a legacy login that includes the title", () => {
+    const person = { id: "a", display_name: "김가람매니저님", login_name: "김가람매니저님" };
+    expect(matchesPersonLoginName(person, "김가람")).toBe(true);
+    expect(matchesPersonLoginName({ display_name: "김가람 매니저", login_name: "김가람 매니저" }, "김가람")).toBe(true);
+    expect(planPersonLoginNameUpdates([person]).updates).toEqual([
+      { id: "a", displayName: "김가람매니저님", currentLoginName: "김가람매니저님", nextLoginName: "김가람" },
+    ]);
+    expect(matchesPersonLoginName({ ...person, login_name: "김가람" }, "김가람매니저님")).toBe(false);
+  });
+
   it("changes generated role-bearing names without touching custom login names", () => {
     const plan = planPersonLoginNameUpdates([
       { id: "a", display_name: "김정현과장님", login_name: "김정현과장님" },

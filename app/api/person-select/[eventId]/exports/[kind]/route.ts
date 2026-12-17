@@ -33,7 +33,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
         })),
       });
     }
-    return csvResponse([["이름", "담임반", "비밀번호"], ...(people ?? []).map((item) => [item.display_name, item.group_label ?? "", item.pin_code])], `${event.title}-비밀번호.csv`);
+    return csvResponse([["이름", "담임반", "비밀번호"], ...(people ?? []).map((item) => [item.login_name, item.group_label ?? "", item.pin_code])], `${event.title}-비밀번호.csv`);
   }
   if (kind === "orders") {
     // 사람마다 추가 주문 한 줄씩 (추가 보정 포함). 주문이 없는 사람은 빼고 맨 아래에 합계를 둔다.
