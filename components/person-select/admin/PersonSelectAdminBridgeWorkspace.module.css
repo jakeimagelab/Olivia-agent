@@ -266,6 +266,9 @@
   .projectSummary span { display: none; }
   .topControls { grid-column: 1 / -1; grid-row: 2; }
   .topControls .searchWrap { flex: 1 1 138px; }
+}
+
+@container (max-width: 900px) {
   .compactGroupToggle {
     display: inline-flex;
     align-items: center;
