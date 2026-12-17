@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { resolveRemoteJobResult, useRemoteJobPoller } from "@/components/person-select/admin/hooks/useRemoteJobPoller";
+import { useRemoteUploadCancellation } from "@/components/person-select/admin/hooks/useRemoteUploadCancellation";
 import { readApiResponse } from "@/lib/http/apiResponse";
 import type { PersonSelectDeliveryKind, PersonSelectDeliveryMode } from "@/lib/person-select/gallery";
 
@@ -37,6 +38,10 @@ export function usePersonSelectDeliveryImportController({
   const pendingAssignment = useRef<string | null>(null);
   const gallery = deliveryMode === "gallery";
   const deliveryBusy = startingDelivery || Boolean(deliveryJobId);
+  const { cancel: cancelDeliveryImport, cancelState: deliveryCancelState } = useRemoteUploadCancellation(
+    gallery ? "" : deliveryJobId,
+    setMessage,
+  );
 
   const clearAssignment = useCallback((id: string) => {
     setDeliveryAssignments((current) => {
@@ -50,7 +55,10 @@ export function usePersonSelectDeliveryImportController({
     jobId: deliveryJobId,
     label: "보정본 가져오기 상태",
     onTerminal: async (job) => {
-      const nextResult = resolveRemoteJobResult(job, "보정본 가져오기에 실패했습니다.");
+      const canceled = !gallery && job.status === "CANCELED";
+      const nextResult = canceled
+        ? { ...job.result, message: "업로드를 취소했습니다. 이미 올린 사진은 보관됩니다." }
+        : resolveRemoteJobResult(job, "보정본 가져오기에 실패했습니다.");
       const assigned = pendingAssignment.current;
       pendingAssignment.current = null;
       if (assigned) {
@@ -75,7 +83,7 @@ export function usePersonSelectDeliveryImportController({
       } else {
         setDeliveryResult(nextResult);
       }
-      if (!assigned && job.status !== "COMPLETED") {
+      if (!assigned && !canceled && job.status !== "COMPLETED") {
         setMessage(`보정본 가져오기 실패: ${String(nextResult.error ?? job.error ?? "작업 결과를 확인해 주세요.")}`);
       }
       setDeliveryJobId("");
@@ -186,6 +194,8 @@ export function usePersonSelectDeliveryImportController({
     deliveryResult,
     deliveryAssignments,
     startDeliveryImport,
+    cancelDeliveryImport,
+    deliveryCancelState,
     assignDelivery,
     changeDeliveryOwner,
     updateDeliveryAssignment,

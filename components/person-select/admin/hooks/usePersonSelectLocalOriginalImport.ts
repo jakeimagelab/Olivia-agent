@@ -29,19 +29,25 @@ export function usePersonSelectLocalOriginalImport({
 }) {
   const [localFolderName, setLocalFolderName] = useState("");
   const [localScan, setLocalScan] = useState<LocalPersonSelectScan | null>(null);
+  const [startingLocal, setStartingLocal] = useState(false);
+  const [cancelingLocal, setCancelingLocal] = useState(false);
   const localInputRef = useRef<HTMLInputElement>(null);
   const handledUploadJobRef = useRef<string | null>(null);
   const uploadManager = usePersonSelectUploadManager();
 
   const eventUploadJob = uploadManager.jobs.find((job) => job.event_id === eventId) ?? null;
-  const localBusy = Boolean(eventUploadJob && (eventUploadJob.status === "queued" || eventUploadJob.status === "uploading"));
+  const localActive = eventUploadJob?.status === "queued" || eventUploadJob?.status === "uploading";
+  const localBusy = startingLocal || (localActive && !eventUploadJob.needs_file_reselection);
+  const canCancelLocal = localActive || eventUploadJob?.status === "paused";
   const localProgress = eventUploadJob
     ? { current: eventUploadJob.success_count, total: eventUploadJob.total_count, fileName: "" }
     : { current: 0, total: 0, fileName: "" };
 
   useEffect(() => {
-    if (!eventUploadJob || handledUploadJobRef.current === eventUploadJob.id || !["completed", "partial_failed", "failed"].includes(eventUploadJob.status)) return;
-    handledUploadJobRef.current = eventUploadJob.id;
+    if (!eventUploadJob || !["completed", "partial_failed", "failed", "canceled"].includes(eventUploadJob.status)) return;
+    const completion = `${eventUploadJob.id}:${eventUploadJob.status}:${eventUploadJob.success_count}`;
+    if (handledUploadJobRef.current === completion) return;
+    handledUploadJobRef.current = completion;
     setResult({
       photoCount: eventUploadJob.total_count,
       importedCount: eventUploadJob.success_count,
@@ -50,7 +56,9 @@ export function usePersonSelectLocalOriginalImport({
         ? "사진 업로드가 완료됐어요."
         : eventUploadJob.status === "partial_failed"
           ? "일부 사진을 올리지 못했어요."
-          : "사진 업로드에 실패했어요.",
+          : eventUploadJob.status === "canceled"
+            ? "업로드를 취소했습니다. 이미 올린 사진은 보관됩니다."
+            : "사진 업로드에 실패했어요.",
     });
     void load();
     if (eventUploadJob.status === "completed") onComplete();
@@ -94,12 +102,14 @@ export function usePersonSelectLocalOriginalImport({
   }, [layout, setMessage, setResult]);
 
   const startLocalImport = useCallback(async () => {
+    if (localBusy || cancelingLocal) return;
     if (!localScan?.files.length) {
       setMessage("JPG가 들어 있는 로컬 폴더를 선택해 주세요.");
       return;
     }
     setMessage("");
     setResult(null);
+    setStartingLocal(true);
     try {
       if (eventUploadJob && !["completed", "canceled"].includes(eventUploadJob.status) && (eventUploadJob.needs_file_reselection || eventUploadJob.failed_count > 0)) {
         await uploadManager.reattachLocalFiles(eventUploadJob.id, localScan);
@@ -116,8 +126,23 @@ export function usePersonSelectLocalOriginalImport({
       }
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "로컬 사진 가져오기에 실패했습니다.");
+    } finally {
+      setStartingLocal(false);
     }
-  }, [eventId, eventUploadJob, layout, localFolderName, localScan, projectTitle, setMessage, setResult, uploadManager]);
+  }, [cancelingLocal, eventId, eventUploadJob, layout, localBusy, localFolderName, localScan, projectTitle, setMessage, setResult, uploadManager]);
+
+  const cancelLocalImport = useCallback(async () => {
+    if (!eventUploadJob || !canCancelLocal || cancelingLocal) return;
+    setMessage("");
+    setCancelingLocal(true);
+    try {
+      await uploadManager.cancel(eventUploadJob.id);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "업로드를 취소하지 못했습니다.");
+    } finally {
+      setCancelingLocal(false);
+    }
+  }, [canCancelLocal, cancelingLocal, eventUploadJob, setMessage, uploadManager]);
 
   const resumeLocalImport = useCallback(async () => {
     if (!eventUploadJob) return;
@@ -139,6 +164,9 @@ export function usePersonSelectLocalOriginalImport({
     localInputRef,
     eventUploadJob,
     localBusy,
+    canCancelLocal,
+    cancelingLocal,
+    cancelLocalImport,
     localProgress,
     selectLocalFolder,
     selectLocalFileList,

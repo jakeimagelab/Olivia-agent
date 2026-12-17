@@ -68,6 +68,8 @@ export function usePersonSelectImportController({
     deliveryResult: deliveryController.deliveryResult,
     deliveryAssignments: deliveryController.deliveryAssignments,
     startDeliveryImport: deliveryController.startDeliveryImport,
+    cancelDeliveryImport: deliveryController.cancelDeliveryImport,
+    deliveryCancelState: deliveryController.deliveryCancelState,
     assignDelivery: deliveryController.assignDelivery,
     changeDeliveryOwner: deliveryController.changeDeliveryOwner,
     updateDeliveryAssignment: deliveryController.updateDeliveryAssignment,

@@ -112,8 +112,9 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
   const isBridgeRawCopy = job.action === BRIDGE_RAW_COPY_ACTION || job.action === BRIDGE_RAW_CHECKED_ACTION;
   const isFirstRound = job.action === FIRST_ROUND_JPG_ACTION;
   const isBridgeFileAction = job.action === BRIDGE_FILE_ACTION;
+  const isPersonSelectImport = job.action === "PERSON_SELECT_IMPORT" || job.action === "PERSON_SELECT_DELIVERY_IMPORT";
   const reportsFileProgress = isBridgeRawCopy || isFirstRound || isBridgeFileAction;
-  const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY" || reportsFileProgress;
+  const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY" || reportsFileProgress || isPersonSelectImport;
   if (supportsSafeCancellation && await isCancellationRequested(job.job_id)) {
     await reportJob(job.job_id, { status: "CANCELED", message: "사용자 취소 요청으로 작업을 시작하지 않았습니다." });
     return true;
@@ -158,10 +159,14 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
     const outcome = await executeRunner(invocation, async (progress) => {
       await reportJob(job.job_id, { status: "RUNNING", progress });
     }, supportsSafeCancellation ? { shouldCancel: () => isCancellationRequested(job.job_id) } : undefined);
-    if (outcome.cancellationRequested) {
+    const canceled = isPersonSelectImport
+      ? outcome.result?.canceled === true || (outcome.cancellationRequested && outcome.result?.canceled !== false)
+      : outcome.cancellationRequested;
+    if (canceled) {
       await reportJob(job.job_id, {
         status: "CANCELED",
-        message: "작업을 안전하게 취소했습니다. NAS 원본은 변경되지 않았습니다.",
+        ...(isPersonSelectImport && outcome.result ? { result: outcome.result } : {}),
+        message: isPersonSelectImport ? "남은 사진 올리기를 취소했습니다." : "작업을 안전하게 취소했습니다. NAS 원본은 변경되지 않았습니다.",
       });
       return true;
     }

@@ -5,6 +5,7 @@ import { createPersonSelectDerivatives, type LocalPersonSelectScan, type PersonS
 import { pendingUploadPaths, type PersonSelectUploadJob } from "@/lib/person-select/uploadQueue";
 import { pumpPersonSelectUploadRuntime, type PersonSelectUploadExecutionDependencies } from "@/lib/person-select/uploadExecution";
 import {
+  cancelPersonSelectUploadRuntime,
   createPersonSelectUploadRuntime,
   personSelectUploadManifest,
   resumablePersonSelectUploadPaths,
@@ -44,22 +45,39 @@ export function PersonSelectUploadProvider({ children }: { children: ReactNode }
   const mountedRef = useRef(true);
   const runtimesRef = useRef(new Map<string, PersonSelectUploadRuntime>());
 
+  const stopCanceledRuntime = useCallback((job: PersonSelectUploadJob) => {
+    if (job.status !== "canceled") return;
+    const runtime = runtimesRef.current.get(job.id);
+    if (!runtime) return;
+    cancelPersonSelectUploadRuntime(runtime);
+    runtimesRef.current.delete(job.id);
+  }, []);
+
   const mergeJob = useCallback((job: PersonSelectUploadJob) => {
     if (!mountedRef.current) return;
-    setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))));
-  }, []);
+    stopCanceledRuntime(job);
+    const next = runtimesRef.current.has(job.id) ? { ...job, needs_file_reselection: false } : job;
+    setJobs((current) => {
+      if (current.some((item) => item.id === job.id && item.status === "canceled" && job.status !== "canceled")) return current;
+      return [next, ...current.filter((item) => item.id !== job.id)]
+        .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+    });
+  }, [stopCanceledRuntime]);
 
   const refresh = useCallback(async () => {
     const jobs = await loadPersonSelectUploadJobs();
     if (!jobs || !mountedRef.current) return;
+    jobs.forEach(stopCanceledRuntime);
     const runtimeIds = new Set(runtimesRef.current.keys());
-    setJobs(jobs.map((job) => {
+    setJobs((current) => jobs.map((job) => {
+      const previouslyCanceled = current.find((item) => item.id === job.id && item.status === "canceled");
+      if (previouslyCanceled && job.status !== "canceled") return previouslyCanceled;
       const active = ["queued", "uploading", "paused"].includes(job.status);
       if (active && !runtimeIds.has(job.id)) return { ...job, needs_file_reselection: true, active_count: 0 };
       if (active && runtimeIds.has(job.id)) return { ...job, needs_file_reselection: false };
       return job;
     }));
-  }, []);
+  }, [stopCanceledRuntime]);
 
   const patchJob = useCallback(async (job: PersonSelectUploadJob | { id: string; event_id: string }, body: Record<string, unknown>) => {
     const result = await updatePersonSelectUploadJob(job, body);
@@ -164,7 +182,8 @@ export function PersonSelectUploadProvider({ children }: { children: ReactNode }
 
   const cancel = useCallback(async (jobId: string) => {
     const job = jobs.find((item) => item.id === jobId); if (!job) return;
-    const runtime = runtimesRef.current.get(jobId); if (runtime) { runtime.canceled = true; runtime.controllers.forEach((controller) => controller.abort()); }
+    const runtime = runtimesRef.current.get(jobId);
+    if (runtime) cancelPersonSelectUploadRuntime(runtime);
     await patchJob(job, { action: "cancel" });
     runtimesRef.current.delete(jobId);
   }, [jobs, patchJob]);

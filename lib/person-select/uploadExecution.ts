@@ -1,5 +1,6 @@
 import type { LocalPersonSelectCandidate } from "./localImportRecords";
-import type { PersonSelectUploadRuntime } from "./uploadRuntime";
+import type { PersonSelectUploadJob } from "./uploadQueue";
+import { cancelPersonSelectUploadRuntime, type PersonSelectUploadRuntime } from "./uploadRuntime";
 
 export type PersonSelectUploadDerivative = {
   sourceWidth: number;
@@ -9,7 +10,7 @@ export type PersonSelectUploadDerivative = {
 };
 
 export type PersonSelectUploadExecutionDependencies = {
-  checkpoint(body: Record<string, unknown>): Promise<unknown>;
+  checkpoint(body: Record<string, unknown>): Promise<Pick<PersonSelectUploadJob, "status"> | void>;
   createDerivatives(file: File): Promise<PersonSelectUploadDerivative>;
   upload(eventId: string, form: FormData, signal: AbortSignal): Promise<void>;
   delay(milliseconds: number): Promise<void>;
@@ -69,8 +70,14 @@ export async function executePersonSelectUploadPath({
   const controller = new AbortController();
   runtime.controllers.add(controller);
 
+  const checkpoint = async (body: Record<string, unknown>) => {
+    const job = await dependencies.checkpoint(body);
+    if (job?.status === "canceled") cancelPersonSelectUploadRuntime(runtime);
+  };
+
   try {
-    await dependencies.checkpoint({ action: "file_uploading", relativePath, attempts: attempt });
+    await checkpoint({ action: "file_uploading", relativePath, attempts: attempt });
+    if (runtime.canceled) return;
     const derivative = await dependencies.createDerivatives(candidate.file);
     if (runtime.paused || runtime.canceled || controller.signal.aborted) {
       if (runtime.paused && !runtime.canceled) enqueuePath(runtime, relativePath);
@@ -92,7 +99,7 @@ export async function executePersonSelectUploadPath({
       return;
     }
     try {
-      await dependencies.checkpoint({
+      await checkpoint({
         action: "file_failed",
         relativePath,
         attempts: attempt,

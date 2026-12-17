@@ -32,6 +32,7 @@ export function DeliveryImportResult({ result, people, isShared, gallery = false
   }
   if (result.uploadedCount === undefined) return <div className={styles.result}>{String(result.message || "보정본을 처리하고 있어요.")}</div>;
   return <div className={styles.deliveryImportResult}>
+    {result.message ? <div className={styles.result} role="status">{String(result.message)}</div> : null}
     <div className={styles.result}>올림 {Number(result.uploadedCount).toLocaleString()}장 · 이미 등록 {Number(result.alreadyImportedCount ?? 0).toLocaleString()}장 · 새 버전 {Number(result.newVersionCount ?? 0).toLocaleString()}장 · 고화질 직접 전달 {Number(result.storageOriginalCount ?? 0).toLocaleString()}장 · 원본 위치 전달 {Number(result.nasOriginalCount ?? 0).toLocaleString()}장{gallery ? ` · 미리보기 전용 ${Number(result.previewOnlyCount ?? 0).toLocaleString()}장` : ` · 자동연결(촬영시각 ${Number(result.exifCount ?? 0).toLocaleString()} / 파일명 ${Number(result.filenameCount ?? 0).toLocaleString()} / 폴더 ${Number(result.folderCount ?? 0).toLocaleString()})`} · 연결 안 됨 {Number(result.unassignedCount ?? 0).toLocaleString()}장</div>
     {failed.length ? <div className={styles.deliveryError} role="alert">
       <details><summary>올리지 못한 사진 {failed.length}장</summary><ul>{failed.map(({ file, error }) => <li key={file}>{file} · {error}</li>)}</ul></details>

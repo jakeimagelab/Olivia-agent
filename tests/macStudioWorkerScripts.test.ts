@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -19,6 +19,7 @@ const execFileAsync = promisify(execFile);
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
@@ -78,6 +79,43 @@ describe("Mac Studio Worker repository scripts", () => {
     releaseLast?.();
     await flush;
     expect(flushed).toBe(true);
+  });
+
+  it.each([
+    ["PERSON_SELECT_IMPORT", "person-select-import.ts", "importedCount"],
+    ["PERSON_SELECT_DELIVERY_IMPORT", "person-select-delivery-import.ts", "uploadedCount"],
+  ])("reports partial results after canceling a running %s", async (action, script, countKey) => {
+    const root = await mkdtemp(path.join(tmpdir(), "olivia-worker-import-cancel-"));
+    temporaryDirectories.push(root);
+    await mkdir(path.join(root, "scripts"));
+    await symlink(path.join(repoRoot, "node_modules"), path.join(root, "node_modules"));
+    await writeFile(path.join(root, "scripts", script), `
+      const timeout = setTimeout(() => process.exit(1), 4000);
+      process.on("SIGTERM", () => {
+        clearTimeout(timeout);
+        process.stdout.write(JSON.stringify({ ok: true, canceled: true, ${countKey}: 1 }));
+      });
+      process.stderr.write('OLIVIA_REMOTE_PROGRESS {"stage":"PREPARING","current":1,"total":3}\\n');
+    `, "utf8");
+
+    vi.stubEnv("REMOTE_API_BASE", "https://olivia.example.test");
+    vi.stubEnv("OLIVIA_WORKER_TOKEN", "existing-worker-token");
+    const reports: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("/cancel-request?")) {
+        return Response.json({ cancelRequested: reports.some((report) => Boolean(report.progress)) });
+      }
+      reports.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Response.json({ ok: true });
+    }));
+
+    await expect(runClaimedJob(job(action, {
+      event_id: "event-1",
+      source_relative_path: "project-photos",
+      layout: "project",
+    }), root)).resolves.toBe(true);
+    expect(reports.map((report) => report.status)).toEqual(["RUNNING", "RUNNING", "CANCELED"]);
+    expect(reports.at(-1)?.result).toEqual({ ok: true, canceled: true, [countKey]: 1 });
   });
 
   it("maps all PHASE 6 actions to their existing runners", () => {

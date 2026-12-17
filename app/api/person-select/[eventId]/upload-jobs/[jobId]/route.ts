@@ -29,22 +29,38 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
   const action = body.action;
   const db = getSupabaseAdmin();
   const now = new Date().toISOString();
+  if (action === "cancel") {
+    // Close the job first so later file uploads are rejected while existing writes finish.
+    const { data: canceled, error: cancelError } = await db.from("person_select_upload_jobs")
+      .update({ status: "canceled", completed_at: now, needs_file_reselection: false, updated_at: now })
+      .eq("id", jobId).eq("event_id", eventId).not("status", "in", "(completed,canceled)").select("id").maybeSingle();
+    if (cancelError) return Response.json({ ok: false, error: cancelError.message }, { status: 500 });
+    if (!canceled) {
+      const current = await ownedJob(eventId, jobId);
+      if (!current) return Response.json({ ok: false, error: "업로드 작업을 찾을 수 없습니다." }, { status: 404 });
+      if (current.status !== "canceled") return Response.json({ ok: true, job: current });
+    }
+    const { error } = await db.from("person_select_upload_job_files").update({ status: "canceled", updated_at: now })
+      .eq("job_id", jobId).in("status", ["pending", "uploading", "failed"]);
+    if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+    const data = await refreshPersonSelectUploadJob(jobId);
+    return Response.json({ ok: true, job: data });
+  }
   if (action === "pause") {
+    if (job.status === "canceled") return Response.json({ ok: true, job });
     await db.from("person_select_upload_job_files").update({ status: "pending", updated_at: now }).eq("job_id", jobId).eq("status", "uploading");
-    const { data, error } = await db.from("person_select_upload_jobs").update({ status: "paused", updated_at: now }).eq("id", jobId).select("*").single();
-    return error ? Response.json({ ok: false, error: error.message }, { status: 500 }) : Response.json({ ok: true, job: data });
+    const { data, error } = await db.from("person_select_upload_jobs").update({ status: "paused", updated_at: now })
+      .eq("id", jobId).neq("status", "canceled").select("*").maybeSingle();
+    return error ? Response.json({ ok: false, error: error.message }, { status: 500 }) : Response.json({ ok: true, job: data ?? await ownedJob(eventId, jobId) });
   }
   if (action === "resume" || action === "retry_failed") {
+    if (job.status === "canceled") return Response.json({ ok: true, job });
     if (action === "retry_failed") await db.from("person_select_upload_job_files").update({ status: "pending", error: null, updated_at: now }).eq("job_id", jobId).eq("status", "failed");
     const data = await refreshPersonSelectUploadJob(jobId, { keepStatus: "queued" });
     return Response.json({ ok: true, job: data });
   }
-  if (action === "cancel") {
-    await db.from("person_select_upload_job_files").update({ status: "canceled", updated_at: now }).eq("job_id", jobId).in("status", ["pending", "uploading", "failed"]);
-    const data = await refreshPersonSelectUploadJob(jobId, { keepStatus: "canceled" });
-    return Response.json({ ok: true, job: data });
-  }
   if (action === "file_uploading" || action === "file_failed") {
+    if (job.status === "canceled") return Response.json({ ok: true, job });
     const relativePath = typeof body.relativePath === "string" ? body.relativePath.normalize("NFC") : "";
     if (!relativePath) return Response.json({ ok: false, error: "파일 경로가 필요합니다." }, { status: 400 });
     const status = action === "file_uploading" ? "uploading" : "failed";

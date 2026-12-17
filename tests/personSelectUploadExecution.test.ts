@@ -70,6 +70,27 @@ describe("person select upload execution", () => {
     expect(deps.upload).not.toHaveBeenCalled();
   });
 
+  it("stops taking files when the server reports cancellation from another tab", async () => {
+    const files = [candidate("김고객/A.JPG"), candidate("김고객/B.JPG")];
+    const runtime = createPersonSelectUploadRuntime({
+      eventId: "event-1",
+      layout: "person-folders",
+      files,
+      queue: files.map((file) => file.relativePath),
+    });
+    const inFlightUpload = new AbortController();
+    runtime.controllers.add(inFlightUpload);
+    const deps = dependencies({ checkpoint: vi.fn().mockResolvedValue({ status: "canceled" }) });
+
+    await pumpPersonSelectUploadRuntime({ jobId: "job-1", runtime, dependencies: deps, options: { concurrency: 1 } });
+
+    expect(runtime.canceled).toBe(true);
+    expect(inFlightUpload.signal.aborted).toBe(true);
+    expect(deps.checkpoint).toHaveBeenCalledTimes(1);
+    expect(deps.createDerivatives).not.toHaveBeenCalled();
+    expect(deps.upload).not.toHaveBeenCalled();
+  });
+
   it("retries transient failures and records a terminal file failure", async () => {
     const file = candidate("김고객/A.JPG");
     const runtime = createPersonSelectUploadRuntime({ eventId: "event-1", layout: "person-folders", files: [file], queue: [file.relativePath] });

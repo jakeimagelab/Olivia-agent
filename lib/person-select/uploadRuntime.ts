@@ -29,6 +29,11 @@ export type PersonSelectUploadRuntime = {
   controllers: Set<AbortController>;
 };
 
+export function cancelPersonSelectUploadRuntime(runtime: PersonSelectUploadRuntime) {
+  runtime.canceled = true;
+  for (const controller of runtime.controllers) controller.abort();
+}
+
 export function personSelectUploadManifest(scan: LocalPersonSelectScan): UploadManifestFile[] {
   return scan.files.map((candidate) => {
     const base = {

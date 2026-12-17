@@ -36,13 +36,15 @@ function report(current: number, total: number, message: string) {
   process.stderr.write(`OLIVIA_REMOTE_PROGRESS ${JSON.stringify({ stage: "PREPARING", current, total, message })}\n`);
 }
 
-export async function scanPersonSelectFolders(root: string, mappings: Mapping[]) {
+export async function scanPersonSelectFolders(root: string, mappings: Mapping[], signal?: AbortSignal) {
   const files: Candidate[] = [];
   for (const mapping of mappings) {
+    signal?.throwIfAborted();
     const categoryRoot = path.join(root, mapping.folder);
     let dirs: Dirent<string>[];
     try { dirs = await readdir(categoryRoot, { withFileTypes: true, encoding: "utf8" }); } catch { continue; }
     for (const dir of dirs) {
+      signal?.throwIfAborted();
       if (!dir.isDirectory() || dir.name.startsWith(".")) continue;
       const ownerName = mapping.owner === "person" ? parsePersonFolderName(dir.name, mapping.folder) : null;
       const ownerGroup = mapping.owner === "group" ? parseGroupFolderName(dir.name, mapping.folder) : null;
@@ -81,9 +83,10 @@ async function listJpgs(folder: string) {
 }
 
 /** 공용 프로젝트는 사람 폴더 규칙을 강제하지 않고 선택한 폴더의 JPG를 재귀 순회한다. */
-export async function scanProjectFolder(root: string) {
+export async function scanProjectFolder(root: string, signal?: AbortSignal) {
   const files: Candidate[] = [];
   const visit = async (directory: string): Promise<void> => {
+    signal?.throwIfAborted();
     const entries = await readdir(directory, { withFileTypes: true, encoding: "utf8" });
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
@@ -105,13 +108,14 @@ export async function scanProjectFolder(root: string) {
  * JPG원본 폴더가 없으면 이름 폴더 바로 아래 JPG를 쓴다.
  * 그룹N 폴더는 작가가 직접 고르므로 올리지 않고, 개인N 폴더는 이름을 아직 안 바꾼 것으로 보고 건너뛴다.
  */
-export async function scanPersonFolders(root: string) {
+export async function scanPersonFolders(root: string, signal?: AbortSignal) {
   const files: Candidate[] = [];
   const groupFolders: string[] = [];
   const unnamedFolders: string[] = [];
   const emptyFolders: string[] = [];
   const entries = await readdir(root, { withFileTypes: true, encoding: "utf8" });
   for (const dir of entries) {
+    signal?.throwIfAborted();
     if (!dir.isDirectory()) continue;
     const kind = classifyPersonFolderName(dir.name);
     if (kind.kind === "skip") continue;
@@ -137,7 +141,7 @@ export async function scanPersonFolders(root: string) {
   return { files: files.sort((a, b) => a.relPath.localeCompare(b.relPath, "ko")), groupFolders, unnamedFolders, emptyFolders };
 }
 
-async function main() {
+async function main(signal: AbortSignal) {
   const input = readArgs();
   if (input.layout === "school" && !input.mappings.length) throw new Error("가져오기 항목 매핑이 필요합니다.");
   const root = input.root
@@ -155,14 +159,15 @@ async function main() {
   let unnamedFolders: string[] = [];
   let emptyFolders: string[] = [];
   if (input.layout === "project") {
-    files = await scanProjectFolder(root);
+    files = await scanProjectFolder(root, signal);
   } else if (input.layout === "person-folders") {
-    const scanned = await scanPersonFolders(root);
+    const scanned = await scanPersonFolders(root, signal);
     ({ files, groupFolders, unnamedFolders, emptyFolders } = scanned);
   } else {
-    files = await scanPersonSelectFolders(root, input.mappings);
+    files = await scanPersonSelectFolders(root, input.mappings, signal);
     skippedFolders = await findSkippedFolders(root, input.mappings);
   }
+  signal.throwIfAborted();
   const peopleNames = event.access_mode === "project_shared" ? [] : [...new Set(files.map((file) => file.ownerName).filter((value): value is string => Boolean(value)))];
   if (input.dryRun) {
     process.stdout.write(`${JSON.stringify({ ok: true, dryRun: true, root, photoCount: files.length, people: peopleNames, skippedFolders, groupFolders, unnamedFolders, emptyFolders, byCategory: Object.fromEntries([...new Set(files.map((file) => file.category))].map((category) => [category, files.filter((file) => file.category === category).length])) })}\n`);
@@ -180,6 +185,7 @@ async function main() {
       eventUpdate.categories = (count ?? 0) === 0 ? [PERSON_FOLDER_CATEGORY] : [...categories, PERSON_FOLDER_CATEGORY];
     }
   }
+  signal.throwIfAborted();
   const { error: eventUpdateError } = await db.from("person_select_events").update(eventUpdate).eq("id", eventId);
   if (eventUpdateError) throw eventUpdateError;
   const { data: currentPeople } = await db.from("person_select_people").select("id,display_name,login_name,pin_code").eq("event_id", eventId);
@@ -188,6 +194,7 @@ async function main() {
   const usedPins = new Set((currentPeople ?? []).map((person) => person.pin_code));
   const createdPeople: { name: string; pin: string }[] = [];
   for (const displayName of peopleNames) {
+    signal.throwIfAborted();
     const displayKey = normalizeLoginName(displayName);
     const loginName = derivePersonLoginName(displayName); if (peopleByDisplay.has(displayKey)) continue;
     const sameLogin = peopleByLogin.get(loginName);
@@ -197,6 +204,7 @@ async function main() {
     if (error) throw error;
     peopleByLogin.set(loginName, person); peopleByDisplay.set(displayKey, person); createdPeople.push({ name: displayName, pin });
   }
+  signal.throwIfAborted();
   const existingRows = await readAllPersonSelectRows((from, to) => db.from("person_select_images")
     .select("id,source_rel_path")
     .eq("event_id", eventId)
@@ -208,7 +216,8 @@ async function main() {
   let imported = 0; let cursor = 0;
   report(0, pending.length, "사진 가져오기를 시작합니다.");
   async function worker() {
-    while (true) {
+    // 저장소 업로드와 이미지 등록을 끝낸 다음 취소 여부를 다시 확인한다.
+    while (!signal.aborted) {
       const index = cursor++; const file = pending[index]; if (!file) return;
       try {
         const imageId = randomUUID(); const image = sharp(file.absolutePath, { failOn: "none" }).rotate(); const metadata = await image.metadata();
@@ -225,8 +234,20 @@ async function main() {
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, pending.length)) }, () => worker()));
-  const result = { ok: failed.length === 0, eventId, photoCount: files.length, importedCount: imported, skippedCount: files.length - pending.length, peopleCount: peopleByDisplay.size, createdPeople, skippedFolders, groupFolders, unnamedFolders, emptyFolders, failedCount: failed.length, failed };
-  process.stdout.write(`${JSON.stringify(result)}\n`); if (failed.length) process.exitCode = 1;
+  const canceled = signal.aborted && imported + failed.length < pending.length;
+  const result = { ok: failed.length === 0, canceled, eventId, photoCount: files.length, importedCount: imported, skippedCount: files.length - pending.length, peopleCount: peopleByDisplay.size, createdPeople, skippedFolders, groupFolders, unnamedFolders, emptyFolders, failedCount: failed.length, failed };
+  process.stdout.write(`${JSON.stringify(result)}\n`); if (failed.length && !canceled) process.exitCode = 1;
 }
 
-if (process.env.NODE_ENV !== "test") main().catch((error) => { process.stdout.write(`${JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "사진 가져오기 실패" })}\n`); process.exitCode = 1; });
+if (process.env.NODE_ENV !== "test") {
+  const cancellation = new AbortController();
+  process.on("SIGTERM", () => cancellation.abort());
+  void main(cancellation.signal).catch((error: unknown) => {
+    const canceled = cancellation.signal.aborted && error === cancellation.signal.reason;
+    const result = canceled
+      ? { ok: true, canceled, importedCount: 0 }
+      : { ok: false, error: error instanceof Error ? error.message : "사진 가져오기 실패" };
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (!canceled) process.exitCode = 1;
+  });
+}

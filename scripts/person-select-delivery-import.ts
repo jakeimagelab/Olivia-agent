@@ -105,9 +105,10 @@ function progress(current: number, total: number, message: string) {
   process.stderr.write(`OLIVIA_REMOTE_PROGRESS ${JSON.stringify({ stage: "DELIVERY_IMPORT", current, total, message })}\n`);
 }
 
-async function scan(root: string) {
+async function scan(root: string, signal?: AbortSignal) {
   const output: Candidate[] = [];
   async function visit(folder: string): Promise<void> {
+    signal?.throwIfAborted();
     const entries = await readdir(folder, { withFileTypes: true, encoding: "utf8" });
     for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
@@ -144,12 +145,13 @@ async function captureTime(filePath: string): Promise<Capture> {
   } catch { return { timestampMs: null, iso: null }; }
 }
 
-export async function importPersonSelectDeliveries(input: ReturnType<typeof args>) {
+export async function importPersonSelectDeliveries(input: ReturnType<typeof args>, signal?: AbortSignal) {
   if (!input.eventId || !input.sourceRelativePath) throw new Error("event_id와 보정본 폴더가 필요합니다.");
   activeStage = "source_resolve";
   const source = await resolvePersonSelectSourcePath(input.sourceRelativePath);
   activeStage = "source_scan";
-  const candidates = await scan(source.canonicalPath);
+  const candidates = await scan(source.canonicalPath, signal);
+  signal?.throwIfAborted();
   const db = getSupabaseAdmin();
   activeStage = "schema_check";
   try {
@@ -214,6 +216,7 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
     if (originalRoot) {
       let done = 0;
       for (const selected of selectedUnique.values()) {
+        signal?.throwIfAborted();
         const capture = await captureTime(path.join(originalRoot.canonicalPath, ...selected.sourceRelPath.split("/")));
         const target = selectedImages.find((image) => image.id === selected.id);
         if (target) target.captureTimeMs = capture.timestampMs;
@@ -223,6 +226,7 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
     }
   }
 
+  signal?.throwIfAborted();
   activeStage = "storage_prepare";
   await retryDeliveryImportOperation(() => ensurePersonSelectBucket());
   activeStage = "existing_delivery_load";
@@ -237,6 +241,7 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
   const existing = (existingData ?? []).filter((delivery) => !gallery || !delivery.source_path);
   const currentVersionByDeliveryId = new Map<string, CurrentDeliveryVersion>();
   for (let offset = 0; offset < existing.length; offset += 200) {
+    signal?.throwIfAborted();
     const deliveryChunk = existing.slice(offset, offset + 200);
     const currentVersionById = new Map(deliveryChunk.map((delivery) => [delivery.id, Number(delivery.current_version)]));
     const versionRows = await retryDeliveryImportOperation(() => readAllPersonSelectRows((from, to) => db
@@ -267,6 +272,7 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
     bundleKey: string;
   }>;
   for (let index = 0; index < files.length; index += 1) {
+    signal?.throwIfAborted();
     const file = files[index];
     const sourceRelativePath = [source.relativePath, file.relativePath].filter(Boolean).join("/");
     const sourceVirtualPath = toPersonSelectVirtualPath(source.root, sourceRelativePath);
@@ -353,7 +359,13 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
   };
 
   activeStage = "delivery_import";
+  let canceled = false;
   for (let index = 0; index < prepared.length; index += 1) {
+    // 저장 및 오류 시 정리를 마친 파일은 유지하고 다음 파일부터 중단한다.
+    if (signal?.aborted) {
+      canceled = true;
+      break;
+    }
     const item = prepared[index];
     const { file, capture, owner, normalized, groupLabel, previous, sourceVirtualPath } = item;
     const createdStoragePaths: string[] = [];
@@ -518,13 +530,24 @@ export async function importPersonSelectDeliveries(input: ReturnType<typeof args
   } else if (!gallery && touchedPeople.size) {
     await db.from("person_select_people").update({ delivery_state: "reviewing", updated_at: now }).in("id", [...touchedPeople]).neq("delivery_state", "approved");
   }
-  return { ok: result.failed.length === 0, eventId: event.id, totalCount: files.length, ...result };
+  return { ok: result.failed.length === 0, ...(signal ? { canceled } : {}), eventId: event.id, totalCount: files.length, ...result };
 }
 
 async function main() {
-  const output = await importPersonSelectDeliveries(args());
-  process.stdout.write(`${JSON.stringify(output)}\n`);
-  if (!output.ok) process.exitCode = 1;
+  const input = args();
+  const cancellation = input.deliveryKind ? undefined : new AbortController();
+  const cancel = () => cancellation?.abort();
+  if (cancellation) process.on("SIGTERM", cancel);
+  try {
+    const output = await importPersonSelectDeliveries(input, cancellation?.signal);
+    process.stdout.write(`${JSON.stringify(output)}\n`);
+    if (!output.ok && !output.canceled) process.exitCode = 1;
+  } catch (error) {
+    if (!cancellation?.signal.aborted || error !== cancellation.signal.reason) throw error;
+    process.stdout.write(`${JSON.stringify({ ok: true, canceled: true, uploadedCount: 0, alreadyImportedCount: 0 })}\n`);
+  } finally {
+    if (cancellation) process.off("SIGTERM", cancel);
+  }
 }
 
 export function deliveryImportFailureOutput(error: unknown, stage: DeliveryImportStage = "delivery_import") {
