@@ -404,7 +404,7 @@ async function sourceIfUnchanged({ raw, source }: MatchFile) {
   return file;
 }
 
-async function verifyResultFile(
+export async function verifyResultFile(
   file: MatchFile,
   output: FileSystemDirectoryHandle,
   destination: FileSystemFileHandle,
@@ -448,7 +448,20 @@ export async function copyCheckedLocalMatchFile(
   const destination = existingFile ?? await copyIntoFreeEntry(source, output, signal);
   const snapshot = await verifyResultFile(file, output, destination, signal);
   destinations.set(normalizeRawBasename(source.name), [destination]);
-  return { destination, snapshot, alreadyPresent: Boolean(existingFile) };
+  return { file, destination, snapshot, alreadyPresent: Boolean(existingFile) };
+}
+
+export async function assertLocalMatchCopyUnchanged(
+  { file, destination, snapshot }: Awaited<ReturnType<typeof copyCheckedLocalMatchFile>>,
+  output: FileSystemDirectoryHandle,
+) {
+  const [current] = await Promise.all([
+    output.getFileHandle(destination.name),
+    sourceIfUnchanged(file),
+  ]);
+  if (!await current.isSameEntry(destination) || !sameSnapshot(snapshot, await current.getFile())) {
+    throw new Error("검증한 결과 파일이 변경되었습니다. 미리 확인을 다시 해 주세요.");
+  }
 }
 
 export async function withLocalFileMatchLock<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {

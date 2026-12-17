@@ -16,7 +16,7 @@ import { readDroppedPhotoFolder } from "@/lib/photo/folderDrop";
 import { RAW_LOCAL_WORKER_OFFLINE, RAW_STUDIO_WORKER_OFFLINE, rawCopyRegistrationMessage, rawMatchUnavailable } from "@/lib/photo-bridge/rawMatchWorkerMessages";
 import { addDuplicateJpgTimes, parseStandaloneRawNames, prepareStandaloneRawCopy, readStandaloneJpgCaptureTime, shootFolder, standaloneRawMatchFiles } from "@/lib/photo-bridge/standaloneRawCopy";
 import { readScreenshotFileNames } from "@/lib/selectMatch/browserOcr";
-import { copyBrowserBridgeRawMatch, previewBrowserBridgeRawMatch, type BrowserBridgeRawMatchPlan } from "@/lib/selectMatch/browserBridgeRawMatch";
+import { executeBrowserBridgeRawMatch, previewBrowserBridgeRawMatch, type BrowserBridgeRawMatchPlan } from "@/lib/selectMatch/browserBridgeRawMatch";
 import { ensureLocalFolderPermission, type LocalFileMatchProgress } from "@/lib/selectMatch/localFileMatch";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
@@ -54,8 +54,8 @@ type RawOperation = CheckedBridgeRawCopyPayload | { mode: "open"; sourceKind: So
 type RemoteChecked = { input: BridgeRawSearchPayload; payload: BridgeRawSearchPayload; result: BridgeRawCopyResult };
 type Checked = RemoteChecked | { input: BrowserRawInput; plan: BrowserBridgeRawMatchPlan; result: BridgeRawCopyResult };
 type TransferJob = { input: BridgeRawSearchPayload; id: string; mode: "copy" | "move"; sourceKind: SourceKind; result: BridgeRawCopyResult }
-  | { input: BrowserRawInput; mode: "copy"; result: BridgeRawCopyResult };
-type ActiveRequest = { job?: Job; cancel: boolean; scan: AbortController };
+  | { input: BrowserRawInput; mode: "copy" | "move"; result: BridgeRawCopyResult };
+type ActiveRequest = { job?: Job; cancel: boolean; scan: AbortController; browserMove?: boolean };
 
 export type RawMatchFilenameInput = { active: boolean; text: string };
 const emptySelection: string[] = [];
@@ -154,6 +154,7 @@ export default function StandaloneBridgeRawMatch({
   useEffect(() => () => {
     imageRequest.current?.abort();
     rawFolderRequest.current?.abort();
+    if (active.current?.browserMove) active.current.scan.abort();
   }, []);
 
   const manual = filenameInput.active;
@@ -202,7 +203,7 @@ export default function StandaloneBridgeRawMatch({
     ?? (!previewResult ? needsPreview
       : !previewResult.preview?.found && !previewResult.alreadyCopied ? "복사할 수 있는 RAW가 없습니다." : null);
   const moveReason = busyReason ?? previewReason
-    ?? (browserInput ? "드롭한 폴더에서는 RAW 복사를 사용해 주세요."
+    ?? (browserInput && typeof browserInput.handle.removeEntry !== "function" ? "이 브라우저에서는 RAW 복사를 사용해 주세요."
       : !previewResult ? needsPreview
       : moveCount === undefined ? workerName + "의 Olivia Worker를 업데이트해 주세요."
         : moveCount === 0 ? "이동할 수 있는 RAW가 없습니다." : null);
@@ -320,7 +321,9 @@ export default function StandaloneBridgeRawMatch({
       if (mode === "copy") reportBridgeChatJob(task, "error", rawMatchUnavailable(blocked));
       return;
     }
-    const current: ActiveRequest = { cancel: false, scan: new AbortController() };
+    const current: ActiveRequest = {
+      cancel: false, scan: new AbortController(), browserMove: Boolean(browserInput && mode === "move"),
+    };
     active.current = current;
     setConfirmMove(false);
     setOperation(mode);
@@ -349,10 +352,11 @@ export default function StandaloneBridgeRawMatch({
         if (!manual && chat?.count !== undefined && files.length !== chat.count) {
           throw new Error("확인한 뒤 JPG 장수가 바뀌었습니다. 채팅에서 대상을 다시 확인해 주세요.");
         }
-        if (mode === "copy") await ensureLocalFolderPermission(handle, "readwrite");
-        else await ensureLocalFolderPermission(handle, "read");
+        await ensureLocalFolderPermission(handle, mode === "preview" ? "read" : "readwrite");
         signal.throwIfAborted();
-        const prepared = mode === "copy" && currentPreview && "plan" in currentPreview ? currentPreview : {
+        const checkedBrowser = currentPreview && "plan" in currentPreview ? currentPreview : null;
+        if (mode === "move" && !checkedBrowser) throw new Error(needsPreview);
+        const prepared = (mode === "preview" ? null : checkedBrowser) ?? {
           input: browserInput,
           ...await previewBrowserBridgeRawMatch(handle, files, includeSubfolders, output, signal,
             referenceFolder ? (path) => readStandaloneJpgCaptureTime(referenceFolder, path) : undefined),
@@ -362,9 +366,12 @@ export default function StandaloneBridgeRawMatch({
           setChecked(prepared);
           return;
         }
-        const result = await copyBrowserBridgeRawMatch(prepared.plan, signal, setLocalProgress);
+        const result = await executeBrowserBridgeRawMatch(prepared.plan, mode, signal, setLocalProgress);
         setChecked(null);
-        setTransferJob({ input: browserInput, mode: "copy", result });
+        setTransferJob({ input: browserInput, mode, result });
+        if (signal.aborted) {
+          setNotice("남은 RAW 이동을 취소했습니다. 이동 완료 " + showCount(result.moved ?? 0));
+        }
         reportBridgeChatJob(command, result.failed ? "error" : "done",
           "RAW 복사 완료 " + showCount(result.copied) + " · 이미 있음 " + showCount(result.alreadyCopied)
             + " · 오류 " + showCount(result.failed), result.selected, result.selected);
@@ -651,7 +658,8 @@ export default function StandaloneBridgeRawMatch({
       }} /> : null}
     {confirmMove && !moveReason && moveCount ? <ConfirmDialog
       title={"RAW " + showCount(moveCount) + "을 이동할까요?"}
-      description={(previewResult?.outputDir ?? output) + "에 저장한 파일을 검증한 뒤 기존 위치에서 RAW 원본을 제거합니다. 연결된 XMP도 결과 폴더에 복사됩니다."}
+      description={(previewResult?.outputDir ?? output) + "에 저장한 파일을 검증한 뒤 기존 위치에서 RAW 원본을 제거합니다. 연결된 XMP도 결과 폴더에 복사됩니다."
+        + (browserInput ? " 이미 복사된 RAW도 내용이 일치하면 이동합니다. 새로 복사한 파일의 수정 시각은 복사 시각으로 기록됩니다." : "")}
       confirmLabel="RAW 이동"
       onCancel={() => {
         setConfirmMove(false);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { copyBrowserBridgeRawMatch, previewBrowserBridgeRawMatch } from "@/lib/selectMatch/browserBridgeRawMatch";
+import { executeBrowserBridgeRawMatch, previewBrowserBridgeRawMatch } from "@/lib/selectMatch/browserBridgeRawMatch";
 import {
   ensureLocalFolderPermission,
   executeLocalFileMatch,
@@ -15,6 +15,7 @@ class TestFolder {
   writable = true;
   readable = true;
   writeError?: string;
+  failWriteFor?: string;
   mountOffline = false;
   failRemoval = false;
   corruptWrite = false;
@@ -85,7 +86,7 @@ class TestFolder {
         const parts: BlobPart[] = [];
         return new WritableStream<Uint8Array>({
           write: (chunk) => {
-            if (this.writeError) throw new Error(this.writeError);
+            if (this.writeError && (!this.failWriteFor || name === this.failWriteFor)) throw new Error(this.writeError);
             parts.push(new Uint8Array(chunk));
           },
           close: () => {
@@ -145,12 +146,94 @@ describe("local file matching", () => {
     const first = await preview();
     expect(first.result).toMatchObject({ preview: { found: 1 }, missing: 1, duplicates: 1 });
     expect(raw.folders.has("Selected_RAW")).toBe(false);
-    expect(await copyBrowserBridgeRawMatch(first.plan, signal)).toMatchObject({ copied: 1, failed: 0 });
+    expect(await executeBrowserBridgeRawMatch(first.plan, "copy", signal)).toMatchObject({ copied: 1, failed: 0 });
     const output = raw.folders.get("Selected_RAW")!;
     expect([...output.files.keys()]).toEqual(["DSC0100.ARW", "DSC0100.xmp"]);
     expect(await output.files.get("DSC0100.xmp")?.text()).toBe("sidecar");
     expect(shoot.files.has("DSC0100.ARW")).toBe(true);
-    expect(await copyBrowserBridgeRawMatch((await preview()).plan, signal)).toMatchObject({ copied: 0, alreadyCopied: 1 });
+    expect(await executeBrowserBridgeRawMatch((await preview()).plan, "copy", signal)).toMatchObject({ copied: 0, alreadyCopied: 1 });
+  });
+
+  it("browser RAW move verifies every copy before removing RAWs and keeps source XMPs", async () => {
+    const { raw, signal } = fixture();
+    const shoot = raw.folder("Shoot");
+    shoot.file("DSC0100.ARW", "first RAW");
+    shoot.file("DSC0100.xmp", "sidecar");
+    shoot.file("DSC0200.ARW", "second RAW");
+    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
+    const { plan, result } = await previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
+    const expectedOutput = ["DSC0100.ARW", "DSC0100.xmp", "DSC0200.ARW"];
+    expect(result.preview?.movable).toBe(2);
+    shoot.beforeRemove = () => {
+      const output = raw.folders.get("Selected_RAW")!;
+      expect([...output.files.keys()].sort()).toEqual(expectedOutput);
+      expect(output.files.get("DSC0200.ARW")?.size).toBe(shoot.files.get("DSC0200.ARW")?.size);
+    };
+
+    expect(await executeBrowserBridgeRawMatch(plan, "move", signal)).toMatchObject({ moved: 2, failed: 0 });
+    expect(shoot.removals).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
+    expect([...shoot.files.keys()]).toEqual(["DSC0100.xmp"]);
+    const output = raw.folders.get("Selected_RAW")!;
+    expect(await output.files.get("DSC0100.xmp")?.text()).toBe("sidecar");
+    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
+    expect(await output.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
+  });
+
+  it("browser RAW move preserves every original after the second copy fails and can retry with the identical first copy", async () => {
+    const { raw, signal } = fixture();
+    raw.file("DSC0100.ARW", "first RAW");
+    raw.file("DSC0200.ARW", "second RAW");
+    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
+    const output = raw.folder("Selected_RAW");
+    output.writeError = "NAS disconnected on second write";
+    output.failWriteFor = "DSC0200.ARW";
+    const preview = () => previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
+
+    expect(await executeBrowserBridgeRawMatch((await preview()).plan, "move", signal)).toMatchObject({ moved: 0, failed: 1 });
+    expect(raw.removals).toEqual([]);
+    expect([...raw.files.keys()]).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
+    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
+
+    output.writeError = undefined;
+    const retry = await preview();
+    expect(retry.result).toMatchObject({ alreadyCopied: 1, preview: { movable: 2 } });
+    expect(await executeBrowserBridgeRawMatch(retry.plan, "move", signal)).toMatchObject({ moved: 2, failed: 0 });
+    expect(raw.removals).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
+    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
+    expect(await output.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
+  });
+
+  it("browser RAW move rejects a destination collision that appears after preview", async () => {
+    const { raw, signal } = fixture();
+    raw.file("DSC0100.ARW", "first RAW");
+    const { plan } = await previewBrowserBridgeRawMatch(raw.handle(), [{ name: "DSC0100" }], true, "Selected_RAW", signal);
+    const output = raw.folder("Selected_RAW");
+    output.file("DSC0100.ARW", "different RAW");
+
+    await expect(executeBrowserBridgeRawMatch(plan, "move", signal)).rejects.toThrow("미리 확인");
+    expect(raw.removals).toEqual([]);
+    expect(await raw.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
+    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("different RAW");
+  });
+
+  it("browser RAW move preserves the next original if its verified copy is overwritten without changing size or mtime", async () => {
+    const { raw, signal } = fixture();
+    raw.file("DSC0100.ARW", "first RAW");
+    raw.file("DSC0200.ARW", "second RAW");
+    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
+    const { plan } = await previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
+    raw.beforeRemove = (name) => {
+      if (name !== "DSC0100.ARW") return;
+      const output = raw.folders.get("Selected_RAW")!;
+      const verified = output.files.get("DSC0200.ARW")!;
+      output.file(verified.name, "broken RAW", verified.lastModified);
+      expect(output.files.get(verified.name)?.size).toBe(verified.size);
+    };
+
+    expect(await executeBrowserBridgeRawMatch(plan, "move", signal)).toMatchObject({ moved: 1, failed: 1 });
+    expect(raw.removals).toEqual(["DSC0100.ARW"]);
+    expect(await raw.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
+    expect(await raw.folders.get("Selected_RAW")?.files.get("DSC0200.ARW")?.text()).toBe("broken RAW");
   });
 
   it("finds 17 selected JPGs across nested RAW folders and copies the exact filenames and bytes", async () => {

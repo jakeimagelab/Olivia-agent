@@ -1,14 +1,18 @@
 import type { BridgeRawCopyIssue, BridgeRawCopyResult, BridgeRawSearchFile } from "./bridgeRawCopyTypes";
 import { readRawCaptureTime } from "./captureTimeReader";
 import {
-  copyCheckedLocalMatchFile, indexDestination, indexRawFiles, openLocalMatchOutputFolder,
-  previewLocalMatchCopy, sidecarsFor, withLocalFileMatchLock,
-  type LocalFileMatchProgress, type MatchFile,
+  assertLocalMatchCopyUnchanged, copyCheckedLocalMatchFile, indexDestination, indexRawFiles,
+  openLocalMatchOutputFolder, previewLocalMatchCopy, sidecarsFor, verifyResultFile, withLocalFileMatchLock,
+  type LocalFileMatchAction, type LocalFileMatchProgress, type MatchFile,
 } from "./localFileMatch";
 import { normalizeRawBasename } from "./rawIndexRules";
 import type { RawIndexEntry } from "./rawIndexTypes";
 
 type CopyMatch = { file: BridgeRawSearchFile; assets: MatchFile[] };
+type VerifiedMatch = {
+  match: CopyMatch;
+  copies: Awaited<ReturnType<typeof copyCheckedLocalMatchFile>>[];
+};
 type ResolveJpgCaptureTime = (relativePath: string) => Promise<number | undefined>;
 export type BrowserBridgeRawMatchPlan = {
   rawFolder: FileSystemDirectoryHandle;
@@ -141,13 +145,14 @@ export async function previewBrowserBridgeRawMatch(
     failed: issues.filter(({ kind }) => kind === "error").length,
     outputDir: rawFolder.name + "/" + outputName,
     issues,
-    preview: { found: matches.length - alreadyCopied, movable: 0, key: crypto.randomUUID(), files: previewFiles },
+    preview: { found: matches.length - alreadyCopied, movable: typeof rawFolder.removeEntry === "function" ? matches.length : 0, key: crypto.randomUUID(), files: previewFiles },
   };
   return { plan: { rawFolder, files: [...files], includeSubfolders, outputName, resolveJpgCaptureTime, matches, result }, result };
 }
 
-export function copyBrowserBridgeRawMatch(
+export function executeBrowserBridgeRawMatch(
   plan: BrowserBridgeRawMatchPlan,
+  action: LocalFileMatchAction,
   signal: AbortSignal,
   onProgress?: (progress: LocalFileMatchProgress) => void,
 ): Promise<BridgeRawCopyResult> {
@@ -164,7 +169,14 @@ export function copyBrowserBridgeRawMatch(
         if (!await original.raw.fileHandle.isSameEntry(current.matches[index].assets[assetIndex].raw.fileHandle)) throw new Error(needsPreview);
       }
     }
-    const result = { ...plan.result, alreadyCopied: 0, preview: undefined, issues: [...plan.result.issues] };
+    const moving = action === "move";
+    if (moving && typeof rawFolder.removeEntry !== "function") {
+      throw new Error("이 브라우저에서는 RAW 이동을 지원하지 않습니다.");
+    }
+    const result: BridgeRawCopyResult = {
+      ...plan.result, alreadyCopied: 0, preview: undefined, issues: [...plan.result.issues],
+      ...(moving ? { moved: 0 } : {}),
+    };
     const total = plan.matches.length;
     if (!total) return result;
     signal.throwIfAborted();
@@ -172,27 +184,86 @@ export function copyBrowserBridgeRawMatch(
     await assertOutputLocation(rawFolder, output, outputName);
     const destinations = await indexDestination(output, signal);
     const report = (processed: number, currentFile: string) => onProgress?.({
-      processed, completed: result.copied + result.alreadyCopied, total, currentFile, errors: result.failed,
+      processed, completed: (result.moved ?? result.copied) + result.alreadyCopied,
+      total, currentFile, errors: result.failed,
     });
-    for (const [index, { file, assets }] of plan.matches.entries()) {
+    const verified: VerifiedMatch[] = [];
+    for (const [index, match] of plan.matches.entries()) {
+      if (moving && signal.aborted) return result;
       signal.throwIfAborted();
+      const { file, assets } = match;
       report(index, assets[0].raw.fileHandle.name);
       try {
-        let alreadyPresent = true;
+        const copies = [];
         for (const asset of assets) {
-          const copied = await copyCheckedLocalMatchFile(asset, output, destinations, signal);
-          alreadyPresent &&= copied.alreadyPresent;
+          copies.push(await copyCheckedLocalMatchFile(asset, output, destinations, signal));
         }
-        if (alreadyPresent) result.alreadyCopied += 1;
+        if (moving) verified.push({ match, copies });
+        else if (copies.every(({ alreadyPresent }) => alreadyPresent)) result.alreadyCopied += 1;
         else result.copied += 1;
       } catch (error) {
+        if (moving && signal.aborted) return result;
         signal.throwIfAborted();
         result.failed += 1;
-        result.issues.push(issue(file, "error", error instanceof Error ? error.message : "RAW 복사 실패"));
+        result.issues.push(issue(file, "error", error instanceof Error ? error.message : "RAW를 복사하지 못했습니다."));
+        if (moving) return result;
       }
       report(index + 1, assets[0].raw.fileHandle.name);
+    }
+    if (moving) {
+      await removeVerifiedRawSources(plan, output, verified, result, signal, report);
     }
     report(total, "");
     return result;
   });
+}
+
+async function removeVerifiedRawSources(
+  { rawFolder, outputName }: BrowserBridgeRawMatchPlan,
+  output: FileSystemDirectoryHandle,
+  verified: VerifiedMatch[],
+  result: BridgeRawCopyResult,
+  signal: AbortSignal,
+  report: (processed: number, currentFile: string) => void,
+) {
+  const assertOutputUnchanged = async () => {
+    const current = await rawFolder.getDirectoryHandle(outputName);
+    if (!await current.isSameEntry(output)) {
+      throw new Error("결과 폴더가 변경되었습니다. 미리 확인을 다시 해 주세요.");
+    }
+  };
+  const assertMatchUnchanged = async ({ copies }: VerifiedMatch) => {
+    await Promise.all(copies.map((copy) => assertLocalMatchCopyUnchanged(copy, output)));
+  };
+  const recordFailure = (entry: VerifiedMatch, error: unknown) => {
+    result.failed += 1;
+    result.issues.push(issue(entry.match.file, "error", error instanceof Error ? error.message : "RAW 이동에 실패했습니다."));
+  };
+
+  // Verify the entire batch before deleting the first RAW.
+  report(verified.length, "복사한 RAW와 XMP를 다시 확인 중");
+  for (const entry of verified) {
+    if (signal.aborted) return;
+    try {
+      await assertMatchUnchanged(entry);
+    } catch (error) {
+      recordFailure(entry, error);
+      return;
+    }
+  }
+  for (const entry of verified) {
+    const [{ raw }] = entry.match.assets;
+    if (signal.aborted) return;
+    report(verified.length, raw.fileHandle.name + " 원본 제거 중");
+    try {
+      await assertOutputUnchanged();
+      await Promise.all(entry.copies.map(({ file, destination }) => verifyResultFile(file, output, destination, signal)));
+      if (signal.aborted) return;
+      await raw.dirHandle.removeEntry(raw.fileHandle.name);
+      result.moved = (result.moved ?? 0) + 1;
+    } catch (error) {
+      if (!signal.aborted) recordFailure(entry, error);
+      return;
+    }
+  }
 }
