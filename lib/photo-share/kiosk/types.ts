@@ -120,6 +120,8 @@ export type KioskQrPhoto = {
   logo_url: string | null;
   photo: {
     id: string;
+    file_name: string;
+    preview_url: string;
     image_url: string;
     download_url: string;
   };

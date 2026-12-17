@@ -1,16 +1,54 @@
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import KioskScreen from "@/components/photo-share/kiosk/KioskScreen";
 import { findKioskProject } from "@/lib/photo-share/kiosk/server";
+import { kioskAppPresentation } from "./kioskApp";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "현장 사진", robots: { index: false, follow: false } };
 
-export default async function KioskPage({ params, searchParams }: {
+type Props = {
   params: Promise<{ projectSlug: string }>;
   searchParams: Promise<{ screen?: string | string[] }>;
-}) {
+};
+
+const getProject = cache((slug: string) => findKioskProject("slug", slug));
+const robots = { index: false, follow: false };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { projectSlug } = await params;
+  const project = await getProject(projectSlug);
+  if (!project) return { title: "현장 사진", robots };
+  const app = kioskAppPresentation(project);
+  return {
+    title: app.name,
+    robots,
+    manifest: app.path + "/manifest.webmanifest",
+    appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: app.name },
+    other: { "apple-mobile-web-app-capable": "yes" },
+    icons: {
+      icon: { url: app.icon(192), sizes: "192x192", type: "image/png" },
+      apple: { url: app.icon(180), sizes: "180x180", type: "image/png" },
+    },
+  };
+}
+
+export async function generateViewport({ params }: Props): Promise<Viewport> {
+  const { projectSlug } = await params;
+  const project = await getProject(projectSlug);
+  return {
+    width: "device-width",
+    initialScale: 1,
+    maximumScale: 1,
+    userScalable: false,
+    viewportFit: "cover",
+    themeColor: project ? kioskAppPresentation(project).color : "#26306E",
+  };
+}
+
+export default async function KioskPage({ params, searchParams }: Props) {
   const [{ projectSlug }, query] = await Promise.all([params, searchParams]);
-  const project = await findKioskProject("slug", projectSlug);
+  const project = await getProject(projectSlug);
   if (!project) notFound();
   return <KioskScreen project={project} screen={query.screen === "1"} />;
 }

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { unstable_cache } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
@@ -8,7 +9,7 @@ import { KIOSK_BUCKET, kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskL
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
 import {
-  KIOSK_API, KIOSK_GRID_DEFAULTS, KIOSK_IMAGE_LIMIT, isLegacyKioskGrid, kioskMediaUrl,
+  KIOSK_GRID_DEFAULTS, KIOSK_IMAGE_LIMIT, isLegacyKioskGrid, kioskMediaUrl,
   type KioskAdminPhoto, type KioskGridSettings, type KioskPhoto, type KioskProject, type KioskQrPhoto, type KioskRequest,
 } from "./types";
 
@@ -96,57 +97,57 @@ export async function listKioskPhotos(
   });
 }
 
-async function loadKioskQrPhoto(projectSlug: string, photoId: string) {
-  if (!kioskUuid.safeParse(photoId).success) return null;
-  const project = await findKioskProject("slug", projectSlug);
-  if (project?.photo_qr_enabled !== true) return null;
-  const db = getSupabaseAdmin();
-  const { data: photo, error } = await db.from("kiosk_photos").select(PHOTO_FIELDS)
-    .eq("project_id", project.id).eq("id", photoId).maybeSingle<KioskPhoto>();
-  if (error) throw error;
-  if (!photo) return null;
-  return {
-    project, photo,
-    bucket: db.storage.from(KIOSK_BUCKET),
-    path: kioskPhotoPaths(project.id, photo.asset_id).preview,
-  };
-}
+const qrUrlDay = 24 * 60 * 60;
+type QrPhotoRow = KioskPhoto & {
+  kiosk_projects: Pick<KioskProject, "id" | "event_name" | "brand_color" | "logo_asset_id">;
+};
 
-function isMissingKioskAsset(error: { status?: number; statusCode?: string }) {
-  return error.status === 404 || error.statusCode === "404" || error.statusCode === "NoSuchKey";
-}
+// Each asset ID represents an immutable upload. Reusing its URLs within a
+// daily window keeps CDN keys stable while leaving at least 24 hours on the token.
+const signKioskQrAssets = unstable_cache(async ({ projectId, assetId, logoId }: {
+  projectId: string;
+  assetId: string;
+  logoId: string | null;
+  signingDay: number;
+}) => {
+  const paths = kioskPhotoPaths(projectId, assetId);
+  const logoPath = logoId ? kioskLogoPath(projectId, logoId) : null;
+  const keys = logoPath ? [paths.thumb, paths.preview, logoPath] : [paths.thumb, paths.preview];
+  const { data, error } = await getSupabaseAdmin().storage.from(KIOSK_BUCKET).createSignedUrls(keys, 2 * qrUrlDay);
+  if (error) throw error;
+  const original = data.find((item) => item.path === paths.preview)?.signedUrl;
+  if (!original) return null;
+  const preview = data.find((item) => item.path === paths.thumb)?.signedUrl ?? original;
+  const logo = data.find((item) => item.path === logoPath)?.signedUrl ?? null;
+  return { original, preview, logo };
+}, ["kiosk-qr-assets-v1"], { revalidate: 2 * qrUrlDay });
 
 export async function findKioskQrPhoto(projectSlug: string, photoId: string): Promise<KioskQrPhoto | null> {
-  const record = await loadKioskQrPhoto(projectSlug, photoId);
-  if (!record) return null;
-  const { project, photo, bucket, path } = record;
-  const { data: exists, error } = await bucket.exists(path);
-  if (error && !isMissingKioskAsset(error)) throw error;
-  if (!exists) return null;
-  const url = KIOSK_API + "/public/" + encodeURIComponent(project.slug) + "/photo/" + photo.id;
+  if (!kioskSlug.safeParse(projectSlug).success || !kioskUuid.safeParse(photoId).success) return null;
+  const { data: photo, error } = await getSupabaseAdmin().from("kiosk_photos")
+    .select(`${PHOTO_FIELDS},kiosk_projects!inner(id,event_name,brand_color,logo_asset_id)`)
+    .eq("id", photoId).eq("kiosk_projects.slug", projectSlug).eq("kiosk_projects.photo_qr_enabled", true)
+    .maybeSingle<QrPhotoRow>();
+  if (error) throw error;
+  if (!photo) return null;
+  const project = photo.kiosk_projects;
+  const urls = await signKioskQrAssets({
+    projectId: project.id,
+    assetId: photo.asset_id,
+    logoId: project.logo_asset_id,
+    signingDay: Math.floor(Date.now() / (qrUrlDay * 1_000)),
+  });
+  if (!urls) return null;
+  const fileName = /\.jpe?g$/iu.test(photo.file_name)
+    ? photo.file_name : photo.file_name.replace(/\.[^.]+$/u, "") + ".jpg";
+  const download = new URL(urls.original);
+  download.searchParams.set("download", fileName);
   return {
     event_name: project.event_name,
     brand_color: project.brand_color,
-    logo_url: project.logo_asset_id ? kioskMediaUrl(project.slug, "logo", project.logo_asset_id) : null,
-    photo: { id: photo.id, image_url: url + "?image=1", download_url: url + "?download=1" },
+    logo_url: urls.logo,
+    photo: { id: photo.id, file_name: fileName, preview_url: urls.preview, image_url: urls.original, download_url: download.href },
   };
-}
-
-export async function kioskQrPhotoImage(projectSlug: string, photoId: string, download: boolean) {
-  const record = await loadKioskQrPhoto(projectSlug, photoId);
-  if (!record) return null;
-  const { data, error } = await record.bucket.download(record.path);
-  if (error && !isMissingKioskAsset(error)) throw error;
-  if (!data) return null;
-  const filename = record.photo.file_name.replace(/\.(?:jpe?g|png|webp)$/iu, "") + ".jpg";
-  const encodedFilename = encodeURIComponent(filename).replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16));
-  return new Response(data, { headers: {
-    ...privateHeaders,
-    "Content-Type": "image/jpeg",
-    "Content-Disposition": download ? `attachment; filename="photo.jpg"; filename*=UTF-8''${encodedFilename}` : "inline",
-    "X-Content-Type-Options": "nosniff",
-    "X-Robots-Tag": "noindex, nofollow",
-  } });
 }
 
 export async function listKioskAdminPhotos(projectId: string) {

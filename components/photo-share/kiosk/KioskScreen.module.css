@@ -1,9 +1,29 @@
+html:has(.surface), body:has(.surface) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.surface {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .kiosk {
   --kiosk-bg: #f5f8f8;
   --kiosk-text: #1d2a29;
   --kiosk-muted: #526864;
   --kiosk-line: #d6e1df;
-  min-height: 100svh;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: none;
+  touch-action: pan-y;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--kiosk-bg);
   color: var(--kiosk-text);
   font-family: var(--font-sans, system-ui), sans-serif;
@@ -57,7 +77,7 @@
 
 .eventFooter {
   margin-top: auto;
-  padding: 0 16px max(24px, env(safe-area-inset-bottom));
+  padding: 0 16px 24px;
   text-align: center;
   color: var(--kiosk-muted);
   font-size: 14px;

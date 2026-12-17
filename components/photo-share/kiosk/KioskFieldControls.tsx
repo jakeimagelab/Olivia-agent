@@ -68,6 +68,12 @@ function isFullscreenActive() {
   return Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
 }
 
+function isKioskHomeScreen() {
+  const mobileNavigator: Navigator & { standalone?: boolean } = navigator;
+  return mobileNavigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches
+    || (!isFullscreenActive() && window.matchMedia("(display-mode: fullscreen)").matches);
+}
+
 function subscribeFullscreen(callback: () => void) {
   for (const event of FULLSCREEN_EVENTS) document.addEventListener(event, callback);
   return () => {
@@ -121,6 +127,38 @@ async function setNativeFullscreen(active: boolean) {
   else if (doc.webkitFullscreenEnabled !== false && enterWebKit) await requestWebKitFullscreen(() => enterWebKit.call(root));
   else return false;
   return true;
+}
+
+export function useKioskTouchControls() {
+  useEffect(() => {
+    const blockGesture = (event: Event) => event.preventDefault();
+    const blockPinch = (event: TouchEvent) => {
+      if (event.touches.length > 1) event.preventDefault();
+    };
+    const blockWheelZoom = (event: WheelEvent) => {
+      if (event.ctrlKey) event.preventDefault();
+    };
+    const startFullscreen = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-kiosk-fullscreen-control]")) return;
+      void setNativeFullscreen(true).catch(() => undefined);
+    };
+    const gestures = ["gesturestart", "gesturechange", "gestureend"];
+    const safari = navigator.vendor === "Apple Computer, Inc."
+      && /Safari\//.test(navigator.userAgent) && !/(CriOS|FxiOS|EdgiOS|OPiOS)\//.test(navigator.userAgent);
+
+    for (const event of gestures) document.addEventListener(event, blockGesture, { passive: false });
+    document.addEventListener("touchmove", blockPinch, { passive: false });
+    document.addEventListener("wheel", blockWheelZoom, { passive: false });
+    if (safari && window.self === window.top && !isKioskHomeScreen()) {
+      document.addEventListener("touchend", startFullscreen, { once: true, passive: true, capture: true });
+    }
+    return () => {
+      for (const event of gestures) document.removeEventListener(event, blockGesture);
+      document.removeEventListener("touchmove", blockPinch);
+      document.removeEventListener("wheel", blockWheelZoom);
+      document.removeEventListener("touchend", startFullscreen, true);
+    };
+  }, []);
 }
 
 export function useKioskFullscreen() {
@@ -186,7 +224,7 @@ export function KioskViewportControls({ fullscreen, orientation, onOrientationCh
     <div className={className ? css.viewportControls + " " + className : css.viewportControls} aria-label="화면 설정" role="group">
       <div className={css.viewportActions}>
         <KioskOrientationSelect orientation={orientation} onOrientationChange={onOrientationChange} />
-        <button type="button" disabled={fullscreen.pending} onClick={() => void fullscreen.toggle()}>
+        <button type="button" data-kiosk-fullscreen-control disabled={fullscreen.pending} onClick={() => void fullscreen.toggle()}>
           <FullscreenIcon size={16} aria-hidden="true" />
           {fullscreen.active ? "전체화면 종료" : "전체화면"}
         </button>
@@ -196,8 +234,11 @@ export function KioskViewportControls({ fullscreen, orientation, onOrientationCh
   );
 }
 
-function inCorner({ clientX, clientY }: PointerEvent) {
-  return clientX >= 0 && clientX < CORNER_SIZE && clientY >= 0 && clientY < CORNER_SIZE;
+function inCorner({ clientX, clientY }: PointerEvent, trigger: HTMLButtonElement | null) {
+  const rect = trigger?.getBoundingClientRect();
+  const left = rect && rect.left > 8 ? rect.left : 0;
+  const top = rect && rect.top > 8 ? rect.top : 0;
+  return clientX >= 0 && clientX < left + CORNER_SIZE && clientY >= 0 && clientY < top + CORNER_SIZE;
 }
 
 export function KioskConnectionDot() {
@@ -207,6 +248,7 @@ export function KioskConnectionDot() {
 export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale, fullscreen, orientation, onOrientationChange }:
   FullscreenControls & OrientationControls & { onRefresh?: () => void; onStandby: () => void; onPlayFinale?: () => void }) {
   const menu = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { clearError } = fullscreen;
 
@@ -223,7 +265,7 @@ export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale,
       if (!event.isPrimary || event.button !== 0) return;
       cancelPress();
       suppressHoldClick = false;
-      if (menu.current?.open || !inCorner(event)) return;
+      if (menu.current?.open || !inCorner(event, trigger.current)) return;
       press = {
         id: event.pointerId, x: event.clientX, y: event.clientY,
         timer: setTimeout(() => {
@@ -237,7 +279,7 @@ export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale,
 
     function move(event: PointerEvent) {
       if (press?.id !== event.pointerId) return;
-      if (!inCorner(event) || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) cancelPress();
+      if (!inCorner(event, trigger.current) || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) cancelPress();
     }
 
     function end(event: PointerEvent) {
@@ -309,7 +351,7 @@ export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale,
 
   return (
     <>
-      <button className={css.keyboardTrigger} type="button" onClick={() => {
+      <button ref={trigger} className={css.keyboardTrigger} type="button" onClick={() => {
         clearError();
         setOpen(true);
       }}>키오스크 운영 메뉴</button>
@@ -324,10 +366,11 @@ export default function KioskFieldControls({ onRefresh, onStandby, onPlayFinale,
             onClick={() => { onPlayFinale(); setOpen(false); }}>피날레 재생</button>}
           <button type="button" onClick={() => { onStandby(); setOpen(false); }}>대기화면으로</button>
           <KioskOrientationSelect orientation={orientation} onOrientationChange={onOrientationChange} />
-          <button type="button" disabled={fullscreen.pending} onClick={() => void switchFullscreen()}>
+          <button type="button" data-kiosk-fullscreen-control disabled={fullscreen.pending} onClick={() => void switchFullscreen()}>
             {fullscreen.active ? "전체화면 종료" : "전체화면 전환"}
           </button>
           <KioskFullscreenStatus fullscreen={fullscreen} />
+          {open && !isKioskHomeScreen() && <p className={css.error}>홈 화면에 추가해서 실행하세요</p>}
           <button type="button" className={css.close} onClick={() => setOpen(false)}>닫기</button>
         </div>
       </dialog>

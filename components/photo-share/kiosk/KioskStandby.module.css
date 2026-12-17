@@ -1,22 +1,18 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap");
 
-html:has(.viewport:not([data-concealed])),
-body:has(.viewport:not([data-concealed])) {
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
 .viewport {
   --stage-width: 1024;
   --stage-height: 1366;
   --stage-background-size: 100% 100%;
   position: fixed;
   inset: 0;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   display: grid;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   overflow: hidden;
   background: #26306e;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -24,8 +20,7 @@ body:has(.viewport:not([data-concealed])) {
   display: flex;
   grid-row: 1;
   justify-content: flex-end;
-  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-    0 max(10px, env(safe-area-inset-left));
+  padding: 6px 10px 0;
 }
 
 .viewport:not([data-concealed]) > .toolbar { visibility: visible; }

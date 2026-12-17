@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { KioskError } from "./validation";
 
 export const KIOSK_BUCKET = "photo-kiosk";
+const kioskThumbnailCache = "public, max-age=31536000, immutable";
 
 export function kioskPhotoPaths(projectId: string, assetId: string) {
   const base = projectId + "/photos/" + assetId;
@@ -45,7 +46,7 @@ export async function storeKioskPhoto(db: SupabaseClient, projectId: string, ass
   const paths = kioskPhotoPaths(projectId, assetId);
   const uploads = await Promise.allSettled([
     upload(db, paths.preview, preview, "image/jpeg"),
-    upload(db, paths.thumb, thumb, "image/jpeg"),
+    upload(db, paths.thumb, thumb, "image/jpeg", kioskThumbnailCache),
   ]);
   if (uploads.some((result) => result.status === "rejected")) {
     await removeKioskAssets(db, Object.values(paths));
@@ -73,8 +74,10 @@ export async function storeKioskProjectImage(db: SupabaseClient, path: string, f
   }
 }
 
-async function upload(db: SupabaseClient, path: string, buffer: Buffer, contentType: string) {
-  const { error } = await db.storage.from(KIOSK_BUCKET).upload(path, buffer, { contentType, upsert: false });
+async function upload(db: SupabaseClient, path: string, buffer: Buffer, contentType: string, cacheControl?: string) {
+  const { error } = await db.storage.from(KIOSK_BUCKET).upload(path, buffer, {
+    contentType, upsert: false, ...(cacheControl && { headers: { "Cache-Control": cacheControl } }),
+  });
   if (error) throw error;
 }
 

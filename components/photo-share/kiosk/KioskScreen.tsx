@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskGridSettings, kioskMediaUrl, type KioskFeatures, type KioskGridSettings, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
-import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useScreenWakeLock } from "./KioskFieldControls";
+import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useKioskTouchControls, useScreenWakeLock } from "./KioskFieldControls";
 import KioskFinalePlayback, { type FinaleSource } from "./KioskFinalePlayback";
 import KioskPhotoZoom from "./KioskPhotoZoom";
 import KioskStandby, { type KioskOrientation } from "./KioskStandby";
@@ -45,6 +45,7 @@ function setTileZoom({ currentTarget: image }: SyntheticEvent<HTMLImageElement>)
 
 export default function KioskScreen({ project, screen = false }: { project: KioskProject; screen?: boolean }) {
   useScreenWakeLock();
+  useKioskTouchControls();
   const showEventFooter = project.slug === "ihcf-2026";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<SearchQuery>({ name: "" });
@@ -453,7 +454,8 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   );
 
   return (
-    <div data-kiosk-presentation={presentationScreen || undefined}>
+    <div className={css.surface} data-kiosk-presentation={presentationScreen || undefined}
+      onContextMenu={(event) => event.preventDefault()}>
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
