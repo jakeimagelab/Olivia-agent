@@ -462,6 +462,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
         grid={presentation} orientation={orientation}
         onOpen={presentationScreen || lightStandby ? undefined : () => setGalleryOpen(true)}
         onOpenPhoto={!presentationScreen && presentation.photo_enlarge_enabled ? openStandbyPhoto : undefined}
+        onRefresh={lightStandby && !presentationScreen ? refreshPhotos : undefined} refreshing={refreshing}
         controls={standbyActive && !lightStandby && (!presentationScreen || !fullscreen.active) && (
           <KioskViewportControls orientation={presentationScreen ? undefined : orientation}
             onOrientationChange={presentationScreen ? undefined : setOrientation} fullscreen={fullscreen} />

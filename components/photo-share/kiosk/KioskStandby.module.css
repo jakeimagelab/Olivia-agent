@@ -248,6 +248,60 @@ button.photo:focus-visible {
   text-align: center;
 }
 
+.standbyFooter {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.standbyFooter .powered {
+  grid-column: 2;
+}
+
+.refreshButton {
+  grid-column: 3;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #4a4a4a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.refreshButton:is(:hover, :focus-visible) {
+  border-color: #cfccc4;
+  background: rgba(255, 255, 255, .5);
+}
+
+.refreshButton:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.refreshButton:disabled {
+  cursor: wait;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .refreshButton[aria-busy="true"] svg {
+    animation: refresh-turn .8s linear infinite;
+  }
+}
+
+@keyframes refresh-turn {
+  to { transform: rotate(1turn); }
+}
+
 .viewport[data-theme="light"] {
   background: #f4f3f0;
 }

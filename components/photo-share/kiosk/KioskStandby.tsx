@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { isLegacyKioskGrid, kioskGridSettings, kioskMediaUrl, type KioskGridSettings, type KioskPhoto } from "@/lib/photo-share/kiosk/types";
 import {
@@ -87,7 +88,7 @@ const StandbyPhoto = memo(function StandbyPhoto({ photo, slot, span, columns, sr
 
 export default function KioskStandby({
   active, slug, title, slogan, logoAssetId, backgroundAssetId, photos, photosReady = true,
-  orientation = "auto", grid, controls, onOpen, onOpenPhoto,
+  orientation = "auto", grid, controls, onOpen, onOpenPhoto, onRefresh, refreshing = false,
 }: {
   active: boolean;
   slug: string;
@@ -102,6 +103,8 @@ export default function KioskStandby({
   controls?: ReactNode;
   onOpen?: () => void;
   onOpenPhoto?: (photo: KioskPhoto) => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   const settings = useMemo(() => kioskGridSettings(grid ?? {}), [grid]);
   const { grid_columns: columns, grid_rows: rows, grid_center_column: centerColumn, grid_center_row: centerRow,
@@ -176,7 +179,15 @@ export default function KioskStandby({
                 onOpenPhoto={onOpenPhoto} src={photo.image_url ?? kioskMediaUrl(slug, photo.id, photo.asset_id, true)} />
             ))}
           </div>
-          <p className={css.powered} lang="en">Powered by JAKEIMAGELAB</p>
+          {onRefresh ? <footer className={css.standbyFooter}>
+            <p className={css.powered} lang="en">Powered by JAKEIMAGELAB</p>
+            <button className={css.refreshButton} type="button" disabled={refreshing} aria-busy={refreshing} onClick={(event) => {
+              event.stopPropagation();
+              onRefresh();
+            }}>
+              <RefreshCw size={15} aria-hidden="true" />새로고침
+            </button>
+          </footer> : <p className={css.powered} lang="en">Powered by JAKEIMAGELAB</p>}
         </div>
       </div>
     </main>
