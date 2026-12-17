@@ -21,6 +21,7 @@ import type { LocalRawMatchRootRelation, RemoteRawMatchRootLocator } from "@/lib
 const RAW_HEADER_BYTES = 4 * 1024 * 1024;
 const WORKER_ROOT_SEARCH_DEPTH = 4;
 const WORKER_ROOT_SEARCH_LIMIT = 50_000;
+const RAW_DROP_READ_CONCURRENCY = 4;
 
 export class RawMatchSourceMissingError extends Error {}
 export class RawMatchRootMissingError extends Error {}
@@ -343,35 +344,48 @@ export async function resolveWorkerRootByLocator(
   const matchedCandidates: string[] = [];
   const queue = await workerRootSearchQueue(canonicalAllowedRoots);
   const visited = new Set<string>();
-  for (const current of queue) {
-    options.dropLookupSignal?.throwIfAborted();
-    if (visited.size >= WORKER_ROOT_SEARCH_LIMIT) {
-      if (options.dropLookupSignal) throw new Error("워커에서 드롭한 폴더의 위치를 모두 확인하지 못했습니다. 폴더 선택으로 위치를 지정해 주세요.");
+  const { dropLookupSignal } = options;
+  const readConcurrency = dropLookupSignal ? RAW_DROP_READ_CONCURRENCY : 1;
+  for (let offset = 0; offset < queue.length;) {
+    dropLookupSignal?.throwIfAborted();
+    const remaining = WORKER_ROOT_SEARCH_LIMIT - visited.size;
+    if (remaining === 0) {
+      if (dropLookupSignal) throw new Error("워커에서 드롭한 폴더의 위치를 모두 확인하지 못했습니다. 폴더 선택으로 위치를 지정해 주세요.");
       break;
     }
-    const canonicalKey = current.directory.normalize("NFC");
-    if (visited.has(canonicalKey)) continue;
-    visited.add(canonicalKey);
-    const candidateName = normalizedFolderIdentity(path.basename(current.directory));
-    if (candidateName === requestedName || (volumesRoot === path.dirname(current.directory) && mountIdentity(candidateName) === mountIdentity(requestedName))) {
-      nameCandidates.push(current.directory);
-      if (await candidateMatchesSamples(current.directory, samples)) matchedCandidates.push(current.directory);
-      if (options.dropLookupSignal && matchedCandidates.length > 1) break;
+
+    const batch = queue.slice(offset, offset + Math.min(remaining, readConcurrency));
+    offset += batch.length;
+    const foldersToRead: typeof queue = [];
+    for (const current of batch) {
+      dropLookupSignal?.throwIfAborted();
+      const canonicalKey = current.directory.normalize("NFC");
+      if (visited.has(canonicalKey)) continue;
+      visited.add(canonicalKey);
+      const candidateName = normalizedFolderIdentity(path.basename(current.directory));
+      if (candidateName === requestedName || (volumesRoot === path.dirname(current.directory) && mountIdentity(candidateName) === mountIdentity(requestedName))) {
+        nameCandidates.push(current.directory);
+        if (await candidateMatchesSamples(current.directory, samples)) matchedCandidates.push(current.directory);
+        if (dropLookupSignal && matchedCandidates.length > 1) break;
+      }
+      if (current.depth < WORKER_ROOT_SEARCH_DEPTH) foldersToRead.push(current);
     }
-    if (current.depth >= WORKER_ROOT_SEARCH_DEPTH) continue;
-    let entries: Dirent[];
-    try {
-      entries = await readdir(current.directory, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
-      if (options.dropLookupSignal && !isRawSearchSourceName(entry.name)) continue;
-      queue.push({ directory: path.join(current.directory, entry.name), depth: current.depth + 1 });
+    if (dropLookupSignal && matchedCandidates.length > 1) break;
+    dropLookupSignal?.throwIfAborted();
+
+    // Overlap SMB metadata round-trips while keeping breadth-first order for overlapping roots.
+    const listings = await Promise.all(foldersToRead.map(({ directory }) =>
+      readdir(directory, { withFileTypes: true }).catch(() => [] as Dirent[])));
+    dropLookupSignal?.throwIfAborted();
+    for (const [index, current] of foldersToRead.entries()) {
+      for (const entry of listings[index]) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+        if (dropLookupSignal && !isRawSearchSourceName(entry.name)) continue;
+        queue.push({ directory: path.join(current.directory, entry.name), depth: current.depth + 1 });
+      }
     }
   }
-  options.dropLookupSignal?.throwIfAborted();
+  dropLookupSignal?.throwIfAborted();
 
   const exact = matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath));
   const preferred = exact.length ? exact : matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath, volumesRoot));

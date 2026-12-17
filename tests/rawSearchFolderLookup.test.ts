@@ -7,6 +7,26 @@ import { normalizePhotoBrowseRequestPayload } from "@/lib/remote-jobs/photoBrows
 import { lookupBridgeRawSearchFolder } from "@/lib/selectMatch/node/bridgeRawSearchFolders";
 import { existingAllowedRoots } from "@/lib/selectMatch/node/rawMatchPathResolution";
 
+const listing = vi.hoisted(() => ({ concurrent: 0, peak: 0 }));
+
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    async readdir(...args: Parameters<typeof fs.readdir>) {
+      if (!(typeof args[0] === "string" && path.basename(args[0]).startsWith("slow-smb-"))) return fs.readdir(...args);
+      listing.concurrent += 1;
+      listing.peak = Math.max(listing.peak, listing.concurrent);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return await fs.readdir(...args);
+      } finally {
+        listing.concurrent -= 1;
+      }
+    },
+  };
+});
+
 vi.mock("@/lib/person-select/sourceRoots", async (original) => ({
   ...await original<typeof import("@/lib/person-select/sourceRoots")>(),
   getPersonSelectRoots: () => [],
@@ -65,6 +85,15 @@ describe("RAW search folder drop", () => {
     await fixture("Workstation", header);
     await fixture("Agentstation", header);
     await expect(lookupBridgeRawSearchFolder(request)).rejects.toThrow("후보가 여러 곳");
+  });
+
+  it("overlaps slow folder listings in bounded batches while locating the same RAW folder", async () => {
+    const matching = await fixture("Workstation", header);
+    await Promise.all(Array.from({ length: 12 }, (_, index) => mkdir(path.join(root, "slow-smb-" + index))));
+    listing.peak = 0;
+    await expect(lookupBridgeRawSearchFolder(request)).resolves.toMatchObject({ selection: { workerPath: matching } });
+    expect(listing.peak).toBe(4);
+    expect(listing.concurrent).toBe(0);
   });
 
   it("rejects paths outside the folder and inputs without a RAW signature", () => {
