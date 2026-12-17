@@ -10,37 +10,48 @@ export function normalizeLoginName(value: string) {
  * 촬영 폴더에는 사람을 구분하기 위해 직책을 붙여도, 고객 로그인에는 이름만 쓴다.
  * 단순한 "님"이나 이름 중간의 문자열은 제거하지 않고, 지원하는 끝 직책만 제거한다.
  */
-const PERSON_LOGIN_ROLE_SUFFIXES = [
-  "대표이사님",
-  "부대표님",
-  "본부장님",
-  "부원장님",
-  "회장님",
-  "사장님",
-  "전무님",
-  "상무님",
-  "이사님",
-  "대표님",
-  "원장님",
-  "실장님",
-  "부장님",
-  "차장님",
-  "과장님",
-  "팀장님",
-  "매니저님",
+const PERSON_ROLE_SUFFIXES = [
+  "대표이사",
+  "부대표",
+  "본부장",
+  "부원장",
+  "회장",
+  "사장",
+  "전무",
+  "상무",
+  "이사",
+  "대표",
+  "원장",
+  "실장",
+  "부장",
+  "차장",
+  "과장",
+  "팀장",
   "매니저",
-  "대리님",
-  "주임님",
-  "교수님",
-  "선생님",
+  "대리",
+  "주임",
+  "교수",
+  "선생",
 ] as const;
 
 export function derivePersonLoginName(displayName: string) {
   const normalized = normalizeLoginName(displayName);
-  const suffix = PERSON_LOGIN_ROLE_SUFFIXES.find((value) => normalized.endsWith(value));
+  const withoutHonorific = normalized.replace(/님+$/u, "");
+  const suffix = PERSON_ROLE_SUFFIXES.find((value) => withoutHonorific.endsWith(value));
   if (!suffix) return normalized;
-  const withoutRole = normalized.slice(0, -suffix.length);
+  const withoutRole = withoutHonorific.slice(0, -suffix.length);
+  // An unmarked title must follow at least two name characters, e.g. keep 김이사 intact.
+  if (withoutHonorific === normalized && withoutRole.length < 2) return normalized;
   return withoutRole || normalized;
+}
+
+export function formatPersonNameWithHonorific(displayName: string, fallback: "님" | "선생님" | "원장님" = "님") {
+  const name = normalizeNfc(displayName).trim();
+  if (!name) return "";
+  const withoutHonorific = name.replace(/(?:\s*님)+$/u, "");
+  if (withoutHonorific !== name) return `${withoutHonorific}님`;
+  const hasTitle = PERSON_ROLE_SUFFIXES.some((role) => name.endsWith(role) && name.length - role.length >= 2);
+  return `${name}${hasTitle ? "님" : fallback}`;
 }
 
 export function parsePersonFolderName(folderName: string, prefix: string) {

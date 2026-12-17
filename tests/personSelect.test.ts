@@ -33,6 +33,9 @@ describe("person select public access", () => {
     expect(derivePersonLoginName("김하영 부장님")).toBe("김하영");
     expect(derivePersonLoginName("손현정대리님")).toBe("손현정");
     expect(derivePersonLoginName("유지나대표님")).toBe("유지나");
+    expect(derivePersonLoginName("이가람대표")).toBe("이가람");
+    expect(derivePersonLoginName("이가람대표이사")).toBe("이가람");
+    expect(derivePersonLoginName("김이사")).toBe("김이사");
     expect(derivePersonLoginName("이신옥과장님")).toBe("이신옥");
     expect(derivePersonLoginName("김과장님수")).toBe("김과장님수");
     expect(derivePersonLoginName("하느님")).toBe("하느님");

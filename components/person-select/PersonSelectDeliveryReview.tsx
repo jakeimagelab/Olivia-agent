@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { personSelectDeliveryStatusLabel } from "@/components/person-select/personSelectDeliveryTypes";
 import { usePersonSelectDeliveryReview } from "@/components/person-select/usePersonSelectDeliveryReview";
+import { formatPersonNameWithHonorific } from "@/lib/person-select/folderRules";
 import styles from "./PersonSelectDeliveryReview.module.css";
 
 export default function PersonSelectDeliveryReview({
@@ -57,7 +58,7 @@ export default function PersonSelectDeliveryReview({
     {data.access.expired ? <div className={styles.notice}>보관 기간이 끝났습니다. 포토클리닉에 요청해 주세요.</div> : null}
     {data.access.state === "revision_sent" ? <div className={styles.notice}>수정 요청을 보냈습니다. 새 보정본이 올라오면 이 화면에서 확인할 수 있어요.</div> : null}
     <section className={styles.reviewStage}>
-      <div className={styles.reviewTopline}><div><strong>{viewerName || data.viewer.displayName}님 보정본</strong><span>{counts.approved} / {counts.total}장 확인</span></div><button type="button" disabled={!focused} onClick={() => setFullscreen(true)}><Expand size={17} />크게 보기</button></div>
+      <div className={styles.reviewTopline}><div><strong>{formatPersonNameWithHonorific(viewerName || data.viewer.displayName)} 보정본</strong><span>{counts.approved} / {counts.total}장 확인</span></div><button type="button" disabled={!focused} onClick={() => setFullscreen(true)}><Expand size={17} />크게 보기</button></div>
       <div className={`${styles.hero} ${compareOriginal && originalUrl ? styles.heroCompare : ""}`}>
         {compareOriginal && originalUrl ? <figure><figcaption>선택 원본</figcaption><img src={originalUrl} alt="선택 원본" /></figure> : null}
         <figure><figcaption>보정본 · v{focused?.current_version ?? 1}</figcaption>{focused?.preview_url ? <img src={focused.preview_url} alt={focused.display_name} /> : <ImageIcon />}</figure>

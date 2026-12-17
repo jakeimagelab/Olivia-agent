@@ -3,6 +3,7 @@
 import { Check, ShoppingBag } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PersonSelectCustomerStageNumber } from "@/lib/person-select/adminWorkspace";
+import { formatPersonNameWithHonorific } from "@/lib/person-select/folderRules";
 import styles from "./PersonSelectCustomerStageHeader.module.css";
 
 const STAGES: Array<{ number: PersonSelectCustomerStageNumber; label: string; title: string; description: string }> = [
@@ -33,6 +34,7 @@ export function PersonSelectCustomerStageHeader({
   trailing?: ReactNode;
 }) {
   const active = STAGES[viewingStage - 1];
+  const viewerLabel = formatPersonNameWithHonorific(viewerName ?? "");
   const activeTitle = waitingForDelivery && viewingStage === 1 ? "보정본을 준비하고 있어요" : active.title;
   const activeDescription = waitingForDelivery && viewingStage === 1
     ? "선택한 사진은 안전하게 제출됐어요. 준비가 끝나면 같은 링크에서 확인할 수 있어요."
@@ -40,7 +42,7 @@ export function PersonSelectCustomerStageHeader({
   return <header className={styles.shell}>
     <div className={styles.topline}>
       <div className={styles.heading}>
-        <p>{title}{viewerName ? ` · ${viewerName} 님` : ""}</p>
+        <p>{title}{viewerLabel ? ` · ${viewerLabel}` : ""}</p>
         <h1>{activeTitle}</h1>
         <span>{activeDescription}</span>
       </div>

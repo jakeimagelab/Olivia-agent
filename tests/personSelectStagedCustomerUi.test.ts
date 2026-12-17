@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PersonSelectCustomerStageHeader } from "@/components/person-select/PersonSelectCustomerStageHeader";
+import { formatPersonNameWithHonorific } from "@/lib/person-select/folderRules";
 
 const home = readFileSync("components/person-select/PersonSelectHome.tsx", "utf8");
 const shared = readFileSync("components/person-select/SharedProjectSelect.tsx", "utf8");
@@ -8,6 +12,25 @@ const review = readFileSync("components/person-select/PersonSelectDeliveryReview
 const order = readFileSync("components/person-select/PersonSelectOrder.tsx", "utf8");
 
 describe("person select staged customer UI", () => {
+  it.each([
+    ["김가람매니저님", "김가람매니저님"],
+    ["김가람매니저님 님", "김가람매니저님"],
+    ["이가람대표", "이가람대표님"],
+    ["이가람", "이가람님"],
+    ["Alex Kim  님", "Alex Kim님"],
+  ])("joins the honorific to %s exactly once in the customer header", (viewerName, expected) => {
+    const html = renderToStaticMarkup(createElement(PersonSelectCustomerStageHeader, {
+      title: "사진 프로젝트", viewerName, currentStage: 1, viewingStage: 1, onStageChange: () => undefined,
+    }));
+    expect(html).toContain(`사진 프로젝트 · ${expected}</p>`);
+  });
+
+  it("uses an event's default honorific while respecting a supplied title", () => {
+    expect(formatPersonNameWithHonorific("이가람", "선생님")).toBe("이가람선생님");
+    expect(formatPersonNameWithHonorific("이가람원장", "원장님")).toBe("이가람원장님");
+    expect(formatPersonNameWithHonorific("이가람대표님 님", "원장님")).toBe("이가람대표님");
+  });
+
   it("uses one three-step header instead of original/delivery tabs", () => {
     expect(header).toContain('label: "사진 고르기"');
     expect(header).toContain('label: "보정본 확인"');

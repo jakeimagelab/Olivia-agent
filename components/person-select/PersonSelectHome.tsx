@@ -22,6 +22,7 @@ import {
 import { usePendingPersonChoiceSyncCount, usePersonSelectData as useSelectionData } from "./usePersonSelectPublicData";
 import styles from "./PersonSelectPublic.module.css";
 import { resolvePersonSelectCustomerStage, type PersonSelectCustomerStageNumber } from "@/lib/person-select/adminWorkspace";
+import { formatPersonNameWithHonorific } from "@/lib/person-select/folderRules";
 
 export function PersonSelectHome({ slug }: { slug: string }) {
   const router = useRouter();
@@ -73,7 +74,7 @@ export function PersonSelectHome({ slug }: { slug: string }) {
       <strong className={styles.pcHeaderProgress}>{completed} / {required.length} 선택</strong>
     </div>
     <section className={`${styles.content} ${styles.mobileOnly}`}>
-      <div className={styles.hello}><div><p className={styles.eyebrow}>사진 셀렉</p><h1>{me.person.display_name} {isSchoolEvent(me.event) ? "선생님" : "님"}</h1><p className={styles.muted}>각 항목에서 정해진 장수만큼 사진을 골라주세요.</p></div><div className={styles.progressText}>{completed} / {required.length} 선택</div></div>
+      <div className={styles.hello}><div><p className={styles.eyebrow}>사진 셀렉</p><h1>{formatPersonNameWithHonorific(me.person.display_name, isSchoolEvent(me.event) ? "선생님" : "님")}</h1><p className={styles.muted}>각 항목에서 정해진 장수만큼 사진을 골라주세요.</p></div><div className={styles.progressText}>{completed} / {required.length} 선택</div></div>
       {me.event.locked ? <div className={styles.notice}>선택이 마감됐어요. 변경이 필요하면 포토클리닉에 연락해 주세요.</div> : null}
       <OfferNotice me={me} />
       <div className={styles.categoryList}>{visibleCategories.map((category) => {
