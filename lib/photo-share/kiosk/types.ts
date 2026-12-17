@@ -16,7 +16,56 @@ export type KioskFeatures = {
   mail_request_enabled: boolean;
 };
 
-export type KioskProject = KioskFeatures & {
+export type KioskGridSettings = {
+  grid_columns: number;
+  grid_rows: number;
+  grid_center_column: number;
+  grid_center_row: number;
+  grid_center_width: number;
+  grid_center_height: number;
+  grid_theme: "dark" | "light";
+  photo_enlarge_enabled: boolean;
+  photo_qr_enabled: boolean;
+};
+
+export const KIOSK_GRID_LIMIT = 30;
+export const KIOSK_GRID_DEFAULTS: Readonly<KioskGridSettings> = {
+  grid_columns: 10,
+  grid_rows: 12,
+  grid_center_column: 4,
+  grid_center_row: 5,
+  grid_center_width: 4,
+  grid_center_height: 4,
+  grid_theme: "dark",
+  photo_enlarge_enabled: false,
+  photo_qr_enabled: false,
+};
+
+export function kioskGridSettings(
+  settings: Partial<KioskGridSettings>,
+  fallback: Readonly<KioskGridSettings> = KIOSK_GRID_DEFAULTS,
+): KioskGridSettings {
+  return {
+    grid_columns: settings.grid_columns ?? fallback.grid_columns,
+    grid_rows: settings.grid_rows ?? fallback.grid_rows,
+    grid_center_column: settings.grid_center_column ?? fallback.grid_center_column,
+    grid_center_row: settings.grid_center_row ?? fallback.grid_center_row,
+    grid_center_width: settings.grid_center_width ?? fallback.grid_center_width,
+    grid_center_height: settings.grid_center_height ?? fallback.grid_center_height,
+    grid_theme: settings.grid_theme ?? fallback.grid_theme,
+    photo_enlarge_enabled: settings.photo_enlarge_enabled ?? fallback.photo_enlarge_enabled,
+    photo_qr_enabled: settings.photo_qr_enabled ?? fallback.photo_qr_enabled,
+  };
+}
+
+export function isLegacyKioskGrid(settings: KioskGridSettings) {
+  const fields = [
+    "grid_columns", "grid_rows", "grid_center_column", "grid_center_row", "grid_center_width", "grid_center_height", "grid_theme",
+  ] as const;
+  return fields.every((field) => settings[field] === KIOSK_GRID_DEFAULTS[field]);
+}
+
+export type KioskProject = KioskFeatures & Partial<KioskGridSettings> & {
   id: string;
   slug: string;
   title: string;
@@ -37,6 +86,7 @@ export type KioskPhoto = {
   asset_id: string;
   grid_slot?: number | null;
   grid_span?: 1 | 2;
+  is_horizontal?: boolean;
   image_url?: string;
 };
 export type KioskAdminPhoto = KioskPhoto & {
@@ -63,6 +113,17 @@ export function kioskMediaUrl(slug: string, photoId: string, assetId: string, th
   if (thumb) params.set("size", "thumb");
   return KIOSK_API + "/public/" + encodeURIComponent(slug) + "/media/" + photoId + "?" + params;
 }
+
+export type KioskQrPhoto = {
+  event_name: string;
+  brand_color: string;
+  logo_url: string | null;
+  photo: {
+    id: string;
+    image_url: string;
+    download_url: string;
+  };
+};
 
 const seoulTime = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",

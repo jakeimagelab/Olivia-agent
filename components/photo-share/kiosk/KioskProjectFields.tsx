@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
-import { KIOSK_BRAND_COLOR, KIOSK_IMAGE_LIMIT, kioskMediaUrl, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import {
+  KIOSK_BRAND_COLOR, KIOSK_GRID_LIMIT, KIOSK_IMAGE_LIMIT, kioskGridSettings, kioskMediaUrl,
+  type KioskGridSettings, type KioskProject,
+} from "@/lib/photo-share/kiosk/types";
 import adminStyles from "./KioskAdmin.module.css";
 import css from "./KioskProjectFields.module.css";
 
@@ -154,6 +157,25 @@ function projectText(project?: KioskProject): Record<TextFieldName, string> {
   };
 }
 
+const gridSizeFields = [
+  { name: "grid_columns", label: "열 수" },
+  { name: "grid_rows", label: "행 수" },
+] as const;
+
+const gridCenterFields = [
+  { name: "grid_center_column", label: "시작 열" },
+  { name: "grid_center_row", label: "시작 행" },
+  { name: "grid_center_width", label: "너비(칸)" },
+  { name: "grid_center_height", label: "높이(칸)" },
+] as const;
+
+const gridNumberFields = [...gridSizeFields, ...gridCenterFields];
+type GridNumberField = typeof gridNumberFields[number];
+
+function gridNumberDraft(grid: KioskGridSettings) {
+  return Object.fromEntries(gridNumberFields.map(({ name }) => [name, String(grid[name])])) as Record<GridNumberField["name"], string>;
+}
+
 export default function KioskProjectFields({ project, onDirtyChange }: {
   project?: KioskProject;
   onDirtyChange?: (dirty: boolean) => void;
@@ -164,12 +186,21 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
   const [searchEnabled, setSearchEnabled] = useState(project?.search_enabled ?? true);
   const [mailEnabled, setMailEnabled] = useState(project?.mail_request_enabled ?? true);
   const [slogan, setSlogan] = useState(project?.grid_slogan ?? "");
+  const savedGrid = kioskGridSettings(project ?? {});
+  const [gridNumbers, setGridNumbers] = useState(() => gridNumberDraft(savedGrid));
+  const [gridTheme, setGridTheme] = useState(savedGrid.grid_theme);
+  const [photoEnlarge, setPhotoEnlarge] = useState(savedGrid.photo_enlarge_enabled);
+  const [photoQr, setPhotoQr] = useState(savedGrid.photo_qr_enabled);
   const [logo, setLogo] = useState(unchangedImage);
   const [background, setBackground] = useState(unchangedImage);
   const [landscapeBackground, setLandscapeBackground] = useState(unchangedImage);
   const baseline = projectText(project);
   const brandColor = normalizedHex(brandHex);
   const originalColor = normalizedHex(project?.brand_color ?? KIOSK_BRAND_COLOR);
+  const gridDirty = gridNumberFields.some(({ name }) => gridNumbers[name] !== String(savedGrid[name]))
+    || gridTheme !== savedGrid.grid_theme
+    || photoEnlarge !== savedGrid.photo_enlarge_enabled
+    || photoQr !== savedGrid.photo_qr_enabled;
   const dirty = Boolean(project && (
     textFields.some(({ name }) => text[name].trim() !== baseline[name])
     || brandColor !== originalColor
@@ -177,7 +208,7 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
     || searchEnabled !== project.search_enabled
     || mailEnabled !== project.mail_request_enabled
     || logo.files || logo.removeAssetId
-    || (gridEnabled && (slogan.trim() !== (project.grid_slogan ?? "")
+    || (gridEnabled && (gridDirty || slogan.trim() !== (project.grid_slogan ?? "")
       || background.files || background.removeAssetId || landscapeBackground.files || landscapeBackground.removeAssetId))
   ));
 
@@ -228,6 +259,68 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
         onChange={(event) => setMailEnabled(event.currentTarget.checked)} />
     </>
   );
+  const photoEnlargeSwitch = (
+    <>
+      <input type="hidden" name="photo_enlarge_enabled" value={String(photoEnlarge)} />
+      <input type="checkbox" role="switch" aria-label="사진 확대 사용" checked={photoEnlarge}
+        onChange={(event) => setPhotoEnlarge(event.currentTarget.checked)} />
+    </>
+  );
+  const photoQrSwitch = (
+    <>
+      <input type="hidden" name="photo_qr_enabled" value={String(photoQr)} />
+      <input type="checkbox" role="switch" aria-label="사진 QR 받기 사용" checked={photoQr}
+        onChange={(event) => setPhotoQr(event.currentTarget.checked)} />
+    </>
+  );
+  const currentColumns = Number(gridNumbers.grid_columns) || KIOSK_GRID_LIMIT;
+  const currentRows = Number(gridNumbers.grid_rows) || KIOSK_GRID_LIMIT;
+  const gridNumberLimits = {
+    grid_columns: KIOSK_GRID_LIMIT,
+    grid_rows: KIOSK_GRID_LIMIT,
+    grid_center_column: currentColumns,
+    grid_center_row: currentRows,
+    grid_center_width: Math.max(1, currentColumns - (Number(gridNumbers.grid_center_column) || 1) + 1),
+    grid_center_height: Math.max(1, currentRows - (Number(gridNumbers.grid_center_row) || 1) + 1),
+  };
+
+  function renderGridNumber(item: GridNumberField) {
+    return (
+      <label className={fieldClass} key={item.name}>
+        <span className={project ? css.fieldTitle : undefined}>{item.label}</span>
+        <input name={item.name} type="number" inputMode="numeric" className={inputClass}
+          min={1} max={gridNumberLimits[item.name]} step={1} required value={gridNumbers[item.name]}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setGridNumbers((current) => ({ ...current, [item.name]: value }));
+          }} />
+      </label>
+    );
+  }
+
+  const gridConfiguration = (
+    <div className={css.gridConfiguration}>
+      <fieldset className={css.layoutGroup}>
+        <legend className={css.fieldTitle}>그리드 배치</legend>
+        <div className={css.gridSizeFields}>
+          {gridSizeFields.map(renderGridNumber)}
+          <label className={fieldClass}>
+            <span className={project ? css.fieldTitle : undefined}>화면 테마</span>
+            <select name="grid_theme" className={inputClass} value={gridTheme}
+              onChange={(event) => setGridTheme(event.currentTarget.value === "light" ? "light" : "dark")}>
+              <option value="dark">어두운 테마</option>
+              <option value="light">밝은 테마</option>
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset className={css.layoutGroup}>
+        <legend className={css.fieldTitle}>가운데 블록</legend>
+        <div className={css.gridCenterFields}>{gridCenterFields.map(renderGridNumber)}</div>
+        <p className={project ? css.hint : styles.muted}>왼쪽 위가 1열, 1행이에요. 사진이 들어갈 칸을 하나 이상 남겨 주세요.</p>
+      </fieldset>
+    </div>
+  );
   const sloganField = (
     <label className={fieldClass}>
       <span className={project ? css.fieldTitle : undefined}>가운데 슬로건</span>
@@ -256,9 +349,14 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
           <label className={adminStyles.statusToggle}>{gridSwitch}그리드 대기화면 사용</label>
           <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>{searchSwitch}이름 검색 사용</label>
           <label className={adminStyles.statusToggle} hidden={!showFeatureSwitches}>{mailSwitch}메일요청 사용</label>
+          {gridEnabled && <>
+            <label className={adminStyles.statusToggle}>{photoEnlargeSwitch}사진 확대 사용</label>
+            <label className={adminStyles.statusToggle}>{photoQrSwitch}사진 QR 받기 사용</label>
+          </>}
           {gridEnabled && <p className={styles.muted + " " + adminStyles.featureNote}>그리드 모드의 갤러리는 보기 전용입니다.</p>}
         </div>
         <fieldset className={adminStyles.gridFields} hidden={!gridEnabled} disabled={!gridEnabled}>
+          {gridConfiguration}
           <div className={styles.formGrid}>
             {sloganField}
             <label className={styles.field}>
@@ -300,9 +398,14 @@ export default function KioskProjectFields({ project, onDirtyChange }: {
           <FeatureSwitch label="그리드 대기화면" hint="대기화면을 사진 그리드로 표시">{gridSwitch}</FeatureSwitch>
           <FeatureSwitch label="이름 검색" hint="갤러리에서 성함으로 사진 찾기">{searchSwitch}</FeatureSwitch>
           <FeatureSwitch label="메일요청" hint={gridEnabled ? "그리드 모드에서는 메일요청이 꺼져 있어요" : "갤러리에서 사진을 메일로 요청"}>{mailSwitch}</FeatureSwitch>
+          {gridEnabled && <>
+            <FeatureSwitch label="사진 확대 사용" hint="대기화면에서 사진을 누르면 크게 표시">{photoEnlargeSwitch}</FeatureSwitch>
+            <FeatureSwitch label="사진 QR 받기 사용" hint="사진 확대 화면에 다운로드 QR 표시">{photoQrSwitch}</FeatureSwitch>
+          </>}
         </div>
       </fieldset>
       <fieldset className={css.gridDisplay} hidden={!gridEnabled} disabled={!gridEnabled}>
+        {gridConfiguration}
         <div className={css.columns}>
           {sloganField}
           <div className={css.backgroundFields}>

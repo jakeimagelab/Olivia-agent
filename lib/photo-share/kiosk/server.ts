@@ -4,12 +4,16 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelectionValidation";
 import { isKioskAdmin } from "./adminSession";
-import { kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
+import { KIOSK_BUCKET, kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
-import { KIOSK_IMAGE_LIMIT, kioskMediaUrl, type KioskAdminPhoto, type KioskPhoto, type KioskProject, type KioskRequest } from "./types";
+import {
+  KIOSK_API, KIOSK_GRID_DEFAULTS, KIOSK_IMAGE_LIMIT, isLegacyKioskGrid, kioskMediaUrl,
+  type KioskAdminPhoto, type KioskGridSettings, type KioskPhoto, type KioskProject, type KioskQrPhoto, type KioskRequest,
+} from "./types";
 
-const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled,grid_mode_enabled,grid_slogan,grid_background_asset_id,grid_landscape_background_asset_id";
+const PROJECT_FIELDS = "id,slug,title,event_name,event_datetime,venue,brand_color,logo_asset_id,search_enabled,mail_request_enabled,grid_mode_enabled,grid_slogan,grid_background_asset_id,grid_landscape_background_asset_id,"
+  + Object.keys(KIOSK_GRID_DEFAULTS).join(",");
 const PHOTO_FIELDS = "id,file_name,asset_id";
 const REQUEST_FIELDS = "id,name,organization,phone,email,created_at,sent_at,items:kiosk_request_items(photo_id,file_name,position)";
 
@@ -63,10 +67,13 @@ export async function requireKioskProject(field: "id" | "slug", value: string) {
 
 export async function listKioskProjects() {
   return readAllPersonSelectRows<KioskProject>((from, to) => getSupabaseAdmin().from("kiosk_projects")
-    .select(PROJECT_FIELDS).order("created_at", { ascending: false }).order("id").range(from, to));
+    .select(PROJECT_FIELDS).order("created_at", { ascending: false }).order("id").range(from, to)
+    .overrideTypes<KioskProject[], { merge: false }>());
 }
 
-export async function listKioskPhotos(projectId: string, name: string, gridSlug?: string) {
+export async function listKioskPhotos(
+  projectId: string, name: string, gridSlug?: string, settings: KioskGridSettings = KIOSK_GRID_DEFAULTS,
+) {
   const db = getSupabaseAdmin();
   if (name) {
     const photos = await readAllPersonSelectRows<KioskSearchPhoto>((from, to) => db.from("kiosk_photos")
@@ -74,17 +81,72 @@ export async function listKioskPhotos(projectId: string, name: string, gridSlug?
       .order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
     return searchKioskPhotos(photos, name);
   }
-  const fields = gridSlug ? `${PHOTO_FIELDS},grid_slot,grid_span_override` : PHOTO_FIELDS;
-  type PhotoRow = KioskPhoto & Pick<KioskAdminPhoto, "grid_span_override">;
+  const fields = gridSlug ? `${PHOTO_FIELDS},grid_slot,grid_span_override,width,height` : PHOTO_FIELDS;
+  type PhotoRow = KioskPhoto & Pick<KioskAdminPhoto, "grid_span_override" | "width" | "height">;
   const photos = await readAllPersonSelectRows<PhotoRow>((from, to) => db.from("kiosk_photos")
     .select(fields)
     .eq("project_id", projectId).order("created_at", { ascending: false })
     .order("id", { ascending: false }).range(from, to).overrideTypes<PhotoRow[], { merge: false }>());
   if (!gridSlug) return photos;
-  return photos.map(({ id, file_name, asset_id, grid_slot, grid_span_override }) => ({
-    id, file_name, asset_id, grid_slot, grid_span: grid_span_override === 2 ? 2 : 1,
-    image_url: kioskMediaUrl(gridSlug, id, asset_id, true),
-  }));
+  const legacy = isLegacyKioskGrid(settings);
+  return photos.map(({ id, file_name, asset_id, grid_slot, grid_span_override, width, height }) => {
+    const is_horizontal = (width ?? 0) > (height ?? 0) && Boolean(height);
+    const grid_span = grid_span_override ?? (!legacy && is_horizontal ? 2 : 1);
+    return { id, file_name, asset_id, grid_slot, grid_span, is_horizontal, image_url: kioskMediaUrl(gridSlug, id, asset_id, true) };
+  });
+}
+
+async function loadKioskQrPhoto(projectSlug: string, photoId: string) {
+  if (!kioskUuid.safeParse(photoId).success) return null;
+  const project = await findKioskProject("slug", projectSlug);
+  if (project?.photo_qr_enabled !== true) return null;
+  const db = getSupabaseAdmin();
+  const { data: photo, error } = await db.from("kiosk_photos").select(PHOTO_FIELDS)
+    .eq("project_id", project.id).eq("id", photoId).maybeSingle<KioskPhoto>();
+  if (error) throw error;
+  if (!photo) return null;
+  return {
+    project, photo,
+    bucket: db.storage.from(KIOSK_BUCKET),
+    path: kioskPhotoPaths(project.id, photo.asset_id).preview,
+  };
+}
+
+function isMissingKioskAsset(error: { status?: number; statusCode?: string }) {
+  return error.status === 404 || error.statusCode === "404" || error.statusCode === "NoSuchKey";
+}
+
+export async function findKioskQrPhoto(projectSlug: string, photoId: string): Promise<KioskQrPhoto | null> {
+  const record = await loadKioskQrPhoto(projectSlug, photoId);
+  if (!record) return null;
+  const { project, photo, bucket, path } = record;
+  const { data: exists, error } = await bucket.exists(path);
+  if (error && !isMissingKioskAsset(error)) throw error;
+  if (!exists) return null;
+  const url = KIOSK_API + "/public/" + encodeURIComponent(project.slug) + "/photo/" + photo.id;
+  return {
+    event_name: project.event_name,
+    brand_color: project.brand_color,
+    logo_url: project.logo_asset_id ? kioskMediaUrl(project.slug, "logo", project.logo_asset_id) : null,
+    photo: { id: photo.id, image_url: url + "?image=1", download_url: url + "?download=1" },
+  };
+}
+
+export async function kioskQrPhotoImage(projectSlug: string, photoId: string, download: boolean) {
+  const record = await loadKioskQrPhoto(projectSlug, photoId);
+  if (!record) return null;
+  const { data, error } = await record.bucket.download(record.path);
+  if (error && !isMissingKioskAsset(error)) throw error;
+  if (!data) return null;
+  const filename = record.photo.file_name.replace(/\.(?:jpe?g|png|webp)$/iu, "") + ".jpg";
+  const encodedFilename = encodeURIComponent(filename).replace(/['()*]/g, (character) => "%" + character.charCodeAt(0).toString(16));
+  return new Response(data, { headers: {
+    ...privateHeaders,
+    "Content-Type": "image/jpeg",
+    "Content-Disposition": download ? `attachment; filename="photo.jpg"; filename*=UTF-8''${encodedFilename}` : "inline",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow",
+  } });
 }
 
 export async function listKioskAdminPhotos(projectId: string) {
@@ -181,7 +243,7 @@ export async function createKioskProject(form: FormData) {
 }
 
 export async function updateKioskProject(project: KioskProject, form: FormData) {
-  const details = kioskProjectData(form);
+  const details = kioskProjectData(form, project);
   const assets: Partial<Record<ProjectImageColumn, string | null>> = {};
   for (const image of projectImages) {
     const remove = form.get(image.removeField);

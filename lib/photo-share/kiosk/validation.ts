@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { KIOSK_BRAND_COLOR, KIOSK_IMAGE_LIMIT, KIOSK_MATCH_STATUSES } from "./types";
+import {
+  KIOSK_BRAND_COLOR, KIOSK_GRID_DEFAULTS, KIOSK_GRID_LIMIT, KIOSK_IMAGE_LIMIT, KIOSK_MATCH_STATUSES,
+  kioskGridSettings, type KioskGridSettings,
+} from "./types";
 
 export class KioskError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -24,7 +27,20 @@ const projectSchema = z.object({
   mail_request_enabled: optionalToggle,
 });
 
-export function kioskProjectData(form: FormData) {
+const gridDimension = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(KIOSK_GRID_LIMIT)).optional();
+const gridSchema = z.object({
+  grid_columns: gridDimension,
+  grid_rows: gridDimension,
+  grid_center_column: gridDimension,
+  grid_center_row: gridDimension,
+  grid_center_width: gridDimension,
+  grid_center_height: gridDimension,
+  grid_theme: z.enum(["dark", "light"]).optional(),
+  photo_enlarge_enabled: optionalToggle,
+  photo_qr_enabled: optionalToggle,
+});
+
+export function kioskProjectData(form: FormData, existing: Partial<KioskGridSettings> = {}) {
   const details = projectSchema.safeParse({
     title: form.get("title"),
     event_name: form.get("event_name"),
@@ -37,7 +53,17 @@ export function kioskProjectData(form: FormData) {
     mail_request_enabled: form.getAll("mail_request_enabled").at(-1),
   });
   if (!details.success) throw new KioskError("프로젝트명, 행사명과 브랜드 색상을 확인해 주세요.");
-  return details.data;
+  const grid = gridSchema.safeParse(Object.fromEntries(Object.keys(KIOSK_GRID_DEFAULTS)
+    .map((field) => [field, form.getAll(field).at(-1)])));
+  if (!grid.success) throw new KioskError("그리드와 사진 설정을 확인해 주세요.");
+  const {
+    grid_columns: columns, grid_rows: rows, grid_center_column: column, grid_center_row: row,
+    grid_center_width: width, grid_center_height: height,
+  } = kioskGridSettings(grid.data, kioskGridSettings(existing));
+  if (column + width - 1 > columns || row + height - 1 > rows || width * height === columns * rows) {
+    throw new KioskError("가운데 블록이 그리드 안에 들어가고 사진 칸이 한 개 이상 남아야 합니다.");
+  }
+  return { ...details.data, ...grid.data };
 }
 
 const uploadSchema = z.object({

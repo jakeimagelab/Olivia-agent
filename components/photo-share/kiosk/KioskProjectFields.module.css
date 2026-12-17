@@ -128,6 +128,15 @@
   border: 0;
 }
 
+.gridConfiguration { display: grid; gap: 14px; margin-bottom: 20px; }
+.layoutGroup { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.layoutGroup legend { margin-bottom: 9px; }
+.layoutGroup > p { margin: 7px 0 0; }
+.gridSizeFields,
+.gridCenterFields { display: grid; gap: 12px; align-items: start; }
+.gridSizeFields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gridCenterFields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 .features { position: relative; margin-top: 6px; padding-top: 20px; }
 .features::before { content: ""; position: absolute; inset: -24px 0 auto; border-top: 1px solid var(--settings-divider); }
 .features legend { position: relative; top: 20px; margin-bottom: 10px; padding: 0; }
@@ -222,5 +231,6 @@
 
 @media (max-width: 680px) {
   .columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gridSizeFields, .gridCenterFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings { gap: 17px; }
 }

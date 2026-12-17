@@ -4,6 +4,7 @@ import { enforcePublicSelectionRateLimit } from "@/lib/select-gallery/publicSele
 import { readPublicSelectionJson } from "@/lib/select-gallery/publicSelectionValidation";
 import { normalizeLoginName } from "@/lib/person-select/folderRules";
 import { kioskJson, kioskResponse, listKioskPhotos, requireKioskProject } from "@/lib/photo-share/kiosk/server";
+import { kioskGridSettings } from "@/lib/photo-share/kiosk/types";
 import { KioskError, kioskName, kioskRequestSchema } from "@/lib/photo-share/kiosk/validation";
 
 export const runtime = "nodejs";
@@ -16,7 +17,9 @@ export function GET(request: NextRequest, context: Context) {
     const { projectSlug } = await context.params;
     const project = await requireKioskProject("slug", projectSlug);
     const grid_mode_enabled = project.grid_mode_enabled === true;
+    const grid = kioskGridSettings(project);
     const features = {
+      ...grid,
       search_enabled: project.search_enabled,
       mail_request_enabled: !grid_mode_enabled && project.mail_request_enabled,
       grid_mode_enabled,
@@ -42,7 +45,7 @@ export function GET(request: NextRequest, context: Context) {
       });
     }
     const photos = grid_mode_enabled && !name
-      ? await listKioskPhotos(project.id, name, project.slug)
+      ? await listKioskPhotos(project.id, name, project.slug, grid)
       : await listKioskPhotos(project.id, name);
     return kioskJson({ ok: true, photos, ...features });
   });

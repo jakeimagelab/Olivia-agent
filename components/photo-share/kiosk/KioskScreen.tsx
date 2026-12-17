@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
-import { KIOSK_API, kioskMediaUrl, type KioskFeatures, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import { KIOSK_API, kioskGridSettings, kioskMediaUrl, type KioskFeatures, type KioskGridSettings, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useScreenWakeLock } from "./KioskFieldControls";
 import KioskFinalePlayback, { type FinaleSource } from "./KioskFinalePlayback";
+import KioskPhotoZoom from "./KioskPhotoZoom";
 import KioskStandby, { type KioskOrientation } from "./KioskStandby";
 import { useKioskPresentationCommand } from "./useKioskPresentationCommand";
 import css from "./KioskScreen.module.css";
@@ -21,7 +22,7 @@ type PhotoList = { query: SearchQuery; photos: KioskPhoto[] };
 type PhotoError = { query: SearchQuery; validationMessage?: string };
 type KioskPresentation = Pick<KioskProject,
   "event_name" | "logo_asset_id" | "grid_mode_enabled" | "grid_slogan" | "grid_background_asset_id" | "grid_landscape_background_asset_id"
->;
+> & KioskGridSettings;
 
 function buttonInk(color: string) {
   const [red, green, blue] = [1, 3, 5].map((start) => {
@@ -54,6 +55,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
     mail_request_enabled: project.mail_request_enabled !== false,
   }));
   const [presentation, setPresentation] = useState<KioskPresentation>(() => ({
+    ...kioskGridSettings(project),
     event_name: project.event_name,
     logo_asset_id: project.logo_asset_id,
     grid_mode_enabled: project.grid_mode_enabled,
@@ -63,15 +65,19 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   }));
   const [localFinale, setLocalFinale] = useState<FinaleSource | null>(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [standbyPhotoId, setStandbyPhotoId] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<KioskOrientation>("auto");
   const fullscreen = useKioskFullscreen();
   const gridMode = presentation.grid_mode_enabled === true;
+  const lightStandby = presentation.grid_theme === "light";
   const presentationScreen = screen && gridMode;
   const command = useKioskPresentationCommand(presentationScreen ? project.slug : null);
   const remoteFinale = command?.mode === "finale";
   const finale = remoteFinale ? { ...presentation, photos: allPhotos ?? noPhotos } : localFinale;
   const finaleActive = finale !== null;
-  const standbyActive = gridMode && !galleryOpen && !finaleActive;
+  const standbyActive = gridMode && (lightStandby || !galleryOpen) && !finaleActive;
+  const standbyPhoto = standbyActive && !presentationScreen && presentation.photo_enlarge_enabled
+    ? allPhotos?.find((photo) => photo.id === standbyPhotoId) : undefined;
   const mailEnabled = features.mail_request_enabled && !gridMode;
   const [listError, setListError] = useState<PhotoError | null>(null);
   const [failedPolls, setFailedPolls] = useState(0);
@@ -96,6 +102,9 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   const disconnected = failedPolls >= 2;
   const hasDialog = !finaleActive && !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
 
+  const closeStandbyPhoto = useCallback(() => setStandbyPhotoId(null), []);
+  const openStandbyPhoto = useCallback((photo: KioskPhoto) => setStandbyPhotoId(photo.id), []);
+
   const close = useCallback(() => {
     submitController.current?.abort();
     submitController.current = null;
@@ -103,6 +112,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
     setDraft(null);
     setSubmitError("");
     setViewer(null);
+    setStandbyPhotoId(null);
     setSuccess(false);
   }, []);
 
@@ -194,6 +204,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
         updateFeatures(result);
         if (result.grid_mode_enabled !== undefined) {
           setPresentation((previous) => ({
+            ...kioskGridSettings(result, previous),
             event_name: result.event_name ?? previous.event_name,
             logo_asset_id: result.logo_asset_id === undefined ? previous.logo_asset_id : result.logo_asset_id,
             grid_mode_enabled: result.grid_mode_enabled,
@@ -205,11 +216,15 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
               ? previous.grid_landscape_background_asset_id
               : result.grid_landscape_background_asset_id,
           }));
-          if (!result.grid_mode_enabled) setGalleryOpen(false);
+          if (!result.grid_mode_enabled || result.grid_theme === "light") setGalleryOpen(false);
+          if (!result.grid_mode_enabled || result.photo_enlarge_enabled === false) setStandbyPhotoId(null);
         }
         setFailedPolls(0);
         setList({ photos: result.photos, query });
-        if (!query.name) setAllPhotos(result.photos);
+        if (!query.name) {
+          setAllPhotos(result.photos);
+          setStandbyPhotoId((id) => id && result.photos.some((photo) => photo.id === id) ? id : null);
+        }
         setListError(null);
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -442,11 +457,15 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
-        orientation={orientation} onOpen={presentationScreen ? undefined : () => setGalleryOpen(true)}
-        controls={standbyActive && (!presentationScreen || !fullscreen.active) && (
+        grid={presentation} orientation={orientation}
+        onOpen={presentationScreen || lightStandby ? undefined : () => setGalleryOpen(true)}
+        onOpenPhoto={!presentationScreen && presentation.photo_enlarge_enabled ? openStandbyPhoto : undefined}
+        controls={standbyActive && !lightStandby && (!presentationScreen || !fullscreen.active) && (
           <KioskViewportControls orientation={presentationScreen ? undefined : orientation}
             onOrientationChange={presentationScreen ? undefined : setOrientation} fullscreen={fullscreen} />
         )} />}
+      {standbyPhoto && <KioskPhotoZoom key={standbyPhoto.id} slug={project.slug} title={presentation.event_name}
+        logoAssetId={presentation.logo_asset_id} photo={standbyPhoto} qrEnabled={presentation.photo_qr_enabled} onClose={closeStandbyPhoto} />}
       {gallery}
       {finale && <KioskFinalePlayback key={command?.commandId ?? "local"} api={api} slug={project.slug} source={finale} />}
       {disconnected && !hasDialog && !finaleActive && !presentationScreen && <KioskConnectionDot />}

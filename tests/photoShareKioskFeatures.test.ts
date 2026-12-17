@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/photo-share/kiosk/public/[projectSlug]/route";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { kioskProjectData } from "@/lib/photo-share/kiosk/validation";
+import { KIOSK_GRID_DEFAULTS } from "@/lib/photo-share/kiosk/types";
+import { kioskProjectData, kioskUploadData } from "@/lib/photo-share/kiosk/validation";
 
 const { requireKioskProject, listKioskPhotos, enforcePublicSelectionRateLimit } = vi.hoisted(() => ({
   requireKioskProject: vi.fn(),
@@ -83,16 +84,18 @@ describe("grid standby photo API", () => {
       order: vi.fn().mockReturnThis(),
       range: vi.fn().mockReturnThis(),
       overrideTypes: vi.fn().mockResolvedValue({ data: [
-        { ...photo, id: "wide-person", grid_slot: 33, grid_span_override: null },
+        { ...photo, id: "wide-person", grid_slot: 33, grid_span_override: null, width: 1600, height: 1200 },
         { ...photo, id: "group", grid_slot: 35, grid_span_override: 2 },
       ], error: null }),
     };
     vi.mocked(getSupabaseAdmin).mockReturnValue({ from: () => query } as unknown as ReturnType<typeof getSupabaseAdmin>);
 
     const photos = await server.listKioskPhotos("project", "", "metanet");
-    expect(query.select).toHaveBeenCalledWith("id,file_name,asset_id,grid_slot,grid_span_override");
-    expect(photos).toMatchObject([{ id: "wide-person", grid_span: 1 }, { id: "group", grid_span: 2 }]);
+    expect(query.select).toHaveBeenCalledWith("id,file_name,asset_id,grid_slot,grid_span_override,width,height");
+    expect(photos).toMatchObject([{ id: "wide-person", grid_span: 1, is_horizontal: true }, { id: "group", grid_span: 2 }]);
     expect(photos[1]).not.toHaveProperty("grid_span_override");
+    const customized = await server.listKioskPhotos("project", "", "kearney", { ...KIOSK_GRID_DEFAULTS, grid_theme: "light" });
+    expect(customized[0]).toMatchObject({ id: "wide-person", grid_span: 2, grid_slot: 33, is_horizontal: true });
   });
 
   it("serves grid positions and backdrop metadata without enabling mail", async () => {
@@ -108,7 +111,7 @@ describe("grid standby photo API", () => {
       grid_slogan: "Smart Pivot 2027", grid_background_asset_id: "background", grid_landscape_background_asset_id: "landscape",
       photos: [{ grid_slot: 41, grid_span: 2 }],
     });
-    expect(listKioskPhotos).toHaveBeenCalledWith("project", "", "ihcf-2026");
+    expect(listKioskPhotos).toHaveBeenCalledWith("project", "", "ihcf-2026", KIOSK_GRID_DEFAULTS);
     const post = await POST(new NextRequest(url, { method: "POST", body: "{}" }), context);
     expect(post.status).toBe(403);
   });
@@ -119,6 +122,37 @@ describe("grid standby photo API", () => {
     });
     const response = await GET(new NextRequest(url), context);
     expect(await response.json()).not.toHaveProperty("grid_landscape_background_asset_id");
+  });
+
+  it("validates configurable grid geometry and retains omitted controls on partial saves", () => {
+    const form = new FormData();
+    form.set("title", "Kearney");
+    form.set("event_name", "Kearney Townhall");
+    expect(kioskProjectData(form).grid_columns).toBeUndefined();
+    const grid = {
+      grid_columns: 9, grid_rows: 17, grid_center_column: 3, grid_center_row: 7,
+      grid_center_width: 5, grid_center_height: 5, grid_theme: "light" as const,
+      photo_enlarge_enabled: true, photo_qr_enabled: true,
+    };
+    for (const [key, value] of Object.entries(grid)) form.set(key, String(value));
+    expect(kioskProjectData(form)).toMatchObject(grid);
+    form.set("grid_center_column", "8");
+    expect(() => kioskProjectData(form)).toThrow("가운데 블록");
+    form.delete("grid_center_column");
+    form.delete("grid_center_width");
+    form.set("grid_columns", "5");
+    expect(() => kioskProjectData(form, grid)).toThrow("가운데 블록");
+    form.set("grid_columns", "0");
+    expect(() => kioskProjectData(form)).toThrow("그리드");
+  });
+
+  it("accepts ingestion without an OCR result", () => {
+    const form = new FormData();
+    form.set("file_name", "PHOTO-1.JPG");
+    form.set("match_status", "확인필요");
+    expect(kioskUploadData(form)).toEqual({
+      file_name: "PHOTO-1.JPG", ocr_text: "", matched_name: null, match_status: "확인필요",
+    });
   });
 
   it("leaves settings absent on legacy project forms and validates the new grid fields", () => {

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap");
 
 html:has(.viewport:not([data-concealed])),
 body:has(.viewport:not([data-concealed])) {
@@ -97,7 +97,7 @@ body:has(.viewport:not([data-concealed])) {
   min-height: 0;
   display: grid;
   gap: calc(4 * var(--unit));
-  grid-template: repeat(12, minmax(0, 1fr)) / repeat(10, minmax(0, 1fr));
+  grid-template: repeat(var(--grid-rows), minmax(0, 1fr)) / repeat(var(--grid-columns), minmax(0, 1fr));
   grid-auto-flow: row dense;
 }
 
@@ -137,14 +137,33 @@ body:has(.viewport:not([data-concealed])) {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  object-position: center;
+  object-position: 50% 15%;
   border-radius: inherit;
   background: #2c3470;
 }
 
+.viewport[data-legacy] .photo img,
+.photo[data-horizontal] img {
+  object-position: 50% 50%;
+}
+
+button.photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.photo:focus-visible {
+  outline: 2px solid #3bbdf0;
+  outline-offset: -2px;
+}
+
 .center {
   position: relative;
-  grid-area: 5 / 4 / 9 / 8;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -221,6 +240,75 @@ body:has(.viewport:not([data-concealed])) {
     font-size: calc(var(--slogan-size) * var(--unit));
     line-height: 1.15;
   }
+}
+
+.powered {
+  flex: none;
+  margin: 0;
+  padding: calc(4 * var(--unit)) 0 calc(2 * var(--unit));
+  color: #c9d3f2;
+  font-size: calc(13 * var(--unit));
+  font-weight: 500;
+  letter-spacing: var(--unit);
+  text-align: center;
+}
+
+.viewport[data-theme="light"] {
+  background: #f4f3f0;
+}
+
+.viewport[data-theme="light"] .screen {
+  background-color: #f4f3f0;
+  color: #1e1e1e;
+}
+
+.viewport[data-theme="light"] .title {
+  padding: calc(8 * var(--unit)) 0 calc(4 * var(--unit));
+  color: #4a4a4a;
+  letter-spacing: calc(2 * var(--unit));
+}
+
+.viewport[data-theme="light"] .center {
+  border-color: #dedcd6;
+  background: #fff;
+}
+
+.viewport[data-theme="light"] .logo {
+  width: calc(320 * var(--unit));
+}
+
+.eventTitle {
+  max-width: min(100%, calc(320 * var(--unit)));
+  margin: 0;
+  color: #4a4a4a;
+  font-size: calc(15 * var(--unit));
+  font-weight: 600;
+  letter-spacing: calc(2 * var(--unit));
+  line-height: 1.6;
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.viewport[data-theme="light"] .progress {
+  color: #1e1e1e;
+  font-weight: 700;
+}
+
+.viewport[data-theme="light"] .progress span,
+.viewport[data-theme="light"] .powered {
+  color: #8a8780;
+}
+
+.viewport[data-theme="light"] .empty {
+  padding: calc(5 * var(--unit));
+  border-color: #cfccc4;
+  color: #8a8780;
+  font-size: calc(10 * var(--unit));
+}
+
+.viewport[data-theme="light"] .photo img {
+  background: #e4e2dc;
+  object-fit: cover;
 }
 
 .openButton:focus-visible {
