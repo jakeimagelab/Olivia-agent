@@ -6,7 +6,7 @@ import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs
 import PhotoSourcePicker from "@/components/photo-classifier/PhotoSourcePicker";
 import { ConfirmDialog } from "@/components/workspace-shell/Feedback";
 import { WorkPanel } from "@/components/workspace-shell/WorkPanel";
-import { resolveDroppedRawSearchFolder, type RawSearchDirectory } from "@/lib/photo-bridge/browserRawSearchFolder";
+import type { RawSearchDirectory } from "@/lib/photo-bridge/browserRawSearchFolder";
 import { bridgeChatSourceNames, bridgeChatTargetLabel } from "@/lib/photo-bridge/chatPhotoScope";
 import { reportBridgeChatJob, trackBridgeChatRemoteJob } from "@/lib/photo-bridge/chatPhotoJob";
 import type { BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
@@ -14,8 +14,10 @@ import type { BridgePhotoToolTarget } from "@/lib/photo-bridge/photoToolLink";
 import { BRIDGE_LOCAL_WORKER_ID } from "@/lib/photo-bridge/rawCopyPayload";
 import { readDroppedPhotoFolder } from "@/lib/photo/folderDrop";
 import { RAW_LOCAL_WORKER_OFFLINE, RAW_STUDIO_WORKER_OFFLINE, rawCopyRegistrationMessage, rawMatchUnavailable } from "@/lib/photo-bridge/rawMatchWorkerMessages";
-import { addDuplicateJpgTimes, parseStandaloneRawNames, prepareStandaloneRawCopy, shootFolder, standaloneRawMatchFiles } from "@/lib/photo-bridge/standaloneRawCopy";
+import { addDuplicateJpgTimes, parseStandaloneRawNames, prepareStandaloneRawCopy, readStandaloneJpgCaptureTime, shootFolder, standaloneRawMatchFiles } from "@/lib/photo-bridge/standaloneRawCopy";
 import { readScreenshotFileNames } from "@/lib/selectMatch/browserOcr";
+import { copyBrowserBridgeRawMatch, previewBrowserBridgeRawMatch, type BrowserBridgeRawMatchPlan } from "@/lib/selectMatch/browserBridgeRawMatch";
+import { ensureLocalFolderPermission, type LocalFileMatchProgress } from "@/lib/selectMatch/localFileMatch";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import {
@@ -40,10 +42,19 @@ type Job = {
 };
 
 type SourceKind = BridgeRawSearchPayload["sourceKind"];
-type RawFolderLookup = { name?: string; error?: string };
+type BrowserRawDirectory = { sourceKind: "browser"; handle: FileSystemDirectoryHandle; label: string };
+type BrowserRawInput = {
+  handle: FileSystemDirectoryHandle;
+  referenceFolder?: FileSystemDirectoryHandle;
+  files: BridgeRawSearchPayload["files"];
+  includeSubfolders: boolean;
+  output: string;
+};
 type RawOperation = CheckedBridgeRawCopyPayload | { mode: "open"; sourceKind: SourceKind; copyJobId: string };
-type Checked = { input: BridgeRawSearchPayload; payload: BridgeRawSearchPayload; result: BridgeRawCopyResult };
-type TransferJob = { input: BridgeRawSearchPayload; id: string; mode: "copy" | "move"; sourceKind: SourceKind; result: BridgeRawCopyResult };
+type RemoteChecked = { input: BridgeRawSearchPayload; payload: BridgeRawSearchPayload; result: BridgeRawCopyResult };
+type Checked = RemoteChecked | { input: BrowserRawInput; plan: BrowserBridgeRawMatchPlan; result: BridgeRawCopyResult };
+type TransferJob = { input: BridgeRawSearchPayload; id: string; mode: "copy" | "move"; sourceKind: SourceKind; result: BridgeRawCopyResult }
+  | { input: BrowserRawInput; mode: "copy"; result: BridgeRawCopyResult };
 type ActiveRequest = { job?: Job; cancel: boolean; scan: AbortController };
 
 export type RawMatchFilenameInput = { active: boolean; text: string };
@@ -114,11 +125,12 @@ export default function StandaloneBridgeRawMatch({
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const { workers, state: connection } = useSharedPhotoWorkerStatus();
-  const [rawDirectory, setRawDirectory] = useState<RawSearchDirectory>();
+  const [rawDirectory, setRawDirectory] = useState<RawSearchDirectory | BrowserRawDirectory>();
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerWorker, setPickerWorker] = useState<string>();
-  const [folderLookup, setFolderLookup] = useState<RawFolderLookup>();
+  const [checkingRawFolder, setCheckingRawFolder] = useState(false);
+  const [folderError, setFolderError] = useState("");
   const [outputFolder, setOutputFolder] = useState(BRIDGE_RAW_OUTPUT_FOLDER);
   const [showFiles, setShowFiles] = useState(false);
   const [operation, setOperation] = useState<RawOperation["mode"] | null>(null);
@@ -126,6 +138,7 @@ export default function StandaloneBridgeRawMatch({
   const [lastTransfer, setTransferJob] = useState<TransferJob | null>(null);
   const [confirmMove, setConfirmMove] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
+  const [localProgress, setLocalProgress] = useState<LocalFileMatchProgress | null>(null);
   const [cancelRequested, setCancelRequested] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -148,15 +161,21 @@ export default function StandaloneBridgeRawMatch({
   const selectedPaths = target?.row?.selected_files ?? emptySelection;
   const files = useMemo(() => standaloneRawMatchFiles(selectedPaths, names), [selectedPaths, names]);
   const knownNasJpgFolder = target?.nasPath ?? target?.row?.nas_path ?? undefined;
-  const input = useMemo(() => rawDirectory ? prepareStandaloneRawCopy({
+  const output = outputFolder.trim();
+  const referenceFolder = target?.root ?? undefined;
+  const browserInput = useMemo<BrowserRawInput | null>(() => rawDirectory?.sourceKind === "browser" ? {
+    handle: rawDirectory.handle, referenceFolder, files, includeSubfolders, output,
+  } : null, [files, includeSubfolders, output, rawDirectory, referenceFolder]);
+  const input = useMemo(() => rawDirectory && rawDirectory.sourceKind !== "browser" ? prepareStandaloneRawCopy({
     sourceKind: rawDirectory.sourceKind, path: rawDirectory.path, includeSubfolders,
   }, files, knownNasJpgFolder) : null, [files, includeSubfolders, knownNasJpgFolder, rawDirectory]);
   const localWorker = workers.find(({ workerId }) => workerId === BRIDGE_LOCAL_WORKER_ID);
   const workerChecking = connection === "idle";
-  const currentPreview = checked?.input === input ? checked : null;
-  const transferJob = lastTransfer?.input === input ? lastTransfer : null;
+  const currentPreview = checked?.input === (browserInput ?? input) ? checked : null;
+  const transferJob = lastTransfer?.input === (browserInput ?? input) ? lastTransfer : null;
+  const remoteTransfer = transferJob && "id" in transferJob ? transferJob : null;
   const sourceKind = rawDirectory?.sourceKind;
-  const workerName = sourceKind === "local" ? "이 Mac" : "Mac Studio";
+  const workerName = sourceKind === "nas" ? "Mac Studio" : "이 Mac";
   const unavailableWorker = (source: SourceKind) => {
     const worker = source === "local" ? localWorker : workerPresence;
     if (workerChecking) return (source === "local" ? "이 Mac" : "Mac Studio") + " Worker 연결 확인 중";
@@ -168,15 +187,13 @@ export default function StandaloneBridgeRawMatch({
   const count = previewResult?.selected ?? transferResult?.selected ?? files.length;
   const folderName = target?.row?.local_label ?? target?.root?.name ?? rawDirectory?.label;
   const suggestedFolder = shootFolder(knownNasJpgFolder ?? target?.localPath ?? jpgFolderHint).replace(/^root-\d+\//u, "");
-  const output = outputFolder.trim();
-  const checkingRawFolder = Boolean(folderLookup && !folderLookup.error);
   const checkingRawFolderReason = "드롭한 RAW 폴더를 확인하고 있습니다.";
   const previewReason = checkingRawFolder ? checkingRawFolderReason
     : !files.length ? "Bridge에서 선택하거나 파일명을 입력해 주세요."
     : files.length > 10_000 ? "파일명을 10,000개 이하로 나눠 주세요."
     : !sourceKind ? "RAW 찾을 폴더를 선택해 주세요."
     : !output || output === "." || output === ".." || /[/\\]/u.test(output) ? "결과 폴더 이름만 입력해 주세요."
-    : unavailableWorker(sourceKind);
+    : sourceKind === "browser" ? null : unavailableWorker(sourceKind);
   const busyReason = operation ? "RAW 작업을 처리하고 있습니다."
     : readingImage ? "이미지에서 파일명을 읽고 있습니다."
     : changingJpgFolder ? "참고 JPG 폴더를 확인하고 있습니다." : null;
@@ -185,14 +202,17 @@ export default function StandaloneBridgeRawMatch({
     ?? (!previewResult ? needsPreview
       : !previewResult.preview?.found && !previewResult.alreadyCopied ? "복사할 수 있는 RAW가 없습니다." : null);
   const moveReason = busyReason ?? previewReason
-    ?? (!previewResult ? needsPreview
+    ?? (browserInput ? "드롭한 폴더에서는 RAW 복사를 사용해 주세요."
+      : !previewResult ? needsPreview
       : moveCount === undefined ? workerName + "의 Olivia Worker를 업데이트해 주세요."
         : moveCount === 0 ? "이동할 수 있는 RAW가 없습니다." : null);
   const sharedReason = copyReason === moveReason ? copyReason : null;
   const sharedReasonId = sharedReason ? transferReasonId : undefined;
   const previewDisabled = busyReason ?? previewReason;
-  const openReason = !transferJob?.result.outputDir ? "생성된 결과 폴더가 없습니다." : unavailableWorker(transferJob.sourceKind);
-  const progress = job?.progress;
+  const openReason = !remoteTransfer?.result.outputDir ? "생성된 결과 폴더가 없습니다." : unavailableWorker(remoteTransfer.sourceKind);
+  const progress = job?.progress ?? (localProgress ? {
+    current: localProgress.processed, total: localProgress.total, message: localProgress.currentFile,
+  } : null);
   const progressMessage = progress?.message ?? (operation === "preview" ? "JPG와 RAW 검색 위치를 확인 중"
     : operation === "move" ? "RAW 이동을 준비하고 있습니다." : "RAW 복사를 준비하고 있습니다.");
   usePhotoToolProgress("RAW 매칭", Boolean(operation && !chat && !job), progress?.current ?? 0, progress?.total ?? count ?? 0, progressMessage);
@@ -264,7 +284,7 @@ export default function StandaloneBridgeRawMatch({
     return remoteJob;
   };
 
-  const inspect = async (current: ActiveRequest, command?: BridgeChatTaskHandoff): Promise<Checked | null> => {
+  const inspect = async (current: ActiveRequest, command?: BridgeChatTaskHandoff): Promise<RemoteChecked | null> => {
     if (!input) return null;
     setOperation("preview");
     if (!manual && chat?.count !== undefined && input.files.length !== chat.count) {
@@ -305,16 +325,17 @@ export default function StandaloneBridgeRawMatch({
     setConfirmMove(false);
     setOperation(mode);
     setJob(null);
+    setLocalProgress(null);
     setError("");
     setNotice("");
     setCancelRequested(false);
     const command = mode === "copy" ? task : undefined;
     try {
       if (mode === "open") {
-        if (!transferJob) return;
-        const opened = await send({ mode, copyJobId: transferJob.id, sourceKind: transferJob.sourceKind }, current);
+        if (!remoteTransfer) return;
+        const opened = await send({ mode, copyJobId: remoteTransfer.id, sourceKind: remoteTransfer.sourceKind }, current);
         if (opened.status !== "COMPLETED") throw new Error("결과 폴더 열기가 취소되었습니다.");
-        setNotice((transferJob.sourceKind === "local" ? "이 Mac" : "Mac Studio") + "의 Finder에서 결과 폴더를 열었습니다.");
+        setNotice((remoteTransfer.sourceKind === "local" ? "이 Mac" : "Mac Studio") + "의 Finder에서 결과 폴더를 열었습니다.");
         return;
       }
       setTransferJob(null);
@@ -322,7 +343,35 @@ export default function StandaloneBridgeRawMatch({
       if (mode === "preview") {
         setChecked(null);
       }
-      const prepared = (mode === "preview" ? null : currentPreview) ?? await inspect(current, command);
+      if (browserInput) {
+        const { handle, referenceFolder, files, includeSubfolders, output } = browserInput;
+        const signal = current.scan.signal;
+        if (!manual && chat?.count !== undefined && files.length !== chat.count) {
+          throw new Error("확인한 뒤 JPG 장수가 바뀌었습니다. 채팅에서 대상을 다시 확인해 주세요.");
+        }
+        if (mode === "copy") await ensureLocalFolderPermission(handle, "readwrite");
+        else await ensureLocalFolderPermission(handle, "read");
+        signal.throwIfAborted();
+        const prepared = mode === "copy" && currentPreview && "plan" in currentPreview ? currentPreview : {
+          input: browserInput,
+          ...await previewBrowserBridgeRawMatch(handle, files, includeSubfolders, output, signal,
+            referenceFolder ? (path) => readStandaloneJpgCaptureTime(referenceFolder, path) : undefined),
+        };
+        signal.throwIfAborted();
+        if (mode === "preview") {
+          setChecked(prepared);
+          return;
+        }
+        const result = await copyBrowserBridgeRawMatch(prepared.plan, signal, setLocalProgress);
+        setChecked(null);
+        setTransferJob({ input: browserInput, mode: "copy", result });
+        reportBridgeChatJob(command, result.failed ? "error" : "done",
+          "RAW 복사 완료 " + showCount(result.copied) + " · 이미 있음 " + showCount(result.alreadyCopied)
+            + " · 오류 " + showCount(result.failed), result.selected, result.selected);
+        return;
+      }
+      const prepared = (mode !== "preview" && currentPreview && "payload" in currentPreview ? currentPreview : null)
+        ?? await inspect(current, command);
       if (!prepared || current.cancel) {
         setNotice("RAW 작업을 취소했습니다.");
         reportBridgeChatJob(command, "cancelled", "RAW 매칭을 취소했습니다.");
@@ -358,8 +407,13 @@ export default function StandaloneBridgeRawMatch({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "RAW 작업을 완료하지 못했습니다.";
       if (mode !== "open") setChecked(null);
-      setError(message);
-      reportBridgeChatJob(command, "error", rawMatchUnavailable(message));
+      if (browserInput && current.cancel) {
+        setNotice("남은 RAW 작업을 취소했습니다.");
+        reportBridgeChatJob(command, "cancelled", "RAW 매칭을 취소했습니다.");
+      } else {
+        setError(message);
+        reportBridgeChatJob(command, "error", rawMatchUnavailable(message));
+      }
     } finally {
       active.current = null;
       setOperation(null);
@@ -388,17 +442,19 @@ export default function StandaloneBridgeRawMatch({
   const chooseRawFolder = () => {
     rawFolderRequest.current?.abort();
     rawFolderRequest.current = null;
-    setFolderLookup(undefined);
+    setCheckingRawFolder(false);
+    setFolderError("");
     if (!pickerOpen) {
       setPickerWorker(rawDirectory?.sourceKind === "local" || !rawDirectory && workerPresence.online === false && localWorker?.online === true
         ? BRIDGE_LOCAL_WORKER_ID : undefined);
     }
     setPickerOpen(true);
   };
-  const selectRawDirectory = (directory: RawSearchDirectory) => {
+  const selectRawDirectory = (directory: RawSearchDirectory | BrowserRawDirectory) => {
     resetVerification();
     setRawDirectory(directory);
-    setFolderLookup(undefined);
+    setCheckingRawFolder(false);
+    setFolderError("");
     setPickerOpen(false);
   };
   const dropRawFolder = async (event: DragEvent<HTMLElement>) => {
@@ -409,35 +465,22 @@ export default function StandaloneBridgeRawMatch({
     rawFolderRequest.current?.abort();
     const request = new AbortController();
     rawFolderRequest.current = request;
-    setFolderLookup({});
-    let name: string | undefined;
-    const timer = window.setTimeout(() => {
-      if (request.signal.aborted || rawFolderRequest.current !== request) return;
-      request.abort();
-      rawFolderRequest.current = null;
-      setFolderLookup({ name, error: "RAW 폴더 확인이 지연됐습니다. 다시 놓거나 폴더 선택을 사용해 주세요." });
-    }, 18_000);
+    setFolderError("");
+    setCheckingRawFolder(true);
     try {
       const folder = await readDroppedPhotoFolder(event.dataTransfer);
       request.signal.throwIfAborted();
-      name = folder.name.normalize("NFC");
-      resetVerification();
-      setRawDirectory(undefined);
-      setPickerOpen(false);
-      setFolderLookup({ name });
-      const sources: SourceKind[] = [];
-      if (workerPresence.online !== false) sources.push("nas");
-      if (localWorker?.online === true) sources.push("local");
-      const directory = await resolveDroppedRawSearchFolder(folder, sources, request.signal);
-      if (!request.signal.aborted) selectRawDirectory(directory);
+      selectRawDirectory({ sourceKind: "browser", handle: folder, label: folder.name.normalize("NFC") });
     } catch (cause) {
       if (!request.signal.aborted) {
-        setFolderLookup({ name, error: cause instanceof Error && !(cause instanceof DOMException)
-          ? cause.message : "드롭한 폴더를 읽지 못했습니다. 저장소 연결을 확인해 주세요." });
+        setFolderError(cause instanceof Error && !(cause instanceof DOMException)
+          ? cause.message : "드롭한 폴더를 읽지 못했습니다. 저장소 연결을 확인해 주세요.");
       }
     } finally {
-      window.clearTimeout(timer);
-      if (rawFolderRequest.current === request) rawFolderRequest.current = null;
+      if (rawFolderRequest.current === request) {
+        rawFolderRequest.current = null;
+        setCheckingRawFolder(false);
+      }
     }
   };
   const recognizeImage = async (file: File) => {
@@ -493,10 +536,10 @@ export default function StandaloneBridgeRawMatch({
         <div className={styles.rawLocation} data-raw-search-drop>
           <h3>RAW 찾는 위치</h3>
           <input aria-label="RAW 찾을 폴더" aria-busy={checkingRawFolder} readOnly
-            value={rawDirectory?.label ?? (checkingRawFolder ? folderLookup?.name ?? "" : "")} title={rawDirectory?.label}
+            value={rawDirectory?.label ?? ""} title={rawDirectory?.label}
             placeholder="폴더를 끌어 놓거나 선택해 주세요" />
           <PhotoToolButton aria-haspopup="dialog" disabled={Boolean(busyReason)} onClick={chooseRawFolder}>폴더 선택</PhotoToolButton>
-          {folderLookup?.error ? <p role="alert" className={styles.path}>{folderLookup.error}</p>
+          {folderError ? <p role="alert" className={styles.path}>{folderError}</p>
             : rawDirectory ? <p>{workerName}</p>
             : !checkingRawFolder && suggestedFolder ? <p className={styles.path}>제안 {suggestedFolder.normalize("NFC")}</p> : null}
           <label className={styles.scope}>
@@ -593,7 +636,7 @@ export default function StandaloneBridgeRawMatch({
       </> : null}
       <MatchIssues issues={result.issues} />
       {transferJob ? <div className={styles.actions}>
-        <PhotoToolButton disabledReason={busyReason ?? openReason} onClick={() => void run("open")}><FolderOpen size={15} />결과 폴더 열기</PhotoToolButton>
+        {remoteTransfer ? <PhotoToolButton disabledReason={busyReason ?? openReason} onClick={() => void run("open")}><FolderOpen size={15} />결과 폴더 열기</PhotoToolButton> : null}
         <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>
       </div> : null}
     </div> : null}

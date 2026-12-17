@@ -2,6 +2,7 @@ import { CAMERA_JPG_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensi
 import { DEFAULT_RAW_MATCH_CRITERIA } from "@/lib/photo-bridge/rawMatchDelivery";
 import { readBridgeMarkFromJpegHeader, readRatingFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
 import { normalizeRawBasename } from "@/lib/selectMatch/rawIndexRules";
+import { isRawSearchSourceName } from "@/lib/selectMatch/rawSearchFolderLookup";
 import type { RawIndex, RawIndexEntry } from "@/lib/selectMatch/rawIndexTypes";
 
 export const LOCAL_FILE_MATCH_OUTPUT_NAME = "Selected_RAW";
@@ -9,6 +10,7 @@ export const LOCAL_FILE_MATCH_MIN_RATING = DEFAULT_RAW_MATCH_CRITERIA.minRating;
 export type LocalFileMatchSelectionMode = "auto" | "rated" | "folder";
 
 type PermissionMode = "read" | "readwrite";
+type ExplicitRawSearch = { includeSubfolders: boolean; outputName: string };
 type PermissionDirectory = FileSystemDirectoryHandle & {
   requestPermission?: (options: { mode: PermissionMode }) => Promise<PermissionState>;
   queryPermission?: (options: { mode: PermissionMode }) => Promise<PermissionState>;
@@ -25,7 +27,7 @@ type Folders = {
 };
 type MatchStatus = "matched" | "missing" | "duplicate" | "conflict" | "existing";
 type MatchRow = { jpgPath: string; rawPaths: readonly string[]; status: MatchStatus };
-type MatchFile = {
+export type MatchFile = {
   raw: RawIndexEntry;
   source: Pick<File, "size" | "lastModified">;
   alreadyPresent: boolean;
@@ -111,8 +113,9 @@ async function* filesIn(
   output: FileSystemDirectoryHandle | null,
   signal: AbortSignal,
   raw: boolean,
+  explicitSearch?: ExplicitRawSearch,
 ) {
-  const outputPath = output && await root.resolve(output);
+  const outputPath = output && !explicitSearch ? await root.resolve(output) : null;
   const excludedPath = outputPath?.join("/");
   const stack = [{ folder: root, prefix: "" }];
   while (stack.length) {
@@ -120,28 +123,32 @@ async function* filesIn(
     const current = stack.pop()!;
     for await (const [name, handle] of (current.folder as DirectoryEntries).entries()) {
       signal.throwIfAborted();
+      if (explicitSearch && !isRawSearchSourceName(name)) continue;
       const relativePath = current.prefix + name;
       if (handle.kind === "file") {
         yield { fileHandle: handle as FileSystemFileHandle, dirHandle: current.folder, relativePath };
         continue;
       }
       const child = handle as FileSystemDirectoryHandle;
+      if (explicitSearch && (!explicitSearch.includeSubfolders || !current.prefix &&
+          normalizeRawBasename(name) === normalizeRawBasename(explicitSearch.outputName))) continue;
       if (raw && /^selected_raw\d*$/i.test(name)) continue;
-      if (output && (relativePath === excludedPath || await child.isSameEntry(output))) continue;
+      if (output && !explicitSearch && (relativePath === excludedPath || await child.isSameEntry(output))) continue;
       stack.push({ folder: child, prefix: `${relativePath}/` });
     }
   }
 }
 
-async function indexRawFiles(
-  { rawFolder, outputFolder }: Folders,
+export async function indexRawFiles(
+  { rawFolder, outputFolder }: Pick<Folders, "rawFolder" | "outputFolder">,
   stems: ReadonlySet<string>,
   signal: AbortSignal,
+  explicitSearch?: ExplicitRawSearch,
 ) {
   const index: RawIndex = new Map();
   const sidecars = newSidecarIndex();
   if (!stems.size) return { index, sidecars };
-  for await (const raw of filesIn(rawFolder, outputFolder, signal, true)) {
+  for await (const raw of filesIn(rawFolder, outputFolder, signal, true, explicitSearch)) {
     const parts = photoParts(raw.fileHandle.name);
     if (parts?.extension === "xmp") indexSidecar(sidecars, raw, parts.stem);
     if (!parts || !RAW_PHOTO_EXTENSIONS.has(parts.extension) || !stems.has(parts.stem)) continue;
@@ -177,9 +184,11 @@ function indexSidecar(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
   }
 }
 
-function sidecarsFor(index: SidecarIndex, entry: RawIndexEntry, stem: string) {
+export function sidecarsFor(index: SidecarIndex, entry: RawIndexEntry, stem: string, qualifiedFirst = true) {
   const directory = fileDirectory(entry);
-  return index.byPath.get(directory + normalizeRawBasename(entry.fileHandle.name)) ?? index.byPath.get(directory + stem) ?? [];
+  const qualified = index.byPath.get(directory + normalizeRawBasename(entry.fileHandle.name));
+  const plain = index.byPath.get(directory + stem);
+  return (qualifiedFirst ? qualified ?? plain : plain ?? qualified) ?? [];
 }
 
 async function readAdobeSidecarRating(handle: FileSystemFileHandle): Promise<number | null> {
@@ -255,7 +264,7 @@ async function scanLocalMatchSelection(folders: Folders, signal: AbortSignal, mo
 
 type DestinationIndex = Map<string, FileSystemHandle[]>;
 
-async function indexDestination(folder: FileSystemDirectoryHandle, signal: AbortSignal) {
+export async function indexDestination(folder: FileSystemDirectoryHandle, signal: AbortSignal): Promise<DestinationIndex> {
   const index: DestinationIndex = new Map();
   for await (const [name, handle] of (folder as DirectoryEntries).entries()) {
     signal.throwIfAborted();
@@ -414,6 +423,38 @@ async function verifyResultFile(
   return { size: result.size, lastModified: result.lastModified };
 }
 
+export async function previewLocalMatchCopy(raw: RawIndexEntry, destinations: DestinationIndex, signal: AbortSignal): Promise<MatchFile> {
+  signal.throwIfAborted();
+  const source = await raw.fileHandle.getFile();
+  const entries = destinationEntries(destinations, source.name);
+  const [existing] = entries;
+  if (existing && (entries.length !== 1 || existing.kind !== "file" || await existing.isSameEntry(raw.fileHandle)
+    || !await sameContents(source, await (existing as FileSystemFileHandle).getFile(), signal))) {
+    throw new Error("결과 폴더에 내용이 다른 같은 이름의 파일이 있습니다.");
+  }
+  return { raw, source: { size: source.size, lastModified: source.lastModified }, alreadyPresent: Boolean(existing) };
+}
+
+export async function copyCheckedLocalMatchFile(
+  file: MatchFile, output: FileSystemDirectoryHandle, destinations: DestinationIndex, signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const source = await sourceIfUnchanged(file);
+  const entries = destinationEntries(destinations, source.name);
+  const [existing] = entries;
+  if (entries.length > 1 || (existing && existing.kind !== "file")) throw new Error("결과 폴더에 같은 이름의 항목이 있습니다.");
+  const existingFile = (existing as FileSystemFileHandle | undefined) ?? await findFile(output, source.name);
+  if (file.alreadyPresent && !existingFile) throw new Error("기존 결과 파일이 사라졌습니다. 다시 검증해 주세요.");
+  const destination = existingFile ?? await copyIntoFreeEntry(source, output, signal);
+  const snapshot = await verifyResultFile(file, output, destination, signal);
+  destinations.set(normalizeRawBasename(source.name), [destination]);
+  return { destination, snapshot, alreadyPresent: Boolean(existingFile) };
+}
+
+export async function withLocalFileMatchLock<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  return await navigator.locks.request(lockName, { signal }, run);
+}
+
 export async function executeLocalFileMatch(
   plan: LocalFileMatchPlan,
   action: LocalFileMatchAction,
@@ -466,17 +507,8 @@ export async function executeLocalFileMatch(
           !await current[0].fileHandle.isSameEntry(raw.fileHandle)) {
           throw new Error("RAW 검색 결과가 바뀌었습니다. 다시 검증해 주세요.");
         }
-        const source = await sourceIfUnchanged(file);
-        const candidates = destinationEntries(destinations, source.name);
-        const [existing] = candidates;
-        if (candidates.length > 1 || (existing && existing.kind !== "file")) {
-          throw new Error("결과 폴더에 같은 이름의 항목이 있습니다.");
-        }
-        const existingFile = (existing as FileSystemFileHandle | undefined) ?? await findFile(output, source.name);
-        if (file.alreadyPresent && !existingFile) throw new Error("기존 결과 파일이 사라졌습니다. 다시 검증해 주세요.");
-        const destination = existingFile ?? await copyIntoFreeEntry(source, output, signal);
-        const snapshot = await verifyResultFile(file, output, destination, signal);
-        if (existingFile) {
+        const { destination, snapshot, alreadyPresent } = await copyCheckedLocalMatchFile(file, output, destinations, signal);
+        if (alreadyPresent) {
           result.skipped += 1;
         } else {
           signal.throwIfAborted();
@@ -489,7 +521,7 @@ export async function executeLocalFileMatch(
           }
           result.completed += 1;
         }
-        verified.push({ path: raw.relativePath, destination, snapshot, alreadyPresent: Boolean(existingFile) });
+        verified.push({ path: raw.relativePath, destination, snapshot, alreadyPresent });
       } catch (error) {
         signal.throwIfAborted();
         result.failures.push({ path: raw.relativePath, message: error instanceof Error ? error.message : "파일 처리 오류" });
@@ -514,5 +546,5 @@ export async function executeLocalFileMatch(
     return result;
   };
 
-  return navigator.locks.request(lockName, { signal }, run);
+  return withLocalFileMatchLock(signal, run);
 }

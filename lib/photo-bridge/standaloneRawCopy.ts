@@ -59,6 +59,12 @@ export function shootFolder(jpgDirectory?: string) {
   return (jpg > 0 ? parts.slice(0, jpg) : parts).join("/");
 }
 
+export async function readStandaloneJpgCaptureTime(root: FileSystemDirectoryHandle, relativePath: string) {
+  const [reference] = await resolveBridgeLocalJpgs(root, [relativePath]).catch(() => []);
+  const time = await reference?.handle.getFile().then(readJpgCaptureTime).catch(() => null);
+  return time?.timestampMs;
+}
+
 export async function addDuplicateJpgTimes(
   payload: BridgeRawSearchPayload, issues: BridgeRawCopyIssue[], root: FileSystemDirectoryHandle, signal: AbortSignal,
 ) {
@@ -68,11 +74,9 @@ export async function addDuplicateJpgTimes(
   for (const [index, file] of files.entries()) {
     signal.throwIfAborted();
     if (!file.relativePath || file.captureTimeMs !== undefined || !duplicates.has(file.relativePath)) continue;
-    const [reference] = await resolveBridgeLocalJpgs(root, [file.relativePath]).catch(() => []);
-    if (!reference) continue;
-    const time = await reference.handle.getFile().then(readJpgCaptureTime).catch(() => null);
-    if (!time) continue;
-    files[index] = { ...file, captureTimeMs: time.timestampMs };
+    const captureTimeMs = await readStandaloneJpgCaptureTime(root, file.relativePath);
+    if (captureTimeMs === undefined) continue;
+    files[index] = { ...file, captureTimeMs };
     found = true;
   }
   return found ? { ...payload, files } : payload;

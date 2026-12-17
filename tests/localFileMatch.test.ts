@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copyBrowserBridgeRawMatch, previewBrowserBridgeRawMatch } from "@/lib/selectMatch/browserBridgeRawMatch";
 import {
   ensureLocalFolderPermission,
   executeLocalFileMatch,
@@ -132,6 +133,26 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("local file matching", () => {
+  it("copies only unambiguous matches and their sidecars from the dropped RAW folder", async () => {
+    const { raw, signal } = fixture();
+    const shoot = raw.folder("Shoot");
+    shoot.file("DSC0100.ARW", "RAW");
+    shoot.file("DSC0100.xmp", "sidecar");
+    shoot.file("DSC0200.ARW");
+    raw.folder("Other").file("DSC0200.ARW");
+    const files = ["dsc0100", "DSC0200", "DSC0300"].map((name) => ({ name }));
+    const preview = () => previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
+    const first = await preview();
+    expect(first.result).toMatchObject({ preview: { found: 1 }, missing: 1, duplicates: 1 });
+    expect(raw.folders.has("Selected_RAW")).toBe(false);
+    expect(await copyBrowserBridgeRawMatch(first.plan, signal)).toMatchObject({ copied: 1, failed: 0 });
+    const output = raw.folders.get("Selected_RAW")!;
+    expect([...output.files.keys()]).toEqual(["DSC0100.ARW", "DSC0100.xmp"]);
+    expect(await output.files.get("DSC0100.xmp")?.text()).toBe("sidecar");
+    expect(shoot.files.has("DSC0100.ARW")).toBe(true);
+    expect(await copyBrowserBridgeRawMatch((await preview()).plan, signal)).toMatchObject({ copied: 0, alreadyCopied: 1 });
+  });
+
   it("finds 17 selected JPGs across nested RAW folders and copies the exact filenames and bytes", async () => {
     const { jpg, raw, output, verify, signal } = fixture();
     const stems = ["R5K05250", "R5K05499", "DSC00909", "DSC01219",
