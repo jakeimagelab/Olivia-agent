@@ -13,6 +13,7 @@ import type {
   PersonSelectAdminPerson,
 } from "@/lib/person-select/adminPerson";
 import type { PersonSelectDeliveryMode, PersonSelectGallerySettings } from "@/lib/person-select/gallery";
+import type { PersonSelectGroupPhoto } from "@/lib/person-select/groupPhotos";
 
 export type PersonSelectAdminCategory = { key: string; label: string; pick: number };
 
@@ -131,6 +132,7 @@ export type PersonSelectSyncAdminData = {
 export type PersonSelectAdminGroup = { label: string; image_count: number };
 
 export type PersonSelectAdminData = {
+  groupPhotos?: PersonSelectGroupPhoto[];
   gallerySharedPhotos?: PersonSelectAdminDeliveryItem[];
   galleryUnassignedPhotos?: PersonSelectAdminDeliveryItem[];
   event: PersonSelectAdminEvent;

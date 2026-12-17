@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { usePersonSelectGroupPhotoUpload } from "@/components/person-select/admin/hooks/usePersonSelectGroupPhotoUpload";
 import { usePersonSelectDeliveryImportController } from "@/components/person-select/admin/hooks/usePersonSelectDeliveryImportController";
 import { usePersonSelectColorMatchController } from "@/components/person-select/admin/hooks/usePersonSelectColorMatchController";
 import {
@@ -29,11 +30,12 @@ export function usePersonSelectImportController({
   layout: PersonSelectImportLayout;
   isShared: boolean;
   deliveryMode?: PersonSelectDeliveryMode;
-  load: () => Promise<void>;
+  load: (options?: { preserveAssignments?: boolean }) => Promise<void>;
   onOriginalImportComplete: () => void;
   setMessage: (message: string) => void;
 }) {
   const [uploadKind, setUploadKind] = useState<PersonSelectUploadKind>("original");
+  const groupPhotoUpload = usePersonSelectGroupPhotoUpload(eventId, () => load({ preserveAssignments: true }));
   const originalController = usePersonSelectOriginalImportController({
     eventId,
     projectTitle,
@@ -59,6 +61,7 @@ export function usePersonSelectImportController({
 
   return {
     ...originalController,
+    groupPhotoUpload,
     uploadKind,
     setUploadKind,
     deliveryJobId: deliveryController.deliveryJobId,

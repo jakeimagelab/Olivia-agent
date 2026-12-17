@@ -5,6 +5,7 @@ import { FolderOpen, Monitor, Server, Sparkles, Upload, UserRound, UsersRound, X
 import type { PersonSelectAdminPerson } from "@/lib/person-select/adminPerson";
 import { isPersonSelectDeliveryKind, PERSON_SELECT_GALLERY_KIND_LABELS, PERSON_SELECT_GALLERY_KINDS, type PersonSelectDeliveryMode } from "@/lib/person-select/gallery";
 import type { PersonSelectImportLayout } from "@/lib/person-select/localImport";
+import { PersonSelectGroupPhotoUpload } from "@/components/person-select/admin/PersonSelectGroupPhotoUpload";
 import { DeliveryImportResult } from "@/components/person-select/upload/DeliveryImportResult";
 import { useDesktopAppLauncher } from "@/components/olivia-os/useDesktopAppLauncher";
 import { useDesktopWindowMode } from "@/lib/desktopWindowContext";
@@ -79,6 +80,7 @@ export function PersonSelectUploadPanel({
     clearLocalSelection,
     updateDeliveryAssignment,
     colorMatchJobId,
+    groupPhotoUpload,
   } = controller;
   const isSchool = currentLayout === "school";
   const originalBusy = localBusy || remoteBusy || cancelingLocal;
@@ -140,6 +142,7 @@ export function PersonSelectUploadPanel({
         <button type="button" disabled={originalBusy} className={uploadKind === "delivery" ? styles.segmentActive : ""} onClick={() => { setUploadKind("delivery"); setSourceMode("remote"); }}>보정본 올리기</button>
       </div>
       {uploadKind === "original" ? <>
+        {!isShared ? <PersonSelectGroupPhotoUpload controller={groupPhotoUpload} /> : null}
         <div className={styles.field}><label>사진이 있는 위치</label><div className={styles.segment} style={{ margin: "6px 0 12px" }}>{([["local", "이 기기", Monitor], ["remote", "Mac Studio", Server]] as const).map(([key, label, Icon]) => <button type="button" key={key} disabled={originalBusy} className={sourceMode === key ? styles.segmentActive : ""} onClick={() => setSourceMode(key)}><Icon size={15} />{label}</button>)}</div></div>
         <div className={styles.segment} style={{ margin: "6px 0 12px" }}>{(isShared ? [["project", "프로젝트 전체 폴더", UsersRound]] as const : [["person-folders", "이름 폴더 (김춘자/JPG원본)", UserRound], ["school", "학교 (선생님프로필·담임선생님)", UsersRound]] as const).map(([key, label, Icon]) => <button type="button" key={key} disabled={originalBusy} className={currentLayout === key ? styles.segmentActive : ""} onClick={() => { onLayoutChange(key); clearLocalSelection(); }}><Icon size={15} />{label}</button>)}</div>
         <p className={styles.summary}>{sourceMode === "local" ? "지금 Olivia를 연 기기" : "Mac Studio"}에서 {isShared ? "프로젝트" : isSchool ? "학교전달" : "촬영"} 폴더를 골라 썸네일과 1600px 미리보기만 올립니다.</p>

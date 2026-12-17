@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { signedImageUrls, getPublicSessionContext } from "@/lib/person-select/server";
+import { loadPersonSelectGroupPhotos } from "@/lib/person-select/groupPhotos";
 import { effectiveExtraMax, eventIsLocked, extraPickCount, pickLimit, priceOrder, requiredPickCount } from "@/lib/person-select/core";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
     const image = choice.person_select_images as unknown as { thumb_path?: string } | null;
     return image?.thumb_path ? [image.thumb_path] : [];
   });
-  const [signedThumbs, counts] = await Promise.all([
+  const [signedThumbs, counts, groupPhotos] = await Promise.all([
     signedImageUrls(thumbPaths, 600),
     Promise.all(ctx.event.categories.map(async (category) => {
     let query = db.from("person_select_images").select("id", { count: "exact", head: true })
@@ -36,6 +37,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
     const { count } = await query;
     return count ?? 0;
     })),
+    loadPersonSelectGroupPhotos(db, ctx.event.id, ctx.event.slug).catch(() => {
+      console.error("[person-select] Could not load group photos");
+      return [];
+    }),
   ]);
   const extraMax = effectiveExtraMax(ctx.event);
   const categories = ctx.event.categories.map((category, index) => {
@@ -94,5 +99,6 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
     order: { items: orderItems, lines: priced.lines, total: priced.total },
     person: { display_name: ctx.person.display_name, group_label: ctx.person.group_label, submitted_at: ctx.person.submitted_at, delivery_state: ctx.person.delivery_state ?? "none" },
     categories,
+    groupPhotos,
   });
 }

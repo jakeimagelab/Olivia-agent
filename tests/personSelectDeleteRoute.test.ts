@@ -4,17 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   remove: vi.fn(),
+  list: vi.fn(),
 }));
 
 vi.mock("@/lib/passkey", () => ({ isAdminSession: () => true }));
 vi.mock("@/lib/supabase", () => ({
   getSupabaseAdmin: () => ({
     from: mocks.from,
-    storage: { from: () => ({ remove: mocks.remove }) },
+    storage: { from: () => ({ list: mocks.list, remove: mocks.remove }) },
   }),
 }));
 
 import { DELETE } from "@/app/api/person-select/[eventId]/route";
+import { personSelectGroupPhotoId, personSelectGroupPhotoPath } from "@/lib/person-select/groupPhotos";
 
 const context = { params: Promise.resolve({ eventId: "event-1" }) };
 
@@ -76,6 +78,8 @@ describe("person-select project DELETE", () => {
   beforeEach(() => {
     mocks.from.mockReset();
     mocks.remove.mockReset();
+    mocks.list.mockReset();
+    mocks.list.mockResolvedValue({ data: [], error: null });
     mocks.remove.mockResolvedValue({ error: null });
   });
 
@@ -106,8 +110,10 @@ describe("person-select project DELETE", () => {
     expect(events.delete).not.toHaveBeenCalled();
   });
 
-  it("deletes the project before removing its storage previews", async () => {
+  it("deletes the project before removing individual and group photo files", async () => {
     const events = eventTable();
+    const groupId = personSelectGroupPhotoId("단체사진/DSC1.jpg");
+    mocks.list.mockResolvedValue({ data: [{ id: "asset-1", name: groupId }], error: null });
     mocks.from.mockImplementation((table: string) => {
       if (table === "person_select_events") return events;
       if (table === "person_select_upload_jobs") return uploadJobs();
@@ -117,13 +123,16 @@ describe("person-select project DELETE", () => {
 
     const response = await DELETE(request("푸른안과(프로필)"), context);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, deletedId: "event-1", removedFileCount: 4 });
+    expect(await response.json()).toMatchObject({ ok: true, deletedId: "event-1", removedFileCount: 7 });
     expect(events.delete).toHaveBeenCalledTimes(1);
     expect(mocks.remove).toHaveBeenCalledWith([
       "event-1/a_thumb.jpg",
       "event-1/a_preview.jpg",
       "event-1/b_thumb.jpg",
       "event-1/b_preview.jpg",
+      personSelectGroupPhotoPath("event-1", "original", groupId),
+      personSelectGroupPhotoPath("event-1", "preview", groupId),
+      personSelectGroupPhotoPath("event-1", "thumbnail", groupId),
     ]);
   });
 });

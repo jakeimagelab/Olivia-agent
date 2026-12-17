@@ -5,9 +5,10 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { validateCategoryPicks, validateOffers } from "@/lib/person-select/core";
 import { isPersonSelectAccessMode, isPersonSelectCustomerViewMode, isPersonSelectProjectType, type PersonSelectAccessMode, type PersonSelectCategory } from "@/lib/person-select/types";
 import { PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
+import { listPersonSelectGroupPhotoPaths, loadPersonSelectGroupPhotos } from "@/lib/person-select/groupPhotos";
 import { parseSeoulDateTime } from "@/lib/person-select/date";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
-import { assessAccessModeChange, normalizeAccessModeChangeFacts } from "@/lib/person-select/projectSettings";
+import { assessAccessModeChange, isIndividualPersonSelectAccessAllowed, normalizeAccessModeChangeFacts } from "@/lib/person-select/projectSettings";
 import { normalizeNasDownloadUrl } from "@/lib/person-select/reviewers";
 import { databaseApiFailure } from "@/lib/supabase/apiError";
 import { personSelectAdminEvent } from "@/lib/person-select/adminData";
@@ -18,9 +19,16 @@ export const dynamic = "force-dynamic";
 async function getPersonSelectAdminResponse(request: NextRequest, context: { params: Promise<{ eventId: string }> }) {
   if (!isAdminSession(request)) return Response.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
   const { eventId } = await context.params;
-  const project = await loadPersonSelectAdminProject(getSupabaseAdmin(), eventId);
+  const db = getSupabaseAdmin();
+  const project = await loadPersonSelectAdminProject(db, eventId);
   if (!project) return Response.json({ ok: false, error: "행사를 찾을 수 없습니다." }, { status: 404 });
-  return Response.json({ ok: true, ...project });
+  const groupPhotos = project.event.delivery_mode !== "gallery" && isIndividualPersonSelectAccessAllowed(project.event.access_mode)
+    ? await loadPersonSelectGroupPhotos(db, eventId).catch(() => {
+      console.error("[person-select] Could not load admin group photos");
+      return [];
+    })
+    : [];
+  return Response.json({ ok: true, ...project, groupPhotos });
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ eventId: string }> }) {
@@ -149,12 +157,19 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     return Response.json({ ok: false, error: "사진 업로드가 진행 중입니다. 업로드를 취소하거나 완료한 뒤 프로젝트를 삭제해 주세요." }, { status: 409 });
   }
 
-  const images = await readAllPersonSelectRows((from, to) => db.from("person_select_images")
-    .select("thumb_path,preview_path")
-    .eq("event_id", eventId)
-    .order("id")
-    .range(from, to));
-  const storagePaths = [...new Set(images.flatMap((image) => [image.thumb_path, image.preview_path]).filter(Boolean))];
+  const [images, groupPhotoPaths] = await Promise.allSettled([
+    readAllPersonSelectRows((from, to) => db.from("person_select_images")
+      .select("thumb_path,preview_path")
+      .eq("event_id", eventId)
+      .order("id")
+      .range(from, to)),
+    listPersonSelectGroupPhotoPaths(db, eventId),
+  ]);
+  if (images.status === "rejected") throw images.reason;
+  const storagePaths = [...new Set([
+    ...images.value.flatMap((image) => [image.thumb_path, image.preview_path]).filter(Boolean),
+    ...(groupPhotoPaths.status === "fulfilled" ? groupPhotoPaths.value : []),
+  ])];
 
   const { data: deleted, error: deleteError } = await db.from("person_select_events")
     .delete()
@@ -166,7 +181,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   if (!deleted) return Response.json({ ok: false, error: "프로젝트가 변경되었거나 이미 삭제되었습니다." }, { status: 409 });
 
   const storage = db.storage.from(PERSON_SELECT_BUCKET);
-  const cleanupErrors: string[] = [];
+  const cleanupErrors = groupPhotoPaths.status === "fulfilled" ? [] : ["단체사진 목록을 불러오지 못했습니다."];
   let removedFileCount = 0;
   for (let offset = 0; offset < storagePaths.length; offset += PROJECT_STORAGE_DELETE_BATCH_SIZE) {
     const batch = storagePaths.slice(offset, offset + PROJECT_STORAGE_DELETE_BATCH_SIZE);

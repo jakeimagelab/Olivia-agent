@@ -56,6 +56,14 @@ export type PersonSelectOrderLine = {
   amount: number;
 };
 
+export type PersonSelectGroupPhoto = {
+  id: string;
+  fileName: string;
+  thumbnailUrl: string;
+  previewUrl: string;
+  downloadUrl: string;
+};
+
 export type PersonSelectMeData = {
   event: PersonSelectEventData;
   person: {
@@ -65,6 +73,7 @@ export type PersonSelectMeData = {
     delivery_state?: string;
   };
   categories: PersonSelectCategoryData[];
+  groupPhotos?: PersonSelectGroupPhoto[];
   order?: {
     items: PersonSelectOrderItem[];
     lines: PersonSelectOrderLine[];
