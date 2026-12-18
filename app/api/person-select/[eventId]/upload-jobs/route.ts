@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { isAdminSession } from "@/lib/passkey";
 import { deriveLocalImportRecord, type PersonSelectImportLayout } from "@/lib/person-select/localImport";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
-import { refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServer";
+import { refreshPersonSelectUploadJob, tryPersonSelectUploadRpc } from "@/lib/person-select/uploadJobsServer";
 import { uploadFileIdempotencyKey, type UploadManifestFile } from "@/lib/person-select/uploadQueue";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -56,16 +56,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
   }
   const db = getSupabaseAdmin();
   if (files.length <= 1000) {
-    const { data, error } = await db.rpc("register_person_select_upload_batch", {
+    const rpc = await tryPersonSelectUploadRpc(db, "register_person_select_upload_batch", {
       p_event_id: eventId, p_job_id: typeof body?.jobId === "string" ? body.jobId : null,
       p_layout: layout, p_source_name: typeof body?.sourceName === "string" ? body.sourceName.slice(0, 500) : "로컬 폴더",
       p_total: total, p_files: files,
     });
-    if (!error) return Response.json({ ok: true, ...data, streaming: true }, { status: 201 });
+    if (rpc && !rpc.error) return Response.json({ ok: true, ...rpc.data, streaming: true }, { status: 201 });
+    const error = rpc?.error;
     // During a rolling deployment, never replay a transaction with an unknown outcome.
-    if (error.code === "23505") return Response.json({ ok: false, error: "이미 등록된 업로드입니다. 같은 폴더를 다시 선택해 주세요." }, { status: 409 });
-    if (error.code === "P0002" || error.code === "22023") return Response.json({ ok: false, error: "프로젝트와 업로드 목록을 확인해 주세요." }, { status: 409 });
-    if (error.code !== "PGRST202") return Response.json({ ok: false, error: "업로드 목록을 등록하지 못했습니다." }, { status: 500 });
+    if (error?.code === "23505") return Response.json({ ok: false, error: "이미 등록된 업로드입니다. 같은 폴더를 다시 선택해 주세요." }, { status: 409 });
+    if (error?.code === "P0002" || error?.code === "22023") return Response.json({ ok: false, error: "프로젝트와 업로드 목록을 확인해 주세요." }, { status: 409 });
+    if (error) return Response.json({ ok: false, error: "업로드 목록을 등록하지 못했습니다." }, { status: 500 });
   }
   const [{ data: event }, existingImages, { data: activeJob }] = await Promise.all([
     db.from("person_select_events").select("id,title").eq("id", eventId).maybeSingle(),
