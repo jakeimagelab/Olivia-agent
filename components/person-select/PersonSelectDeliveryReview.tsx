@@ -43,11 +43,11 @@ export default function PersonSelectDeliveryReview({
     <section className={styles.downloadSection}>
       <div className={styles.downloadHeading}><div><p>최종 확인 완료</p><h2>고화질 보정본 {counts.total}장</h2><span>{data.access.expiresAt ? `${new Date(data.access.expiresAt).toLocaleDateString("ko-KR")}까지 받을 수 있어요.` : `${data.event.retentionDays}일 동안 받을 수 있어요.`}</span></div><button type="button" className={styles.primary} disabled={busy || !data.access.downloadAvailable} onClick={() => void downloadZip()}><PackageOpen size={17} />전체 다운로드</button></div>
       <div className={styles.downloadGrid}>{data.items.map((item) => <article key={item.id} className={styles.downloadCard}>
-        <button type="button" className={styles.downloadPreview} onClick={() => { setFocusedId(item.id); setFullscreen(true); }}>{item.preview_url ? <img src={item.preview_url} alt={item.display_name} loading="lazy" /> : <ImageIcon />}</button>
+        <button type="button" className={styles.downloadPreview} aria-label={`${item.display_name} 크게 보기`} onClick={() => { setFocusedId(item.id); setFullscreen(true); }}>{item.preview_url ? <img src={item.preview_url} alt={item.display_name} loading="lazy" /> : <ImageIcon />}</button>
         <div><strong>{item.display_name}</strong><span>v{item.current_version} · 최종 확인</span></div>
-        <button type="button" className={styles.downloadOne} disabled={busy || !data.access.downloadAvailable} onClick={() => void downloadOne(item.id)}><Download size={15} />저장</button>
+        <button type="button" className={styles.downloadOne} aria-label={`${item.display_name} 저장`} disabled={busy || !data.access.downloadAvailable} onClick={() => void downloadOne(item.id)}><Download size={15} />저장</button>
       </article>)}</div>
-      {downloadState ? <p className={styles.downloadState}>{downloadState}</p> : null}
+      {downloadState ? <p className={styles.downloadState} role="status">{downloadState}</p> : null}
     </section>
     {fullscreen && focused ? <Fullscreen itemName={focused.display_name} url={focused.preview_url} onClose={() => setFullscreen(false)} /> : null}
   </main>;
@@ -64,7 +64,7 @@ export default function PersonSelectDeliveryReview({
         <figure><figcaption>보정본 · v{focused?.current_version ?? 1}</figcaption>{focused?.preview_url ? <img src={focused.preview_url} alt={focused.display_name} /> : <ImageIcon />}</figure>
       </div>
       <div className={styles.heroControls}><button type="button" disabled={!originalUrl} title={originalUrl ? "선택 원본과 나란히 봅니다." : "연결된 원본 미리보기가 없습니다."} aria-pressed={compareOriginal} onClick={() => setCompareOriginal((current) => !current)}>원본과 비교</button><strong>{focused?.display_name}</strong><span>{focused ? personSelectDeliveryStatusLabel(focused.status) : ""}</span></div>
-      <div className={styles.filmstrip} aria-label="보정본 목록">{data.items.map((item) => <button key={item.id} type="button" className={item.id === focusedId ? styles.filmActive : ""} data-status={item.status} onClick={() => { setFocusedId(item.id); setCompareOriginal(false); }}>
+      <div className={styles.filmstrip} aria-label="보정본 목록">{data.items.map((item) => <button key={item.id} type="button" className={item.id === focusedId ? styles.filmActive : ""} data-status={item.status} aria-pressed={item.id === focusedId} aria-label={`${item.display_name} · ${personSelectDeliveryStatusLabel(item.status)}`} onClick={() => { setFocusedId(item.id); setCompareOriginal(false); }}>
         {item.preview_url ? <img src={item.preview_url} alt={item.display_name} loading="lazy" /> : <ImageIcon />}
         <i>{item.status === "approved" ? <Check size={13} /> : item.status === "revision_requested" ? "!" : ""}</i>
       </button>)}</div>

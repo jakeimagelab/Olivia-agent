@@ -35,7 +35,7 @@ export function PersonSelectGroupPhotos({ photos }: { photos: readonly PersonSel
   }
 
   return <>
-    <button type="button" className={styles.openButton} onClick={openGallery} aria-haspopup="dialog">
+    <button type="button" className={styles.openButton} onClick={openGallery} aria-label="단체사진" title="단체사진" aria-haspopup="dialog">
       <Images size={16} aria-hidden="true" />단체사진
     </button>
     <dialog ref={dialogRef} className={styles.dialog} aria-labelledby={titleId} onClose={resetGallery}>
@@ -60,6 +60,7 @@ export function PersonSelectGroupPhotos({ photos }: { photos: readonly PersonSel
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={photo.thumbnailUrl} alt="" loading="lazy" decoding="async" />
               </button>
+              <span className={styles.fileName} title={photo.fileName}>{photo.fileName}</span>
               <a className={styles.button} href={photo.downloadUrl} download={photo.fileName} aria-label={photo.fileName + " 다운로드"}>
                 <ArrowDownToLine size={16} aria-hidden="true" />다운로드
               </a>
@@ -75,6 +76,7 @@ export function PersonSelectGroupPhotos({ photos }: { photos: readonly PersonSel
               <ArrowDownToLine size={16} aria-hidden="true" />다운로드
             </a>
           </div>
+          <span className={styles.fileName} title={selectedPhoto.fileName}>{selectedPhoto.fileName}</span>
           {/* The authenticated photo endpoint serves the preview and preserves its aspect ratio. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img key={selectedPhoto.id} src={selectedPhoto.previewUrl} alt={selectedPhoto.fileName} decoding="async" />

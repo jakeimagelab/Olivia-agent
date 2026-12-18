@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ImageIcon } from "lucide-react";
+import { AppIcon } from "@/components/AppIcon";
+import { CalendarClock, ImageIcon, KeyRound } from "lucide-react";
 import { formatSeoulDeadline } from "@/lib/person-select/date";
 import {
   isSchoolPersonSelectEvent as isSchoolEvent,
@@ -19,7 +20,8 @@ export function PersonSelectLogin({ slug, event }: { slug: string; event: Public
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const school = isSchoolEvent(event);
+  const school = !!event && isSchoolEvent(event);
+  const deadline = event?.deadline_at && formatSeoulDeadline(event.deadline_at);
 
   async function submit(formEvent: React.FormEvent) {
     formEvent.preventDefault();
@@ -38,6 +40,10 @@ export function PersonSelectLogin({ slug, event }: { slug: string; event: Public
 
   return <main className={styles.loginPage}>
     <section className={styles.loginShell}>
+      <header className={styles.mobileLoginTitle}>
+        <AppIcon name="select-gallery" size={46} aria-hidden="true" />
+        <div><span>포토클리닉</span><h1>{event?.title || "사진 프로젝트"}</h1></div>
+      </header>
       <div className={styles.loginIntro}>
         <div>
           <div className={styles.mark}><ImageIcon size={22} /></div>
@@ -46,7 +52,7 @@ export function PersonSelectLogin({ slug, event }: { slug: string; event: Public
           <p>{school ? "졸업앨범에" : "앞으로"} 사용할 사진을 확인하고<br />원하는 보정 내용을 남길 수 있어요.</p>
         </div>
         <div className={styles.stepList}>
-          <span><b>1</b> 이름과 비밀번호로 들어가기</span>
+          <span><b>1</b> 이름과 PIN으로 들어가기</span>
           <span><b>2</b> 정해진 장수만큼 사진 고르기</span>
           <span><b>3</b> 보정 요청을 남기고 제출하기</span>
         </div>
@@ -54,14 +60,14 @@ export function PersonSelectLogin({ slug, event }: { slug: string; event: Public
       <form className={styles.loginForm} onSubmit={submit}>
         <p className={styles.eyebrow}>개인별 사진 셀렉</p>
         <h2>내 사진 보기</h2>
-        <p className={styles.muted}>{school ? "학교에서" : "포토클리닉에서"} 받은 이름과 비밀번호 4자리를 입력해 주세요.</p>
-        {event ? <p className={styles.loginDeadline}>마감 {formatSeoulDeadline(event.deadline_at)}</p> : null}
+        <p className={styles.muted}>{school ? "학교에서" : "포토클리닉에서"} 받은 이름과 PIN을 입력하세요.</p>
+        {deadline ? <p className={styles.loginDeadline}><CalendarClock size={15} aria-hidden="true" />선택 마감 {deadline}</p> : null}
         {event?.status === "draft" ? <div className={styles.error}>아직 열리지 않았어요.</div> : null}
         <div className={styles.field}><label htmlFor="pick-name">이름</label><input id="pick-name" className={styles.input} value={name} onChange={(inputEvent) => setName(inputEvent.target.value)} autoComplete="name" placeholder={school ? "선생님 이름" : "이름"} /></div>
-        <div className={styles.field}><label htmlFor="pick-pin">비밀번호</label><input id="pick-pin" className={`${styles.input} ${styles.pin}`} value={pin} onChange={(inputEvent) => setPin(inputEvent.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="one-time-code" placeholder="0000" /></div>
-        {error ? <div className={styles.error}>{error}</div> : null}
+        <div className={styles.field}><label htmlFor="pick-pin">PIN 번호</label><input id="pick-pin" type="password" maxLength={4} className={`${styles.input} ${styles.pin}`} value={pin} onChange={(inputEvent) => setPin(inputEvent.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" autoComplete="one-time-code" placeholder="숫자 4자리" /></div>
+        {error ? <div className={styles.error} role="alert">{error}</div> : null}
         <button className={`${styles.primary} ${styles.loginButton}`} disabled={busy || event?.status === "draft" || !name.trim() || pin.length !== 4}>{busy ? "확인하는 중이에요" : "들어가기"}</button>
-        <p className={styles.deadline}>{school ? "비밀번호를 잊었다면 학교 담당 선생님께 문의해 주세요." : "비밀번호를 잊었다면 포토클리닉에 문의해 주세요."}</p>
+        <p className={styles.deadline}><KeyRound size={15} aria-hidden="true" />{school ? "PIN을 잊으셨다면 학교 담당 선생님께 문의해 주세요." : "PIN을 잊으셨다면 포토클리닉에 문의해 주세요."}</p>
       </form>
     </section>
   </main>;

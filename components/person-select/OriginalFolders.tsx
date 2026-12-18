@@ -11,11 +11,15 @@ export type FolderNavigation = {
 };
 
 // "" is the root directory. Only an explicit "all" action removes the folder filter.
-export function OriginalFolders({ manifest, current, onOpen, light = false }: FolderNavigation & { light?: boolean }) {
+export function OriginalFolders({ manifest, current, onOpen, light = false, mobile = false, showAll = true }: FolderNavigation & {
+  light?: boolean;
+  mobile?: boolean;
+  showAll?: boolean;
+}) {
   if (!manifest.folders.length) return null;
   const parts = current?.split("/").filter(Boolean) ?? [];
   const children = manifest.folders.filter((entry) => entry.parentPath === current);
-  return <nav className={styles.browser} data-light={light} aria-label="원본 폴더 탐색">
+  return <nav className={styles.browser} data-light={light} data-mobile={mobile} aria-label="원본 폴더 탐색">
     <div className={styles.path}>
       <button type="button" onClick={() => onOpen("")} aria-current={current === "" ? "location" : undefined}>
         <FolderOpen size={17} />원본 폴더
@@ -27,7 +31,7 @@ export function OriginalFolders({ manifest, current, onOpen, light = false }: Fo
         </button>;
       })}
       {current === undefined && <span>전체 사진</span>}
-      {current !== undefined && <button className={styles.all} type="button" onClick={() => onOpen(undefined)}>
+      {showAll && current !== undefined && <button className={styles.all} type="button" onClick={() => onOpen(undefined)}>
         <Images size={15} />전체 보기
       </button>}
     </div>

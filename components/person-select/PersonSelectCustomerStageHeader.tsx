@@ -1,5 +1,6 @@
 "use client";
 
+import { AppIcon } from "@/components/AppIcon";
 import { Check, ShoppingBag } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PersonSelectCustomerStageNumber } from "@/lib/person-select/adminWorkspace";
@@ -41,6 +42,7 @@ export function PersonSelectCustomerStageHeader({
     : active.description;
   return <header className={styles.shell}>
     <div className={styles.topline}>
+      <AppIcon className={styles.appIcon} name="select-gallery" size={44} aria-hidden="true" />
       <div className={styles.heading}>
         <p>{title}{viewerLabel ? ` · ${viewerLabel}` : ""}</p>
         <h1>{activeTitle}</h1>
@@ -48,9 +50,10 @@ export function PersonSelectCustomerStageHeader({
       </div>
       <div className={styles.actions}>
         {trailing}
-        {offersOpen && offersHref ? <a className={styles.offerButton} href={offersHref}><ShoppingBag size={16} />액자·앨범</a> : null}
+        {offersOpen && offersHref ? <a className={styles.offerButton} aria-label="액자·앨범" href={offersHref}><ShoppingBag size={16} />액자·앨범</a> : null}
       </div>
     </div>
+    <p className={styles.mobileDescription}>{activeDescription}</p>
     <nav className={styles.progress} aria-label="사진 전달 단계">
       {STAGES.map((stage, index) => {
         const reached = stage.number <= currentStage;

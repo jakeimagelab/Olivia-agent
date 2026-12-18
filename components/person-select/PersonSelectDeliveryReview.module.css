@@ -1,2 +1,77 @@
 .page{min-height:100dvh;display:flex;flex-direction:column;background:#eef2ec;color:#293e34}.error,.notice{margin:10px clamp(12px,3vw,28px) 0;padding:11px 13px;border-radius:9px;font-size:13px}.error{border:1px solid #efad96;background:#fff1eb;color:#a8401e}.notice{border:1px solid #bfd0bd;background:#f8faf5;color:#3e6554}.statePage{min-height:420px;flex:1;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}.statePage strong,.statePage span{margin:0}.statePage span{color:#687a70}.statePage button,.reviewTopline button,.heroControls button{min-height:40px;border:1px solid #becac0;border-radius:8px;background:#fff;color:#155855;font:inherit;font-weight:700}.spin{animation:spin 1s linear infinite}.reviewStage{width:min(1120px,calc(100% - 32px));margin:18px auto 100px}.reviewTopline{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}.reviewTopline>div strong,.reviewTopline>div span{display:block}.reviewTopline>div strong{font-size:15px}.reviewTopline>div span{margin-top:3px;color:#6a7d72;font-size:12px}.reviewTopline button{display:inline-flex;align-items:center;gap:6px;padding:0 12px}.hero{height:min(58vh,620px);min-height:360px;display:grid;grid-template-columns:1fr;gap:1px;border:1px solid #1f2523;border-radius:12px 12px 0 0;overflow:hidden;background:#1f2523}.heroCompare{grid-template-columns:1fr 1fr}.hero figure{position:relative;min-width:0;min-height:0;display:grid;place-items:center;margin:0;background:#2a2a2a;overflow:hidden}.hero figure img{width:100%;height:100%;object-fit:contain}.hero figcaption{position:absolute;top:10px;left:10px;z-index:2;padding:5px 8px;border-radius:6px;background:rgba(0,0,0,.62);color:#fff;font-size:11px}.heroControls{min-height:54px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:7px 10px;border:1px solid #c7d1c8;border-top:0;background:#f8faf6}.heroControls button{padding:0 12px}.heroControls button[aria-pressed=true]{border-color:#37c39d;background:#dff5ec}.heroControls button:disabled{color:#9aa59f;background:#f1f3f0}.heroControls strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:13px}.heroControls span{font-size:12px;color:#155855}.filmstrip{display:flex;gap:7px;padding:10px 2px;overflow-x:auto}.filmstrip button{position:relative;flex:0 0 76px;height:92px;padding:0;border:2px solid transparent;border-radius:7px;background:#d7dfd7;overflow:hidden}.filmstrip button img{width:100%;height:100%;object-fit:cover}.filmstrip .filmActive{border-color:#37c39d;box-shadow:0 0 0 2px rgba(55,195,157,.2)}.filmstrip i{position:absolute;top:5px;right:5px;min-width:21px;height:21px;display:grid;place-items:center;border-radius:50%;background:#fff;color:#155855;font-size:11px;font-style:normal;font-weight:800}.filmstrip button[data-status=revision_requested] i{background:#c64b23;color:#fff}.reviewCard{max-width:720px;margin:4px auto 0;padding:15px;border:1px solid #c7d1c8;border-radius:11px;background:#f8faf6}.versionLine{display:flex;justify-content:space-between;font-size:12px}.versionLine b{color:#155855}.reviewCard label>span{display:flex;align-items:center;gap:6px;margin:12px 0 6px;font-size:12px;font-weight:800}.reviewCard textarea{box-sizing:border-box;width:100%;min-height:82px;padding:11px;border:1px solid #c2d0c2;border-radius:8px;background:#fff;color:#293e34;font:inherit;resize:vertical}.photoActions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}.photoActions button,.footer button,.downloadHeading button,.downloadOne{min-height:43px;border-radius:8px;border:1px solid #b8c9bd;background:#fff;color:#155855;font:inherit;font-weight:800}.approveButton,.primary{display:inline-flex;align-items:center;justify-content:center;gap:6px!important;border-color:#37c39d!important;background:#37c39d!important;color:#103e36!important}.revisionButton{border-color:#e85d2c!important;color:#c64b23!important}.lockedNote{margin:12px 0 0;color:#687a70;font-size:12px}.footer{position:fixed;z-index:25;right:0;bottom:0;left:0;min-height:72px;box-sizing:border-box;padding:10px max(16px,env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #c8d5c8;background:rgba(248,250,246,.97)}.footer>div strong,.footer>div span{display:block}.footer>div strong{font-size:13px}.footer>div span{margin-top:3px;color:#718278;font-size:11px}.footer>button{padding:0 18px}.downloadSection{width:min(1120px,calc(100% - 32px));margin:22px auto 60px}.downloadHeading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:18px}.downloadHeading p,.downloadHeading h2,.downloadHeading span{margin:0}.downloadHeading p{color:#155855;font-size:12px;font-weight:800}.downloadHeading h2{margin:4px 0;font-size:24px}.downloadHeading span{color:#687a70;font-size:13px}.downloadHeading button{padding:0 16px}.downloadGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.downloadCard{display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:12px;padding:9px;border:1px solid #ccd5ce;border-radius:11px;background:#fff}.downloadPreview{height:96px;padding:0;border:0;border-radius:7px;background:#2a2a2a;overflow:hidden}.downloadPreview img{width:100%;height:100%;object-fit:cover}.downloadCard>div strong,.downloadCard>div span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.downloadCard>div strong{font-size:13px}.downloadCard>div span{margin-top:4px;color:#718278;font-size:11px}.downloadOne{display:inline-flex;align-items:center;gap:5px;padding:0 11px}.downloadState{color:#155855;text-align:center}.fullscreen{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:48px;background:rgba(12,18,16,.96)}.fullscreen img{width:100%;height:100%;object-fit:contain}.fullscreen>button{position:absolute;top:16px;right:16px;width:42px;height:42px;border:1px solid rgba(255,255,255,.35);border-radius:8px;background:#153f3a;color:#fff}.fullscreen>span{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);color:#fff;font-size:12px}@keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:720px){.reviewStage{width:100%;margin:8px 0 112px}.reviewTopline{padding:0 12px}.reviewTopline button{font-size:12px}.hero{height:52vh;min-height:330px;border-radius:0;border-right:0;border-left:0}.heroCompare{grid-template-columns:1fr 1fr}.heroControls{border-right:0;border-left:0;grid-template-columns:auto minmax(0,1fr);gap:8px}.heroControls span{grid-column:1/-1;text-align:center}.filmstrip{padding:9px 12px}.filmstrip button{flex-basis:66px;height:80px}.reviewCard{margin:2px 12px 0;padding:13px}.reviewCard textarea{font-size:16px}.footer{min-height:82px;align-items:stretch}.footer>div{min-width:0;flex:1}.footer>button{padding:0 12px}.downloadSection{width:calc(100% - 24px);margin-top:16px}.downloadHeading{align-items:stretch;flex-direction:column}.downloadHeading button{width:100%}.downloadGrid{grid-template-columns:1fr 1fr;gap:8px}.downloadCard{display:block;padding:7px}.downloadPreview{width:100%;height:auto;aspect-ratio:3/4}.downloadCard>div{padding:8px 2px}.downloadOne{width:100%;justify-content:center}.fullscreen{padding:50px 8px 56px}}
+
+@media (max-width: 1023.98px) {
+  .page { background: var(--ui2-bg); color: var(--ui2-text); font-family: var(--font-sans); word-break: keep-all; overflow-wrap: anywhere; }
+  .page :is(strong, b, h2), .reviewCard label > span, .downloadHeading p, .filmstrip i { font-weight: 600; }
+  .statePage { min-height: 220px; }
+  .statePage > svg { color: var(--ui2-green); }
+  .statePage span, .reviewTopline > div span, .lockedNote, .downloadHeading span, .downloadCard > div span, .footer > div span { color: var(--ui2-dim); font-size: 13px; }
+  .notice { color: var(--ui2-green); background: var(--ui2-card); border-color: var(--ui2-line); }
+  .error { color: var(--ui2-risk); background: var(--ui2-run-soft); border-color: var(--ui2-run-soft); }
+  .reviewStage, .downloadSection { box-sizing: border-box; width: min(720px, calc(100% - 28px)); margin: 18px auto calc(28px + env(safe-area-inset-bottom)); }
+  .reviewStage { margin-bottom: calc(156px + env(safe-area-inset-bottom)); }
+  .reviewTopline { gap: 10px; margin-bottom: 14px; padding: 0; }
+  .reviewTopline > div { min-width: 0; }
+  .reviewTopline > div strong { font-size: var(--ui2-f4); letter-spacing: -.025em; }
+  .reviewTopline button { flex-shrink: 0; }
+  .statePage button, .reviewTopline button, .heroControls button, .photoActions button, .downloadOne, .page .primary {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--ui2-green) !important;
+    border-radius: var(--ui-radius-control);
+    background: transparent !important;
+    color: var(--ui2-green) !important;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .page .primary:not(:disabled) { background: var(--ui2-run) !important; border-color: var(--ui2-run) !important; color: var(--ui2-on-run) !important; }
+  .page :is(.reviewTopline, .heroControls, .photoActions, .footer, .downloadSection) button:disabled {
+    background: transparent !important;
+    border-color: var(--ui2-line) !important;
+    color: var(--ui2-dim) !important;
+    opacity: 1;
+  }
+  .hero { height: clamp(250px, 48dvh, 580px); min-height: 0; grid-template-rows: minmax(0, 1fr); border: 0; border-radius: 14px 14px 0 0; background: var(--ui2-photo); }
+  .hero figure { grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--ui2-photo); }
+  .heroControls { border: 1px solid var(--ui2-line); border-top: 0; border-radius: 0 0 14px 14px; background: var(--ui2-card); gap: 8px; }
+  .heroControls button[aria-pressed=true] { background: var(--ui2-green-soft) !important; }
+  .heroControls span, .versionLine b { color: var(--ui2-green); }
+  .filmstrip { padding: 12px 2px; scroll-snap-type: x proximity; }
+  .filmstrip button { background: var(--ui2-photo); border-radius: 9px; scroll-snap-align: start; }
+  .filmstrip .filmActive { border-color: var(--ui2-green); box-shadow: 0 0 0 2px var(--ui2-green); }
+  .filmstrip i:empty { display: none; }
+  .filmstrip button[data-status=revision_requested] i { background: var(--ui2-run); color: var(--ui2-on-run); }
+  .reviewCard { margin: 0; padding: 16px; border-radius: var(--ui-radius-panel); background: var(--ui2-card); border-color: var(--ui2-line); }
+  .versionLine { color: var(--ui2-dim); font-size: var(--ui2-f3); }
+  .reviewCard label > span { font-size: 14px; }
+  .reviewCard textarea { font-size: 16px; line-height: 1.5; border-color: var(--ui2-line); color: var(--ui2-text); scroll-margin-bottom: 148px; }
+  .reviewCard textarea:focus-visible { outline: 2px solid var(--ui2-green); }
+  .footer { align-items: center; flex-wrap: wrap; gap: 10px; background: var(--ui2-card); border-color: var(--ui2-line); }
+  .footer > div { flex: 1 1 210px; }
+  .footer > div strong { font-size: 14px; }
+  .footer > div span { font-size: 12px; line-height: 1.5; }
+  .footer .primary { flex: 1 0 auto; }
+  .downloadHeading { align-items: stretch; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+  .downloadHeading p { color: var(--ui2-green); font-size: var(--ui2-f3); }
+  .downloadHeading h2 { font-size: var(--ui2-f5); letter-spacing: -.03em; }
+  .downloadHeading .primary { min-height: 48px; }
+  .downloadGrid { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 12px; border: 1px solid var(--ui2-line); border-radius: var(--ui-radius-panel); background: var(--ui2-card); }
+  .downloadCard { display: grid; grid-template-columns: 62px minmax(0,1fr) auto; gap: 10px; border: 0; border-radius: 0; padding: 12px 0; background: none; }
+  .downloadCard + .downloadCard { border-top: 1px solid var(--ui2-line); }
+  .downloadPreview { width: 100%; height: 74px; aspect-ratio: auto; background: var(--ui2-photo); }
+  .downloadPreview img { object-fit: contain; }
+  .downloadCard > div { min-width: 0; padding: 0; }
+  .downloadCard > div strong { font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .downloadCard > div span { font-size: 12px; }
+  .downloadOne { padding-inline: 10px; }
+  .downloadState { color: var(--ui2-green); }
+  .fullscreen { grid-template: minmax(0,1fr) / minmax(0,1fr); padding: calc(60px + env(safe-area-inset-top)) 8px calc(48px + env(safe-area-inset-bottom)); background: var(--ui2-photo); }
+  .fullscreen > button { top: calc(8px + env(safe-area-inset-top)); right: 10px; width: 44px; height: 44px; background: transparent; }
+  .fullscreen > span { bottom: calc(14px + env(safe-area-inset-bottom)); width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+}
+@media (max-width: 460px) {
+  .footer { display: grid; grid-template-columns: minmax(0,1fr); text-align: center; }
+  .heroControls { grid-template-columns: auto minmax(0, 1fr); }
+  .heroControls span { display: none; }
+}

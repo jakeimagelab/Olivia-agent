@@ -22,6 +22,7 @@ function SharedProjectClassicPhotoCardComponent({
   return <button
     type="button"
     className={styles.card}
+    aria-pressed={selected}
     data-selected={selected}
     data-pending={pending}
     disabled={readOnly}

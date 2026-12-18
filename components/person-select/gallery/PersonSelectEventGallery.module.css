@@ -334,3 +334,118 @@ strong.logo { color: var(--gallery-accent); font: 18px "Marcellus", "Noto Sans K
 .saveDialogContent h2 { font-size: 17px; font-weight: 600; }
 .saveDialogContent a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
 .savePhoto { display: block; max-width: 100%; max-height: 55svh; margin-inline: auto; object-fit: contain; -webkit-touch-callout: default; }
+
+/* Mobile chrome follows Olivia OS. The event's inline accent and original artwork are retained. */
+@media (max-width: 760px) {
+  .root {
+    --gallery-bg: var(--ui2-bg);
+    --gallery-text: var(--ui2-text);
+    --gallery-muted: var(--ui2-dim);
+    --gallery-accent: var(--ui2-green);
+    --gallery-stroke: var(--ui2-line);
+    --gallery-padding: clamp(14px, 4vw, 22px);
+    color-scheme: light;
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+  }
+  .root[data-view="shared"], .root[data-view="mine"] { background: var(--gallery-bg); }
+  .root :is(button, input, a):focus-visible { outline-color: var(--ui2-green); }
+  .root button, .root a { touch-action: manipulation; }
+  .root .primary {
+    min-height: 48px;
+    border: 1px solid var(--ui2-run);
+    border-radius: 10px;
+    background: var(--ui2-run);
+    color: var(--ui2-on-run);
+    font: 600 15px/1.35 var(--font-sans) !important;
+  }
+  .root .primary:disabled { color: var(--ui2-dim); background: transparent; border-color: var(--ui2-line); opacity: 1; }
+  .landing, .auth { min-height: 100dvh; padding-inline: var(--gallery-padding); }
+  .landingHeader { color: var(--gallery-muted); font: 500 14px/1.55 var(--font-sans); }
+  .root :is(strong.heroLogo, strong.authLogo, strong.logo, .tagline) { font-family: inherit; font-weight: 600; letter-spacing: -.035em; line-height: 1.25; }
+  strong.heroLogo { font-size: clamp(28px, 7vw, 36px); }
+  .root :is(img.heroLogo, img.logo, img.authLogo) { padding: 6px 10px; border-radius: 8px; background: var(--ui2-photo); mix-blend-mode: normal; }
+  .landingContent { padding-top: 48px; }
+  .landing[data-key-visual="true"] .landingContent { padding-inline: var(--gallery-padding); }
+  .keyVisualFrame::after { display: none; }
+  .tagline { font-size: 26px; }
+  .footer, .footerText { color: var(--gallery-muted); font: 400 12px/1.5 var(--font-sans); letter-spacing: normal; }
+  .auth { padding-top: max(8px, env(safe-area-inset-top)); }
+  .authForm {
+    margin: 8px 0;
+    padding: 22px 18px;
+    border: 1px solid var(--gallery-stroke);
+    border-radius: 16px;
+    background: var(--ui2-card);
+  }
+  .authForm h1, .galleryContent h1 { font-size: var(--ui2-f5); font-weight: 600; }
+  .authForm > .description { margin: 10px 0 22px; }
+  .authActions { padding-top: 14px; }
+  .inputLabel { color: var(--gallery-text); font-weight: 500; margin-bottom: 16px; }
+  .inputLabel input, .staffSearch {
+    min-height: 48px;
+    border: 1px solid var(--gallery-stroke);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--gallery-text);
+    font: 400 16px/1.45 var(--font-sans);
+  }
+  .inputLabel input::placeholder { color: var(--gallery-muted); }
+  .inputLabel input:focus-visible, .staffSearch:focus-within { border-color: var(--ui2-green); outline: 1px solid var(--ui2-green); outline-offset: 0; }
+  .staffSearch input:focus-visible { outline: none; }
+  .error { color: var(--ui2-risk); }
+  .kakaoNotice { color: var(--ui2-green); background: var(--ui2-green-soft); }
+  .header { padding-top: max(8px, env(safe-area-inset-top)); min-height: 62px; }
+  strong.logo { width: auto; max-width: 58%; font-size: 17px; }
+  .viewer span { overflow-wrap: anywhere; }
+  .galleryTabs {
+    gap: 4px;
+    margin: 8px var(--gallery-padding) 0;
+    padding: 3px;
+    border: 1px solid var(--gallery-stroke);
+    border-radius: 12px;
+    background: var(--ui2-sunk);
+  }
+  .galleryTabs button { min-height: 44px; border: 0; border-radius: 9px; color: var(--gallery-muted); font-size: 14px; font-weight: 500; }
+  .galleryTabs button[aria-pressed="true"] { background: #fff; color: var(--ui2-green); box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 600; }
+  .galleryContent { padding-top: 14px; min-width: 0; }
+  .pills { gap: 8px; margin-bottom: 18px; border-bottom: 1px solid var(--gallery-stroke); }
+  .pills button, .pills button[aria-pressed="true"] {
+    border: 0;
+    border-radius: 0;
+    padding-inline: 6px;
+    background: transparent;
+    color: var(--gallery-muted);
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+  .pills button[aria-pressed="true"] { color: var(--ui2-green); box-shadow: inset 0 -2px var(--ui2-green); font-weight: 600 !important; }
+  .photoSection h2 { align-items: center; font-size: 16px; font-weight: 600; }
+  .sectionStatus { flex-shrink: 0; }
+  .photoGrid { padding: 7px; border-radius: 12px; background: var(--ui2-photo); }
+  .photoPreview, .photoGrid[data-kind="mine"] .photoPreview { border-radius: 6px; background: rgba(255,255,255,.04); color: rgba(255,255,255,.7); }
+  .photoKind, .coOwner, .downloadGlyph { color: #fff; background: rgba(0,0,0,.65); font-weight: 500; }
+  .photoDownload { color: #fff; }
+  .photoDownload:enabled:hover .downloadGlyph { background: var(--ui2-photo); }
+  .photoDownload:disabled { opacity: 1; }
+  .photoDownload:disabled .downloadGlyph { border: 1px solid rgba(255,255,255,.28); color: rgba(255,255,255,.55); background: var(--ui2-photo); }
+  .notice { background: var(--ui2-card); }
+  .subtleButton { border-color: var(--ui2-green); border-radius: 9px; color: var(--ui2-green); font-weight: 500; }
+  .bottomBar, .staffPersonBar { background: var(--ui2-card); }
+  .bottomBar { border-top: 1px solid var(--gallery-stroke); }
+  .staffPersonBar { border-bottom: 1px solid var(--gallery-stroke); }
+  .iconButton:not(:disabled):hover { background: var(--ui2-green-soft); }
+  .lightbox { --gallery-bg: var(--ui2-photo); --gallery-text: #fff; border-color: rgba(255,255,255,.1); background: var(--gallery-bg); }
+  .lightbox::backdrop { background: rgba(0,0,0,.85); }
+  .lightboxBar { font-size: 13px; }
+  .lightboxMedia .iconButton, .lightbox .iconButton:not(:disabled):hover { background: rgba(0,0,0,.55); }
+  .lightbox .iconButton:disabled { opacity: 1; color: rgba(255,255,255,.3); }
+  .lightbox .subtleButton { color: #fff; border-color: rgba(255,255,255,.28); }
+  .lightbox :is(button, a):focus-visible { outline-color: #4FD8B8; }
+  .saveDialog { --gallery-text: var(--ui2-text); background: var(--ui2-card); border-color: var(--ui2-line); }
+  .saveDialog .subtleButton { color: var(--ui2-green); border-color: var(--ui2-green); }
+  .saveDialog .iconButton:not(:disabled):hover { background: var(--ui2-green-soft); }
+  .saveDialog .iconButton:disabled { color: var(--ui2-dim); }
+  .saveDialog :is(button, a):focus-visible { outline-color: var(--ui2-green); }
+}

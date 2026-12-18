@@ -77,16 +77,17 @@ export function SharedProjectClassicSelect({ shareToken, event, reviewer, images
   return (
     <main className={styles.shell}>
       {topContent}
-      <header className={styles.header}>
+      <header className={styles.header} data-stage={Boolean(topContent)}>
         <div>
           <h1>{event.title}</h1>
           <p>마감 {formatSeoulDeadline(event.deadline_at)}</p>
         </div>
         <strong>{selected.size} / {totalImageCount}장 선택</strong>
       </header>
-      <nav className={styles.toolbar}>
+      <nav className={styles.toolbar} aria-label="사진 필터">
         <button
           type="button"
+          aria-pressed={filter === "all"}
           className={filter === "all" ? styles.active : ""}
           onClick={() => setFilter("all")}
         >
@@ -94,6 +95,7 @@ export function SharedProjectClassicSelect({ shareToken, event, reviewer, images
         </button>
         <button
           type="button"
+          aria-pressed={filter === "selected"}
           className={filter === "selected" ? styles.active : ""}
           onClick={() => setFilter("selected")}
         >
@@ -126,6 +128,7 @@ export function SharedProjectClassicSelect({ shareToken, event, reviewer, images
       {readOnly ? <footer className={styles.footer}><span className={styles.state}>보정본이 공개되어 원본 셀렉은 읽기 전용입니다.</span></footer> : <footer className={styles.footer}>
         <textarea
           value={memoSync.value}
+          aria-label="전체 메모"
           placeholder="전체 메모"
           maxLength={5000}
           onChange={(changeEvent) => memoSync.setValue(changeEvent.target.value)}
@@ -139,7 +142,7 @@ export function SharedProjectClassicSelect({ shareToken, event, reviewer, images
             ? "확정 권한 없음"
             : `선택 ${selected.size}장 제출하기`}
         </button>
-        <span className={styles.state}>{saveState}</span>
+        <span className={styles.state} role="status">{saveState}</span>
       </footer>}
       {submission.reviewOpen ? (
         <FinalSelectionSubmitDialog

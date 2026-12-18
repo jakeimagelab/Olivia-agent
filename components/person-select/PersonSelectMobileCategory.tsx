@@ -22,7 +22,7 @@ import {
 } from "./usePersonSelectPublicData";
 import styles from "./PersonSelectPublic.module.css";
 
-export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string; categoryKey: string }) {
+export function PersonSelectMobileCategory({ slug, categoryKey, initialFolderIndex }: { slug: string; categoryKey: string; initialFolderIndex?: number }) {
   const router = useRouter();
   const { me, loading: meLoading, error } = useSelectionData(slug);
   const category = me?.categories.find((item) => item.key === categoryKey);
@@ -35,6 +35,16 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     height: null,
   })), [category?.choices]);
   const { images: folderImages, allImages, folders, loading, loadingMore, pageError, hasMore, loadMore, ensurePreviews } = usePersonSelectImages(slug, categoryKey, seedImages, "both");
+  // Resolve the shortcut against this viewer's own tree. Keep names and paths out of the URL.
+  const openedShortcut = useRef<string | null>(null);
+  useEffect(() => {
+    if (!folders || initialFolderIndex === undefined) return;
+    const key = `${slug}:${categoryKey}:${initialFolderIndex}`;
+    if (openedShortcut.current === key) return;
+    openedShortcut.current = key;
+    const folder = folders.manifest.folders[initialFolderIndex];
+    if (folder?.parentPath === folders.current) folders.onOpen(folder.path);
+  }, [folders, slug, categoryKey, initialFolderIndex]);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "selected">("all");
   const [message, setMessage] = useState("");
@@ -89,8 +99,8 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     pending={sync.pendingImageIds.has(image.id)} onOpen={setPreviewId} eager={index < 9} />),
   [displayedIds, images, selectionOrderById, sync.pendingImageIds]);
 
-  if (meLoading || loading) return <main className={styles.darkPage}><div className={styles.done}>사진을 불러오는 중이에요</div></main>;
-  if (!me || !category) return <main className={styles.darkPage}><div className={styles.done}>{error || "항목을 찾을 수 없어요."}</div></main>;
+  if (meLoading || loading) return <main className={`${styles.darkPage} ${styles.browsing}`}><div className={styles.done}>사진을 불러오는 중이에요</div></main>;
+  if (!me || !category) return <main className={`${styles.darkPage} ${styles.browsing}`}><div className={styles.done}>{error || "항목을 찾을 수 없어요."}</div></main>;
   const locked = me.event.locked || !!me.person.submitted_at || handoff.busy;
   const currentCategory = category;
   const visibleChoices = sync.displayedChoices;
@@ -139,7 +149,9 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     {handoff.busy ? "저장 중…" : handoff.nextLabel}
   </button>;
 
-  return <main className={styles.darkPage}>
+  const browsing = !images.length;
+  const browseFromDock = !handoff.canFinish && browsing && (hasFolders || filter === "selected");
+  return <main className={`${styles.darkPage} ${browsing ? styles.browsing : ""}`}>
     <header className={styles.darkTop}>
       <button type="button" disabled={handoff.busy} onClick={() => {
         void sync.flushNow().then((saved) => { if (saved) router.push(`/pick/${slug}/home`); });
@@ -157,9 +169,18 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
         고른 사진 <span>{selectionCount}</span>
       </button>
     </div>
-    {filter === "all" && folders && <OriginalFolders {...folders} />}
+    {filter === "all" && folders && <OriginalFolders {...folders} mobile showAll={!browseFromDock} />}
     {images.length === 0 && !hasFolders ? <div className={styles.done}>{pageError || (filter === "selected" ? "아직 고른 사진이 없어요." : "이 폴더에 사진이 없습니다.")}</div> : <div className={styles.photoGrid}>{tiles}{filter === "all" ? <div ref={photoGridEndRef} className={styles.photoLoadSentinel}>{loadingMore ? "사진을 더 불러오는 중…" : pageError ? <button type="button" onClick={() => void loadMore()}>{pageError} · 다시 시도</button> : hasMore ? <button type="button" onClick={() => void loadMore()}>사진 더 보기</button> : null}</div> : null}</div>}
-    <div className={styles.darkDock}><p role="status">{selectionSyncStatus(sync)} · {dockText}</p>{finishButton}</div>
+    <div className={styles.darkDock}>
+      <p role="status">{selectionSyncStatus(sync)} · {dockText}</p>
+      {browseFromDock
+        ? <button type="button" className={styles.browseButton} onClick={() => {
+          if (filter === "selected") setFilter("all");
+          else folders?.onOpen(undefined);
+          window.scrollTo(0, 0);
+        }}>{filter === "selected" ? "원본으로 돌아가기" : "전체 사진 보기"}</button>
+        : finishButton}
+    </div>
     {preview && <dialog ref={lightboxRef} className={styles.lightbox} aria-label="사진 크게 보기"
       onCancel={(event) => { event.preventDefault(); setPreviewId(null); }}
       onKeyDown={(event) => {

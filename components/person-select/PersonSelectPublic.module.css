@@ -16,7 +16,8 @@
 .field label { font-size: 13px; font-weight: 600; }
 .input, .textarea { width: 100%; min-height: 52px; border: 1px solid #D5DBD3; border-radius: 12px; background: #fff; padding: 0 15px; color: #2F3833; font: inherit; font-size: 16px; outline: none; box-sizing: border-box; }
 .input:focus, .textarea:focus { border-color: #155855; box-shadow: 0 0 0 3px rgba(21,88,85,.1); }
-.pin { letter-spacing: .42em; font-variant-numeric: tabular-nums; }
+.loginForm .pin { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: .42em; font-variant-numeric: tabular-nums; }
+.loginForm .pin::placeholder { font-family: var(--font-sans); letter-spacing: normal; }
 .primary, .secondary, .mintButton, .weak { min-height: 48px; border-radius: 12px; padding: 0 18px; font: inherit; font-weight: 600; cursor: pointer; transition: transform .15s ease, background .15s ease; }
 .primary { border: 1px solid #C94C22; color: #fff; background: #C94C22; }
 .primary:hover:not(:disabled), .mintButton:hover:not(:disabled) { transform: translateY(-1px); }
@@ -35,24 +36,8 @@
 .pcHeaderControls { display: none; }
 .deadlineChip { border: 1px solid #D5DBD3; border-radius: 999px; padding: 8px 12px; color: #626D65; background: #fff; font-size: 12px; white-space: nowrap; }
 .content { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 42px 0 100px; }
-.hello { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
-.progressText { color: #155855; font-weight: 600; }
 .notice { margin: 0 0 22px; padding: 14px 16px; border-left: 3px solid #155855; background: #EEF3EE; color: #36433D; font-size: 13px; }
-.categoryList { display: grid; gap: 12px; }
-.categoryRow { width: 100%; min-height: 104px; display: grid; grid-template-columns: 74px minmax(0,1fr) auto auto; align-items: center; gap: 16px; border: 1px solid #D5DBD3; border-radius: 16px; padding: 14px; color: inherit; background: #fff; text-align: left; cursor: pointer; }
-.categoryRow:disabled { cursor: default; background: #f6f7f6; }
-.choiceThumb { width: 72px; height: 72px; border-radius: 11px; object-fit: cover; background: #edf1ef; }
-.emptyThumb { display: grid; place-items: center; color: #91a09d; }
-.categoryRow h3 { margin: 0 0 7px; font-size: 16px; font-weight: 600; }
-.categoryRow p { margin: 0; color: #626D65; font-size: 13px; }
-.badge { border-radius: 999px; padding: 7px 10px; font-size: 12px; background: #E2EBE3; color: #155855; }
-.badgePending { background: #FBEAE3; color: #A23E1A; }
-.stepsCard { margin-top: 28px; padding: 24px; border-radius: 16px; background: #EEF3EE; }
-.stepsCard h3 { margin: 0 0 18px; font-size: 15px; font-weight: 600; }
-.stepsCard .stepList { color: #36433D; grid-template-columns: repeat(3, 1fr); }
-.stepsCard .stepList b { color: #fff; background: #155855; }
 .submitDock { position: sticky; bottom: 0; z-index: 20; padding: 14px max(20px, env(safe-area-inset-left)) calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid #D5DBD3; background: rgba(248,248,244,.96); backdrop-filter: blur(14px); }
-.submitDockInner { width: min(1180px, 100%); margin: 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
 .submitReason { color: #A23E1A; font-size: 13px; }
 .darkPage { min-height: 100dvh; color: rgba(255,255,255,.88); background: #2a2a2a; }
 .darkTop { min-height: 54px; display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; padding: env(safe-area-inset-top) 18px 0 6px; }
@@ -156,7 +141,6 @@
   .pcHeaderProgress { flex: 0 0 auto; color: #36433D; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .pcHomePage .headerMeta { flex: 0 0 auto; }
   .pcHomePage .weak { min-width: 44px; min-height: 44px; padding: 0; }
-  .mobileOnly { display: none !important; }
   .pcWorkspace { height: calc(100dvh - 56px); min-height: 0; display: block; overflow: hidden; }
   .pcHomePageWithStage .pcStageControls { min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 18px; border-bottom: 1px solid #D5DBD3; background: #F4F3EF; }
   .pcHomePageWithStage .pcWorkspace { height: calc(100dvh - 194px); }
@@ -222,14 +206,6 @@
   .brand span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .deadlineChip { padding: 6px 9px; }
   .content { width: calc(100% - 36px); padding-top: 28px; }
-  .hello { display: block; }
-  .hello .progressText { margin-top: 12px; }
-  .categoryRow { grid-template-columns: 64px minmax(0,1fr) auto; min-height: 92px; gap: 12px; }
-  .choiceThumb { width: 62px; height: 62px; }
-  .categoryRow > svg { display: none; }
-  .stepsCard .stepList { grid-template-columns: 1fr; }
-  .submitDockInner { display: grid; }
-  .submitDockInner button { width: 100%; }
   .selectedCard { grid-template-columns: 78px minmax(0,1fr); }
   .selectedCard img { width: 78px; height: 96px; }
   .selectedCard button { grid-column: 1 / -1; width: 100%; }
@@ -310,3 +286,93 @@
 .feedbackPhoto .counter { margin: 0; }
 .feedbackPage .feedbackDock small { margin: 0 0 8px; line-height: 1.5; color: #5A7470; }
 .feedbackPage .feedbackDock .primary:not(:disabled) { background: #C94A1E; border-color: #C94A1E; }
+
+.mobileLoginTitle { display: none; }
+.loginForm .deadline, .loginForm .loginDeadline { display: flex; align-items: center; gap: 7px; }
+.loginForm .deadline svg, .loginForm .loginDeadline svg { flex: none; }
+
+@media (width < 1024px) {
+  .loginPage, .homePage, .darkPage {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .loginPage, .homePage, .darkPage.browsing { color: var(--ui2-text); background: var(--ui2-bg); }
+  .loginPage {
+    display: block;
+    padding: calc(env(safe-area-inset-top) + clamp(24px, 8vh, 78px)) calc(18px + env(safe-area-inset-right))
+      calc(env(safe-area-inset-bottom) + 24px) calc(18px + env(safe-area-inset-left));
+  }
+  .loginShell {
+    display: block; max-width: 440px; min-height: auto; margin: 0 auto;
+    overflow: visible; border: none; background: transparent; box-shadow: none;
+  }
+  .loginIntro, .loginForm .eyebrow { display: none; }
+  .mobileLoginTitle { display: flex; align-items: center; padding: 0 2px; gap: 13px; margin-bottom: 24px; }
+  .mobileLoginTitle svg { flex: none; }
+  .mobileLoginTitle span { color: var(--ui2-green); font-size: var(--ui2-f3); font-weight: 500; }
+  .mobileLoginTitle h1 {
+    margin: 3px 0 0; color: var(--ui2-text); font-size: var(--ui2-f5);
+    letter-spacing: -.04em; font-weight: 600; line-height: 1.3;
+  }
+  .loginForm {
+    background: var(--ui2-card); border: 1px solid var(--ui2-line); border-radius: var(--ui-radius-panel);
+    padding: 24px 20px 20px;
+  }
+  .loginForm h2 { font-size: 21px; color: var(--ui2-text); }
+  .loginForm .muted { color: var(--ui2-dim); font-size: 14px; margin: 8px 0 0; }
+  .loginForm .loginDeadline { margin: 12px 0 0; color: var(--ui2-green); font-size: 13px; }
+  .loginForm .field { margin-top: 20px; }
+  .loginForm .field label { font-size: 14px; color: var(--ui2-text); }
+  .loginForm .field .input { background: var(--ui2-sunk); border-color: var(--ui2-line); min-height: 50px; color: var(--ui2-text); }
+  .loginForm .field .input::placeholder { color: var(--ui2-dim); }
+  .loginForm .field .input:focus { border-color: var(--ui2-green); outline: 1px solid var(--ui2-green); box-shadow: none; }
+  .loginForm .loginButton { margin-top: 24px; min-height: 50px; font-size: 16px; border-color: var(--ui2-run); background: var(--ui2-run); }
+  .loginForm .loginButton:disabled { color: var(--ui2-dim); background: transparent; border-color: var(--ui2-line); }
+  .loginForm .deadline {
+    margin: 20px 0 0; padding: 16px 0 0; color: var(--ui2-dim);
+    font-size: 12px; line-height: 1.55; border-top: 1px solid var(--ui2-line);
+  }
+  .pastSelection { padding-top: 20px; max-width: 624px; }
+  .pastSelection > div:first-child h2 { font-size: 20px; font-weight: 600; }
+  .pastSelection > div:first-child span { color: var(--ui2-dim); line-height: 1.6; }
+  .pastSelectionGrid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .pastSelectionGrid article { border-color: var(--ui2-line); border-radius: 14px; background: var(--ui2-card); }
+  .pastSelectionGrid article > div { background: var(--ui2-photo); }
+  .pastSelectionGrid article i { color: white; background: var(--ui2-green); }
+  .pastSelectionGrid article strong { font-size: 14px; font-weight: 600; }
+  .pastSelectionGrid article span { font-size: 12px; color: var(--ui2-dim); }
+}
+@media (height < 700px) and (width < 1024px) {
+  .loginPage { padding-top: calc(16px + env(safe-area-inset-top)); }
+  .mobileLoginTitle { margin-bottom: 16px; }
+  .loginForm { padding: 18px 16px 16px; }
+}
+
+/* Mobile picker chrome uses the OS palette. Keep a neutral surround behind photos. */
+.darkTop {
+  min-height: calc(68px + env(safe-area-inset-top)); grid-template-columns: 44px minmax(0,1fr) auto;
+  gap: 12px; padding: calc(env(safe-area-inset-top) + 12px) calc(18px + env(safe-area-inset-right)) 12px calc(18px + env(safe-area-inset-left));
+  background: var(--ui2-sunk); color: var(--ui2-text);
+}
+.darkTop button {
+  color: var(--ui2-green); background: var(--ui2-card); border: 1px solid var(--ui2-line); border-radius: 12px;
+}
+.darkTop strong { font-size: var(--ui2-f4); overflow-wrap: anywhere; }
+.darkTop span { color: var(--ui2-dim); }
+.subtabs {
+  background: var(--ui2-sunk); border-color: var(--ui2-line); padding-inline: 18px;
+}
+.subtabs button { font-weight: 500; color: var(--ui2-dim); }
+.subtabs .subtabActive { color: var(--ui2-green); font-weight: 600; border-color: var(--ui2-green); }
+.browsing { background: var(--ui2-bg); color: var(--ui2-text); padding-bottom: calc(126px + env(safe-area-inset-bottom)); }
+.browsing .photoGrid { padding-bottom: 0; }
+.browsing .darkDock { background: var(--ui2-sunk); border-color: var(--ui2-line); }
+.browsing .darkDock p { color: var(--ui2-dim); line-height: 1.55; }
+.browsing .darkDock .mintButton:not(:disabled) { color: var(--ui2-on-run); background: var(--ui2-run); border-color: var(--ui2-run); }
+.browsing .darkDock .mintButton:disabled { color: var(--ui2-dim); border-color: var(--ui2-line); }
+.browseButton {
+  min-height: 48px; color: var(--ui2-green); background: transparent;
+  border: 1px solid var(--ui2-green); border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer;
+}

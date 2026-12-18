@@ -9,7 +9,7 @@ export const viewport: Viewport = {
   maximumScale: 5,
   userScalable: true,
   viewportFit: "cover",
-  themeColor: "#FDFCFA",
+  themeColor: "#E3EBE2",
 };
 
 export default function PickLayout({ children }: Readonly<{ children: React.ReactNode }>) {
