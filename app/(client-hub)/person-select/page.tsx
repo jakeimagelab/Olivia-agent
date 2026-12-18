@@ -10,7 +10,6 @@ import { defaultSeoulDeadlineInput, formatSeoulDeadline } from "@/lib/person-sel
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, type KioskProject } from "@/lib/photo-share/kiosk/types";
-import { KioskAdminPasswordForm } from "@/components/photo-share/kiosk/KioskAdminPasswordForm";
 import KioskProjectFields from "@/components/photo-share/kiosk/KioskProjectFields";
 import { KioskUploadCredentials } from "@/components/photo-share/kiosk/KioskUploadCredentials";
 import kioskStyles from "@/components/photo-share/kiosk/KioskAdmin.module.css";
@@ -27,7 +26,6 @@ export default function PersonSelectPage() {
   const [createdKiosk, setCreatedKiosk] = useState<CreatedKiosk | null>(null);
   const [kioskAuthRequired, setKioskAuthRequired] = useState(false);
   const [kioskLoading, setKioskLoading] = useState(true);
-  const [kioskRefresh, setKioskRefresh] = useState(0);
   const [creatingKiosk, setCreatingKiosk] = useState(false);
   const [kioskError, setKioskError] = useState("");
   const [isKiosk, setIsKiosk] = useState(false);
@@ -76,13 +74,7 @@ export default function PersonSelectPage() {
       }
     })();
     return () => controller.abort();
-  }, [kioskRefresh]);
-
-  function reloadKiosksAfterAuthentication() {
-    setKioskError("");
-    setKioskLoading(true);
-    setKioskRefresh((value) => value + 1);
-  }
+  }, []);
 
   useEffect(() => {
     emitShellSelection({
@@ -172,7 +164,7 @@ export default function PersonSelectPage() {
                     </div>
                   )}
                 </form>
-                {kioskAuthRequired && <KioskAdminPasswordForm onAuthenticated={reloadKiosksAfterAuthentication} loading={kioskLoading} />}
+                {kioskAuthRequired && <a className={styles.secondary} href="/?reauth=kiosk&returnTo=%2Fperson-select">Olivia 다시 로그인</a>}
               </>
             ) : (
               <>
@@ -257,11 +249,9 @@ export default function PersonSelectPage() {
           </div>
         )}
         {kioskAuthRequired && !showForm && (
-          <section className={styles.panel + " " + kioskStyles.panel}>
-            <h2>키오스크 관리</h2>
-            {kioskError && <div className={styles.warning} role="alert">{kioskError}</div>}
-            <KioskAdminPasswordForm onAuthenticated={reloadKiosksAfterAuthentication} loading={kioskLoading} />
-          </section>
+          <div className={styles.formActions}>
+            <a className={styles.secondary} href="/?reauth=kiosk&returnTo=%2Fperson-select">현장 키오스크 목록 열기</a>
+          </div>
         )}
       </section>
     </main>

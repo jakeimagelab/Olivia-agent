@@ -11,7 +11,6 @@ import {
   type KioskAdminPhoto, type KioskProject, type KioskRequest,
 } from "@/lib/photo-share/kiosk/types";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
-import { KioskAdminPasswordForm } from "./KioskAdminPasswordForm";
 import KioskProjectFields from "./KioskProjectFields";
 import { KioskScreenController } from "./KioskScreenController";
 import { KioskUploadCredentials } from "./KioskUploadCredentials";
@@ -162,16 +161,6 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
     return () => controller.abort();
   }, [api, refresh]);
 
-  function resumeAfterAuthentication() {
-    setError("");
-    if (details) {
-      setAuthRequired(false);
-      return;
-    }
-    setLoading(true);
-    setRefresh((value) => value + 1);
-  }
-
   async function changeProject<T extends { ok?: boolean; [key: string]: unknown }>(data: FormData | object) {
     const response = await fetch(api, data instanceof FormData ? { method: "PATCH", body: data } : {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
@@ -317,7 +306,7 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
         {error && <div className={styles.warning} role="alert">{error}</div>}
         {authRequired && (
           <section className={styles.panel + " " + adminStyles.panel}>
-            <KioskAdminPasswordForm onAuthenticated={resumeAfterAuthentication} loading={loading} />
+            <a className={styles.secondary} href={"/?reauth=kiosk&returnTo=" + encodeURIComponent("/person-select/kiosk/" + projectId)}>Olivia 다시 로그인</a>
           </section>
         )}
         {notice && <div className={styles.notice} role="status">{notice}</div>}

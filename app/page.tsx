@@ -6,7 +6,7 @@ import { Fingerprint, LockKeyhole } from "lucide-react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import OliviaAdaptiveRoot from "@/components/olivia-mobile/OliviaAdaptiveRoot";
 
-function LoginScreen({ onAuth, passwordOnly = false }: { onAuth: () => void; passwordOnly?: boolean }) {
+function LoginScreen({ onAuth }: { onAuth: () => void }) {
   const [mode, setMode] = useState<"passkey" | "password">("password");
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
@@ -16,10 +16,10 @@ function LoginScreen({ onAuth, passwordOnly = false }: { onAuth: () => void; pas
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   useEffect(() => {
-    const supported = !passwordOnly && browserSupportsWebAuthn();
+    const supported = browserSupportsWebAuthn();
     setPasskeySupported(supported);
     if (supported) setMode("passkey");
-  }, [passwordOnly]);
+  }, []);
 
   const submitPassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -152,7 +152,7 @@ export default function Home() {
     return <main className="admin-shell"><div className="admin-loading" /></main>;
   }
   if (status === "unauthenticated") {
-    return <LoginScreen passwordOnly={Boolean(kioskReturnTo)} onAuth={() => {
+    return <LoginScreen onAuth={() => {
       if (kioskReturnTo) window.location.replace(kioskReturnTo);
       else setStatus("authenticated");
     }} />;

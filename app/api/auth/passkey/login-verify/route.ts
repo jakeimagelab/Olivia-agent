@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { rpFromRequest, consumeChallenge, rowToCredential } from "@/lib/passkey";
+import { setKioskAdminSession } from "@/lib/photo-share/kiosk/adminSession";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,5 +67,6 @@ export async function POST(req: NextRequest) {
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });
+  setKioskAdminSession(res, true);
   return res;
 }
