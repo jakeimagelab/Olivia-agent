@@ -3,6 +3,8 @@
 import { PERSON_SELECT_IMAGE_PAGE_SIZE } from "@/lib/person-select/imagePaging";
 import type { PersonSelectImageData } from "./usePersonChoiceSync";
 
+export type PersonSelectPageVariant = "thumbnail" | "both";
+
 export type PersonSelectImagePage = {
   manifest?: import("@/lib/person-select/imagePaging").PersonSelectFolderManifest;
   home?: string;
@@ -17,10 +19,10 @@ function requestScopeKey(slug: string, category: string) {
   return `${slug}:${category}`;
 }
 
-export function buildPersonSelectImagePageUrl(slug: string, category: string, cursor: string | null) {
+export function buildPersonSelectImagePageUrl(slug: string, category: string, cursor: string | null, variant: PersonSelectPageVariant = "thumbnail") {
   const params = new URLSearchParams({
     category,
-    variant: "thumbnail",
+    variant,
     limit: String(PERSON_SELECT_IMAGE_PAGE_SIZE),
   });
   if (cursor) params.set("cursor", cursor);
@@ -38,12 +40,12 @@ export function clearPersonSelectImageRequestCache(slug: string) {
   for (const key of previewRequests.keys()) if (key.startsWith(`${slug}:`)) previewRequests.delete(key);
 }
 
-export async function fetchPersonSelectImagePage(slug: string, category: string, cursor: string | null, folder?: string | null) {
-  const key = `${requestScopeKey(slug, category)}:${cursor ?? "first"}:${JSON.stringify(folder)}`;
+export async function fetchPersonSelectImagePage(slug: string, category: string, cursor: string | null, folder?: string | null, variant: PersonSelectPageVariant = "thumbnail") {
+  const key = `${requestScopeKey(slug, category)}:${variant}:${cursor ?? "first"}:${JSON.stringify(folder)}`;
   const pending = imageRequests.get(key);
   if (pending) return pending;
   const suffix = folder === null ? "&folders=1" : folder === undefined ? "" : "&folder=" + encodeURIComponent(folder);
-  const request = fetch(buildPersonSelectImagePageUrl(slug, category, cursor) + suffix, { cache: "no-store" })
+  const request = fetch(buildPersonSelectImagePageUrl(slug, category, cursor, variant) + suffix, { cache: "no-store" })
     .then(async (response) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "사진을 불러오지 못했어요.");
@@ -73,8 +75,7 @@ export async function fetchPersonSelectPreviewUrls(slug: string, category: strin
     });
     for (const imageId of missingIds) {
       const key = requestKey(imageId);
-      let request: Promise<PersonSelectImageData | null>;
-      request = batchRequest
+      const request: Promise<PersonSelectImageData | null> = batchRequest
         .then((images) => images.find((image) => image.id === imageId) ?? null)
         .finally(() => {
           if (previewRequests.get(key) === request) previewRequests.delete(key);

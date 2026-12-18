@@ -67,13 +67,19 @@ export function mergePersonSelectSeedImages(
 }
 
 export function mergePersonSelectPreviewUrls(
-  images: readonly PersonSelectImageData[],
+  images: PersonSelectImageData[],
   previews: readonly Pick<PersonSelectImageData, "id" | "preview_url">[],
 ) {
+  if (!previews.length || !images.length) return images;
   const previewById = new Map(previews.map((image) => [image.id, image.preview_url]));
-  return images.map((image) => previewById.has(image.id)
-    ? { ...image, preview_url: previewById.get(image.id) ?? image.preview_url }
-    : image);
+  let next: PersonSelectImageData[] | undefined;
+  images.forEach((image, index) => {
+    const url = previewById.get(image.id);
+    if (!url || url === image.preview_url) return;
+    next ??= [...images];
+    next[index] = { ...image, preview_url: url };
+  });
+  return next ?? images;
 }
 
 export function isPersonSelectImagePageNearEnd(index: number, loadedCount: number, threshold = 12) {

@@ -10,10 +10,11 @@ type PersonSelectPhotoTileProps = {
   selected: boolean;
   selectionOrder?: number;
   pending: boolean;
+  eager?: boolean;
   onOpen: (imageId: string) => void;
 };
 
-function PersonSelectPhotoTileComponent({ image, selected, selectionOrder, pending, onOpen }: PersonSelectPhotoTileProps) {
+function PersonSelectPhotoTileComponent({ image, selected, selectionOrder, pending, eager, onOpen }: PersonSelectPhotoTileProps) {
   return <button
     type="button"
     className={`${styles.photoTile} ${selected ? styles.photoTileSelected : ""} ${pending ? styles.photoTilePending : ""}`}
@@ -22,7 +23,7 @@ function PersonSelectPhotoTileComponent({ image, selected, selectionOrder, pendi
     <img
       src={image.thumb_url}
       alt={image.original_file_name}
-      loading="lazy"
+      loading={eager ? "eager" : "lazy"}
       decoding="async"
       draggable={false}
       onContextMenu={(event) => event.preventDefault()}
@@ -41,6 +42,7 @@ export function personSelectPhotoTilePropsEqual(
     && previous.image.original_file_name === next.image.original_file_name
     && previous.selected === next.selected
     && previous.selectionOrder === next.selectionOrder
+    && previous.eager === next.eager
     && previous.pending === next.pending
     && previous.onOpen === next.onOpen;
 }

@@ -53,6 +53,16 @@ describe("person select media loading", () => {
     )).toEqual({ image: { thumbnail_url: "thumb", image_url: "preview" } });
   });
 
+  it("leaves the grid untouched for missing, unchanged or unrelated preview URLs", () => {
+    const images = [{ id: "a", original_file_name: "A.jpg", thumb_url: "thumb", preview_url: "large", width: 640, height: 480 }];
+    expect(mergePersonSelectPreviewUrls(images, [])).toBe(images);
+    for (const value of [{ id: "a", preview_url: "" }, { id: "a", preview_url: "large" }, { id: "b", preview_url: "other" }]) {
+      expect(mergePersonSelectPreviewUrls(images, [value])).toBe(images);
+    }
+    expect(mergePersonSelectPreviewUrls(images, [{ id: "a", preview_url: "fresh" }])[0].preview_url).toBe("fresh");
+    expect(images[0].preview_url).toBe("large");
+  });
+
   it("adds a personal preview without replacing its thumbnail metadata", () => {
     expect(mergePersonSelectPreviewUrls([{
       id: "image-a",
