@@ -8,7 +8,7 @@ import { categoriesForProjectType, DEFAULT_PERSON_SELECT_RETOUCH_OPTIONS, PHOTO_
 import { PERSON_SELECT_ACCESS_MODE_LABELS, PERSON_SELECT_CUSTOMER_VIEW_LABELS, PERSON_SELECT_PROJECT_TYPE_LABELS } from "@/lib/person-select/projectSettings";
 import { defaultSeoulDeadlineInput, formatSeoulDeadline } from "@/lib/person-select/date";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
-import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
+import { readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import KioskProjectFields from "@/components/photo-share/kiosk/KioskProjectFields";
 import { KioskUploadCredentials } from "@/components/photo-share/kiosk/KioskUploadCredentials";
@@ -24,7 +24,6 @@ export default function PersonSelectPage() {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [kiosks, setKiosks] = useState<KioskProject[]>([]);
   const [createdKiosk, setCreatedKiosk] = useState<CreatedKiosk | null>(null);
-  const [kioskAuthRequired, setKioskAuthRequired] = useState(false);
   const [kioskLoading, setKioskLoading] = useState(true);
   const [creatingKiosk, setCreatingKiosk] = useState(false);
   const [kioskError, setKioskError] = useState("");
@@ -64,11 +63,9 @@ export default function PersonSelectPage() {
         const data = await readApiResponse<{ projects: KioskProject[] }>(response, "키오스크 프로젝트");
         if (controller.signal.aborted) return;
         setKiosks(data.projects);
-        setKioskAuthRequired(false);
       } catch (cause) {
         if (controller.signal.aborted) return;
-        if (cause instanceof ApiResponseError && cause.status === 401) setKioskAuthRequired(true);
-        else setKioskError(cause instanceof Error ? cause.message : "키오스크 목록을 불러오지 못했습니다.");
+        setKioskError(cause instanceof Error ? cause.message : "키오스크 목록을 불러오지 못했습니다.");
       } finally {
         if (!controller.signal.aborted) setKioskLoading(false);
       }
@@ -104,7 +101,7 @@ export default function PersonSelectPage() {
 
   async function createKiosk(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (kioskAuthRequired || kioskLoading || creatingKiosk) return;
+    if (kioskLoading || creatingKiosk) return;
     const body = new FormData(event.currentTarget);
     setCreatingKiosk(true);
     setKioskError("");
@@ -115,8 +112,7 @@ export default function PersonSelectPage() {
       setCreatedKiosk(data);
       setShowForm(false);
     } catch (cause) {
-      if (cause instanceof ApiResponseError && cause.status === 401) setKioskAuthRequired(true);
-      else setKioskError(cause instanceof Error ? cause.message : "키오스크를 만들지 못했습니다.");
+      setKioskError(cause instanceof Error ? cause.message : "키오스크를 만들지 못했습니다.");
     } finally {
       setCreatingKiosk(false);
     }
@@ -156,15 +152,12 @@ export default function PersonSelectPage() {
                 <form onSubmit={createKiosk}>
                   <KioskProjectFields />
                   {kioskError && <div className={styles.warning} role="alert">{kioskError}</div>}
-                  {!kioskAuthRequired && (
-                    <div className={styles.formActions}>
-                      <button className={styles.primary} disabled={creatingKiosk || kioskLoading} type="submit">
-                        {creatingKiosk ? "만드는 중…" : "프로젝트 만들기"}
-                      </button>
-                    </div>
-                  )}
+                  <div className={styles.formActions}>
+                    <button className={styles.primary} disabled={creatingKiosk || kioskLoading} type="submit">
+                      {creatingKiosk ? "만드는 중…" : "프로젝트 만들기"}
+                    </button>
+                  </div>
                 </form>
-                {kioskAuthRequired && <a className={styles.secondary} href="/?reauth=kiosk&returnTo=%2Fperson-select">Olivia 다시 로그인</a>}
               </>
             ) : (
               <>
@@ -217,9 +210,10 @@ export default function PersonSelectPage() {
             </div>
           </section>
         )}
-        {loading ? (
+        {kioskError && (!showForm || !isKiosk) && <div className={styles.warning} role="alert">{kioskError}</div>}
+        {loading || (kioskLoading && events.length === 0) ? (
           <div className={styles.loading}>프로젝트를 불러오는 중이에요</div>
-        ) : events.length === 0 && kiosks.length === 0 && !kioskLoading && !kioskAuthRequired ? (
+        ) : events.length === 0 && kiosks.length === 0 ? (
           <div className={styles.empty}><div><div className={styles.emptyIcon}><UserCheck /></div><h2>등록된 프로젝트가 없어요.</h2><p>새 프로젝트를 만들고 사진을 올려주세요.</p></div></div>
         ) : (
           <div className={styles.eventList}>{events.map((event) => {
@@ -235,10 +229,7 @@ export default function PersonSelectPage() {
                 </span><ChevronRight size={17} />
               </button>
             );
-          })}</div>
-        )}
-        {kiosks.length > 0 && (
-          <div className={styles.eventList + " " + kioskStyles.kioskList} aria-label="현장 키오스크 프로젝트">
+          })}
             {kiosks.map((project) => (
               <button className={styles.eventRow + " " + kioskStyles.kioskRow} key={project.id} onClick={() => navigate("/person-select/kiosk/" + project.id)}>
                 <span><strong>{project.title}</strong><small>{project.event_name}</small></span>
@@ -246,11 +237,6 @@ export default function PersonSelectPage() {
                 <span className={styles.status + " " + styles.statusIdle}>현장 키오스크</span><ChevronRight size={17} />
               </button>
             ))}
-          </div>
-        )}
-        {kioskAuthRequired && !showForm && (
-          <div className={styles.formActions}>
-            <a className={styles.secondary} href="/?reauth=kiosk&returnTo=%2Fperson-select">현장 키오스크 목록 열기</a>
           </div>
         )}
       </section>

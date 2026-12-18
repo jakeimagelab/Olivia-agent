@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { isAdminSession } from "@/lib/passkey";
 
 const COOKIE = "pc_kiosk_admin";
 const MAX_AGE = 60 * 60 * 24 * 30;
@@ -32,4 +33,9 @@ export function isKioskAdmin(request: NextRequest) {
   if (!match || Number(match[1]) <= Math.floor(Date.now() / 1000)) return false;
   const signed = signature(match[1]);
   return signed !== null && timingSafeEqual(Buffer.from(signed), Buffer.from(match[2]));
+}
+
+// Photo projects share the normal Olivia administrator session.
+export function canManageKiosk(request: NextRequest) {
+  return isAdminSession(request) || isKioskAdmin(request);
 }

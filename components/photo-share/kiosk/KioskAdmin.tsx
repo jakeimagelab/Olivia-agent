@@ -305,9 +305,7 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
         </header>
         {error && <div className={styles.warning} role="alert">{error}</div>}
         {authRequired && (
-          <section className={styles.panel + " " + adminStyles.panel}>
-            <a className={styles.secondary} href={"/?reauth=kiosk&returnTo=" + encodeURIComponent("/person-select/kiosk/" + projectId)}>Olivia 다시 로그인</a>
-          </section>
+          <div className={styles.warning} role="alert">프로젝트를 불러오지 못했습니다. Olivia 로그인 상태를 확인해 주세요.</div>
         )}
         {notice && <div className={styles.notice} role="status">{notice}</div>}
         {loading && !project && !authRequired && <div className={styles.loading}>프로젝트를 불러오는 중입니다.</div>}

@@ -32,15 +32,15 @@ function fixtureDb(result: { data: { asset_id: string } | null; error: { code: s
   return { photos, remove };
 }
 
-function deleteRequest(signed = true) {
+function deleteRequest(cookieHeader?: string) {
   const response = new NextResponse();
-  if (signed) setKioskAdminSession(response, true);
-  const cookie = response.cookies.get("pc_kiosk_admin");
+  setKioskAdminSession(response, true);
+  const cookie = response.cookies.get("pc_kiosk_admin")!;
   const request = new NextRequest(`https://example.test/api/photo-share/kiosk/${projectId}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
-      cookie: cookie ? `pc_kiosk_admin=${cookie.value}` : "pc_admin_session=active",
+      cookie: cookieHeader ?? `pc_kiosk_admin=${cookie.value}`,
     },
     body: JSON.stringify({ action: "delete-photo", id: photoId }),
   });
@@ -59,8 +59,8 @@ afterEach(() => {
 });
 
 describe("kiosk photo deletion", () => {
-  it("requires the signed kiosk admin cookie", async () => {
-    expect((await deleteRequest(false)).status).toBe(401);
+  it.each(["", "pc_admin_session=expired", "pc_kiosk_admin=fake"])("rejects an unauthenticated deletion (%s)", async (cookie) => {
+    expect((await deleteRequest(cookie)).status).toBe(401);
     expect(getSupabaseAdmin).not.toHaveBeenCalled();
   });
 
@@ -73,9 +73,12 @@ describe("kiosk photo deletion", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
-  it("removes both versions after the database confirms the photo was deleted", async () => {
+  it.each([
+    { session: "signed kiosk session", cookie: undefined },
+    { session: "Olivia admin session", cookie: "pc_admin_session=active" },
+  ])("removes both versions after the database confirms deletion ($session)", async ({ cookie }) => {
     const { photos, remove } = fixtureDb();
-    const response = await deleteRequest();
+    const response = await deleteRequest(cookie);
     expect(await response.json()).toEqual({ ok: true, photoId, storagePending: false });
     expect(remove).toHaveBeenCalledWith([
       `${projectId}/photos/${assetId}/preview.jpg`,

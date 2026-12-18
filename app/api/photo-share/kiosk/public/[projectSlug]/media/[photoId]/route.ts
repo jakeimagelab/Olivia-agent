@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { isKioskAdmin } from "@/lib/photo-share/kiosk/adminSession";
+import { canManageKiosk } from "@/lib/photo-share/kiosk/adminSession";
 import { KIOSK_BUCKET, kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskLogoPath, kioskPhotoPaths } from "@/lib/photo-share/kiosk/images";
 import { kioskResponse, requireKioskProject } from "@/lib/photo-share/kiosk/server";
 import { KioskError, kioskUuid } from "@/lib/photo-share/kiosk/validation";
@@ -19,7 +19,7 @@ export function GET(request: NextRequest, context: Context) {
       : photoId === "landscape-background" ? { assetId: project.grid_landscape_background_asset_id, path: kioskLandscapeBackgroundPath }
       : null;
     const backgroundAdminOnly = projectImage && photoId !== "logo" && !project.grid_mode_enabled;
-    if (backgroundAdminOnly && !isKioskAdmin(request)) throw new KioskError("사진을 찾지 못했습니다.", 404);
+    if (backgroundAdminOnly && !canManageKiosk(request)) throw new KioskError("사진을 찾지 못했습니다.", 404);
     const db = getSupabaseAdmin();
     let assetId = projectImage?.assetId;
     if (!projectImage) {

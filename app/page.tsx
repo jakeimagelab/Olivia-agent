@@ -137,14 +137,17 @@ export default function Home() {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const returnTo = query.get("returnTo") ?? "";
-    if (query.get("reauth") === "kiosk" && /^\/person-select(?:\/kiosk\/[a-f0-9-]{36})?$/.test(returnTo)) {
-      setKioskReturnTo(returnTo);
-      setStatus("unauthenticated");
-      return;
-    }
+    const isKioskReturn = query.get("reauth") === "kiosk" && /^\/person-select(?:\/kiosk\/[a-f0-9-]{36})?$/.test(returnTo);
+    if (isKioskReturn) setKioskReturnTo(returnTo);
     fetch("/api/auth/check")
       .then((response) => response.json())
-      .then((data) => setStatus(data.authenticated ? "authenticated" : "unauthenticated"))
+      .then((data) => {
+        if (data.authenticated && isKioskReturn) {
+          window.location.replace(returnTo);
+          return;
+        }
+        setStatus(data.authenticated ? "authenticated" : "unauthenticated");
+      })
       .catch(() => setStatus("unauthenticated"));
   }, []);
 

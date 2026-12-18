@@ -58,17 +58,17 @@ async function replacementImage() {
   return new File([new Uint8Array(image)], "replacement.png", { type: "image/png" });
 }
 
-function kioskCookie(signed: boolean) {
+function kioskCookie() {
   const response = new NextResponse();
-  if (signed) setKioskAdminSession(response, true);
-  const cookie = response.cookies.get("pc_kiosk_admin");
-  return cookie ? `pc_kiosk_admin=${cookie.value}` : "pc_admin_session=active";
+  setKioskAdminSession(response, true);
+  const cookie = response.cookies.get("pc_kiosk_admin")!;
+  return `pc_kiosk_admin=${cookie.value}`;
 }
 
-function saveSettings(form: FormData, signed = true) {
+function saveSettings(form: FormData, cookie = kioskCookie()) {
   const request = new NextRequest(`https://example.test/api/photo-share/kiosk/${projectId}`, {
     method: "PATCH",
-    headers: { cookie: kioskCookie(signed) },
+    headers: { cookie },
     body: form,
   });
   return PATCH(request, { params: Promise.resolve({ projectId }) });
@@ -92,16 +92,19 @@ describe.each([
   const url = `https://example.test/api/photo-share/kiosk/public/metanet/media/${photoId}?v=${asset}`;
   const context = { params: Promise.resolve({ projectSlug: "metanet", photoId }) };
 
-  it("requires a signed kiosk admin session when the public grid is disabled", async () => {
+  it("requires an admin session when the public grid is disabled", async () => {
     const { download } = fixtureDb();
-    const anonymous = await getMedia(new NextRequest(url, { headers: { cookie: kioskCookie(false) } }), context);
+    const anonymous = await getMedia(new NextRequest(url), context);
     expect(anonymous.status).toBe(404);
     expect(download).not.toHaveBeenCalled();
 
-    const preview = await getMedia(new NextRequest(url, { headers: { cookie: kioskCookie(true) } }), context);
-    expect(preview.status).toBe(200);
-    expect(preview.headers.get("cache-control")).toBe("private, no-store");
-    expect(download).toHaveBeenCalledExactlyOnceWith(path);
+    for (const cookie of [kioskCookie(), "pc_admin_session=active"]) {
+      download.mockClear();
+      const preview = await getMedia(new NextRequest(url, { headers: { cookie } }), context);
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("cache-control")).toBe("private, no-store");
+      expect(download).toHaveBeenCalledExactlyOnceWith(path);
+    }
   });
 
   it("still serves versioned background images to the public when the grid is enabled", async () => {
@@ -114,21 +117,24 @@ describe.each([
 });
 
 describe("kiosk settings images", () => {
-  it("requires the signed kiosk admin session to remove an image", async () => {
+  it.each(["", "pc_admin_session=expired", "pc_kiosk_admin=fake"])("rejects an unauthenticated image removal (%s)", async (cookie) => {
     const form = settingsForm();
     form.set("remove_logo", logoId);
-    expect((await saveSettings(form, false)).status).toBe(401);
+    expect((await saveSettings(form, cookie)).status).toBe(401);
     expect(getSupabaseAdmin).not.toHaveBeenCalled();
   });
 
-  it("removes project images after a single guarded update and accepts an empty file input", async () => {
+  it.each([
+    { session: "signed kiosk session", cookie: undefined },
+    { session: "Olivia admin session", cookie: "pc_admin_session=active" },
+  ])("removes project images after a single guarded update and accepts an empty file input ($session)", async ({ cookie }) => {
     const { projects, write, upload, remove, storageFrom } = fixtureDb();
     const form = settingsForm();
     form.set("remove_logo", logoId);
     form.set("remove_grid_background", backgroundId);
     form.set("remove_grid_landscape_background", landscapeId);
     form.set("logo", new File([], ""));
-    const response = await saveSettings(form);
+    const response = await saveSettings(form, cookie);
     expect(await response.json()).toMatchObject({
       ok: true, project: { logo_asset_id: null, grid_background_asset_id: null, grid_landscape_background_asset_id: null },
     });

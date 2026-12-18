@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelectionValidation";
-import { isKioskAdmin } from "./adminSession";
+import { canManageKiosk } from "./adminSession";
 import { KIOSK_BUCKET, kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskLogoPath, kioskPhotoPaths, removeKioskAssets, storeKioskProjectImage, storeKioskPhoto } from "./images";
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
@@ -46,8 +46,8 @@ export async function kioskResponse(action: () => Promise<Response>) {
 }
 
 export function kioskAdminResponse(request: NextRequest, action: () => Promise<Response>) {
-  if (!isKioskAdmin(request)) {
-    return kioskJson({ ok: false, error: "키오스크를 관리하려면 관리자 비밀번호로 로그인해 주세요." }, 401);
+  if (!canManageKiosk(request)) {
+    return kioskJson({ ok: false, error: "관리자 로그인이 필요합니다." }, 401);
   }
   return kioskResponse(action);
 }

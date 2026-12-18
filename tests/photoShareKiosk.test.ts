@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as createKioskAdminSession } from "@/app/api/photo-share/kiosk/admin-session/route";
-import { isKioskAdmin, setKioskAdminSession } from "@/lib/photo-share/kiosk/adminSession";
+import { canManageKiosk, isKioskAdmin, setKioskAdminSession } from "@/lib/photo-share/kiosk/adminSession";
 import { buildKioskRequestsWorkbook } from "@/lib/photo-share/kiosk/excel";
 import { kioskRequestSchema, kioskUploadData } from "@/lib/photo-share/kiosk/validation";
 
@@ -25,7 +25,7 @@ function sessionRequest(body: object, ip: string, forwarded = ip) {
 }
 
 describe("photo-sharing kiosk", () => {
-  it("requires a signed cookie for private contact data", () => {
+  it("validates the legacy signed kiosk cookie independently of Olivia login", () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
     vi.stubEnv("ADMIN_PASSWORD", "test-password");
     const request = (cookie: string) => new NextRequest(url, { headers: { cookie } });
@@ -43,6 +43,23 @@ describe("photo-sharing kiosk", () => {
     expect(isKioskAdmin(request(cookie.name + "=" + cookie.value))).toBe(false);
     setKioskAdminSession(response, false);
     expect(response.cookies.get("pc_kiosk_admin")?.maxAge).toBe(0);
+  });
+
+  it("accepts an Olivia admin session or a valid signed kiosk session for management", () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
+    vi.stubEnv("ADMIN_PASSWORD", "test-password");
+    const request = (cookie: string) => new NextRequest(url, { headers: { cookie } });
+    expect(canManageKiosk(request("pc_admin_session=active"))).toBe(true);
+    expect(canManageKiosk(request(""))).toBe(false);
+    expect(canManageKiosk(request("pc_admin_session=expired"))).toBe(false);
+    expect(canManageKiosk(request("pc_kiosk_admin=fake"))).toBe(false);
+
+    const response = new NextResponse();
+    setKioskAdminSession(response, true);
+    const cookie = response.cookies.get("pc_kiosk_admin")!;
+    expect(canManageKiosk(request(`${cookie.name}=${cookie.value}`))).toBe(true);
+    vi.stubEnv("ADMIN_PASSWORD", "test-password-changed");
+    expect(canManageKiosk(request(`${cookie.name}=${cookie.value}`))).toBe(false);
   });
 
   it("creates only the kiosk cookie after the correct password is submitted", async () => {
