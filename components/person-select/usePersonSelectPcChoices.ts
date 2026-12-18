@@ -2,10 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 
-import {
-  buildClassicChoiceFeedbackPatches,
-  buildClassicChoiceSelectionPatches,
-} from "@/lib/person-select/classicChoicePatches";
+import { buildClassicChoiceSelectionPatches } from "@/lib/person-select/classicChoicePatches";
 
 import type { PersonSelectCategoryData } from "./personSelectPublicModel";
 import { usePersonChoiceSync, type PersonSelectImageData } from "./usePersonChoiceSync";
@@ -43,18 +40,12 @@ export function usePersonSelectPcChoices({
   const full = limit > 1 && displayedChoices.length >= limit;
   const enqueue = sync.enqueue;
 
-  const chooseImage = useCallback((
-    imageId: string,
-    retouchKeys: string[] = [],
-    memo = "",
-  ) => {
+  const chooseImage = useCallback((imageId: string) => {
     if (!active || !imageIds.has(imageId)) return false;
     const { patches, limitReached } = buildClassicChoiceSelectionPatches({
       imageId,
       selectedIds: chosenIds,
       limit,
-      retouchKeys,
-      memo,
     });
     if (limitReached) return false;
     enqueue(patches);
@@ -66,14 +57,6 @@ export function usePersonSelectPcChoices({
     enqueue([{ imageId, selected: false }]);
   }, [active, enqueue]);
 
-  const updateFeedback = useCallback((
-    imageId: string,
-    retouchKeys: string[],
-    memo: string,
-  ) => {
-    enqueue(buildClassicChoiceFeedbackPatches(imageId, retouchKeys, memo));
-  }, [enqueue]);
-
   return {
     sync,
     displayedChoices,
@@ -82,6 +65,5 @@ export function usePersonSelectPcChoices({
     full,
     chooseImage,
     clearChoice,
-    updateFeedback,
   };
 }

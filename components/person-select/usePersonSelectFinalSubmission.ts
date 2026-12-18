@@ -1,46 +1,26 @@
 "use client";
 
-import { useCallback, useState } from "react";
-
+import { useCallback, useRef, useState } from "react";
 import { personSelectJsonFetch } from "./usePersonSelectPublicData";
 
-type PersonSelectFinalSubmissionOptions = {
-  slug: string;
-  pendingCount: number;
-  pendingErrorMessage: string;
-  flushPending?: () => Promise<boolean>;
-  onSubmitted: () => void;
-};
-
 export function usePersonSelectFinalSubmission({
-  slug,
-  pendingCount,
-  pendingErrorMessage,
-  flushPending,
-  onSubmitted,
-}: PersonSelectFinalSubmissionOptions) {
+  slug, flushPending, onSubmitted,
+}: {
+  slug: string;
+  flushPending: () => Promise<boolean>;
+  onSubmitted: () => void;
+}) {
+  const inFlight = useRef(false);
   const [submitError, setSubmitError] = useState("");
-  const [submitReviewOpen, setSubmitReviewOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const openSubmitReview = useCallback(async () => {
-    setSubmitError("");
-    if (pendingCount || (flushPending && !(await flushPending()))) {
-      setSubmitError(pendingErrorMessage);
-      return;
-    }
-    setSubmitReviewOpen(true);
-  }, [flushPending, pendingCount, pendingErrorMessage]);
-
-  const closeSubmitReview = useCallback(() => {
-    if (!submitting) setSubmitReviewOpen(false);
-  }, [submitting]);
-
   const confirmSubmit = useCallback(async () => {
-    if (submitting) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     setSubmitError("");
     try {
+      if (!(await flushPending())) throw new Error("보정 요청을 저장하지 못했어요. 다시 확인해 주세요.");
       await personSelectJsonFetch(`/api/pick/${slug}/submit`, {
         method: "POST",
         body: JSON.stringify({ confirmed: true }),
@@ -48,17 +28,10 @@ export function usePersonSelectFinalSubmission({
       onSubmitted();
     } catch (cause) {
       setSubmitError(cause instanceof Error ? cause.message : "제출하지 못했어요.");
-    } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
-  }, [onSubmitted, slug, submitting]);
+  }, [flushPending, onSubmitted, slug]);
 
-  return {
-    submitError,
-    submitReviewOpen,
-    submitting,
-    openSubmitReview,
-    closeSubmitReview,
-    confirmSubmit,
-  };
+  return { submitError, submitting, confirmSubmit };
 }

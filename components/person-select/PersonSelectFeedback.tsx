@@ -1,83 +1,109 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check } from "lucide-react";
 import { buildClassicChoiceFeedbackPatches } from "@/lib/person-select/classicChoicePatches";
-import { shortPersonSelectFileName as shortFileName } from "./personSelectPublicModel";
-import { usePersonChoiceSync, type PersonSelectImageData as ImageData } from "./usePersonChoiceSync";
-import {
-  personSelectionSyncStatus as selectionSyncStatus,
-  usePersonSelectData as useSelectionData,
-} from "./usePersonSelectPublicData";
+import { shortPersonSelectFileName, type PersonSelectMeData } from "./personSelectPublicModel";
+import { personSelectProgress } from "./personSelectProgress";
+import { usePersonChoiceSync } from "./usePersonChoiceSync";
+import { usePersonSelectFinalSubmission } from "./usePersonSelectFinalSubmission";
+import { usePendingPersonChoiceSyncCount, usePersonSelectData } from "./usePersonSelectPublicData";
 import styles from "./PersonSelectPublic.module.css";
 
-export function PersonSelectFeedback({ slug, categoryKey }: { slug: string; categoryKey: string }) {
+type FeedbackProps = { slug: string; categoryKey: string };
+
+export function PersonSelectFeedback({ slug, categoryKey }: FeedbackProps) {
   const router = useRouter();
-  const { me, loading, error } = useSelectionData(slug);
-  const category = me?.categories.find((item) => item.key === categoryKey);
-  const [drafts, setDrafts] = useState<Record<string, { keys: string[]; memo: string }>>({});
-  const [toast, setToast] = useState("");
-  const [busy, setBusy] = useState(false);
-  const syncImages = useMemo<ImageData[]>(() => (category?.choices ?? []).map((choice) => ({
-    id: choice.image_id,
-    original_file_name: choice.original_file_name,
-    thumb_url: choice.thumb_url ?? "",
-    preview_url: choice.thumb_url ?? "",
-    width: null,
-    height: null,
-  })), [category?.choices]);
-  const sync = usePersonChoiceSync({
-    slug,
-    categoryKey,
-    initialChoices: category?.choices ?? [],
-    images: syncImages,
-    enabled: Boolean(me && category && !me.event.locked),
-  });
-
-  useEffect(() => {
-    if (!category) return;
-    setDrafts(Object.fromEntries(category.choices.map((choice) => [choice.id, { keys: choice.retouch_keys, memo: choice.memo }])));
-  }, [category]);
-
+  const { me, loading, error } = usePersonSelectData(slug);
+  const pending = usePendingPersonChoiceSyncCount(slug);
   if (loading) return <main className={styles.page}><div className={styles.done}>사진을 불러오는 중이에요</div></main>;
-  if (!me || !category || category.choices.length === 0) return <main className={styles.page}><div className={styles.done}>{error || "사진을 먼저 골라주세요."}</div></main>;
-  const currentCategory = category;
-
-  function update(choiceId: string, patch: Partial<{ keys: string[]; memo: string }>) {
-    setDrafts((current) => ({ ...current, [choiceId]: { keys: current[choiceId]?.keys ?? [], memo: current[choiceId]?.memo ?? "", ...patch } }));
+  const progress = me && personSelectProgress(me);
+  if (!me || !progress?.ready || me.event.locked || me.person.submitted_at || pending) {
+    const reason = error || (me?.person.submitted_at ? "이미 제출한 선택입니다." : me?.event.locked ? "선택이 마감됐어요."
+      : pending ? "저장되지 않은 사진 선택이 있어요." : "필요한 사진을 모두 골라주세요.");
+    return <main className={styles.page}><div className={styles.done}>
+      <p>{reason}</p><button className={styles.secondary} onClick={() => router.replace(`/pick/${slug}/home`)}>사진 선택으로</button>
+    </div></main>;
   }
+  return <FeedbackForm me={me} slug={slug} categoryKey={categoryKey} />;
+}
 
-  async function save() {
-    setBusy(true);
-    try {
-      sync.enqueue(currentCategory.choices.flatMap((choice) => {
-        const draft = drafts[choice.id] ?? { keys: choice.retouch_keys, memo: choice.memo };
-        return buildClassicChoiceFeedbackPatches(choice.image_id, draft.keys, draft.memo);
-      }));
-      if (!(await sync.flushNow())) throw new Error("저장되지 않은 변경이 있습니다.");
-      router.push(`/pick/${slug}/home`);
-    } catch {
-      setToast("저장하지 못했어요. 다시 시도해 주세요.");
-    } finally {
-      setBusy(false);
+function FeedbackForm({ me, slug, categoryKey }: FeedbackProps & { me: PersonSelectMeData }) {
+  const router = useRouter();
+  const [returning, setReturning] = useState(false);
+  const rows = useMemo(() => personSelectProgress(me).visible.flatMap((item) =>
+    item.choices.map((choice) => ({ choice, label: item.label }))), [me]);
+  const choices = useMemo(() => rows.map(({ choice }) => choice), [rows]);
+  const images = useMemo(() => choices.map((choice) => ({
+    id: choice.image_id, original_file_name: choice.original_file_name,
+    thumb_url: choice.thumb_url ?? "", preview_url: "", width: null, height: null,
+  })), [choices]);
+  // The existing batch API saves by image id across all categories in this person's session.
+  const sync = usePersonChoiceSync({ slug, categoryKey: null, initialChoices: choices, images, enabled: true });
+  const drafts = new Map(sync.displayedChoices.map((choice) => [choice.image_id, choice]));
+  const changed = rows.some(({ choice }) => !drafts.has(choice.image_id));
+  const { submitting, submitError, confirmSubmit } = usePersonSelectFinalSubmission({
+    slug,
+    flushPending: sync.flushNow,
+    onSubmitted: () => router.replace(`/pick/${slug}/home`),
+  });
+  const busy = submitting || returning;
+  async function editSelection() {
+    setReturning(true);
+    if (!(await sync.flushNow())) {
+      setReturning(false);
+      return;
     }
+    router.replace(window.matchMedia("(min-width: 1024px)").matches
+      ? `/pick/${slug}/home` : `/pick/${slug}/c/${encodeURIComponent(categoryKey)}`);
   }
 
-  return <main className={styles.page}>
-    <header className={styles.topbar}><button className={styles.weak} onClick={() => router.back()}><ArrowLeft /></button><strong>보정 요청</strong><span style={{ width: 44 }} /></header>
-    <section className={styles.feedbackContent}><p className={styles.eyebrow}>{category.label} · {category.choices.length}장</p><h1>보정 요청을 남겨주세요.</h1><p className={styles.muted}>사진마다 원하는 항목을 여러 개 고를 수 있어요.</p>
-      {category.choices.map((choice, index) => {
-        const draft = drafts[choice.id] ?? { keys: choice.retouch_keys, memo: choice.memo };
-        return <div key={choice.id}>
-          <div className={styles.selectedCard}><img src={choice.thumb_url || ""} alt="고른 사진" draggable={false} onContextMenu={(event) => event.preventDefault()} /><div><strong>{shortFileName(choice.original_file_name)}</strong><p className={styles.muted}>고른 사진 {category.choices.length > 1 ? `${index + 1}` : ""}</p></div>{index === 0 ? <button className={styles.secondary} onClick={() => router.push(`/pick/${slug}/c/${categoryKey}`)}>다른 사진 고르기</button> : null}</div>
-          <div className={styles.field}><label>보정 체크리스트</label><div className={styles.chipGrid}>{me.event.retouch_options.map((option) => { const active = draft.keys.includes(option.key); return <button type="button" key={option.key} aria-pressed={active} className={`${styles.chip} ${active ? styles.chipActive : ""}`} onClick={() => update(choice.id, { keys: active ? draft.keys.filter((key) => key !== option.key) : [...draft.keys, option.key] })}>{active ? <Check size={14} style={{ verticalAlign: -2, marginRight: 5 }} /> : null}{option.label}</button>; })}</div></div>
-          <div className={styles.field}><label htmlFor={`pick-memo-${choice.id}`}>메모</label><textarea id={`pick-memo-${choice.id}`} className={styles.textarea} maxLength={me.event.memo_max} value={draft.memo} onChange={(event) => update(choice.id, { memo: event.target.value })} placeholder="추가로 원하는 내용을 적어주세요." /><span className={styles.counter}>{draft.memo.length} / {me.event.memo_max}</span></div>
-        </div>;
+  return <main className={`${styles.page} ${styles.feedbackPage}`}>
+    <header className={styles.topbar}>
+      <button type="button" className={styles.weak} disabled={busy} onClick={() => void editSelection()}><ArrowLeft size={18} /> 사진 다시 고르기</button>
+      <strong>보정 요청</strong>
+    </header>
+    <section className={styles.feedbackContent}>
+      <h1>고른 사진 {rows.length}장</h1>
+      <p className={styles.muted}>사진별로 원하는 보정을 남겨주세요. 비워 두면 자연스럽게 보정합니다.</p>
+      {rows.map(({ choice, label }, index) => {
+        const draft = drafts.get(choice.image_id) ?? choice;
+        const update = (keys: string[], memo: string) => sync.enqueue(buildClassicChoiceFeedbackPatches(choice.image_id, keys, memo));
+        return <fieldset className={styles.feedbackPhoto} key={choice.image_id} disabled={busy || changed} aria-label={`${index + 1}번 사진 ${choice.original_file_name}`}>
+          <div className={styles.selectedCard}>
+            {choice.thumb_url && <img src={choice.thumb_url} alt={choice.original_file_name} draggable={false} onContextMenu={(event) => event.preventDefault()} />}
+            <div><p className={styles.eyebrow}>{label} · {index + 1} / {rows.length}</p>
+              <strong title={choice.original_file_name}>{shortPersonSelectFileName(choice.original_file_name)}</strong></div>
+          </div>
+          {me.event.retouch_options.length > 0 && <div className={styles.chipGrid} role="group" aria-label="보정 체크리스트">
+            {me.event.retouch_options.map((option) => {
+              const active = draft.retouch_keys.includes(option.key);
+              return <button type="button" key={option.key} aria-pressed={active}
+                className={`${styles.chip} ${active ? styles.chipActive : ""}`}
+                onClick={() => update(active ? draft.retouch_keys.filter((key) => key !== option.key) : [...draft.retouch_keys, option.key], draft.memo)}>
+                {active && <Check size={14} aria-hidden="true" />}{option.label}
+              </button>;
+            })}
+          </div>}
+          <div className={styles.field}>
+            <label htmlFor={`pick-memo-${choice.id}`}>메모</label>
+            <textarea id={`pick-memo-${choice.id}`} className={styles.textarea} maxLength={me.event.memo_max}
+              value={draft.memo} onChange={(event) => update(draft.retouch_keys, event.target.value)}
+              placeholder="추가로 원하는 내용을 적어주세요." />
+            <span className={styles.counter}>{draft.memo.length} / {me.event.memo_max}</span>
+          </div>
+        </fieldset>;
       })}
-      <p className={styles.feedbackInfo}>아무것도 고르지 않으면 기본 보정(자연스럽게)으로 진행해요.</p>
     </section>
-    <footer className={styles.feedbackDock}><div><button className={styles.primary} disabled={me.event.locked || busy} onClick={save}>저장하고 돌아가기</button><small>{selectionSyncStatus(sync)} · 최종 제출은 홈에서 해주세요.</small></div></footer>
-    {toast ? <div className={styles.toast}>{toast}</div> : null}
+    <footer className={styles.feedbackDock}><div>
+      {changed || submitError ? <p role="alert" className={styles.submitReason}>{changed ? "선택이 변경됐어요. 사진을 다시 확인해 주세요." : submitError}</p> : null}
+      <small role="status">{sync.status === "error" || sync.status === "retrying"
+        ? "저장하지 못한 변경이 있어요. 확인을 누르면 저장을 다시 시도합니다."
+        : `확인을 누르면 사진 ${rows.length}장과 보정 요청이 최종 제출됩니다.`}</small>
+      <button type="button" className={styles.primary} disabled={busy || changed} onClick={() => void confirmSubmit()}>
+        {submitting ? "제출 중…" : "확인"}
+      </button>
+    </div></footer>
   </main>;
 }

@@ -260,3 +260,21 @@
 .pcFolderArea { flex: 0 0 auto; max-height: 38%; overflow-y: auto; }
 .pcFolderArea[data-empty="true"] { max-height: 100%; }
 .photoGrid .photoLoadSentinel { min-height: 44px; }
+
+.darkPage .mintButton:not(:disabled) { background: #37C39D; border-color: #37C39D; color: #103E36; }
+.darkPage .mintButton:disabled { border-color: rgba(255,255,255,.14); color: rgba(255,255,255,.30); }
+.darkPage .lightboxActions .secondary { background: transparent; border-color: rgba(255,255,255,.28); color: #fff; }
+.darkPage .lightboxActions button { padding-inline: 8px; font-size: 14px; }
+.pickError { text-align: center; font-size: 13px; color: #fff; }
+.feedbackPage, .feedbackPage .feedbackDock { background: #FDFCFA; }
+.feedbackPage .topbar .weak { display: flex; align-items: center; gap: 6px; padding: 0; color: #155855; }
+.feedbackPage .feedbackContent { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
+.feedbackContent h1 { font-size: 24px; font-weight: 600; margin: 0; }
+.feedbackPhoto { min-inline-size: 0; margin: 20px 0; border: 1px solid #D5DBD3; border-radius: 14px; padding: 18px; background: #fff; }
+.feedbackPhoto .selectedCard { margin: 0 0 18px; padding: 0; border: 0; overflow-wrap: anywhere; }
+.feedbackPhoto .selectedCard img { object-fit: contain; background: #2A2A2A; }
+.feedbackPhoto strong { font-weight: 500; }
+.feedbackPhoto .chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.feedbackPhoto .counter { margin: 0; }
+.feedbackPage .feedbackDock small { margin: 0 0 8px; line-height: 1.5; color: #5A7470; }
+.feedbackPage .feedbackDock .primary:not(:disabled) { background: #C94A1E; border-color: #C94A1E; }

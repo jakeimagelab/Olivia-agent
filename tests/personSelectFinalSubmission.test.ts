@@ -32,24 +32,31 @@ describe("person select final submission", () => {
     expect(eqEvent).toHaveBeenCalledWith("event_id", "event-1");
   });
 
-  it("uses the same two-step confirmation dialog in all customer selection screens", async () => {
+  it("keeps personal selection separate from the single final feedback confirmation", async () => {
+    for (const name of ["PersonSelectHome", "PersonSelectMobileCategory", "PersonSelectPcWorkspace"]) {
+      const picker = await readFile(path.join(process.cwd(), `components/person-select/${name}.tsx`), "utf8");
+      expect(picker).not.toMatch(/confirmSubmit|openSubmitReview|<textarea|보정 요청 쓰기/);
+    }
+    const feedback = await readFile(path.join(process.cwd(), "components/person-select/PersonSelectFeedback.tsx"), "utf8");
+    expect(feedback).toContain("progress?.ready");
+    expect(feedback).toContain("onClick={() => void confirmSubmit()}");
+    expect(feedback).toContain("최종 제출됩니다");
+    const submission = await readFile(path.join(process.cwd(), "components/person-select/usePersonSelectFinalSubmission.ts"), "utf8");
+    expect(submission).toMatch(/await flushPending\(\)[\s\S]+?confirmed: true/);
+    expect(submission).toContain("if (inFlight.current) return;");
+  });
+
+  it("keeps the two-step confirmation dialog in shared and bridge screens", async () => {
     const files = [
-      "components/person-select/PersonSelectHome.tsx",
       "components/person-select/SharedProjectClassicSelect.tsx",
       "components/select-gallery/CustomerBridgeSelect.tsx",
     ];
     for (const file of files) {
       const source = await readFile(path.join(process.cwd(), file), "utf8");
       const isCustomerBridge = file.endsWith("CustomerBridgeSelect.tsx");
-      const isPersonalHome = file.endsWith("PersonSelectHome.tsx");
-      const isSharedClassic = file.endsWith("SharedProjectClassicSelect.tsx");
       const submissionSource = isCustomerBridge
         ? await readFile(path.join(process.cwd(), "components/select-gallery/useCustomerBridgeSubmission.ts"), "utf8")
-        : isPersonalHome
-          ? await readFile(path.join(process.cwd(), "components/person-select/usePersonSelectFinalSubmission.ts"), "utf8")
-          : isSharedClassic
-            ? await readFile(path.join(process.cwd(), "components/person-select/useSharedProjectClassicSubmission.ts"), "utf8")
-            : source;
+        : await readFile(path.join(process.cwd(), "components/person-select/useSharedProjectClassicSubmission.ts"), "utf8");
       const presentationSource = isCustomerBridge
         ? await readFile(path.join(process.cwd(), "components/select-gallery/CustomerBridgeOverlayLayer.tsx"), "utf8")
         : source;

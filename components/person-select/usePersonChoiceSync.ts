@@ -25,7 +25,7 @@ export function usePersonChoiceSync({
   enabled,
 }: {
   slug: string;
-  categoryKey: string;
+  categoryKey: string | null;
   initialChoices: readonly PersonSelectChoice[];
   images: readonly PersonSelectImageData[];
   enabled: boolean;
@@ -39,7 +39,7 @@ export function usePersonChoiceSync({
     const previous = confirmedRef.current;
     const incoming = new Map<string, PersonSelectChoice>();
     for (const item of snapshot.items ?? []) {
-      if (!item.selected || item.categoryKey !== categoryKey) continue;
+      if (!item.selected || (categoryKey !== null && item.categoryKey !== categoryKey)) continue;
       const image = imageById.get(item.imageId);
       const old = previous.get(item.imageId);
       if (!image && !old) continue;
@@ -69,7 +69,7 @@ export function usePersonChoiceSync({
   }, [slug]);
 
   const sync = useSelectionSyncQueue({
-    storageKey: `person-select-choice-sync:${slug}:${categoryKey}`,
+    storageKey: categoryKey === null ? `person-select-feedback-sync:${slug}` : `person-select-choice-sync:${slug}:${categoryKey}`,
     enabled,
     sendBatch,
     onSnapshot: installSnapshot,
@@ -78,19 +78,25 @@ export function usePersonChoiceSync({
   });
   const getPendingSelectionDiffs = sync.getPendingDiffs;
 
+  // Prop data seeds a new selection. A batch acknowledgment must never replay an older /me response.
+  const seed = useRef({ initialChoices, categoryKey, slug });
   useEffect(() => {
-    if (sync.pendingCount) return;
+    const previous = seed.current;
+    if (previous.initialChoices === initialChoices && previous.categoryKey === categoryKey && previous.slug === slug) return;
+    seed.current = { initialChoices, categoryKey, slug };
     const next = reconcilePersonChoiceMaps(confirmedRef.current, personChoiceMap(initialChoices));
     confirmedRef.current = next;
-    setConfirmed((current) => current === next ? current : next);
-    setDisplayed((current) => reconcilePersonChoiceMaps(current, next));
-  }, [initialChoices, sync.pendingCount]);
+    setConfirmed(next);
+    const pending = getPendingSelectionDiffs();
+    setDisplayed((current) => reconcilePersonChoiceMaps(current, overlayPersonChoiceDiffs(next, pending, imageById)));
+  }, [categoryKey, getPendingSelectionDiffs, imageById, initialChoices, slug]);
 
   const refresh = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || getPendingSelectionDiffs().length) return;
+    const before = confirmedRef.current;
     const response = await fetch(`/api/pick/${slug}/choices/batch`, { cache: "no-store" });
     const result = await readSelectionJsonResponse<{ ok?: boolean; snapshot?: PersonChoiceSyncSnapshot }>(response);
-    if (response.ok && result?.ok && result.snapshot) {
+    if (before === confirmedRef.current && response.ok && result?.ok && result.snapshot) {
       installSnapshot(result.snapshot as PersonChoiceSyncSnapshot, getPendingSelectionDiffs());
     }
   }, [enabled, getPendingSelectionDiffs, installSnapshot, slug]);

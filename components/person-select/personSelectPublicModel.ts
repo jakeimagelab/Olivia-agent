@@ -88,8 +88,12 @@ export function isSchoolPersonSelectEvent(event: { source_layout?: string | null
 }
 
 export function isPersonSelectCategoryComplete(category: PersonSelectCategoryData) {
-  return category.choices.length >= category.need
-    && category.choices.length <= Math.max(category.need, category.max ?? category.need);
+  return isPersonSelectCountComplete(category, category.choices.length);
+}
+
+export function isPersonSelectCountComplete(category: PersonSelectCategoryData, count: number) {
+  return count >= category.need
+    && count <= Math.max(category.need, category.max ?? category.need);
 }
 
 export function formatPersonSelectWon(value: number) {
