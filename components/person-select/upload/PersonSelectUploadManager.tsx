@@ -121,6 +121,7 @@ export function PersonSelectUploadProvider({ children }: { children: ReactNode }
       input.eventId,
       input.layout,
       manifest.map(({ relativePath, fileName }) => ({ relativePath, fileName })),
+      input.scan.additionalFolders,
     );
     const result = await createPersonSelectUploadJob({
       eventId: input.eventId,

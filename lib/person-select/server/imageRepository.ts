@@ -8,12 +8,13 @@ import {
   personSelectImageSearchTokens,
   type PersonSelectImagePageQuery,
 } from "../imagePaging";
+import { loadOriginalFolders } from "./originalFolders";
 import { readAllPersonSelectRows } from "../paging";
 import { displayGalleryRelativePath } from "@/lib/select-gallery/customerBridge";
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelection";
 
 const IMAGE_METADATA_SELECT = "id,original_file_name,source_rel_path,thumb_path,preview_path,width,height,sort_order";
-const DELIVERED_FOLDER_LIKE = "%차보정본/%";
+const DELIVERED_FOLDER_PATTERN = "(^|/)[0-9]+차보정본/";
 const IMAGE_ID_LOOKUP_CHUNK = 200;
 
 function publicImageMetadata(row: Record<string, any>) {
@@ -53,13 +54,20 @@ export function parsePersonSelectImagePageQuery(searchParams: URLSearchParams): 
 }
 
 export async function loadPersonSelectFolderManifest(db: SupabaseClient, eventId: string) {
-  const rows = await readAllPersonSelectRows((from, to) => db.from("person_select_images")
+  const rows = readAllPersonSelectRows((from, to) => db.from("person_select_images")
     .select("id,source_rel_path,sort_order")
     .eq("event_id", eventId)
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true })
     .range(from, to));
-  return buildPersonSelectFolderManifest(rows);
+  const [images, additionalFolders] = await Promise.all([
+    rows,
+    loadOriginalFolders(db, eventId, "project").catch(() => {
+      console.error("[person-select] Could not load shared empty folders");
+      return [];
+    }),
+  ]);
+  return buildPersonSelectFolderManifest(images, additionalFolders);
 }
 
 export async function loadPersonSelectImagesByIds(
@@ -104,20 +112,18 @@ export async function loadPersonSelectImagePage(
   let pageQuery = db.from("person_select_images")
     .select(IMAGE_METADATA_SELECT)
     .eq("event_id", eventId)
-    .not("source_rel_path", "like", DELIVERED_FOLDER_LIKE);
+    .not("source_rel_path", "match", DELIVERED_FOLDER_PATTERN);
   let countQuery = db.from("person_select_images")
     .select("id", { count: "exact", head: true })
     .eq("event_id", eventId)
-    .not("source_rel_path", "like", DELIVERED_FOLDER_LIKE);
+    .not("source_rel_path", "match", DELIVERED_FOLDER_PATTERN);
 
   if (input.location === "folder") {
-    if (folderPath) {
-      pageQuery = pageQuery.like("source_rel_path", `${folderPath}/%`).not("source_rel_path", "like", `${folderPath}/%/%`);
-      countQuery = countQuery.like("source_rel_path", `${folderPath}/%`).not("source_rel_path", "like", `${folderPath}/%/%`);
-    } else {
-      pageQuery = pageQuery.not("source_rel_path", "like", "%/%");
-      countQuery = countQuery.not("source_rel_path", "like", "%/%");
-    }
+    // Folder names may contain SQL wildcards (_, %) or PostgREST's * alias.
+    const literal = folderPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const directFiles = folderPath ? `^${literal}/[^/]+$` : "^[^/]+$";
+    pageQuery = pageQuery.filter("source_rel_path", "match", directFiles);
+    countQuery = countQuery.filter("source_rel_path", "match", directFiles);
   }
   if (searchExpression) {
     pageQuery = pageQuery.or(searchExpression);

@@ -132,6 +132,7 @@ export type PersonSelectSyncAdminData = {
 export type PersonSelectAdminGroup = { label: string; image_count: number };
 
 export type PersonSelectAdminData = {
+  originalFolders?: string[];
   groupPhotos?: PersonSelectGroupPhoto[];
   gallerySharedPhotos?: PersonSelectAdminDeliveryItem[];
   galleryUnassignedPhotos?: PersonSelectAdminDeliveryItem[];

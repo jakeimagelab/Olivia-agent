@@ -33,8 +33,7 @@ export function displayGalleryRelativePath(value: string | null | undefined) {
     .normalize("NFC")
     .replace(SLASHES, "/")
     .split("/")
-    .map((part) => part.trim())
-    .filter((part) => part && part !== "." && part !== "..")
+    .filter((part) => part && part.trim() !== "." && part.trim() !== "..")
     .join("/");
 }
 

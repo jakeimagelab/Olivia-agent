@@ -25,3 +25,22 @@ describe("person-select public image page query", () => {
     expect(() => parsePersonSelectImagePageQuery(new URLSearchParams({ cursor: "broken" }))).toThrow("위치");
   });
 });
+
+it("uses the same literal folder filter for the shared gallery page and count", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  const { loadPersonSelectImagePage } = await import("@/lib/person-select/server/imageRepository");
+  const queries: string[][] = [];
+  const db = createClient("https://mock.invalid", "unused", {
+    global: { fetch: async (url, init) => {
+      queries.push(new URL(String(url)).searchParams.getAll("source_rel_path"));
+      return new Response(init?.method === "HEAD" ? null : "[]", { headers: { "Content-Range": "*/0" } });
+    } },
+  });
+  await loadPersonSelectImagePage(db, "event", { location: "folder", folderPath: "A_1/100% (작업)+[1]*" });
+  expect(queries).toHaveLength(2);
+  expect(queries[0]).toEqual(queries[1]);
+  const direct = new RegExp(queries[0].find((value) => value.startsWith("match."))!.slice(6));
+  expect(direct.test("A_1/100% (작업)+[1]*/one.jpg")).toBe(true);
+  expect(direct.test("AB1/100% (작업)+[1]*/one.jpg")).toBe(false);
+  expect(direct.test("A_1/100% (작업)+[1]*/하위/one.jpg")).toBe(false);
+});

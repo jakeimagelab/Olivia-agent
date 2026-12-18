@@ -21,7 +21,7 @@ it("keeps an upload canceled when a file checkpoint races with cancellation", as
   const db = {
     from: (table: string) => table === "person_select_upload_jobs"
       ? { select: () => ({ eq: () => ({ maybeSingle: readJob }) }), update }
-      : { select: () => ({ eq: readFiles }) },
+      : { select: () => ({ eq: () => ({ order: () => ({ range: readFiles }) }) }) },
   };
   vi.mocked(getSupabaseAdmin).mockReturnValue(db as unknown as ReturnType<typeof getSupabaseAdmin>);
 
@@ -32,4 +32,20 @@ it("keeps an upload canceled when a file checkpoint races with cancellation", as
     ["id", "upload-id"], ["status", "canceled"], ["updated_at", canceled.updated_at],
   ]);
   expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ status: "canceled", success_count: 1, pending_count: 0 }));
+});
+
+it("counts every file in a multi-folder job beyond the first 1,000 rows", async () => {
+  const job = { status: "uploading", total_count: 1001, updated_at: "2026-12-17T01:00:00Z" };
+  const range = vi.fn()
+    .mockResolvedValueOnce({ data: Array.from({ length: 1000 }, () => ({ status: "completed" })), error: null })
+    .mockResolvedValueOnce({ data: [{ status: "completed" }], error: null });
+  const update = vi.fn((patch) => ({ eq: vi.fn().mockReturnThis(), select: () => ({ maybeSingle: async () => ({ data: patch, error: null }) }) }));
+  const db = {
+    from: (table: string) => table === "person_select_upload_jobs"
+      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: job, error: null }) }) }), update }
+      : { select: () => ({ eq: () => ({ order: () => ({ range }) }) }) },
+  };
+  vi.mocked(getSupabaseAdmin).mockReturnValue(db as unknown as ReturnType<typeof getSupabaseAdmin>);
+  await expect(refreshPersonSelectUploadJob("large")).resolves.toMatchObject({ status: "completed", success_count: 1001 });
+  expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
 });

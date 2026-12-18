@@ -44,7 +44,7 @@ describe("person selection image page client", () => {
       query: { location: "folder", folderPath: " C1/인물 ", search: " 1745 1802 " },
       cursor: "next-page",
       limit: 120,
-    })).toBe("/api/pick/shared/token/images?location=folder&limit=120&folder=C1%2F%EC%9D%B8%EB%AC%BC&search=1745+1802&cursor=next-page");
+    })).toBe("/api/pick/shared/token/images?location=folder&limit=120&folder=+C1%2F%EC%9D%B8%EB%AC%BC+&search=1745+1802&cursor=next-page");
   });
 
   it("turns a bootstrap page into a ready query state", () => {

@@ -29,6 +29,7 @@ export function usePersonSelectLocalOriginalImport({
 }) {
   const [localFolderName, setLocalFolderName] = useState("");
   const [localScan, setLocalScan] = useState<LocalPersonSelectScan | null>(null);
+  const [scanningLocal, setScanningLocal] = useState(false);
   const [startingLocal, setStartingLocal] = useState(false);
   const [cancelingLocal, setCancelingLocal] = useState(false);
   const localInputRef = useRef<HTMLInputElement>(null);
@@ -37,7 +38,7 @@ export function usePersonSelectLocalOriginalImport({
 
   const eventUploadJob = uploadManager.jobs.find((job) => job.event_id === eventId) ?? null;
   const localActive = eventUploadJob?.status === "queued" || eventUploadJob?.status === "uploading";
-  const localBusy = startingLocal || (localActive && !eventUploadJob.needs_file_reselection);
+  const localBusy = scanningLocal || startingLocal || (localActive && !eventUploadJob.needs_file_reselection);
   const canCancelLocal = localActive || eventUploadJob?.status === "paused";
   const localProgress = eventUploadJob
     ? { current: eventUploadJob.success_count, total: eventUploadJob.total_count, fileName: "" }
@@ -76,18 +77,28 @@ export function usePersonSelectLocalOriginalImport({
       // 폴더 선택기는 사용자 클릭의 첫 await에서 바로 열어야 브라우저가 차단하지 않는다.
       const directory = await showDirectoryPicker({ mode: "read" });
       setMessage("");
+      setLocalScan(null);
+      setLocalFolderName(directory.name);
+      setResult(null);
+      setScanningLocal(true);
       const selected = await collectLocalPersonSelectFolder(directory, layout);
       setLocalFolderName(selected.folderName);
       setLocalScan(selected.scan);
-      setResult(null);
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") return;
-      setMessage(cause instanceof Error ? cause.message : "로컬 폴더를 읽지 못했습니다.");
+      setLocalFolderName("");
+      const message = cause instanceof Error ? cause.message : "로컬 폴더를 읽지 못했습니다.";
+      setMessage(message);
+      setResult({ error: message });
+    } finally {
+      setScanningLocal(false);
     }
   }, [layout, setMessage, setResult]);
 
   const selectLocalFileList = useCallback((files: FileList | null) => {
     if (!files?.length) return;
+    setLocalScan(null);
+    setLocalFolderName("");
     try {
       const selected = collectLocalPersonSelectFileList(files, layout);
       setMessage("");
@@ -95,7 +106,9 @@ export function usePersonSelectLocalOriginalImport({
       setLocalScan(selected.scan);
       setResult(null);
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "로컬 폴더를 읽지 못했습니다.");
+      const message = cause instanceof Error ? cause.message : "로컬 폴더를 읽지 못했습니다.";
+      setMessage(message);
+      setResult({ error: message });
     } finally {
       if (localInputRef.current) localInputRef.current.value = "";
     }
@@ -164,6 +177,7 @@ export function usePersonSelectLocalOriginalImport({
     localInputRef,
     eventUploadJob,
     localBusy,
+    scanningLocal,
     canCancelLocal,
     cancelingLocal,
     cancelLocalImport,

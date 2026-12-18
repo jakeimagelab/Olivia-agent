@@ -6,6 +6,7 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { createUniquePin } from "@/lib/person-select/serverSecurity";
 import { derivePersonLoginName, normalizeLoginName } from "@/lib/person-select/folderRules";
 import { deriveLocalImportRecord, type PersonSelectImportLayout } from "@/lib/person-select/localImport";
+import { saveOriginalFolders, validateOriginalFolders } from "@/lib/person-select/server/originalFolders";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { ensurePersonSelectBucket, PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
 import { PERSON_FOLDER_CATEGORY, type PersonSelectCategory } from "@/lib/person-select/types";
@@ -53,7 +54,11 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
   if (!layout) return Response.json({ ok: false, error: "사진 폴더 방식을 확인해 주세요." }, { status: 400 });
 
   let items: ManifestItem[];
-  try { items = parseManifest(body?.files, layout); }
+  let additionalFolders: string[];
+  try {
+    items = parseManifest(body?.files, layout);
+    additionalFolders = validateOriginalFolders(body?.additionalFolders, layout);
+  }
   catch (error) { return Response.json({ ok: false, error: error instanceof Error ? error.message : "사진 목록을 확인해 주세요." }, { status: 400 }); }
 
   const db = getSupabaseAdmin();
@@ -95,6 +100,11 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
     createdPeople.push({ name: displayName, pin });
   }
 
+  try {
+    await saveOriginalFolders(db, eventId, layout, additionalFolders);
+  } catch {
+    return Response.json({ ok: false, error: "빈 폴더 경로를 저장하지 못했습니다. 다시 시도해 주세요." }, { status: 500 });
+  }
   const eventUpdate: Record<string, unknown> = { source_layout: layout, updated_at: new Date().toISOString() };
   if (layout === "person-folders") {
     const categories = (Array.isArray(event.categories) ? event.categories : []) as PersonSelectCategory[];

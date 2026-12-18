@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { readAllPersonSelectRows } from "./paging";
 import { uploadJobStatusFromCounts, type PersonSelectUploadJobStatus } from "./uploadQueue";
 
 export async function refreshPersonSelectUploadJob(jobId: string, options?: { keepStatus?: PersonSelectUploadJobStatus | null; error?: string | null }) {
@@ -8,8 +9,8 @@ export async function refreshPersonSelectUploadJob(jobId: string, options?: { ke
       .select("status,total_count,started_at,completed_at,updated_at").eq("id", jobId).maybeSingle();
     if (jobError) throw new Error(jobError.message);
     if (!job) return null;
-    const { data: files, error: filesError } = await db.from("person_select_upload_job_files").select("status").eq("job_id", jobId);
-    if (filesError) throw new Error(filesError.message);
+    const files = await readAllPersonSelectRows((from, to) => db.from("person_select_upload_job_files")
+      .select("status").eq("job_id", jobId).order("id").range(from, to));
     const counts = { completed: 0, failed: 0, pending: 0, active: 0 };
     for (const file of files ?? []) {
       if (file.status === "completed") counts.completed += 1;

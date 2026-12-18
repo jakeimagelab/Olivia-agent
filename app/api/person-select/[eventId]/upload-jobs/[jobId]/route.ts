@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { isAdminSession } from "@/lib/passkey";
+import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServer";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
@@ -15,9 +16,15 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
   const { eventId, jobId } = await context.params;
   const job = await ownedJob(eventId, jobId);
   if (!job) return Response.json({ ok: false, error: "업로드 작업을 찾을 수 없습니다." }, { status: 404 });
-  const { data: files, error } = await getSupabaseAdmin().from("person_select_upload_job_files").select("relative_path,file_name,file_size,last_modified,idempotency_key,status,attempts,image_id,error,updated_at").eq("job_id", jobId).order("id");
-  if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
-  return Response.json({ ok: true, job, files: files ?? [] });
+  try {
+    const db = getSupabaseAdmin();
+    const files = await readAllPersonSelectRows((from, to) => db.from("person_select_upload_job_files")
+      .select("relative_path,file_name,file_size,last_modified,idempotency_key,status,attempts,image_id,error,updated_at")
+      .eq("job_id", jobId).order("id").range(from, to));
+    return Response.json({ ok: true, job, files });
+  } catch (error) {
+    return Response.json({ ok: false, error: error instanceof Error ? error.message : "업로드 목록을 읽지 못했습니다." }, { status: 500 });
+  }
 }
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ eventId: string; jobId: string }> }) {

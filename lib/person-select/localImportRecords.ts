@@ -1,9 +1,9 @@
+import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import {
   classifyPersonFolderName,
   normalizeNfc,
   parseGroupFolderName,
   parsePersonFolderName,
-  PERSON_FOLDER_JPG_DIRECTORIES,
 } from "./folderRules";
 
 export type PersonSelectImportLayout = "school" | "person-folders" | "project";
@@ -26,6 +26,8 @@ export type LocalPersonSelectScan = {
   groupFolders: string[];
   unnamedFolders: string[];
   emptyFolders: string[];
+  folderCount?: number;
+  additionalFolders?: string[];
 };
 
 const JPG_FILE = /\.jpe?g$/i;
@@ -39,58 +41,70 @@ export function isPersonSelectJpegFile(name: string) {
 }
 
 export function isPersonSelectSchoolMappingFolder(name: string) {
-  return name in SCHOOL_MAPPINGS;
+  return Object.hasOwn(SCHOOL_MAPPINGS, name);
 }
 
 function pathSegments(value: string) {
   const normalized = normalizeNfc(value.replace(/\\/g, "/"));
-  if (!normalized || normalized.startsWith("/") || normalized.includes("\0")) return null;
+  if (!normalized || /^(?:[A-Za-z]:)?\//.test(normalized) || normalized.includes("\0")) return null;
   const segments = normalized.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith("."))) return null;
+  if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith(".") || isDeliveredRoundFolder(segment))) return null;
   return segments;
+}
+
+function folderOwner(layout: PersonSelectImportLayout, parts: string[]) {
+  if (layout === "project") return { category: "photo", ownerName: null, ownerGroup: null };
+  if (!parts.length) return null;
+  if (layout === "person-folders") {
+    const person = classifyPersonFolderName(parts[0]);
+    return person.kind === "person" ? { category: "photo", ownerName: person.name, ownerGroup: null } : null;
+  }
+  if (parts.length < 2 || !isPersonSelectSchoolMappingFolder(parts[0])) return null;
+  const mapping = SCHOOL_MAPPINGS[parts[0] as keyof typeof SCHOOL_MAPPINGS];
+  const ownerName = mapping.owner === "person" ? parsePersonFolderName(parts[1], parts[0]) : null;
+  const ownerGroup = mapping.owner === "group" ? parseGroupFolderName(parts[1], parts[0]) : null;
+  return ownerName || ownerGroup ? { category: mapping.category, ownerName, ownerGroup } : null;
+}
+
+export function originalFolderOwner(layout: PersonSelectImportLayout, folder: string) {
+  const parts = pathSegments(folder);
+  return parts ? folderOwner(layout, parts) : null;
+}
+
+export function isOriginalFolder(layout: PersonSelectImportLayout, folder: string) {
+  return (layout === "school" && isPersonSelectSchoolMappingFolder(folder)) || Boolean(originalFolderOwner(layout, folder));
+}
+
+/** Directories without a JPG descendant need separate storage, including empty leaves. */
+export function originalFolderSummary(paths: Iterable<string>, directories: Iterable<string>) {
+  const withPhotos = new Set<string>();
+  const all = new Set<string>();
+  function addParents(target: Set<string>, path: string) {
+    while (path && !target.has(path)) {
+      target.add(path);
+      const slash = path.lastIndexOf("/");
+      if (slash < 0) break;
+      path = path.slice(0, slash);
+    }
+  }
+  for (const path of paths) addParents(withPhotos, path.substring(0, path.lastIndexOf("/")));
+  for (const folder of directories) addParents(all, folder);
+  const additionalFolders = [...all].filter((path) => !withPhotos.has(path));
+  return { folderCount: withPhotos.size + additionalFolders.length, additionalFolders };
 }
 
 export function deriveLocalImportRecord(layout: PersonSelectImportLayout, relativePath: string) {
   const segments = pathSegments(relativePath);
   if (!segments || !isPersonSelectJpegFile(segments.at(-1) ?? "")) return null;
-  const fileName = segments.at(-1)!;
-
-  if (layout === "project") {
-    return { relativePath: segments.join("/"), fileName, category: "photo", ownerName: null, ownerGroup: null };
-  }
-
-  if (layout === "person-folders") {
-    if (segments.length !== 2 && segments.length !== 3) return null;
-    const person = classifyPersonFolderName(segments[0]);
-    if (person.kind !== "person") return null;
-    if (segments.length === 3 && !PERSON_FOLDER_JPG_DIRECTORIES.some((folder) => normalizeNfc(folder).toLocaleLowerCase("ko-KR") === segments[1].toLocaleLowerCase("ko-KR"))) return null;
-    return {
-      relativePath: segments.join("/"),
-      fileName,
-      category: "photo",
-      ownerName: person.name,
-      ownerGroup: null,
-    };
-  }
-
-  if (segments.length !== 3) return null;
-  const mappingName = segments[0] as keyof typeof SCHOOL_MAPPINGS;
-  const mapping = SCHOOL_MAPPINGS[mappingName];
-  if (!mapping) return null;
-  if (mapping.owner === "person") {
-    const ownerName = parsePersonFolderName(segments[1], mappingName);
-    if (!ownerName) return null;
-    return { relativePath: segments.join("/"), fileName, category: mapping.category, ownerName, ownerGroup: null };
-  }
-  const ownerGroup = parseGroupFolderName(segments[1], mappingName);
-  if (!ownerGroup) return null;
-  return { relativePath: segments.join("/"), fileName, category: mapping.category, ownerName: null, ownerGroup };
+  const owner = folderOwner(layout, segments.slice(0, -1));
+  return owner ? { relativePath: segments.join("/"), fileName: segments.at(-1)!, ...owner } : null;
 }
 
 export function scanLocalPersonSelectFiles(
   sources: LocalPersonSelectSource[],
   layout: PersonSelectImportLayout,
   topLevelFolders: string[] = [],
+  directories: string[] = [],
 ): LocalPersonSelectScan {
   const normalizedTop = [...new Set(topLevelFolders.map((name) => normalizeNfc(name)).filter(Boolean))];
   const groupFolders: string[] = [];
@@ -110,30 +124,14 @@ export function scanLocalPersonSelectFiles(
     else if (kind.kind === "person") personFolders.push(kind.name);
   }
 
-  const derived: LocalPersonSelectCandidate[] = sources.flatMap((source) => {
+  const files: LocalPersonSelectCandidate[] = sources.flatMap((source) => {
     const record = deriveLocalImportRecord(layout, source.relativePath);
     return record ? [{ ...source, ...record }] : [];
   });
 
-  let files: LocalPersonSelectCandidate[] = derived;
-  if (layout === "person-folders") {
-    const byPerson = new Map<string, LocalPersonSelectCandidate[]>();
-    for (const candidate of derived) {
-      const list = byPerson.get(candidate.ownerName!) ?? [];
-      list.push(candidate);
-      byPerson.set(candidate.ownerName!, list);
-    }
-    files = [];
-    for (const list of byPerson.values()) {
-      const selectedDirectory = PERSON_FOLDER_JPG_DIRECTORIES.find((directory) => list.some((candidate) => candidate.relativePath.split("/")[1]?.toLocaleLowerCase("ko-KR") === directory.toLocaleLowerCase("ko-KR")));
-      files.push(...list.filter((candidate) => selectedDirectory
-        ? candidate.relativePath.split("/")[1]?.toLocaleLowerCase("ko-KR") === selectedDirectory.toLocaleLowerCase("ko-KR")
-        : candidate.relativePath.split("/").length === 2));
-    }
-  }
-
   files.sort((a, b) => a.relativePath.localeCompare(b.relativePath, "ko"));
   const ownersWithPhotos = new Set(files.map((file) => file.ownerName).filter((name): name is string => Boolean(name)));
   const emptyFolders = layout === "person-folders" ? personFolders.filter((name) => !ownersWithPhotos.has(name)) : [];
-  return { files, skippedFolders, groupFolders, unnamedFolders, emptyFolders };
+  const summary = originalFolderSummary(files.map((file) => file.relativePath), directories);
+  return { files, skippedFolders, groupFolders, unnamedFolders, emptyFolders, ...summary };
 }

@@ -25,7 +25,7 @@ function normalizedQueryPart(value: string | null | undefined) {
 }
 
 export function personSelectClientImageQueryKey(query: PersonSelectClientImageQuery) {
-  return [query.location, normalizedQueryPart(query.folderPath), normalizedQueryPart(query.search)].join("\u001f");
+  return [query.location, (query.folderPath ?? "").normalize("NFC"), normalizedQueryPart(query.search)].join("\u001f");
 }
 
 export function personSelectClientImagePageUrl({
@@ -43,7 +43,7 @@ export function personSelectClientImagePageUrl({
     location: query.location,
     limit: String(Math.max(1, Math.trunc(limit))),
   });
-  const folderPath = normalizedQueryPart(query.folderPath);
+  const folderPath = (query.folderPath ?? "").normalize("NFC");
   const search = normalizedQueryPart(query.search);
   if (query.location === "folder") params.set("folder", folderPath);
   if (search) params.set("search", search);

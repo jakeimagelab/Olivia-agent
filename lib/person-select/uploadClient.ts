@@ -47,11 +47,12 @@ export async function preparePersonSelectLocalImport(
   eventId: string,
   layout: PersonSelectImportLayout,
   files: readonly Pick<UploadManifestFile, "relativePath" | "fileName">[],
+  additionalFolders?: readonly string[],
 ) {
   const response = await fetch(`/api/person-select/${eventId}/local-import`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ layout, files }),
+    body: JSON.stringify({ layout, files, additionalFolders }),
   });
   const body = await readUploadJson(response);
   if (!response.ok || !body.ok) throw new Error(body.error || "사진 업로드를 준비하지 못했습니다.");

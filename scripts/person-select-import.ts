@@ -3,15 +3,16 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
-import type { Dirent } from "node:fs";
 import sharp from "sharp";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { classifyPersonFolderName, derivePersonLoginName, normalizeLoginName, normalizeNfc, parseGroupFolderName, parsePersonFolderName, PERSON_FOLDER_JPG_DIRECTORIES } from "@/lib/person-select/core";
+import { classifyPersonFolderName, derivePersonLoginName, normalizeLoginName, normalizeNfc, parseGroupFolderName, parsePersonFolderName } from "@/lib/person-select/core";
 import { createUniquePin } from "@/lib/person-select/serverSecurity";
 import { PERSON_FOLDER_CATEGORY, type PersonSelectCategory } from "@/lib/person-select/types";
 import { ensurePersonSelectBucket, PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
 import { resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
+import { isOriginalFolder, isPersonSelectJpegFile, originalFolderSummary, type PersonSelectImportLayout } from "@/lib/person-select/localImportRecords";
+import { saveOriginalFolders } from "@/lib/person-select/server/originalFolders";
 import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 
 type Mapping = { folder: string; category: string; owner: "person" | "group" };
@@ -28,7 +29,7 @@ function readArgs() {
     return { folder, category, owner: owner as "person" | "group" };
   });
   const requestedLayout = take("--layout");
-  const layout = requestedLayout === "person-folders" || requestedLayout === "project" ? requestedLayout : "school" as const;
+  const layout: PersonSelectImportLayout = requestedLayout === "person-folders" || requestedLayout === "project" ? requestedLayout : "school";
   return { eventSlug: take("--event"), eventId: take("--event-id"), root: take("--root"), sourceRelativePath: take("--source-relative-path"), mappings, layout, dryRun: values.includes("--dry-run") };
 }
 
@@ -36,23 +37,41 @@ function report(current: number, total: number, message: string) {
   process.stderr.write(`OLIVIA_REMOTE_PROGRESS ${JSON.stringify({ stage: "PREPARING", current, total, message })}\n`);
 }
 
-export async function scanPersonSelectFolders(root: string, mappings: Mapping[], signal?: AbortSignal) {
+type Ownership = Pick<Candidate, "category" | "ownerName" | "ownerGroup">;
+
+async function collectOriginals(
+  root: string, directory: string, owner: Ownership, files: Candidate[], folders: string[], signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  const relative = (absolute: string) => normalizeNfc(path.relative(root, absolute).split(path.sep).join("/"));
+  if (directory !== root) folders.push(relative(directory));
+  for (const entry of await readdir(directory, { withFileTypes: true, encoding: "utf8" })) {
+    signal?.throwIfAborted();
+    if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
+    const absolutePath = path.join(directory, entry.name);
+    if (entry.isDirectory() && !isDeliveredRoundFolder(entry.name)) {
+      await collectOriginals(root, absolutePath, owner, files, folders, signal);
+    } else if (entry.isFile() && isPersonSelectJpegFile(entry.name)) {
+      files.push({ absolutePath, relPath: relative(absolutePath), fileName: normalizeNfc(entry.name), ...owner });
+    }
+  }
+}
+
+export async function scanPersonSelectFolders(root: string, mappings: Mapping[], signal?: AbortSignal, folders: string[] = []) {
   const files: Candidate[] = [];
+  const entries = await readdir(root, { withFileTypes: true, encoding: "utf8" });
   for (const mapping of mappings) {
     signal?.throwIfAborted();
-    const categoryRoot = path.join(root, mapping.folder);
-    let dirs: Dirent<string>[];
-    try { dirs = await readdir(categoryRoot, { withFileTypes: true, encoding: "utf8" }); } catch { continue; }
-    for (const dir of dirs) {
+    const category = entries.find((entry) => entry.isDirectory() && !entry.name.startsWith(".") && normalizeNfc(entry.name) === normalizeNfc(mapping.folder));
+    if (!category) continue;
+    const categoryRoot = path.join(root, category.name);
+    for (const dir of await readdir(categoryRoot, { withFileTypes: true, encoding: "utf8" })) {
       signal?.throwIfAborted();
-      if (!dir.isDirectory() || dir.name.startsWith(".")) continue;
+      if (!dir.isDirectory() || dir.name.startsWith(".") || isDeliveredRoundFolder(dir.name)) continue;
       const ownerName = mapping.owner === "person" ? parsePersonFolderName(dir.name, mapping.folder) : null;
       const ownerGroup = mapping.owner === "group" ? parseGroupFolderName(dir.name, mapping.folder) : null;
-      const folder = path.join(categoryRoot, dir.name);
-      for (const entry of await readdir(folder, { withFileTypes: true, encoding: "utf8" })) {
-        if (!entry.isFile() || entry.name.startsWith(".") || !/\.jpe?g$/i.test(entry.name)) continue;
-        files.push({ absolutePath: path.join(folder, entry.name), relPath: normalizeNfc(path.relative(root, path.join(folder, entry.name)).split(path.sep).join("/")), fileName: normalizeNfc(entry.name), category: mapping.category, ownerName: ownerName ? normalizeNfc(ownerName) : null, ownerGroup });
-      }
+      if (!ownerName && !ownerGroup) continue;
+      await collectOriginals(root, path.join(categoryRoot, dir.name), { category: mapping.category, ownerName, ownerGroup }, files, folders, signal);
     }
   }
   return files.sort((a, b) => a.relPath.localeCompare(b.relPath, "ko"));
@@ -71,44 +90,14 @@ export async function findSkippedFolders(root: string, mappings: Mapping[]) {
   }
 }
 
-const JPG_FILE = /\.jpe?g$/i;
-
-async function listJpgs(folder: string) {
-  try {
-    const entries = await readdir(folder, { withFileTypes: true, encoding: "utf8" });
-    return entries.filter((entry) => entry.isFile() && !entry.name.startsWith(".") && JPG_FILE.test(entry.name)).map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-
-/** 공용 프로젝트는 사람 폴더 규칙을 강제하지 않고 선택한 폴더의 JPG를 재귀 순회한다. */
-export async function scanProjectFolder(root: string, signal?: AbortSignal) {
+export async function scanProjectFolder(root: string, signal?: AbortSignal, folders: string[] = []) {
   const files: Candidate[] = [];
-  const visit = async (directory: string): Promise<void> => {
-    signal?.throwIfAborted();
-    const entries = await readdir(directory, { withFileTypes: true, encoding: "utf8" });
-    for (const entry of entries) {
-      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
-      const absolutePath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (!isDeliveredRoundFolder(entry.name)) await visit(absolutePath);
-        continue;
-      }
-      if (!entry.isFile() || !JPG_FILE.test(entry.name)) continue;
-      files.push({ absolutePath, relPath: normalizeNfc(path.relative(root, absolutePath).split(path.sep).join("/")), fileName: normalizeNfc(entry.name), category: PERSON_FOLDER_CATEGORY.key, ownerName: null, ownerGroup: null });
-    }
-  };
-  await visit(root);
+  await collectOriginals(root, root, { category: PERSON_FOLDER_CATEGORY.key, ownerName: null, ownerGroup: null }, files, folders, signal);
   return files.sort((a, b) => a.relPath.localeCompare(b.relPath, "ko"));
 }
 
-/**
- * 이름 폴더 구조: 촬영폴더/김춘자/JPG원본/*.jpg (RAW는 김춘자 폴더 안 다른 곳에 그대로 둔다)
- * JPG원본 폴더가 없으면 이름 폴더 바로 아래 JPG를 쓴다.
- * 그룹N 폴더는 작가가 직접 고르므로 올리지 않고, 개인N 폴더는 이름을 아직 안 바꾼 것으로 보고 건너뛴다.
- */
-export async function scanPersonFolders(root: string, signal?: AbortSignal) {
+/** 첫 단계에서만 고객을 정하고, 그 아래의 모든 JPG는 같은 고객에게 연결한다. */
+export async function scanPersonFolders(root: string, signal?: AbortSignal, folders: string[] = []) {
   const files: Candidate[] = [];
   const groupFolders: string[] = [];
   const unnamedFolders: string[] = [];
@@ -116,27 +105,14 @@ export async function scanPersonFolders(root: string, signal?: AbortSignal) {
   const entries = await readdir(root, { withFileTypes: true, encoding: "utf8" });
   for (const dir of entries) {
     signal?.throwIfAborted();
-    if (!dir.isDirectory()) continue;
+    if (!dir.isDirectory() || isDeliveredRoundFolder(dir.name)) continue;
     const kind = classifyPersonFolderName(dir.name);
     if (kind.kind === "skip") continue;
     if (kind.kind === "group") { groupFolders.push(normalizeNfc(dir.name)); continue; }
     if (kind.kind === "unnamed") { unnamedFolders.push(normalizeNfc(dir.name)); continue; }
-    const personDir = path.join(root, dir.name);
-    let jpgDir = personDir;
-    let names: string[] = [];
-    const children = await readdir(personDir, { withFileTypes: true, encoding: "utf8" });
-    for (const candidate of PERSON_FOLDER_JPG_DIRECTORIES) {
-      const child = children.find((entry) => entry.isDirectory() && normalizeNfc(entry.name).toLocaleLowerCase("ko-KR") === candidate.toLocaleLowerCase("ko-KR"));
-      if (!child) continue;
-      const found = await listJpgs(path.join(personDir, child.name));
-      if (found.length) { jpgDir = path.join(personDir, child.name); names = found; break; }
-    }
-    if (!names.length) names = await listJpgs(personDir);
-    if (!names.length) { emptyFolders.push(kind.name); continue; }
-    for (const name of names) {
-      const absolutePath = path.join(jpgDir, name);
-      files.push({ absolutePath, relPath: normalizeNfc(path.relative(root, absolutePath).split(path.sep).join("/")), fileName: normalizeNfc(name), category: PERSON_FOLDER_CATEGORY.key, ownerName: kind.name, ownerGroup: null });
-    }
+    const before = files.length;
+    await collectOriginals(root, path.join(root, dir.name), { category: PERSON_FOLDER_CATEGORY.key, ownerName: kind.name, ownerGroup: null }, files, folders, signal);
+    if (files.length === before) emptyFolders.push(kind.name);
   }
   return { files: files.sort((a, b) => a.relPath.localeCompare(b.relPath, "ko")), groupFolders, unnamedFolders, emptyFolders };
 }
@@ -153,27 +129,32 @@ async function main(signal: AbortSignal) {
   if (eventError || !event) throw new Error(eventError?.message || "행사를 찾을 수 없습니다.");
   const eventId = event.id;
   const accessMode = event.access_mode;
+  const folders: string[] = [];
   let files: Candidate[];
   let skippedFolders: string[] = [];
   let groupFolders: string[] = [];
   let unnamedFolders: string[] = [];
   let emptyFolders: string[] = [];
   if (input.layout === "project") {
-    files = await scanProjectFolder(root, signal);
+    files = await scanProjectFolder(root, signal, folders);
   } else if (input.layout === "person-folders") {
-    const scanned = await scanPersonFolders(root, signal);
+    const scanned = await scanPersonFolders(root, signal, folders);
     ({ files, groupFolders, unnamedFolders, emptyFolders } = scanned);
   } else {
-    files = await scanPersonSelectFolders(root, input.mappings, signal);
+    files = await scanPersonSelectFolders(root, input.mappings, signal, folders);
     skippedFolders = await findSkippedFolders(root, input.mappings);
   }
   signal.throwIfAborted();
+  const { folderCount, additionalFolders } = originalFolderSummary(files.map((file) => file.relPath), folders);
   const peopleNames = event.access_mode === "project_shared" ? [] : [...new Set(files.map((file) => file.ownerName).filter((value): value is string => Boolean(value)))];
   if (input.dryRun) {
-    process.stdout.write(`${JSON.stringify({ ok: true, dryRun: true, root, photoCount: files.length, people: peopleNames, skippedFolders, groupFolders, unnamedFolders, emptyFolders, byCategory: Object.fromEntries([...new Set(files.map((file) => file.category))].map((category) => [category, files.filter((file) => file.category === category).length])) })}\n`);
+    process.stdout.write(`${JSON.stringify({ ok: true, dryRun: true, root, photoCount: files.length, folderCount, people: peopleNames, skippedFolders, groupFolders, unnamedFolders, emptyFolders, byCategory: Object.fromEntries([...new Set(files.map((file) => file.category))].map((category) => [category, files.filter((file) => file.category === category).length])) })}\n`);
     return;
   }
   await ensurePersonSelectBucket();
+  // Custom CLI school mappings have no corresponding folder in the built-in school view.
+  const visibleFolders = input.layout === "school" ? additionalFolders.filter((folder) => isOriginalFolder("school", folder)) : additionalFolders;
+  await saveOriginalFolders(db, eventId, input.layout, visibleFolders);
   // 다음 단계(RAW 매칭)가 같은 폴더에서 원본을 찾도록 가져온 폴더와 방식을 행사에 남긴다.
   const eventUpdate: Record<string, unknown> = { source_layout: input.layout, updated_at: new Date().toISOString() };
   if (input.sourceRelativePath) eventUpdate.source_relative_path = input.sourceRelativePath;
@@ -235,7 +216,7 @@ async function main(signal: AbortSignal) {
   }
   await Promise.all(Array.from({ length: Math.min(4, Math.max(1, pending.length)) }, () => worker()));
   const canceled = signal.aborted && imported + failed.length < pending.length;
-  const result = { ok: failed.length === 0, canceled, eventId, photoCount: files.length, importedCount: imported, skippedCount: files.length - pending.length, peopleCount: peopleByDisplay.size, createdPeople, skippedFolders, groupFolders, unnamedFolders, emptyFolders, failedCount: failed.length, failed };
+  const result = { ok: failed.length === 0, canceled, eventId, photoCount: files.length, folderCount, importedCount: imported, skippedCount: files.length - pending.length, peopleCount: peopleByDisplay.size, createdPeople, skippedFolders, groupFolders, unnamedFolders, emptyFolders, failedCount: failed.length, failed };
   process.stdout.write(`${JSON.stringify(result)}\n`); if (failed.length && !canceled) process.exitCode = 1;
 }
 

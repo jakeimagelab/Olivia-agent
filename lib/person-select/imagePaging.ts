@@ -22,7 +22,7 @@ export type PersonSelectFolderManifestEntry = {
   depth: number;
   directCount: number;
   totalCount: number;
-  representativeImageId: string;
+  representativeImageId: string | null;
 };
 
 export type PersonSelectFolderManifest = {
@@ -84,39 +84,55 @@ export function personSelectImageSearchTokens(value: string | null | undefined) 
 
 export function buildPersonSelectFolderManifest(
   rows: readonly Pick<PersonSelectImageMetadataRow, "id" | "source_rel_path" | "sort_order">[],
+  additionalFolders: readonly string[] = [],
 ): PersonSelectFolderManifest {
   const folders = new Map<string, PersonSelectFolderManifestEntry>();
+  const children = new Map<string, PersonSelectFolderManifestEntry[]>();
   let totalCount = 0;
   let rootPhotoCount = 0;
-  const orderedRows = [...rows].sort(compareImageOrder);
 
-  for (const row of orderedRows) {
+  function addFolder(path: string, imageId: string | null) {
+    let parentPath = "";
+    const parts = path.split("/").filter(Boolean);
+    parts.forEach((name, depth) => {
+      const current = parentPath ? `${parentPath}/${name}` : name;
+      let folder = folders.get(current);
+      if (!folder) {
+        folder = { path: current, name, parentPath, depth, directCount: 0, totalCount: 0, representativeImageId: imageId };
+        folders.set(current, folder);
+        const siblings = children.get(parentPath) ?? [];
+        siblings.push(folder);
+        children.set(parentPath, siblings);
+      }
+      if (imageId !== null) {
+        folder.totalCount += 1;
+        if (depth === parts.length - 1) folder.directCount += 1;
+      }
+      parentPath = current;
+    });
+  }
+
+  for (const row of [...rows].sort(compareImageOrder)) {
     const relativePath = displayGalleryRelativePath(row.source_rel_path);
     if (!relativePath || isInsideDeliveredRoundFolder(relativePath)) continue;
     totalCount += 1;
-    const folderPath = galleryFolderPath(relativePath);
-    const parts = folderPath.split("/").filter(Boolean);
-    if (!parts.length) rootPhotoCount += 1;
-    parts.forEach((name, index) => {
-      const path = parts.slice(0, index + 1).join("/");
-      const existing = folders.get(path);
-      if (existing) {
-        existing.totalCount += 1;
-        if (index === parts.length - 1) existing.directCount += 1;
-        return;
-      }
-      folders.set(path, {
-        path,
-        name,
-        parentPath: parts.slice(0, index).join("/"),
-        depth: index,
-        directCount: index === parts.length - 1 ? 1 : 0,
-        totalCount: 1,
-        representativeImageId: row.id,
-      });
-    });
+    const path = galleryFolderPath(relativePath);
+    if (path) addFolder(path, row.id);
+    else rootPhotoCount += 1;
   }
-  return { totalCount, rootPhotoCount, folders: [...folders.values()] };
+  for (const path of additionalFolders) {
+    if (!isInsideDeliveredRoundFolder(path)) addFolder(displayGalleryRelativePath(path), null);
+  }
+  // A later upload may add a child after a different branch. Keep each subtree contiguous.
+  const ordered: PersonSelectFolderManifestEntry[] = [];
+  function visit(parent: string) {
+    for (const folder of children.get(parent) ?? []) {
+      ordered.push(folder);
+      visit(folder.path);
+    }
+  }
+  visit("");
+  return { totalCount, rootPhotoCount, folders: ordered };
 }
 
 export function personSelectImageMatchesQuery(

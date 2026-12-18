@@ -125,7 +125,12 @@
 .disclosure { width: 24px !important; min-height: 30px !important; display: grid !important; grid-template-columns: 1fr !important; place-items: center; padding: 0 !important; color: var(--ui2-dim) !important; }
 .ownerButton { min-width: 0; flex: 1; min-height: 34px !important; display: grid !important; grid-template-columns: 8px minmax(0, 1fr) auto auto !important; gap: 6px !important; padding: 0 6px 0 2px !important; color: var(--ui2-text) !important; }
 .reviewGroupButton { flex: 1; grid-template-columns: 14px minmax(0, 1fr) auto !important; text-align: left; }
-.compactGroupToggle { display: none; }
+.compactGroupToggle, .compactFolderSelect { display: none; }
+.workspace .ownerList nav { padding: 4px 0; border-bottom: 1px solid var(--ui2-line); }
+@container olivia-bridge (max-width: 760px) {
+  .workspace[data-gallery="false"] .gridHeader { display: flex; gap: 10px; }
+  .workspace[data-gallery="false"] .gridHeader > div { width: auto; }
+}
 .reviewGroupButton > svg { color: var(--ui2-green); }
 .reviewGroupButton strong { font-size: var(--ui2-f2); font-weight: 600; }
 .ownerButton strong, .ownerButton small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -266,6 +271,7 @@
   .projectSummary span { display: none; }
   .topControls { grid-column: 1 / -1; grid-row: 2; }
   .topControls .searchWrap { flex: 1 1 138px; }
+  .topControls .compactFolderSelect { display: block; max-width: min(220px, 46cqw); }
 }
 
 @container (max-width: 900px) {

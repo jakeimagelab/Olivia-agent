@@ -6,7 +6,7 @@ function source(relativePath: string): LocalPersonSelectSource {
 }
 
 describe("person select local folder scan", () => {
-  it("uses the preferred JPG folder and reports group, unnamed and empty folders", () => {
+  it("retains direct and nested JPGs and reports group, unnamed and empty folders", () => {
     const result = scanLocalPersonSelectFiles([
       source("김춘자/R5K_0000.JPG"),
       source("김춘자/JPG원본/R5K_0001.JPG"),
@@ -18,6 +18,7 @@ describe("person select local folder scan", () => {
 
     expect(result.files.map((file) => [file.ownerName, file.relativePath, file.category])).toEqual([
       ["김춘자", "김춘자/JPG원본/R5K_0001.JPG", "photo"],
+      ["김춘자", "김춘자/R5K_0000.JPG", "photo"],
       ["이지영", "이지영/DSC_0002.jpg", "photo"],
     ]);
     expect(result.groupFolders).toEqual(["그룹1"]);
@@ -39,12 +40,13 @@ describe("person select local folder scan", () => {
     expect(result.skippedFolders).toEqual(["학생사진"]);
   });
 
-  it("normalizes NFC and rejects traversal, hidden paths and unsupported nesting", () => {
+  it("normalizes NFC and rejects traversal, hidden paths and delivered rounds", () => {
     const nfd = "김춘자".normalize("NFD");
     expect(deriveLocalImportRecord("person-folders", `${nfd}/JPG원본/A.JPG`)).toMatchObject({ ownerName: "김춘자", relativePath: "김춘자/JPG원본/A.JPG" });
     expect(deriveLocalImportRecord("person-folders", "../김춘자/A.JPG")).toBeNull();
     expect(deriveLocalImportRecord("person-folders", "김춘자/.숨김/A.JPG")).toBeNull();
-    expect(deriveLocalImportRecord("person-folders", "김춘자/RAW/A.JPG")).toBeNull();
+    expect(deriveLocalImportRecord("person-folders", "김춘자/RAW/A.JPG")).toMatchObject({ ownerName: "김춘자" });
+    expect(deriveLocalImportRecord("person-folders", "김춘자/외부/1차보정본/A.JPG")).toBeNull();
     expect(deriveLocalImportRecord("school", "학생사진/학생_가연/A.JPG")).toBeNull();
   });
 

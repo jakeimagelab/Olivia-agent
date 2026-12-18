@@ -12,6 +12,7 @@ import { assessAccessModeChange, isIndividualPersonSelectAccessAllowed, normaliz
 import { normalizeNasDownloadUrl } from "@/lib/person-select/reviewers";
 import { databaseApiFailure } from "@/lib/supabase/apiError";
 import { personSelectAdminEvent } from "@/lib/person-select/adminData";
+import { listOriginalFolderObjects, loadOriginalFolders } from "@/lib/person-select/server/originalFolders";
 import { loadPersonSelectAdminProject } from "@/lib/person-select/server/adminProjectService";
 
 export const dynamic = "force-dynamic";
@@ -22,13 +23,19 @@ async function getPersonSelectAdminResponse(request: NextRequest, context: { par
   const db = getSupabaseAdmin();
   const project = await loadPersonSelectAdminProject(db, eventId);
   if (!project) return Response.json({ ok: false, error: "행사를 찾을 수 없습니다." }, { status: 404 });
-  const groupPhotos = project.event.delivery_mode !== "gallery" && isIndividualPersonSelectAccessAllowed(project.event.access_mode)
-    ? await loadPersonSelectGroupPhotos(db, eventId).catch(() => {
-      console.error("[person-select] Could not load admin group photos");
-      return [];
-    })
-    : [];
-  return Response.json({ ok: true, ...project, groupPhotos });
+  const [originalFolders, groupPhotos] = await Promise.all([
+    project.event.delivery_mode !== "gallery" && project.event.source_layout
+      ? loadOriginalFolders(db, eventId, project.event.source_layout).catch(() => {
+        console.error("[person-select] Could not load empty original folders");
+        return [];
+      }) : [],
+    project.event.delivery_mode !== "gallery" && isIndividualPersonSelectAccessAllowed(project.event.access_mode)
+      ? loadPersonSelectGroupPhotos(db, eventId).catch(() => {
+        console.error("[person-select] Could not load admin group photos");
+        return [];
+      }) : [],
+  ]);
+  return Response.json({ ok: true, ...project, groupPhotos, originalFolders });
 }
 
 export async function GET(request: NextRequest, context: { params: Promise<{ eventId: string }> }) {
@@ -157,18 +164,20 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     return Response.json({ ok: false, error: "사진 업로드가 진행 중입니다. 업로드를 취소하거나 완료한 뒤 프로젝트를 삭제해 주세요." }, { status: 409 });
   }
 
-  const [images, groupPhotoPaths] = await Promise.allSettled([
+  const [images, groupPhotoPaths, folderObjects] = await Promise.allSettled([
     readAllPersonSelectRows((from, to) => db.from("person_select_images")
       .select("thumb_path,preview_path")
       .eq("event_id", eventId)
       .order("id")
       .range(from, to)),
     listPersonSelectGroupPhotoPaths(db, eventId),
+    listOriginalFolderObjects(db, eventId),
   ]);
   if (images.status === "rejected") throw images.reason;
   const storagePaths = [...new Set([
     ...images.value.flatMap((image) => [image.thumb_path, image.preview_path]).filter(Boolean),
     ...(groupPhotoPaths.status === "fulfilled" ? groupPhotoPaths.value : []),
+    ...(folderObjects.status === "fulfilled" ? folderObjects.value : []),
   ])];
 
   const { data: deleted, error: deleteError } = await db.from("person_select_events")
@@ -182,6 +191,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
 
   const storage = db.storage.from(PERSON_SELECT_BUCKET);
   const cleanupErrors = groupPhotoPaths.status === "fulfilled" ? [] : ["단체사진 목록을 불러오지 못했습니다."];
+  if (folderObjects.status === "rejected") cleanupErrors.push("원본 폴더 목록을 불러오지 못했습니다.");
   let removedFileCount = 0;
   for (let offset = 0; offset < storagePaths.length; offset += PROJECT_STORAGE_DELETE_BATCH_SIZE) {
     const batch = storagePaths.slice(offset, offset + PROJECT_STORAGE_DELETE_BATCH_SIZE);
