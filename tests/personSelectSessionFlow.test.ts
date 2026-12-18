@@ -24,9 +24,10 @@ type QueryState = {
   countOnly: boolean;
   single: boolean;
   write: boolean;
+  offset?: number;
 };
 
-function createSupabaseMock() {
+function createSupabaseMock(firstPageFull = false) {
   const event = {
     id: EVENT_ID,
     slug: EVENT_SLUG,
@@ -58,6 +59,9 @@ function createSupabaseMock() {
       return { data: matches ? event : null, error: null };
     }
     if (table === "person_select_people") {
+      if (firstPageFull && !state.single && !state.offset) {
+        return { data: Array.from({ length: 1000 }, () => ({ ...person, login_name: "다른 고객", display_name: "다른 고객", pin_code: "8181" })), error: null };
+      }
       const matches = (!state.filters.id || state.filters.id === person.id)
         && (!state.filters.event_id || state.filters.event_id === person.event_id)
         && (!state.filters.login_name || state.filters.login_name === person.login_name);
@@ -81,6 +85,8 @@ function createSupabaseMock() {
           return query;
         },
         gte() { return query; },
+        order() { return query; },
+        range(from: number) { state.offset = from; return query; },
         insert() { state.write = true; return query; },
         update() { state.write = true; return query; },
         maybeSingle() {
@@ -114,6 +120,16 @@ describe("person select public session flow", () => {
     process.env.PERSON_SELECT_SESSION_SECRET = "person-select-session-test-secret";
     getSupabaseAdminMock.mockReset();
     getSupabaseAdminMock.mockReturnValue(createSupabaseMock());
+  });
+
+  it("accepts the invited customer beyond the first thousand people", async () => {
+    getSupabaseAdminMock.mockReturnValue(createSupabaseMock(true));
+    const result = await login(new NextRequest('http://localhost/api/pick/' + EVENT_SLUG + '/login', {
+      method: "POST",
+      body: JSON.stringify({ name: "최동기", pin: "0420" }),
+    }), routeContext());
+    expect(result.status).toBe(200);
+    expect(cookieValue(result)).toBeTruthy();
   });
 
   it("sends the login cookie to /me and keeps the session after a refresh", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonInvitationDialog } from "./PersonInvitationDialog";
 import {
   ArrowLeft,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Image as ImageIcon,
   Link2,
   ListOrdered,
+  Mail,
   Minus,
   PackageCheck,
   Plus,
@@ -188,6 +190,7 @@ export function PersonSelectAdminBridgeWorkspace({
   const [thumbnailSize, setThumbnailSize] = useState(140);
   const [sortMode, setSortMode] = useState<"filename" | "capture">("capture");
   const [inspectorTab, setInspectorTab] = useState<"customer" | "preview">("customer");
+  const [invitePersonId, setInvitePersonId] = useState<string | null>(null);
   const [modal, setModal] = useState<"upload" | "settings" | "gallery-settings" | null>(initialModal ?? null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -679,7 +682,7 @@ export function PersonSelectAdminBridgeWorkspace({
           <div className={styles.inspectorTitle}><ImageIcon /><div><h2>{selectedDelivery.display_name}</h2><p>{selectedGalleryKind ? PERSON_SELECT_GALLERY_DISPLAY_LABELS[selectedGalleryKind] : ""}</p></div></div>
           <button type="button" className={styles.deleteButton} onClick={() => void deleteDelivery(selectedDelivery).catch((error) => onMessage(error instanceof Error ? error.message : "사진을 삭제하지 못했습니다."))}><Trash2 size={14} />사진 삭제</button>
         </div> : inspectorTab === "customer"
-          ? activePerson ? <PersonInspector person={activePerson} eventSlug={data.event.slug} rawMatchedAt={data.event.raw_matched_at} onOpenPinList={onOpenPinList} onDeliveryAction={onDeliveryAction} /> : selectedReviewer ? <SharedInspector reviewer={selectedReviewer} deliveryCount={deliveries.length} orderOpen={data.event.offers_open === true} /> : <div className={styles.emptyInspector}><UserRound /><span>고객을 선택하세요.</span></div>
+          ? activePerson ? <PersonInspector onInvite={() => setInvitePersonId(activePerson.id)} person={activePerson} eventSlug={data.event.slug} rawMatchedAt={data.event.raw_matched_at} onOpenPinList={onOpenPinList} onDeliveryAction={onDeliveryAction} /> : selectedReviewer ? <SharedInspector reviewer={selectedReviewer} deliveryCount={deliveries.length} orderOpen={data.event.offers_open === true} /> : <div className={styles.emptyInspector}><UserRound /><span>고객을 선택하세요.</span></div>
           : selectedPhoto ? <><div className={styles.previewCanvas}>{imageUrls[selectedPhoto.id]?.image_url || imageUrls[selectedPhoto.id]?.thumbnail_url || selectedPhoto.thumbnail_url ? <img src={imageUrls[selectedPhoto.id]?.image_url || imageUrls[selectedPhoto.id]?.thumbnail_url || selectedPhoto.thumbnail_url} alt={selectedPhoto.original_file_name} /> : <ImageIcon />}</div><PhotoInspector eventId={eventId} photo={selectedPhoto} choice={selectedChoice} delivery={selectedDelivery} labels={data.event.retouch_options} onDeleteDelivery={deleteDelivery} onReload={onReload} onMessage={onMessage} /></> : <div className={styles.emptyInspector}><ImageIcon /><span>사진을 선택하면 크게 볼 수 있어요.</span></div>}
         </div>
       </aside>}
@@ -698,11 +701,14 @@ export function PersonSelectAdminBridgeWorkspace({
         <button disabled={rawDisabled} title={rawDisabledReason || "로우 셀렉"} onClick={() => onRawOpen("mark")}><Star size={13} />로우 셀렉</button>
         <button data-active={data.event.offers_open === true} onClick={() => void onOffersOpenChange(!data.event.offers_open)}><ShoppingBag size={13} />액자·앨범 {data.event.offers_open ? "공개" : "비공개"}</button>
         <button onClick={onOpenSync}><RefreshCw size={13} />동기화 확인</button>
+        {!isShared && data.people.length > 0 && <button type="button" onClick={() => setInvitePersonId(activePerson?.id ?? data.people[0].id)}><Mail size={13} />개인별 전달</button>}
         <button onClick={onCopyNotice}><Clipboard size={13} />안내 문구 복사</button>
         <button onClick={() => setModal("settings")}><Settings size={13} />설정</button>
       </div>
     </section> : null}
     <footer className={`${bridgeStyles.shortcutBar} ${styles.shortcutBar}`}><div className={bridgeStyles.shortcutHints}><span>↑↓ {isGallery ? "참석자" : "고객"} 이동</span>{!isGallery ? <span>⌥⌘숫자 필터</span> : null}<span>⌘F 검색</span><span>⌘+/− 썸네일</span></div><div className={styles.zoomButtons}><button aria-label="썸네일 축소" onClick={() => setThumbnailSize((value) => Math.max(MIN_THUMBNAIL_SIZE, value - THUMBNAIL_STEP))}><Minus size={13} /></button><span>{thumbnailSize}</span><button aria-label="썸네일 확대" onClick={() => setThumbnailSize((value) => Math.min(MAX_THUMBNAIL_SIZE, value + THUMBNAIL_STEP))}><Plus size={13} /></button></div></footer>
+    {invitePersonId && !isShared && !isGallery && <PersonInvitationDialog key={eventId} eventId={eventId} people={data.people}
+      initialPersonId={invitePersonId} onClose={() => setInvitePersonId(null)} />}
     {modal && !gallerySettingsOpen ? <div className={styles.modalBackdrop} onClick={() => setModal(null)}>
       <section className={styles.modal} data-gallery={isGallery} role="dialog" aria-modal="true" aria-label={modalTitle} onClick={(event) => event.stopPropagation()}>
         {gallerySetup ? <header className={styles.galleryWizardHeader}>
@@ -717,8 +723,9 @@ export function PersonSelectAdminBridgeWorkspace({
   </section>;
 }
 
-function PersonInspector({ person, eventSlug, rawMatchedAt, onOpenPinList, onDeliveryAction }: {
+function PersonInspector({ onInvite, person, eventSlug, rawMatchedAt, onOpenPinList, onDeliveryAction }: {
   person: PersonSelectAdminPerson;
+  onInvite: () => void;
   eventSlug: string;
   rawMatchedAt?: string | null;
   onOpenPinList: () => void;
@@ -731,7 +738,7 @@ function PersonInspector({ person, eventSlug, rawMatchedAt, onOpenPinList, onDel
     <dl className={styles.infoList}><div><dt>고객 선택</dt><dd>{person.choices.length}장</dd></div><div><dt>기준 수</dt><dd>{Object.values(person.need_counts).reduce((sum, count) => sum + count, 0)}장</dd></div><div><dt>보정본 진행</dt><dd>{person.delivery_count ?? 0}장</dd></div><div><dt>RAW 매칭</dt><dd>{rawMatchedAt ? formatRelativeTime(rawMatchedAt) : "실행 전"}</dd></div><div><dt>보정 항목</dt><dd>{retouchLabels.length ? `${retouchLabels.length}개` : "기본"}</dd></div></dl>
     {person.choices.some((choice) => choice.memo) ? <section className={styles.inspectorSection}><h3>고객 메모</h3>{person.choices.filter((choice) => choice.memo).map((choice) => <p key={choice.id}>{choice.person_select_images?.original_file_name}<br /><b>{choice.memo}</b></p>)}</section> : null}
     {person.order?.lines.length ? <section className={styles.inspectorSection}><h3>주문 · {formatWon(person.order.total)}</h3>{person.order.lines.map((line, index) => <p key={index}>{line.label}{line.detail ? ` · ${line.detail}` : ""}<b>{line.qty}개 · {formatWon(line.amount)}</b></p>)}</section> : null}
-    <div className={styles.inspectorActions}><button onClick={() => void navigator.clipboard.writeText(`${location.origin}/pick/${eventSlug}`)}><Clipboard size={14} />링크 복사</button><button onClick={onOpenPinList}><UserRound size={14} />비밀번호</button>{person.delivery_count ? <button onClick={() => void onDeliveryAction("reopen", person.id)}><RefreshCw size={14} />선택 다시 열기</button> : null}</div>
+    <div className={styles.inspectorActions}><button type="button" onClick={onInvite}><Mail size={14} />개인별 전달</button><button onClick={() => void navigator.clipboard.writeText(`${location.origin}/pick/${eventSlug}`)}><Clipboard size={14} />링크 복사</button><button onClick={onOpenPinList}><UserRound size={14} />비밀번호</button>{person.delivery_count ? <button onClick={() => void onDeliveryAction("reopen", person.id)}><RefreshCw size={14} />선택 다시 열기</button> : null}</div>
   </div>;
 }
 

@@ -78,7 +78,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
   const people = () => db.from("person_select_people").select("id,event_id,display_name,login_name,pin_code").eq("event_id", event.id);
   const matches = gallery
     ? await readAllPersonSelectRows((from, to) => people().eq("pin_code", pin).order("id").range(from, to))
-    : (await people()).data;
+    : await readAllPersonSelectRows((from, to) => people().order("id").range(from, to));
   const person = (matches ?? []).find((row) => (
     matchesPersonLoginName(row, name)
     && constantTimePinEqual(String(row.pin_code ?? ""), pin)

@@ -1,4 +1,4 @@
-.shell {
+.shell, .invitationDialog {
   /* 올리비아 OS 한 벌 토큰(--ui2-*, 세이지)만 쓴다. 목록·설정 화면이라 밝은 톤이다. */
   --ps-bg: var(--ui2-bg, #E3EBE2);
   --ps-surface: var(--ui2-card, #F1F5EE);
@@ -14,6 +14,8 @@
   --ps-orange-soft: var(--ui2-run-soft, #FBEAE3);
   --ps-orange-border: rgba(201,74,30,.32);
   --ps-ph: var(--ui2-green-soft, #D5E3D4);
+}
+.shell {
   height: 100%; min-height: 100%; overflow: auto; color: var(--ps-text); background: var(--ps-bg); color-scheme: light;
 }
 .bridgeShell {
@@ -427,6 +429,43 @@
 .modalBackdrop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(41,62,52,.28); }
 .bridgeShell[data-gallery="true"] > .modalBackdrop { z-index: 90; }
 .pinDialog { width: min(760px, 100%); max-height: min(760px, calc(100dvh - 40px)); display: flex; flex-direction: column; gap: 14px; overflow: hidden; padding: 20px; border: 1px solid var(--ps-border); border-radius: 12px; background: var(--ps-surface); box-shadow: 0 18px 48px rgba(41,62,52,.18); }
+.invitationDialog {
+  width: min(510px, calc(100vw - 24px));
+  max-width: none;
+  margin: auto;
+  box-sizing: border-box;
+  color: var(--ps-text);
+  background: var(--ui2-card, #FDFCFA);
+  color-scheme: light;
+  font-family: inherit;
+  font-size: 14px;
+}
+.invitationDialog::backdrop { background: rgba(41,62,52,.4); }
+.invitationDialog:not([open]) { display: none; }
+.invitationDialog .field { min-width: 0; }
+.invitationDialog .textarea { min-height: 76px; line-height: 1.55; }
+.inviteContent { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 14px; padding: 2px; margin: -2px; overflow-wrap: anywhere; }
+.inviteCredentials, .inviteReview {
+  display: grid;
+  gap: 8px 14px;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 14px;
+  border-radius: 9px;
+  border: 1px solid var(--ps-border);
+  background: var(--ui2-bg, #FDFCFA);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.inviteCredentials span, .inviteReview span { color: var(--ps-sub); }
+.inviteCredentials strong, .inviteReview strong { font-weight: 600; color: var(--ps-green); user-select: text; }
+.inviteCredentials p, .inviteReview p { margin: 0; grid-column: 1 / -1; white-space: pre-line; }
+.inviteReview { grid-template-columns: minmax(0, 1fr); }
+.inviteActions button { min-height: 40px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .invitationDialog .input, .invitationDialog .select, .invitationDialog .textarea { font-size: 16px; }
+  .invitationDialog .inviteActions { flex-wrap: wrap; gap: 6px; }
+  .invitationDialog .inviteActions button { min-height: 44px; padding: 0 8px; }
+}
 .deleteDialog { width: min(520px, 100%); }
 .modalTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .modalTop h2 { margin: 0; font-size: 18px; font-weight: 600; }

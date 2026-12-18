@@ -8,6 +8,7 @@ import { PHOTO_PROJECTS_LABEL, type PersonSelectAccessMode, type PersonSelectCus
 import { PERSON_SELECT_ACCESS_MODE_LABELS, PERSON_SELECT_CUSTOMER_VIEW_LABELS, PERSON_SELECT_PROJECT_TYPE_LABELS } from "@/lib/person-select/projectSettings";
 import type { MobileOliviaTarget } from "@/lib/olivia/mobile/navigation";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
+import { PersonInvitationDialog } from "@/components/person-select/admin/PersonInvitationDialog";
 import MobileBottomSheet from "./MobileBottomSheet";
 import styles from "./OliviaMobileShell.module.css";
 
@@ -21,6 +22,7 @@ type EventRow = {
   submitted_count: number;
   project_type?: PersonSelectProjectType;
   access_mode?: PersonSelectAccessMode;
+  delivery_mode?: string;
   customer_view_mode?: PersonSelectCustomerViewMode;
   shared_token?: string | null;
   shared_submitted_at?: string | null;
@@ -77,6 +79,7 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
   const [eventFilter, setEventFilter] = useState<EventFilter>("all");
   const [peopleFilter, setPeopleFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
+  const [invitePersonId, setInvitePersonId] = useState<string | null>(null);
   const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<{ title: string; slug: string; deadline_at: string; project_type: PersonSelectProjectType; access_mode: PersonSelectAccessMode; customer_view_mode: PersonSelectCustomerViewMode }>({ title: "", slug: "", deadline_at: defaultSeoulDeadlineInput(), project_type: "general", access_mode: "individual", customer_view_mode: "classic" });
@@ -199,8 +202,12 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
           {notice ? <p className={styles.mobileNotice}>{notice}</p> : null}
         </>}
       </div>
+      {invitePersonId && detail && detail.event.id === selectedId && !shared && detail.event.delivery_mode !== "gallery" &&
+        <PersonInvitationDialog key={selectedId} eventId={selectedId} people={detail.people} initialPersonId={invitePersonId} onClose={() => setInvitePersonId(null)} />}
       <MobileBottomSheet open={Boolean(selectedPerson)} title={selectedPerson?.display_name || "선택 결과"} description={selectedPerson ? `${selectedPerson.submitted_at ? "제출 완료" : selectedPerson.status_label} · 선택 ${selectedPerson.choices.length}장` : undefined} onClose={() => setSelectedPerson(null)}>
         {selectedPerson ? <>
+          {detail && !shared && detail.event.delivery_mode !== "gallery" && <button type="button" className={styles.mobileSecondaryAction}
+            onClick={() => { setInvitePersonId(selectedPerson.id); setSelectedPerson(null); }}>개인별 전달</button>}
           <div className={styles.mobileChoiceGrid}>{selectedPerson.choices.map((choice) => <article key={choice.id}>{choice.person_select_images?.thumb_url ? <Image src={choice.person_select_images.thumb_url} alt={choice.person_select_images.original_file_name} width={640} height={420} unoptimized /> : null}<strong>{choice.person_select_images?.original_file_name || "사진"}</strong>{choice.memo ? <small>{choice.memo}</small> : null}</article>)}</div>
           {!selectedPerson.choices.length ? <div className={styles.emptyState}>아직 고른 사진이 없어요.</div> : null}
         </> : null}
