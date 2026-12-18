@@ -119,6 +119,10 @@ describe("OLIVIA OS app registry navigation", () => {
     const cases = [
       ["/select-galleries?clientId=client-1", "select-galleries"],
       ["/select-galleries/gallery-1?workflowRunId=run-1", "select-galleries"],
+      ["/person-select", "person-select"],
+      ["/person-select/project-1", "person-select"],
+      ["/person-select/kiosk/10000000-0000-4000-8000-000000000001", "person-select"],
+      ["/person-select/kiosk/10000000-0000-4000-8000-000000000001?tab=screen", "person-select"],
       ["/seo-delivery?clientId=client-1", "seo-delivery"],
       ["/mailing", "mailing"],
       ["/work-journal", "work-journal"],

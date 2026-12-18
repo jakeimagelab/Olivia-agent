@@ -137,14 +137,14 @@ export default function Home() {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const returnTo = query.get("returnTo") ?? "";
-    const isKioskReturn = query.get("reauth") === "kiosk" && /^\/person-select(?:\/kiosk\/[a-f0-9-]{36})?$/.test(returnTo);
+    const isKioskReturn = (query.get("reauth") === "kiosk" || query.get("oliviaApp") === "person-select")
+      && /^\/person-select(?:\/kiosk\/[a-f0-9-]{36}(?:\?tab=screen)?)?$/i.test(returnTo);
     if (isKioskReturn) setKioskReturnTo(returnTo);
     fetch("/api/auth/check")
       .then((response) => response.json())
       .then((data) => {
         if (data.authenticated && isKioskReturn) {
-          window.location.replace(returnTo);
-          return;
+          window.history.replaceState(window.history.state, "", "/");
         }
         setStatus(data.authenticated ? "authenticated" : "unauthenticated");
       })
@@ -156,9 +156,9 @@ export default function Home() {
   }
   if (status === "unauthenticated") {
     return <LoginScreen onAuth={() => {
-      if (kioskReturnTo) window.location.replace(kioskReturnTo);
-      else setStatus("authenticated");
+      if (kioskReturnTo) window.history.replaceState(window.history.state, "", "/");
+      setStatus("authenticated");
     }} />;
   }
-  return <OliviaAdaptiveRoot />;
+  return <OliviaAdaptiveRoot desktopLaunch={kioskReturnTo ? { appId: "person-select", routeHref: kioskReturnTo } : undefined} />;
 }

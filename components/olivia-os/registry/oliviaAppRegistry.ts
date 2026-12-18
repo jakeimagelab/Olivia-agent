@@ -391,7 +391,7 @@ function appForPathname(pathname: string): OliviaAppDefinition | undefined {
   if (/^\/select-galleries\/[^/]+$/.test(pathname)) {
     return oliviaAppRegistry.find((app) => app.id === "select-galleries");
   }
-  if (/^\/person-select\/[^/]+$/.test(pathname)) {
+  if (/^\/person-select\/(?:kiosk\/)?[^/]+$/.test(pathname)) {
     return oliviaAppRegistry.find((app) => app.id === "person-select");
   }
   return undefined;

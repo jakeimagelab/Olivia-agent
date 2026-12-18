@@ -10,7 +10,7 @@ export function isOliviaShellRoute(pathname: string | null | undefined) {
 }
 
 export type OliviaRootLaunch = {
-  appId: "customer" | "olivia-bridge" | "photo-workspace";
+  appId: "customer" | "olivia-bridge" | "photo-workspace" | "person-select";
   clientId?: string;
   workflowRunId?: string;
   routeHref?: string;
