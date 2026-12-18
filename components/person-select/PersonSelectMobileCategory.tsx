@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { buildClassicChoiceSelectionPatches } from "@/lib/person-select/classicChoicePatches";
 import {
   formatPersonSelectWon as won,
   personSelectExtraCount as extraCount,
 } from "./personSelectPublicModel";
+import { mobilePhotoStep, mobilePhotoTotal } from "./mobilePhotoNavigation";
 import { MobilePhotoPreview } from "./MobilePhotoPreview";
 import { isPersonSelectImagePageNearEnd } from "./personSelectImageState";
 import { OriginalFolders } from "./OriginalFolders";
@@ -51,6 +52,20 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
   const images = useMemo(() => filter === "selected" ? allImages.filter((image) => displayedIds.has(image.id)) : folderImages,
     [allImages, displayedIds, filter, folderImages]);
   const previewIndex = previewId === null ? -1 : images.findIndex((item) => item.id === previewId);
+  const previewOpen = previewIndex >= 0 && !loading && !meLoading && !!category;
+  const lightboxRef = useRef<HTMLDialogElement>(null);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const dialog = lightboxRef.current;
+    if (!previewOpen || !dialog) return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      document.body.style.overflow = overflow;
+    };
+  }, [previewOpen]);
   const canLoad = filter === "all" && hasMore && !loading && !loadingMore && !pageError;
   useEffect(() => {
     if (canLoad && isPersonSelectImagePageNearEnd(previewIndex, images.length)) void loadMore();
@@ -97,13 +112,25 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
   function clearChoice(imageId: string) {
     if (locked) return;
     setMessage("");
+    if (filter === "selected") setPreviewId(null);
     sync.enqueue([{ imageId, selected: false }]);
   }
 
   const hasFolders = filter === "all" && folders?.manifest.folders.some((folder) => folder.parentPath === folders.current);
   const preview = images[previewIndex];
+  const previewTotal = filter === "selected" || !hasMore ? images.length
+    : mobilePhotoTotal(images.length, category.image_count, folders);
+  const previewFolder = filter === "selected" ? "고른 사진"
+    : folders?.current === "" ? "원본 폴더" : folders?.current?.split("/").at(-1) || category.label;
   const count = visibleChoices.length;
+  function movePreview(step: number) {
+    const target = images[previewIndex + step];
+    if (!step || !target || handoff.busy) return;
+    setMessage("");
+    setPreviewId(target.id);
+  }
   const extra = extraCount(visibleCategory);
+  const selectionCount = extra > 0 ? `${count}장 · 기본 ${category.need}장` : `${count} / ${category.need}${category.max > category.need ? "+" : ""}`;
   const dockText = handoff.error || message || (extra && me.event.extra_price
     ? `${count}장 선택 · 추가 보정 ${extra}장 ${won(extra * me.event.extra_price)}`
     : handoff.note || `${count}장 선택${category.max > category.need ? ` · 최대 ${category.max}장` : ""}`);
@@ -113,34 +140,71 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
   </button>;
 
   return <main className={styles.darkPage}>
-    <header className={styles.darkTop}><button disabled={handoff.busy} onClick={() => { void sync.flushNow().then((saved) => { if (saved) router.push(`/pick/${slug}/home`); }); }} aria-label="뒤로"><ArrowLeft /></button><strong>{category.label}</strong><span>{category.image_count}장</span></header>
-    <div className={styles.subtabs}><button className={`${styles.subtab} ${filter === "all" ? styles.subtabActive : ""}`} onClick={() => { if (filter === "all") folders?.onOpen(""); setFilter("all"); }}>{folders ? "원본 폴더" : "전체"} {category.image_count}</button><button className={`${styles.subtab} ${filter === "selected" ? styles.subtabActive : ""}`} onClick={() => setFilter("selected")}>고른 사진 {count} / {category.need}{category.max > category.need ? `+` : ""}</button></div>
+    <header className={styles.darkTop}>
+      <button type="button" disabled={handoff.busy} onClick={() => {
+        void sync.flushNow().then((saved) => { if (saved) router.push(`/pick/${slug}/home`); });
+      }} aria-label="뒤로"><ArrowLeft size={20} /></button>
+      <strong>{category.label}</strong>
+      <span>전체 {category.image_count.toLocaleString("ko-KR")}장</span>
+    </header>
+    <div className={styles.subtabs}>
+      <button type="button" aria-pressed={filter === "all"} className={filter === "all" ? styles.subtabActive : undefined}
+        onClick={() => { if (filter === "all") folders?.onOpen(""); setFilter("all"); window.scrollTo(0, 0); }}>
+        {folders ? "원본 폴더" : "전체 사진"}
+      </button>
+      <button type="button" aria-pressed={filter === "selected"} className={filter === "selected" ? styles.subtabActive : undefined}
+        onClick={() => { setFilter("selected"); window.scrollTo(0, 0); }}>
+        고른 사진 <span>{selectionCount}</span>
+      </button>
+    </div>
     {filter === "all" && folders && <OriginalFolders {...folders} />}
     {images.length === 0 && !hasFolders ? <div className={styles.done}>{pageError || (filter === "selected" ? "아직 고른 사진이 없어요." : "이 폴더에 사진이 없습니다.")}</div> : <div className={styles.photoGrid}>{tiles}{filter === "all" ? <div ref={photoGridEndRef} className={styles.photoLoadSentinel}>{loadingMore ? "사진을 더 불러오는 중…" : pageError ? <button type="button" onClick={() => void loadMore()}>{pageError} · 다시 시도</button> : hasMore ? <button type="button" onClick={() => void loadMore()}>사진 더 보기</button> : null}</div> : null}</div>}
     <div className={styles.darkDock}><p role="status">{selectionSyncStatus(sync)} · {dockText}</p>{finishButton}</div>
-    {preview ? <div className={styles.lightbox}>
-      <div className={styles.lightboxTop}><button className={styles.iconButton} onClick={() => setPreviewId(null)} aria-label="뒤로"><ArrowLeft /></button><strong>{previewIndex + 1} / {images.length}</strong><button className={styles.iconButton} onClick={() => setPreviewId(null)} aria-label="닫기"><X size={20} strokeWidth={2} /></button></div>
-      <div className={styles.preview}>
-        <MobilePhotoPreview images={images} index={previewIndex} ensurePreviews={ensurePreviews} />
-        <div className={styles.previewNav}>
-          <button type="button" aria-label="이전 사진" className={styles.iconButton} disabled={previewIndex === 0}
-            onClick={() => setPreviewId(images[previewIndex - 1].id)}><ChevronLeft /></button>
-          <button type="button" aria-label="다음 사진" className={styles.iconButton} disabled={previewIndex === images.length - 1}
-            onClick={() => setPreviewId(images[previewIndex + 1].id)}><ChevronRight /></button>
-        </div>
+    {preview && <dialog ref={lightboxRef} className={styles.lightbox} aria-label="사진 크게 보기"
+      onCancel={(event) => { event.preventDefault(); setPreviewId(null); }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") movePreview(-1);
+        if (event.key === "ArrowRight") movePreview(1);
+      }}>
+      <div className={styles.lightboxTop}>
+        <div><strong>{previewFolder}</strong><span>{preview.original_file_name}</span></div>
+        <span aria-live="polite" aria-atomic="true">{previewIndex + 1} / {previewTotal}</span>
+        <button type="button" className={styles.iconButton} onClick={() => setPreviewId(null)} aria-label="닫기"><X size={21} /></button>
       </div>
-      <div>
+      <div className={styles.preview}
+        onTouchStart={(event) => {
+          const first = event.touches[0];
+          swipeStart.current = event.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1
+            ? { x: first.clientX, y: first.clientY } : null;
+        }}
+        onTouchCancel={() => { swipeStart.current = null; }}
+        onTouchEnd={(event) => {
+          const start = swipeStart.current;
+          swipeStart.current = null;
+          if (!start || event.touches.length || (window.visualViewport?.scale ?? 1) > 1) return;
+          const end = event.changedTouches[0];
+          movePreview(mobilePhotoStep(end.clientX - start.x, end.clientY - start.y));
+        }}>
+        <MobilePhotoPreview images={images} index={previewIndex} ensurePreviews={ensurePreviews} />
+      </div>
+      <div className={styles.previewControls}>
         {previewIndex === images.length - 1 && hasMore && filter === "all" && (pageError
           ? <button className={styles.secondary} onClick={() => void loadMore()}>다음 사진 다시 불러오기</button>
           : <p role="status" className={styles.pickError}>다음 사진을 불러오는 중…</p>)}
-        {handoff.error || message ? <p className={styles.pickError} role="alert">{handoff.error || message}</p> : null}
+        {handoff.error || message ? <p className={styles.pickError} role="alert">{handoff.error || message}</p>
+          : <p className={styles.previewCount}>{displayedIds.has(preview.id) && <Check size={15} />}고른 사진 {selectionCount}
+            {extra > 0 && me.event.extra_price ? " · 추가 보정 " + won(extra * me.event.extra_price) : null}</p>}
         <div className={styles.lightboxActions}>
+          <button type="button" aria-label="이전 사진" className={styles.iconButton} disabled={handoff.busy || previewIndex === 0}
+            onClick={() => movePreview(-1)}><ChevronLeft /></button>
           {displayedIds.has(preview.id)
-            ? <button className={styles.secondary} disabled={locked} onClick={() => clearChoice(preview.id)}>선택 해제 ({count}/{category.need})</button>
-            : <button className={handoff.canFinish ? styles.secondary : styles.mintButton} disabled={locked} onClick={() => choose(preview.id)}>이 사진 고르기 ({count}/{category.need})</button>}
-          {handoff.canFinish ? finishButton : <button className={styles.secondary} disabled={handoff.busy} onClick={() => setPreviewId(null)}>목록으로</button>}
+            ? <button className={styles.secondary} disabled={locked} onClick={() => clearChoice(preview.id)}>선택 해제</button>
+            : <button className={handoff.canFinish ? styles.secondary : styles.mintButton} disabled={locked} onClick={() => choose(preview.id)}>이 사진 고르기</button>}
+          {handoff.canFinish && finishButton}
+          <button type="button" aria-label="다음 사진" className={styles.iconButton} disabled={handoff.busy || previewIndex === images.length - 1}
+            onClick={() => movePreview(1)}><ChevronRight /></button>
         </div>
       </div>
-    </div> : null}
+    </dialog>}
   </main>;
 }
