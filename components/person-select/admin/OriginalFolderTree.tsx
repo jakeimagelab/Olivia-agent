@@ -13,7 +13,7 @@ type Props = {
 
 export function OriginalFolderTree({ manifest, current, onSelect }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const { folders, totalCount, rootPhotoCount } = manifest;
+  const { folders, totalCount } = manifest;
   function toggle(path: string) {
     setCollapsed((previous) => {
       const next = new Set(previous);
@@ -41,8 +41,8 @@ export function OriginalFolderTree({ manifest, current, onSelect }: Props) {
   }
   let hiddenBelow = Infinity;
   return <nav className={bridge.folderTree} aria-label="원본 폴더">
-    {row(undefined, "원본 전체", totalCount, 0)}
-    {rootPhotoCount > 0 && row("", "최상위 사진", rootPhotoCount, 0)}
+    {row("", "원본 폴더", totalCount, 0)}
+    {row(undefined, "전체 사진", totalCount, 0)}
     {folders.map((folder, index) => {
       if (folder.depth > hiddenBelow) return null;
       hiddenBelow = collapsed.has(folder.path) ? folder.depth : Infinity;

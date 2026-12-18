@@ -34,6 +34,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { OriginalFolders } from "../OriginalFolders";
 import { OriginalFolderTree } from "./OriginalFolderTree";
 import { buildPersonSelectFolderManifest } from "@/lib/person-select/imagePaging";
 import { galleryFolderPath } from "@/lib/select-gallery/customerBridgeFolders";
@@ -172,7 +173,7 @@ export function PersonSelectAdminBridgeWorkspace({
   const [treeQuery, setTreeQuery] = useState("");
   const defaultOwnerId = isShared ? selectedReviewer?.id ?? "shared" : selectedPersonId ?? data.people[0]?.id ?? "";
   const [expandedOwnerId, setExpandedOwnerId] = useState<string | null>(() => defaultOwnerId || null);
-  const [node, setNode] = useState<SelectedNode>(() => ({ ownerId: defaultOwnerId, kind: isGallery || isShared ? "all" : "originals" }));
+  const [node, setNode] = useState<SelectedNode>(() => ({ ownerId: defaultOwnerId, kind: isGallery ? "all" : "originals", folderPath: "" }));
   const hasReviewGroup = reviewGroupPhotos !== undefined;
   const showReviewGroup = hasReviewGroup && node.kind === "review-group";
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
@@ -208,7 +209,7 @@ export function PersonSelectAdminBridgeWorkspace({
       current.kind === "originals" || current.ownerId === nextOwner ||
       (current.kind === "group" && (isGallery || data.groups.some((group) => group.label === current.groupLabel))) ||
       (hasReviewGroup && current.kind === "review-group")
-    ) ? current : { ownerId: nextOwner, kind: "all" });
+    ) ? current : { ownerId: nextOwner, kind: "all", folderPath: "" });
     setExpandedOwnerId(nextOwner);
   }, [data.groups, data.people, hasReviewGroup, isGallery, isShared, selectedPersonId, selectedReviewer?.id]);
 
@@ -270,23 +271,31 @@ export function PersonSelectAdminBridgeWorkspace({
     return manifest.folders.length || manifest.rootPhotoCount ? manifest : null;
   }, [allImages, data.originalFolders, isGallery]);
   const browsingOriginals = node.kind === "originals" || (isShared && node.kind === "all");
-  const folderPath = browsingOriginals && originalManifest && (node.folderPath === "" || originalManifest.folders.some((folder) => folder.path === node.folderPath))
-    ? node.folderPath : undefined;
-  const selectFolder = (path: string | undefined) => {
-    setNode({ kind: "originals", ownerId: defaultOwnerId, folderPath: path });
+  const personOriginals = !isGallery && !isShared && node.kind === "all";
+  const scopeImages = useMemo(() => {
+    if (node.kind === "group") return allImages.filter((image) => image.owner_group === node.groupLabel);
+    if (!browsingOriginals && !isShared) return allImages.filter((image) => image.owner_person_id === activePerson?.id);
+    return allImages;
+  }, [activePerson?.id, allImages, browsingOriginals, isShared, node.groupLabel, node.kind]);
+  const folderManifest = useMemo(() => personOriginals ? buildPersonSelectFolderManifest(scopeImages)
+    : browsingOriginals ? originalManifest : null, [browsingOriginals, originalManifest, personOriginals, scopeImages]);
+  const folderPath = folderManifest && node.folderPath !== undefined
+    ? folderManifest.folders.some((folder) => folder.path === node.folderPath) ? node.folderPath : "" : undefined;
+  const selectFolder = (path: string | undefined, stayWithPerson = false) => {
+    setNode(stayWithPerson ? { ...node, folderPath: path } : { kind: "originals", ownerId: defaultOwnerId, folderPath: path });
     setSelectedPhotoId(null);
     setSearchQuery("");
     setLabelFilters({ ...EMPTY_BRIDGE_LABEL_FILTERS });
   };
+  const filteringOriginals = Boolean(searchQuery.trim() || labelFilters.rating || labelFilters.color);
+  const childFolders = folderManifest?.folders.filter((folder) => folder.parentPath === folderPath) ?? [];
   const ownerImages = useMemo(() => {
-    if (node.kind === "group") return allImages.filter((image) => image.owner_group === node.groupLabel);
-    if (!browsingOriginals && !isShared) return allImages.filter((image) => image.owner_person_id === activePerson?.id);
-    if (folderPath === undefined) return allImages;
-    return allImages.filter((image) => {
+    if (folderPath === undefined) return scopeImages;
+    return scopeImages.filter((image) => {
       const path = galleryFolderPath(image.source_rel_path);
-      return path === folderPath || (folderPath !== "" && path.startsWith(`${folderPath}/`));
+      return path === folderPath || (filteringOriginals && (!folderPath || path.startsWith(`${folderPath}/`)));
     });
-  }, [activePerson?.id, allImages, browsingOriginals, folderPath, isShared, node.groupLabel, node.kind]);
+  }, [filteringOriginals, folderPath, scopeImages]);
 
   const selectedPhotos = useMemo<WorkspacePhoto[]>(() => selectedChoices.flatMap((choice): WorkspacePhoto[] => {
     const imageId = choice.image_id;
@@ -405,7 +414,7 @@ export function PersonSelectAdminBridgeWorkspace({
     [filteredPeople, isShared, reviewers],
   );
   const selectOwner = useCallback((ownerId: string) => {
-    setNode({ ownerId, kind: "all" });
+    setNode({ ownerId, kind: "all", folderPath: "" });
     setExpandedOwnerId(ownerId);
     setInspectorTab("customer");
     if (isShared) onReviewerSelect(ownerId);
@@ -435,7 +444,7 @@ export function PersonSelectAdminBridgeWorkspace({
   }, [closePreview, handleSearchFilterShortcut, node.ownerId, ownerIds, previewPhotoId, selectOwner]);
 
   function selectNode(ownerId: string, kind: NodeKind, groupLabel?: string) {
-    setNode({ ownerId, kind, groupLabel });
+    setNode({ ownerId, kind, groupLabel, folderPath: "" });
     if (kind !== "group") setExpandedOwnerId(ownerId);
     if (kind !== "group") {
       if (isShared) onReviewerSelect(ownerId);
@@ -485,7 +494,7 @@ export function PersonSelectAdminBridgeWorkspace({
     revision: statusCounts.revision_requested,
     unsubmitted: data.people.filter((person) => !person.submitted_at).length,
   };
-  const browserTitle = browsingOriginals ? (folderPath === "" ? "최상위 사진" : folderPath ?? "원본 전체") : showReviewGroup ? "단체사진" : isGallery ? (galleryKind ? PERSON_SELECT_GALLERY_DISPLAY_LABELS[galleryKind] : activePerson?.display_name ?? "행사 사진")
+  const browserTitle = browsingOriginals ? (folderPath === "" ? "원본 폴더" : folderPath ?? "전체 사진") : showReviewGroup ? "단체사진" : isGallery ? (galleryKind ? PERSON_SELECT_GALLERY_DISPLAY_LABELS[galleryKind] : activePerson?.display_name ?? "행사 사진")
     : node.kind === "selected" ? "선택분" : node.kind === "deliveries" ? "보정본" : node.kind === "group" ? node.groupLabel : activePerson?.display_name ?? selectedReviewer?.display_name ?? "사진";
   const totalOwners = data.people.length || reviewers.length;
   const submittedOwnerCount = isShared
@@ -550,11 +559,11 @@ export function PersonSelectAdminBridgeWorkspace({
         {originalManifest ? <select className={styles.compactFolderSelect} aria-label="원본 폴더 선택"
           value={browsingOriginals ? folderPath ?? "/" : "//"} onChange={(event) => selectFolder(event.target.value === "/" ? undefined : event.target.value)}>
           {!browsingOriginals ? <option value="//" disabled>{browserTitle}</option> : null}
-          <option value="/">원본 전체 · {originalManifest.totalCount}장</option>
-          {originalManifest.rootPhotoCount > 0 && <option value="">최상위 사진 · {originalManifest.rootPhotoCount}장</option>}
+          <option value="">원본 폴더 · {originalManifest.totalCount}장</option>
+          <option value="/">전체 사진 · {originalManifest.totalCount}장</option>
           {originalManifest.folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path} · {folder.totalCount}장</option>)}
         </select> : null}
-        {reviewGroupPhotos ? <button type="button" className={styles.compactGroupToggle} onClick={showReviewGroup ? () => setNode({ kind: "all", ownerId: defaultOwnerId }) : openReviewGroup}>
+        {reviewGroupPhotos ? <button type="button" className={styles.compactGroupToggle} onClick={showReviewGroup ? () => setNode({ kind: "originals", ownerId: defaultOwnerId, folderPath: "" }) : openReviewGroup}>
           {showReviewGroup ? "고객 사진" : `단체사진 ${reviewGroupPhotos.length.toLocaleString()}장`}
         </button> : null}
         {!showReviewGroup ? <><select aria-label="별점 필터" value={labelFilters.rating ?? ""} onChange={(event) => applyFilterCommand(event.target.value ? { kind: "rating", rating: Number(event.target.value) as 1 | 2 | 3 | 4 | 5 } : { kind: "all" })}><option value="">별점</option>{[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>★{rating} 이상</option>)}</select>
@@ -614,8 +623,9 @@ export function PersonSelectAdminBridgeWorkspace({
       <span className={bridgeStyles.paneDivider} aria-hidden="true" />
 
       <section className={`${bridgeStyles.browserPanel} ${styles.gridPane}`} data-review-group={showReviewGroup} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { const names = droppedFileNames(event); if (!showReviewGroup && names.length) void onDeliveryDrop(names); }}>
-        <header className={`${bridgeStyles.browserHeader} ${styles.gridHeader}`}><div className={bridgeStyles.browserTitle}><strong title={browserTitle}>{browserTitle}</strong><span>{!isGallery && node.kind === "deliveries" ? `${deliveryPairs.slots.length}개 슬롯` : searchQuery ? `검색 ${filteredPhotos.length.toLocaleString()}장` : `${filteredPhotos.length.toLocaleString()}장`}</span></div><div className={`${bridgeStyles.thumbnailControls} ${styles.sortControls}`}>{isGallery ? filenameSearch : null}<button aria-label="파일명 순서" title="파일명 순서" aria-pressed={sortMode === "filename"} onClick={() => setSortMode("filename")}><ListOrdered size={15} /></button><button aria-label={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} title={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} aria-pressed={sortMode === "capture"} onClick={() => setSortMode("capture")}>{isGallery ? <FolderOpen size={15} /> : <Clock3 size={15} />}</button></div></header>
+        <header className={`${bridgeStyles.browserHeader} ${styles.gridHeader}`}><div className={bridgeStyles.browserTitle}><strong title={browserTitle}>{browserTitle}</strong><span>{!isGallery && node.kind === "deliveries" ? `${deliveryPairs.slots.length}개 슬롯` : searchQuery ? `검색 ${filteredPhotos.length.toLocaleString()}장` : childFolders.length && !filteringOriginals ? `폴더 ${childFolders.length}개 · ${(filteredPhotos.length + childFolders.reduce((sum, folder) => sum + folder.totalCount, 0)).toLocaleString()}장` : `${filteredPhotos.length.toLocaleString()}장`}</span></div><div className={`${bridgeStyles.thumbnailControls} ${styles.sortControls}`}>{isGallery ? filenameSearch : null}<button aria-label="파일명 순서" title="파일명 순서" aria-pressed={sortMode === "filename"} onClick={() => setSortMode("filename")}><ListOrdered size={15} /></button><button aria-label={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} title={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} aria-pressed={sortMode === "capture"} onClick={() => setSortMode("capture")}>{isGallery ? <FolderOpen size={15} /> : <Clock3 size={15} />}</button></div></header>
         <div className={`${bridgeStyles.fileArea} ${styles.fileArea}`}>
+          {folderManifest && !filteringOriginals && <OriginalFolders manifest={folderManifest} current={folderPath} onOpen={(path) => selectFolder(path, personOriginals)} />}
           {!isGallery && !showReviewGroup && rawStatus ? <div className={styles.rawStatus}>{rawStatus}</div> : null}
           {!isGallery && node.kind === "deliveries" ? <div className={styles.deliveryGrid}>{deliveryPairs.slots.map(({ image, delivery }) => {
             const thumb = image.thumbnail_url || imageUrls[image.id]?.thumbnail_url;
@@ -629,7 +639,7 @@ export function PersonSelectAdminBridgeWorkspace({
               {photoGrid(photos)}
             </section>) : photoGrid(visiblePhotos)}
             {visibleLimit < filteredPhotos.length ? <button className={styles.loadMore} onClick={() => setVisibleLimit((count) => count + 96)}>더 보기 · {Math.min(96, filteredPhotos.length - visibleLimit)}장</button> : null}
-            {!filteredPhotos.length && (isGallery || showReviewGroup || (!imagesLoading && !imagesError)) ? (
+            {!filteredPhotos.length && (filteringOriginals || !childFolders.length) && (isGallery || showReviewGroup || (!imagesLoading && !imagesError)) ? (
               <div className={`${styles.empty} ${needsFirstUpload ? styles.firstUploadEmpty : ""}`}>
                 <ImageIcon aria-hidden="true" />
                 <strong>{needsFirstUpload ? "아직 올린 사진이 없어요."

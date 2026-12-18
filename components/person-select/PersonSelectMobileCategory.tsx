@@ -9,6 +9,7 @@ import {
   isPersonSelectCategoryComplete as isComplete,
   personSelectExtraCount as extraCount,
 } from "./personSelectPublicModel";
+import { OriginalFolders } from "./OriginalFolders";
 import { PersonSelectPhotoTile } from "./PersonSelectPhotoTile";
 import { usePersonChoiceSync, type PersonSelectImageData as ImageData } from "./usePersonChoiceSync";
 import { usePersonSelectImages } from "./usePersonSelectImages";
@@ -30,7 +31,7 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     width: null,
     height: null,
   })), [category?.choices]);
-  const { images, loading, loadingMore, pageError, hasMore, loadMore, ensurePreviews } = usePersonSelectImages(slug, categoryKey, seedImages);
+  const { images: folderImages, allImages, folders, loading, loadingMore, pageError, hasMore, loadMore, ensurePreviews } = usePersonSelectImages(slug, categoryKey, seedImages);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "selected">("all");
   const [message, setMessage] = useState("");
@@ -39,10 +40,13 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     slug,
     categoryKey,
     initialChoices: category?.choices ?? [],
-    images,
+    images: allImages,
     enabled: Boolean(me && category && !me.event.locked),
   });
 
+  const displayedIds = useMemo(() => new Set(sync.displayedChoices.map((choice) => choice.image_id)), [sync.displayedChoices]);
+  const images = useMemo(() => filter === "selected" ? allImages.filter((image) => displayedIds.has(image.id)) : folderImages,
+    [allImages, displayedIds, filter, folderImages]);
   useEffect(() => {
     if (previewIndex === null) return;
     const ids = [-2, -1, 0, 1, 2].flatMap((offset) => images[previewIndex + offset]?.id ? [images[previewIndex + offset].id] : []);
@@ -51,15 +55,14 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
 
   useEffect(() => {
     const node = photoGridEndRef.current;
-    if (!node || filter !== "all" || !hasMore) return;
+    if (!node || filter !== "all" || !hasMore || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) void loadMore();
     }, { rootMargin: "900px 0px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [filter, hasMore, loadMore]);
+  }, [filter, hasMore, loadMore, loading, images.length]);
 
-  const displayedIds = useMemo(() => new Set(sync.displayedChoices.map((choice) => choice.image_id)), [sync.displayedChoices]);
   const selectionOrderById = useMemo(() => new Map(sync.displayedChoices.map((choice, index) => [choice.image_id, index + 1])), [sync.displayedChoices]);
   const imageIndexById = useMemo(() => new Map(images.map((image, index) => [image.id, index])), [images]);
   const openPreview = useCallback((imageId: string) => {
@@ -93,7 +96,8 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
     sync.enqueue([{ imageId, selected: false }]);
   }
 
-  const shown = filter === "selected" ? images.filter((image) => displayedIds.has(image.id)) : images;
+  const shown = images;
+  const hasFolders = filter === "all" && folders?.manifest.folders.some((folder) => folder.parentPath === folders.current);
   const preview = previewIndex === null ? null : images[previewIndex];
   const count = visibleChoices.length;
   const extra = extraCount(visibleCategory);
@@ -101,8 +105,9 @@ export function PersonSelectMobileCategory({ slug, categoryKey }: { slug: string
 
   return <main className={styles.darkPage}>
     <header className={styles.darkTop}><button onClick={() => { void sync.flushNow().then((saved) => { if (saved) router.push(`/pick/${slug}/home`); }); }} aria-label="뒤로"><ArrowLeft /></button><strong>{category.label}</strong><span>{category.image_count}장</span></header>
-    <div className={styles.subtabs}><button className={`${styles.subtab} ${filter === "all" ? styles.subtabActive : ""}`} onClick={() => setFilter("all")}>전체 {category.image_count}</button><button className={`${styles.subtab} ${filter === "selected" ? styles.subtabActive : ""}`} onClick={() => setFilter("selected")}>고른 사진 {count} / {category.need}{category.max > category.need ? `+` : ""}</button></div>
-    {images.length === 0 ? <div className={styles.done}>아직 올라온 사진이 없어요. 포토클리닉에 문의해 주세요.</div> : <div className={styles.photoGrid}>{shown.map((image) => <PersonSelectPhotoTile key={image.id} image={image} selected={displayedIds.has(image.id)} selectionOrder={selectionOrderById.get(image.id)} pending={sync.pendingImageIds.has(image.id)} onOpen={openPreview} />)}{filter === "all" ? <div ref={photoGridEndRef} className={styles.photoLoadSentinel}>{loadingMore ? "사진을 더 불러오는 중…" : pageError ? <button type="button" onClick={() => void loadMore()}>{pageError} · 다시 시도</button> : null}</div> : null}</div>}
+    <div className={styles.subtabs}><button className={`${styles.subtab} ${filter === "all" ? styles.subtabActive : ""}`} onClick={() => { if (filter === "all") folders?.onOpen(""); setFilter("all"); }}>{folders ? "원본 폴더" : "전체"} {category.image_count}</button><button className={`${styles.subtab} ${filter === "selected" ? styles.subtabActive : ""}`} onClick={() => setFilter("selected")}>고른 사진 {count} / {category.need}{category.max > category.need ? `+` : ""}</button></div>
+    {filter === "all" && folders && <OriginalFolders {...folders} />}
+    {images.length === 0 && !hasFolders ? <div className={styles.done}>{pageError || (filter === "selected" ? "아직 고른 사진이 없어요." : "이 폴더에 사진이 없습니다.")}</div> : <div className={styles.photoGrid}>{shown.map((image) => <PersonSelectPhotoTile key={image.id} image={image} selected={displayedIds.has(image.id)} selectionOrder={selectionOrderById.get(image.id)} pending={sync.pendingImageIds.has(image.id)} onOpen={openPreview} />)}{filter === "all" ? <div ref={photoGridEndRef} className={styles.photoLoadSentinel}>{loadingMore ? "사진을 더 불러오는 중…" : pageError ? <button type="button" onClick={() => void loadMore()}>{pageError} · 다시 시도</button> : hasMore ? <button type="button" onClick={() => void loadMore()}>사진 더 보기</button> : null}</div> : null}</div>}
     <div className={styles.darkDock}><p>{message || selectionSyncStatus(sync)}{message ? "" : ` · ${dockText}`}</p><button className={styles.mintButton} disabled={count === 0 || me.event.locked || sync.pendingCount > 0} onClick={() => { void sync.flushNow().then((saved) => { if (saved) router.push(`/pick/${slug}/c/${categoryKey}/feedback`); }); }}>고른 사진 보정 요청 쓰기</button></div>
     {preview ? <div className={styles.lightbox}>
       <div className={styles.lightboxTop}><button className={styles.iconButton} onClick={() => setPreviewIndex(null)} aria-label="뒤로"><ArrowLeft /></button><strong>{(previewIndex ?? 0) + 1} / {images.length}</strong><button className={styles.iconButton} onClick={() => setPreviewIndex(null)} aria-label="닫기"><X size={20} strokeWidth={2} /></button></div>

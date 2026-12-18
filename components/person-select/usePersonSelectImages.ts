@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PersonSelectImageData } from "./usePersonChoiceSync";
 import {
   clearPersonSelectImageRequestCache,
@@ -36,29 +36,40 @@ export function usePersonSelectImages(
   category: string,
   seedImages: readonly PersonSelectImageData[] = [],
 ) {
-  const initialCache = readPersonSelectImageCache(slug, category);
-  const [images, setImages] = useState<PersonSelectImageData[]>(() => mergePersonSelectImagePages(initialCache?.images ?? [], seedImages));
+  const [location, setLocation] = useState<{ category: string; path: string | null | undefined }>({ category, path: null });
+  const path = location.category === category ? location.path : null;
+  const cacheKey = JSON.stringify([category, path === undefined ? false : path]);
+  const initialCache = readPersonSelectImageCache(slug, cacheKey);
+  const [tree, setTree] = useState(() => ({ category, manifest: initialCache?.manifest, home: initialCache?.home }));
+  const [known, setKnown] = useState<{ category: string; images: PersonSelectImageData[] }>({ category, images: [] });
+  const openFolder = useCallback((next: string | undefined) => {
+    setLocation({ category, path: next });
+  }, [category]);
+  const [images, setImages] = useState<PersonSelectImageData[]>(() => initialCache?.images ?? []);
   const [loading, setLoading] = useState(() => !initialCache);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(initialCache?.nextCursor ?? null);
   const [pageError, setPageError] = useState("");
   const imagesRef = useRef(images);
-  const seedImagesRef = useRef(seedImages);
+
   const imageByIdRef = useRef(new Map(images.map((image) => [image.id, image])));
   const nextCursorRef = useRef(nextCursor);
   const loadMoreRef = useRef<Promise<boolean> | null>(null);
-  const scopeRef = useRef(personSelectImageCacheKey(slug, category));
-  const seedScopeRef = useRef(scopeRef.current);
-  scopeRef.current = personSelectImageCacheKey(slug, category);
-  seedImagesRef.current = seedImages;
+  const scopeRef = useRef(personSelectImageCacheKey(slug, cacheKey));
+
+  scopeRef.current = personSelectImageCacheKey(slug, cacheKey);
+
   useEffect(() => { imagesRef.current = images; }, [images]);
   const installPage = useCallback((page: PersonSelectImagePage, reset: boolean) => {
-    const base = reset ? seedImagesRef.current : imagesRef.current;
+    if (page.manifest) setTree({ category, manifest: page.manifest, home: page.home });
+    const base = reset ? [] : imagesRef.current;
     const merged = mergePersonSelectImagePages(base, page.images);
     imagesRef.current = merged;
     imageByIdRef.current = new Map(merged.map((image) => [image.id, image]));
     nextCursorRef.current = page.nextCursor;
-    writePersonSelectImageCache(slug, category, {
+    writePersonSelectImageCache(slug, cacheKey, {
+      ...readPersonSelectImageCache(slug, cacheKey),
+      ...(page.manifest ? { manifest: page.manifest, home: page.home } : {}),
       images: merged,
       fetchedAt: Date.now(),
       nextCursor: page.nextCursor,
@@ -66,14 +77,15 @@ export function usePersonSelectImages(
     setImages(merged);
     setNextCursor(page.nextCursor);
     setPageError("");
-  }, [category, slug]);
+  }, [cacheKey, category, path, slug]);
 
   useEffect(() => {
     let active = true;
     loadMoreRef.current = null;
     setLoadingMore(false);
-    const entry = readPersonSelectImageCache(slug, category);
-    const seeded = mergePersonSelectImagePages(entry?.images ?? [], seedImagesRef.current);
+    const entry = readPersonSelectImageCache(slug, cacheKey);
+    const seeded = entry?.images ?? [];
+    if (entry?.manifest) setTree({ category, manifest: entry.manifest, home: entry.home });
     imagesRef.current = seeded;
     imageByIdRef.current = new Map(seeded.map((image) => [image.id, image]));
     nextCursorRef.current = entry?.nextCursor ?? null;
@@ -85,14 +97,14 @@ export function usePersonSelectImages(
       return () => { active = false; };
     }
     setLoading(true);
-    void fetchPersonSelectImagePage(slug, category, null)
+    void fetchPersonSelectImagePage(slug, category, null, path)
       .then((page) => {
         if (!active) return;
         installPage(page, true);
       })
       .catch((cause) => {
         if (!active || imagesRef.current.length) return;
-        const fallback = mergePersonSelectImagePages([], seedImagesRef.current);
+        const fallback: PersonSelectImageData[] = [];
         imagesRef.current = fallback;
         imageByIdRef.current = new Map(fallback.map((image) => [image.id, image]));
         setImages(fallback);
@@ -100,36 +112,24 @@ export function usePersonSelectImages(
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [category, installPage, slug]);
+  }, [cacheKey, category, installPage, path, slug]);
 
-  useEffect(() => {
-    const scopeKey = personSelectImageCacheKey(slug, category);
-    if (seedScopeRef.current !== scopeKey) {
-      seedScopeRef.current = scopeKey;
-      return;
-    }
-    setImages((current) => {
-      const merged = mergePersonSelectSeedImages(current, seedImages);
-      if (merged === current) return current;
-      imagesRef.current = merged;
-      imageByIdRef.current = new Map(merged.map((image) => [image.id, image]));
-      writePersonSelectImageCache(slug, category, {
-        images: merged,
-        fetchedAt: Date.now(),
-        nextCursor: nextCursorRef.current,
-      });
-      return merged;
-    });
-  }, [category, seedImages, slug]);
+  const allImages = useMemo(() => mergePersonSelectSeedImages(mergePersonSelectImagePages(
+    known.category === category ? known.images : [], images,
+  ), seedImages), [category, images, known, seedImages]);
+  const navigate = useCallback((next: string | undefined) => {
+    setKnown({ category, images: allImages });
+    openFolder(next);
+  }, [allImages, category, openFolder]);
 
   const loadMore = useCallback(() => {
     const cursor = nextCursorRef.current;
     if (!cursor) return Promise.resolve(false);
     if (loadMoreRef.current) return loadMoreRef.current;
-    const scopeKey = personSelectImageCacheKey(slug, category);
+    const scopeKey = personSelectImageCacheKey(slug, cacheKey);
     setLoadingMore(true);
     setPageError("");
-    const request = fetchPersonSelectImagePage(slug, category, cursor)
+    const request = fetchPersonSelectImagePage(slug, category, cursor, path)
       .then((page) => {
         if (scopeRef.current !== scopeKey) return false;
         installPage(page.nextCursor === cursor ? { ...page, nextCursor: null } : page, false);
@@ -147,20 +147,23 @@ export function usePersonSelectImages(
       });
     loadMoreRef.current = request;
     return request;
-  }, [category, installPage, slug]);
+  }, [cacheKey, category, installPage, path, slug]);
 
   const ensurePreviews = useCallback(async (imageIds: readonly string[]) => {
     const missingIds = imageIds.filter((imageId) => {
-      const image = imageByIdRef.current.get(imageId);
+      const image = imageByIdRef.current.get(imageId) ?? allImages.find((entry) => entry.id === imageId);
       return image && !image.preview_url;
     });
     if (!missingIds.length) return;
     const previews = await fetchPersonSelectPreviewUrls(slug, category, missingIds);
+    if (scopeRef.current !== personSelectImageCacheKey(slug, cacheKey)) return;
+    setKnown((current) => ({ ...current, images: mergePersonSelectPreviewUrls(current.images, previews) }));
     setImages((current) => {
       const merged = mergePersonSelectPreviewUrls(current, previews);
       imagesRef.current = merged;
       imageByIdRef.current = new Map(merged.map((image) => [image.id, image]));
-      writePersonSelectImageCache(slug, category, {
+      writePersonSelectImageCache(slug, cacheKey, {
+      ...readPersonSelectImageCache(slug, cacheKey),
         images: merged,
         fetchedAt: Date.now(),
         nextCursor: nextCursorRef.current,
@@ -168,8 +171,12 @@ export function usePersonSelectImages(
       return merged;
     });
     for (const preview of previews) if (preview.preview_url) new Image().src = preview.preview_url;
-  }, [category, slug]);
+  }, [allImages, cacheKey, slug, category]);
+  const manifest = tree.category === category ? tree.manifest : undefined;
+  const current = path === null ? tree.home ?? "" : path;
   return {
+    folders: manifest?.folders.length ? { manifest, current, onOpen: navigate } : null,
+    allImages,
     images,
     loading,
     loadingMore,

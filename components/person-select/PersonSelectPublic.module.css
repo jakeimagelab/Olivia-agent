@@ -254,3 +254,9 @@
 .offerTileNote { margin: 0; color: #5F6B62; font-size: 12px; line-height: 1.5; white-space: pre-line; }
 .offerTile .orderAdd { margin-top: auto; }
 .orderLineTitle { flex-basis: 100%; font-size: 14px; font-weight: 600; }
+
+.pcPreview[data-folders="true"] { display: flex; flex-direction: column; }
+.pcPreview[data-folders="true"] .preview { min-height: 0; flex: 1; }
+.pcFolderArea { flex: 0 0 auto; max-height: 38%; overflow-y: auto; }
+.pcFolderArea[data-empty="true"] { max-height: 100%; }
+.photoGrid .photoLoadSentinel { min-height: 44px; }

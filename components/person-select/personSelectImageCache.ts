@@ -1,6 +1,8 @@
 import type { PersonSelectImageData } from "./usePersonChoiceSync";
 
 export type PersonSelectImageCacheEntry = {
+  manifest?: import("@/lib/person-select/imagePaging").PersonSelectFolderManifest;
+  home?: string;
   images: PersonSelectImageData[];
   fetchedAt: number;
   nextCursor: string | null;

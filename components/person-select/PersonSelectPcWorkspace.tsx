@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ShoppingBag } from "lucide-react";
+import { OriginalFolders } from "./OriginalFolders";
 import { FinalSelectionSubmitDialog } from "./FinalSelectionSubmitDialog";
 import { PersonSelectFilmstripImages } from "./PersonSelectFilmstripImages";
 import { PersonSelectOfferNotice } from "./PersonSelectOfferNotice";
@@ -40,7 +41,7 @@ export function PersonSelectPcWorkspace({ slug, me, activeKey, pendingSyncCount 
     width: null,
     height: null,
   })), [active?.choices]);
-  const { images, hasMore, loadMore, ensurePreviews } = usePersonSelectImages(slug, active?.key ?? "profile", seedImages);
+  const { images, allImages, folders, loading, pageError, hasMore, loadMore, ensurePreviews } = usePersonSelectImages(slug, active?.key ?? "profile", seedImages);
   const [previewId, setPreviewId] = useState("");
   const [keys, setKeys] = useState<string[]>([]);
   const [memo, setMemo] = useState("");
@@ -59,7 +60,7 @@ export function PersonSelectPcWorkspace({ slug, me, activeKey, pendingSyncCount 
   } = usePersonSelectPcChoices({
     slug,
     active,
-    images,
+    images: allImages,
     limit,
     locked: me.event.locked,
   });
@@ -68,7 +69,7 @@ export function PersonSelectPcWorkspace({ slug, me, activeKey, pendingSyncCount 
   const imageIndexById = useMemo(() => new Map(images.map((image, index) => [image.id, index])), [images]);
 
   useEffect(() => {
-    setPreviewId((current) => imageById.has(current) ? current : (active?.choices[0]?.image_id || images[0]?.id || ""));
+    setPreviewId((current) => imageById.has(current) ? current : (images[0]?.id ?? ""));
   }, [active?.choices, activeKey, imageById, images]);
 
   const preview = imageById.get(previewId) ?? images[0];
@@ -161,16 +162,17 @@ export function PersonSelectPcWorkspace({ slug, me, activeKey, pendingSyncCount 
   return <section className={styles.pcWorkspace}>
     <div className={styles.pcBody}>
       <div className={styles.pcPhotos}>
-        <div className={styles.pcPreview}>
-          <div className={styles.preview}>
-            {preview ? <img src={preview.preview_url || preview.thumb_url} alt={preview.original_file_name} onLoad={measureFirstPhoto} draggable={false} onContextMenu={(event) => event.preventDefault()} /> : <span className={styles.pcPhotoEmpty}>아직 올라온 사진이 없어요. 포토클리닉에 문의해 주세요.</span>}
+        <div className={styles.pcPreview} data-folders={Boolean(folders)}>
+          {folders && <div className={styles.pcFolderArea} data-empty={!images.length}><OriginalFolders {...folders} /></div>}
+          {folders && !images.length && !loading && !pageError && folders.manifest.folders.some((folder) => folder.parentPath === folders.current) ? null : <div className={styles.preview}>
+            {preview ? <img src={preview.preview_url || preview.thumb_url} alt={preview.original_file_name} onLoad={measureFirstPhoto} draggable={false} onContextMenu={(event) => event.preventDefault()} /> : <span className={styles.pcPhotoEmpty}>{loading ? "사진을 불러오는 중이에요." : pageError || "이 폴더에 사진이 없습니다."}</span>}
             <div className={styles.pcPreviewInfo}><strong title={preview?.original_file_name}>{preview ? shortPersonSelectFileName(preview.original_file_name) : "사진 없음"}</strong><span>{preview ? `${previewIndex + 1} / ${images.length}` : `0 / ${images.length}`}</span></div>
             <button className={`${styles.pcNavButton} ${styles.pcNavPrevious}`} disabled={previewIndex <= 0} onClick={() => setPreviewId(images[previewIndex - 1]?.id ?? preview?.id ?? "")} aria-label="이전 사진"><ChevronLeft size={20} /></button>
             <button className={`${styles.pcNavButton} ${styles.pcNavNext}`} disabled={previewIndex < 0 || previewIndex >= images.length - 1} onClick={() => setPreviewId(images[previewIndex + 1]?.id ?? preview?.id ?? "")} aria-label="다음 사진"><ChevronRight size={20} /></button>
             {previewChoice
               ? <button className={`${styles.pcSelectButton} ${styles.pcSelectButtonSelected}`} disabled={me.event.locked} onClick={() => clearChoice(previewChoice.image_id)} title="선택 해제"><Check size={16} aria-hidden="true" />선택됨</button>
               : <button className={styles.pcSelectButton} disabled={!preview || me.event.locked || full} title={full ? `${limit}장까지 고를 수 있어요. 다른 사진을 먼저 빼주세요.` : undefined} onClick={() => preview && save(preview.id, [], "")}>{full ? `${limit}장 모두 골랐어요` : `이 사진 고르기${limit > 1 ? ` (${chosen.length}/${need})` : ""}`}</button>}
-          </div>
+          </div>}
         </div>
         <div className={styles.pcFilmstrip}>
           <button className={`${styles.pcFilmstripArrow} ${styles.pcFilmstripPrevious}`} type="button" aria-label="이전 사진 묶음" onClick={() => scrollFilmstrip(-1)}><ChevronLeft size={20} /></button>
