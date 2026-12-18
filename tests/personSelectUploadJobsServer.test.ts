@@ -49,3 +49,18 @@ it("counts every file in a multi-folder job beyond the first 1,000 rows", async 
   await expect(refreshPersonSelectUploadJob("large")).resolves.toMatchObject({ status: "completed", success_count: 1001 });
   expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
 });
+
+it("keeps unregistered files pending when a partial manifest is paused and resumed", async () => {
+  const job = { status: "paused", total_count: 5000, updated_at: "2026-12-17T01:00:00Z" };
+  const range = vi.fn().mockResolvedValue({ data: [{ status: "completed" }, { status: "failed" }], error: null });
+  const update = vi.fn((patch) => ({ eq: vi.fn().mockReturnThis(), select: () => ({ maybeSingle: async () => ({ data: patch, error: null }) }) }));
+  const db = {
+    from: (table: string) => table === "person_select_upload_jobs"
+      ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: job, error: null }) }) }), update }
+      : { select: () => ({ eq: () => ({ order: () => ({ range }) }) }) },
+  };
+  vi.mocked(getSupabaseAdmin).mockReturnValue(db as unknown as ReturnType<typeof getSupabaseAdmin>);
+  await expect(refreshPersonSelectUploadJob("partial", { keepStatus: "queued" })).resolves.toMatchObject({
+    status: "queued", success_count: 1, failed_count: 1, pending_count: 4998,
+  });
+});

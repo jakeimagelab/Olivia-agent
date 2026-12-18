@@ -55,6 +55,18 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
     return Response.json({ ok: false, error: "사진 수를 확인해 주세요." }, { status: 400 });
   }
   const db = getSupabaseAdmin();
+  if (files.length <= 1000) {
+    const { data, error } = await db.rpc("register_person_select_upload_batch", {
+      p_event_id: eventId, p_job_id: typeof body?.jobId === "string" ? body.jobId : null,
+      p_layout: layout, p_source_name: typeof body?.sourceName === "string" ? body.sourceName.slice(0, 500) : "로컬 폴더",
+      p_total: total, p_files: files,
+    });
+    if (!error) return Response.json({ ok: true, ...data, streaming: true }, { status: 201 });
+    // During a rolling deployment, never replay a transaction with an unknown outcome.
+    if (error.code === "23505") return Response.json({ ok: false, error: "이미 등록된 업로드입니다. 같은 폴더를 다시 선택해 주세요." }, { status: 409 });
+    if (error.code === "P0002" || error.code === "22023") return Response.json({ ok: false, error: "프로젝트와 업로드 목록을 확인해 주세요." }, { status: 409 });
+    if (error.code !== "PGRST202") return Response.json({ ok: false, error: "업로드 목록을 등록하지 못했습니다." }, { status: 500 });
+  }
   const [{ data: event }, existingImages, { data: activeJob }] = await Promise.all([
     db.from("person_select_events").select("id,title").eq("id", eventId).maybeSingle(),
     readAllPersonSelectRows((from, to) => db.from("person_select_images").select("id,source_rel_path").eq("event_id", eventId).order("id").range(from, to)),

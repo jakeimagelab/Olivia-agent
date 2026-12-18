@@ -95,6 +95,7 @@ it("registers 5,001 paths in a single job including an already imported first ba
       const { pathname, searchParams } = new URL(String(url));
       const offset = Number(searchParams.get("offset") || 0);
       const limit = Number(searchParams.get("limit") || 1000);
+      if (pathname.endsWith("/rpc/register_person_select_upload_batch")) return Response.json({ code: "PGRST202", message: "Legacy database" }, { status: 404 });
       if (pathname.endsWith("/person_select_events")) return Response.json([{ id: "event-1", title: "촬영" }]);
       if (pathname.endsWith("/person_select_images")) {
         return Response.json(offset ? [] : files.slice(0, 1000).map((file, i) => ({ source_rel_path: file.relativePath, id: String(i) })));

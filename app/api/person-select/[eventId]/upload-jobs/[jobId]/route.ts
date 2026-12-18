@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { isAdminSession } from "@/lib/passkey";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
-import { refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServer";
+import { createDirectUploadTargets } from "@/lib/person-select/server/directOriginalUpload";
+import { checkpointPersonSelectUpload, refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServer";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -30,10 +31,27 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
 export async function PATCH(request: NextRequest, context: { params: Promise<{ eventId: string; jobId: string }> }) {
   if (!isAdminSession(request)) return Response.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
   const { eventId, jobId } = await context.params;
-  const job = await ownedJob(eventId, jobId);
-  if (!job) return Response.json({ ok: false, error: "업로드 작업을 찾을 수 없습니다." }, { status: 404 });
   const body = await request.json().catch(() => ({})) as Record<string, unknown>;
   const action = body.action;
+  if (action === "file_uploading" || action === "file_failed") {
+    const relativePath = typeof body.relativePath === "string" ? body.relativePath.normalize("NFC") : "";
+    if (!relativePath) return Response.json({ ok: false, error: "파일 경로가 필요합니다." }, { status: 400 });
+    const status = action === "file_uploading" ? "uploading" : "failed";
+    try {
+      const result = await checkpointPersonSelectUpload({
+        eventId, jobId, relativePath, status, attempts: Math.max(1, Math.trunc(Number(body.attempts) || 1)),
+        error: status === "failed" ? String(body.error || "업로드 실패").slice(0, 1000) : null,
+      });
+      const targets = body.direct === true && status === "uploading" && result.fileId &&
+        result.fileStatus === "uploading" && result.job.status === "uploading"
+        ? await createDirectUploadTargets(result.job.event_id, result.fileId).catch(() => null) : null;
+      return Response.json({ ok: true, job: result.job, targets, alreadyUploaded: result.fileStatus === "completed" });
+    } catch {
+      return Response.json({ ok: false, error: "업로드 상태를 저장하지 못했습니다." }, { status: 500 });
+    }
+  }
+  const job = await ownedJob(eventId, jobId);
+  if (!job) return Response.json({ ok: false, error: "업로드 작업을 찾을 수 없습니다." }, { status: 404 });
   const db = getSupabaseAdmin();
   const now = new Date().toISOString();
   if (action === "cancel") {
@@ -55,36 +73,19 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ e
   }
   if (action === "pause") {
     if (job.status === "canceled") return Response.json({ ok: true, job });
-    await db.from("person_select_upload_job_files").update({ status: "pending", updated_at: now }).eq("job_id", jobId).eq("status", "uploading");
     const { data, error } = await db.from("person_select_upload_jobs").update({ status: "paused", updated_at: now })
-      .eq("id", jobId).neq("status", "canceled").select("*").maybeSingle();
-    return error ? Response.json({ ok: false, error: error.message }, { status: 500 }) : Response.json({ ok: true, job: data ?? await ownedJob(eventId, jobId) });
+      .eq("id", jobId).in("status", ["queued", "uploading"]).select("id").maybeSingle();
+    if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+    if (!data) return Response.json({ ok: true, job: await ownedJob(eventId, jobId) });
+    const { error: resetError } = await db.from("person_select_upload_job_files").update({ status: "pending", updated_at: now })
+      .eq("job_id", jobId).eq("status", "uploading");
+    if (resetError) return Response.json({ ok: false, error: resetError.message }, { status: 500 });
+    return Response.json({ ok: true, job: await refreshPersonSelectUploadJob(jobId) });
   }
   if (action === "resume" || action === "retry_failed") {
     if (job.status === "canceled") return Response.json({ ok: true, job });
     if (action === "retry_failed") await db.from("person_select_upload_job_files").update({ status: "pending", error: null, updated_at: now }).eq("job_id", jobId).eq("status", "failed");
     const data = await refreshPersonSelectUploadJob(jobId, { keepStatus: "queued" });
-    return Response.json({ ok: true, job: data });
-  }
-  if (action === "file_uploading" || action === "file_failed") {
-    if (job.status === "canceled") return Response.json({ ok: true, job });
-    const relativePath = typeof body.relativePath === "string" ? body.relativePath.normalize("NFC") : "";
-    if (!relativePath) return Response.json({ ok: false, error: "파일 경로가 필요합니다." }, { status: 400 });
-    const status = action === "file_uploading" ? "uploading" : "failed";
-    const update: Record<string, unknown> = {
-      status,
-      attempts: Number(body.attempts) || 1,
-      error: action === "file_failed" ? String(body.error || "업로드 실패").slice(0, 1000) : null,
-      updated_at: now,
-    };
-    if (action === "file_uploading") update.started_at = now;
-    else update.completed_at = now;
-    const { error } = await db.from("person_select_upload_job_files").update(update)
-      .eq("job_id", jobId)
-      .eq("relative_path", relativePath)
-      .in("status", action === "file_uploading" ? ["pending", "failed"] : ["uploading", "pending"]);
-    if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
-    const data = await refreshPersonSelectUploadJob(jobId, { error: action === "file_failed" ? String(body.error || "업로드 실패").slice(0, 1000) : null });
     return Response.json({ ok: true, job: data });
   }
   return Response.json({ ok: false, error: "지원하지 않는 작업입니다." }, { status: 400 });

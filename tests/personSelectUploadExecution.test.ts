@@ -134,3 +134,17 @@ describe("person select upload execution", () => {
     expect(onDeferredCheckpoint).toHaveBeenCalledWith("failure", expect.any(Error));
   });
 });
+
+it("requeues a transfer when the user resumes before the abort has settled", async () => {
+  const file = candidate("폴더/001.JPG");
+  const runtime = createPersonSelectUploadRuntime({ eventId: "event", layout: "project", files: [file], queue: [file.relativePath] });
+  const upload = vi.fn().mockImplementationOnce(async () => {
+    runtime.paused = true;
+    runtime.controllers.forEach((controller) => controller.abort());
+    runtime.paused = false;
+    throw new DOMException("Stopped", "AbortError");
+  }).mockResolvedValue(undefined);
+  await pumpPersonSelectUploadRuntime({ jobId: "job", runtime, dependencies: dependencies({ upload }) });
+  expect(upload).toHaveBeenCalledTimes(2);
+  expect(runtime.queue).toEqual([]);
+});

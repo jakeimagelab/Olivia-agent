@@ -10,13 +10,13 @@ import { saveOriginalFolders, validateOriginalFolders } from "@/lib/person-selec
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { ensurePersonSelectBucket, PERSON_SELECT_BUCKET } from "@/lib/person-select/server";
 import { PERSON_FOLDER_CATEGORY, type PersonSelectCategory } from "@/lib/person-select/types";
-import { refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServer";
+import {
+  MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, originalUploadObjects, validateDirectOriginalUpload,
+} from "@/lib/person-select/server/directOriginalUpload";
+import { checkpointPersonSelectUpload } from "@/lib/person-select/uploadJobsServer";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-const MAX_THUMB_BYTES = 1_000_000;
-const MAX_PREVIEW_BYTES = 3_500_000;
 
 type ManifestItem = { relativePath: string; fileName: string };
 
@@ -61,12 +61,12 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
   const db = getSupabaseAdmin();
   const [{ data: event, error: eventError }, existingRows, peopleRows] = await Promise.all([
     db.from("person_select_events").select("id,categories,access_mode").eq("id", eventId).maybeSingle(),
-    readAllPersonSelectRows((from, to) => db.from("person_select_images")
+    body?.skipExistingPaths === true ? [] : readAllPersonSelectRows((from, to) => db.from("person_select_images")
       .select("id,source_rel_path")
       .eq("event_id", eventId)
       .order("id")
       .range(from, to)),
-    readAllPersonSelectRows((from, to) => db.from("person_select_people").select("id,display_name,login_name,pin_code")
+    layout === "project" && body?.skipExistingPaths === true ? [] : readAllPersonSelectRows((from, to) => db.from("person_select_people").select("id,display_name,login_name,pin_code")
       .eq("event_id", eventId).order("id").range(from, to)),
   ]);
   if (eventError || !event) return Response.json({ ok: false, error: eventError?.message || "행사를 찾을 수 없습니다." }, { status: 404 });
@@ -140,39 +140,57 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
   if (!layout || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 2_147_483_647) return Response.json({ ok: false, error: "사진 업로드 정보가 올바르지 않습니다." }, { status: 400 });
   const derived = deriveLocalImportRecord(layout, relativePath);
   if (!derived) return Response.json({ ok: false, error: "안전하지 않거나 지원하지 않는 사진 경로입니다." }, { status: 400 });
-  if (!(thumb instanceof File) || !(preview instanceof File) || thumb.type !== "image/jpeg" || preview.type !== "image/jpeg") return Response.json({ ok: false, error: "썸네일과 미리보기는 JPEG 형식이어야 합니다." }, { status: 400 });
-  if (thumb.size <= 0 || thumb.size > MAX_THUMB_BYTES || preview.size <= 0 || preview.size > MAX_PREVIEW_BYTES) return Response.json({ ok: false, error: "썸네일 또는 미리보기 파일 크기를 확인해 주세요." }, { status: 413 });
-
-  const [thumbBuffer, previewBuffer] = await Promise.all([Buffer.from(await thumb.arrayBuffer()), Buffer.from(await preview.arrayBuffer())]);
-  const [thumbMetadata, previewMetadata] = await Promise.all([sharp(thumbBuffer).metadata(), sharp(previewBuffer).metadata()]);
-  if (thumbMetadata.format !== "jpeg" || previewMetadata.format !== "jpeg"
-    || !thumbMetadata.width || !thumbMetadata.height || Math.max(thumbMetadata.width, thumbMetadata.height) > 480
-    || !previewMetadata.width || !previewMetadata.height || Math.max(previewMetadata.width, previewMetadata.height) > 1600) {
-    return Response.json({ ok: false, error: "썸네일 또는 미리보기 해상도가 올바르지 않습니다." }, { status: 400 });
-  }
-
+  const direct = form.get("direct") === "true";
+  if (direct && !uploadJobId) return Response.json({ ok: false, error: "업로드 작업이 필요합니다." }, { status: 400 });
   const db = getSupabaseAdmin();
-  const [{ data: event }, { data: existing }, { data: uploadJob }] = await Promise.all([
+  const [{ data: event }, { data: existing, error: lookupError }, { data: uploadJob }, { data: fileRow }] = await Promise.all([
     db.from("person_select_events").select("id,access_mode").eq("id", eventId).maybeSingle(),
     db.from("person_select_images").select("id").eq("event_id", eventId).eq("source_rel_path", derived.relativePath).maybeSingle(),
     uploadJobId
-      ? db.from("person_select_upload_jobs").select("id,status").eq("id", uploadJobId).eq("event_id", eventId).maybeSingle()
+      ? db.from("person_select_upload_jobs").select("id,status,layout").eq("id", uploadJobId).eq("event_id", eventId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    uploadJobId
+      ? db.from("person_select_upload_job_files").select("id,status").eq("job_id", uploadJobId).eq("event_id", eventId).eq("relative_path", derived.relativePath).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  if (lookupError) return Response.json({ ok: false, error: "기존 사진을 확인하지 못했습니다." }, { status: 500 });
   if (!event) return Response.json({ ok: false, error: "행사를 찾을 수 없습니다." }, { status: 404 });
-  if (uploadJobId && !uploadJob) return Response.json({ ok: false, error: "업로드 작업을 찾을 수 없습니다." }, { status: 404 });
+  if (uploadJobId && (!uploadJob || uploadJob.layout !== layout || !fileRow)) return Response.json({ ok: false, error: "업로드 목록에 없는 파일입니다." }, { status: 409 });
   if (uploadJob && (uploadJob.status === "canceled" || uploadJob.status === "paused")) return Response.json({ ok: false, error: uploadJob.status === "paused" ? "업로드가 일시정지되었습니다." : "취소된 업로드입니다." }, { status: 409 });
-  if (uploadJobId) {
-    const { data: fileRow } = await db.from("person_select_upload_job_files").select("id,status").eq("job_id", uploadJobId).eq("relative_path", derived.relativePath).maybeSingle();
-    if (!fileRow) return Response.json({ ok: false, error: "업로드 목록에 없는 파일입니다." }, { status: 409 });
-  }
-  if (existing) {
-    if (uploadJobId) {
-      const now = new Date().toISOString();
-      await db.from("person_select_upload_job_files").update({ status: "completed", image_id: existing.id, error: null, completed_at: now, updated_at: now }).eq("job_id", uploadJobId).eq("relative_path", derived.relativePath);
-      await refreshPersonSelectUploadJob(uploadJobId);
+
+  async function finish(imageId: string, skipped = false) {
+    try {
+      const result = uploadJobId ? await checkpointPersonSelectUpload({
+        eventId, jobId: uploadJobId, relativePath: derived!.relativePath, status: "completed", imageId,
+      }) : null;
+      return Response.json({ ok: true, skipped, imageId, job: result?.job });
+    } catch {
+      return Response.json({ ok: false, error: "사진 업로드 상태를 저장하지 못했습니다." }, { status: 500 });
     }
-    return Response.json({ ok: true, skipped: true, imageId: existing.id });
+  }
+  if (existing) return finish(existing.id, true);
+  if (direct && fileRow?.status !== "uploading") return Response.json({ ok: false, error: "업로드 중인 파일이 아닙니다." }, { status: 409 });
+
+  const imageId = direct ? fileRow!.id : randomUUID();
+  const { thumbPath, previewPath } = originalUploadObjects(event.id, imageId);
+  const storage = db.storage.from(PERSON_SELECT_BUCKET);
+  let previewMetadata: { width?: number; height?: number };
+  let buffers: { thumb: Buffer; preview: Buffer } | undefined;
+  try {
+    if (direct) {
+      previewMetadata = await validateDirectOriginalUpload(event.id, imageId);
+    } else {
+      if (!(thumb instanceof File) || !(preview instanceof File) || thumb.type !== "image/jpeg" || preview.type !== "image/jpeg") return Response.json({ ok: false, error: "썸네일과 미리보기는 JPEG 형식이어야 합니다." }, { status: 400 });
+      if (thumb.size <= 0 || thumb.size > MAX_THUMB_BYTES || preview.size <= 0 || preview.size > MAX_PREVIEW_BYTES) return Response.json({ ok: false, error: "썸네일 또는 미리보기 파일 크기를 확인해 주세요." }, { status: 413 });
+      const [small, large] = await Promise.all([thumb.arrayBuffer(), preview.arrayBuffer()]);
+      buffers = { thumb: Buffer.from(small), preview: Buffer.from(large) };
+      const [a, b] = await Promise.all([sharp(buffers.thumb).metadata(), sharp(buffers.preview).metadata()]);
+      if (a.format !== "jpeg" || b.format !== "jpeg" || !a.width || !a.height || Math.max(a.width, a.height) > 480
+        || !b.width || !b.height || Math.max(b.width, b.height) > 1600) throw new Error("Invalid JPEG");
+      previewMetadata = b;
+    }
+  } catch {
+    return Response.json({ ok: false, error: "썸네일 또는 미리보기를 확인하지 못했습니다." }, { status: 422 });
   }
 
   let ownerPersonId: string | null = null;
@@ -187,21 +205,16 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
     ownerPersonId = person?.id ?? null;
   }
 
-  const imageId = randomUUID();
-  const thumbPath = `${eventId}/${imageId}_thumb.jpg`;
-  const previewPath = `${eventId}/${imageId}_preview.jpg`;
-  const storage = db.storage.from(PERSON_SELECT_BUCKET);
-  const [thumbUpload, previewUpload] = await Promise.all([
-    storage.upload(thumbPath, thumbBuffer, { contentType: "image/jpeg" }),
-    storage.upload(previewPath, previewBuffer, { contentType: "image/jpeg" }),
-  ]);
-  const uploaded = [
-    ...(!thumbUpload.error ? [thumbPath] : []),
-    ...(!previewUpload.error ? [previewPath] : []),
-  ];
-  if (thumbUpload.error || previewUpload.error) {
-    await storage.remove(uploaded);
-    return Response.json({ ok: false, error: thumbUpload.error?.message || previewUpload.error?.message || "사진 저장에 실패했습니다." }, { status: 500 });
+  if (buffers) {
+    const [small, large] = await Promise.all([
+      storage.upload(thumbPath, buffers.thumb, { contentType: "image/jpeg" }),
+      storage.upload(previewPath, buffers.preview, { contentType: "image/jpeg" }),
+    ]);
+    if (small.error || large.error) {
+      const uploaded = [...(small.error ? [] : [thumbPath]), ...(large.error ? [] : [previewPath])];
+      if (uploaded.length) await storage.remove(uploaded);
+      return Response.json({ ok: false, error: "사진 저장에 실패했습니다." }, { status: 500 });
+    }
   }
 
   const { error: insertError } = await db.from("person_select_images").insert({
@@ -219,13 +232,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
     sort_order: sortOrder,
   });
   if (insertError) {
-    await storage.remove(uploaded);
+    // Direct paths are stable across retries. A competing request may have registered them.
+    if (!direct) await storage.remove([thumbPath, previewPath]);
     return Response.json({ ok: false, error: insertError.message }, { status: 500 });
   }
-  if (uploadJobId) {
-    const now = new Date().toISOString();
-    await db.from("person_select_upload_job_files").update({ status: "completed", image_id: imageId, error: null, completed_at: now, updated_at: now }).eq("job_id", uploadJobId).eq("relative_path", derived.relativePath);
-    await refreshPersonSelectUploadJob(uploadJobId);
+  if (!direct && fileRow && form.get("directFallback") === "true") {
+    // This request won the unique event/path insert, so its sibling direct objects are unused.
+    const unused = originalUploadObjects(event.id, fileRow.id);
+    await storage.remove([unused.thumbPath, unused.previewPath]);
   }
-  return Response.json({ ok: true, imageId });
+  return finish(imageId);
 }

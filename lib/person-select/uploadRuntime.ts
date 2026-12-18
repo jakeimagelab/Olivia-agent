@@ -26,6 +26,8 @@ export type PersonSelectUploadRuntime = {
   paused: boolean;
   canceled: boolean;
   pumping: boolean;
+  registering?: boolean;
+  partialSelection?: boolean;
   controllers: Set<AbortController>;
 };
 

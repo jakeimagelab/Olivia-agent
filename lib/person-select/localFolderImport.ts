@@ -15,20 +15,37 @@ export async function collectLocalPersonSelectFolder(root: FileSystemDirectoryHa
   const sources: LocalPersonSelectSource[] = [];
   const topLevelFolders: string[] = [];
   const folders: string[] = [];
-  async function visit(directory: FileSystemDirectoryHandle, prefix: string) {
+  const directories = [{ directory: root, prefix: "" }];
+  const files: { handle: FileSystemFileHandle; path: string }[] = [];
+  // Bound both directory enumeration and file snapshots, even for deep NAS trees.
+  async function visit({ directory, prefix }: typeof directories[number]) {
     for await (const [name, handle] of (directory as DirectoryWithEntries).entries()) {
       const path = normalizeNfc(prefix ? `${prefix}/${name}` : name);
       if (handle.kind === "directory") {
         if (!prefix) topLevelFolders.push(path);
         if (!isOriginalFolder(path)) continue;
         folders.push(path);
-        await visit(handle as FileSystemDirectoryHandle, path);
+        directories.push({ directory: handle as FileSystemDirectoryHandle, prefix: path });
       } else if (isOriginalPhotoFile(name)) {
-        sources.push({ file: await (handle as FileSystemFileHandle).getFile(), relativePath: path });
+        files.push({ handle: handle as FileSystemFileHandle, path });
       }
     }
   }
-  await visit(root, "");
+  let nextDirectory = 0;
+  while (nextDirectory < directories.length) {
+    const group = directories.slice(nextDirectory, nextDirectory + 4);
+    nextDirectory += group.length;
+    await Promise.all(group.map(visit));
+  }
+  let nextFile = 0;
+  async function readFiles() {
+    while (nextFile < files.length) {
+      const index = nextFile++;
+      const { handle, path } = files[index];
+      sources[index] = { file: await handle.getFile(), relativePath: path };
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(12, files.length) }, readFiles));
   return { folderName: normalizeNfc(root.name), scan: scanLocalPersonSelectFiles(sources, layout, topLevelFolders, folders) };
 }
 

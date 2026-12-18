@@ -2,6 +2,13 @@ async function canvasJpeg(bitmap: ImageBitmap, maxEdge: number, quality: number)
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
+  if (typeof document === "undefined") {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("사진 변환 화면을 만들지 못했습니다.");
+    context.drawImage(bitmap, 0, 0, width, height);
+    return canvas.convertToBlob({ type: "image/jpeg", quality });
+  }
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -86,8 +93,12 @@ function previewDimensions(metadata: JpegMetadata, maxEdge: number) {
 }
 
 export async function createPersonSelectDerivatives(file: File) {
-  const header = await file.slice(0, 1024 * 1024).arrayBuffer();
-  const metadata = parseJpegMetadata(header);
+  const header = await file.slice(0, 64 * 1024).arrayBuffer();
+  let metadata = parseJpegMetadata(header);
+  const bytes = new Uint8Array(header);
+  if (!metadata && file.size > header.byteLength && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    metadata = parseJpegMetadata(await file.slice(0, 1024 * 1024).arrayBuffer());
+  }
   let bitmap: ImageBitmap;
   let sourceWidth: number | null = null;
   let sourceHeight: number | null = null;

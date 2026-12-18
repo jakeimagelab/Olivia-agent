@@ -41,9 +41,8 @@ async function collectOriginals(
 ) {
   const files: Candidate[] = [];
   const pending = [root];
-  while (pending.length) {
+  async function scanDirectory(directory: string) {
     signal?.throwIfAborted();
-    const directory = pending.pop()!;
     for (const entry of await readdir(directory, { withFileTypes: true, encoding: "utf8" })) {
       signal?.throwIfAborted();
       if (entry.isSymbolicLink()) continue;
@@ -60,6 +59,9 @@ async function collectOriginals(
         }
       }
     }
+  }
+  while (pending.length) {
+    await Promise.all(pending.splice(-4).map(scanDirectory));
   }
   return files.sort((a, b) => a.relPath.localeCompare(b.relPath, "ko"));
 }
@@ -86,6 +88,22 @@ export async function scanPersonFolders(root: string, signal?: AbortSignal, fold
     if (kind.kind === "person" && !withPhotos.has(folder)) emptyFolders.push(folder);
   }
   return { files, groupFolders, unnamedFolders, emptyFolders };
+}
+
+export async function renderOriginalDerivatives(file: string) {
+  const image = sharp(file, { failOn: "none" }).rotate();
+  const [metadata, { data, info }] = await Promise.all([
+    image.metadata(),
+    image.resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+      .raw().toBuffer({ resolveWithObject: true }),
+  ]);
+  // Reuse decoded, oriented pixels without a second NAS read or JPEG generation loss.
+  const pixels = sharp(data, { raw: info });
+  const [thumb, preview] = await Promise.all([
+    pixels.clone().resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer(),
+    pixels.jpeg({ quality: 80 }).toBuffer(),
+  ]);
+  return { thumb, preview, metadata };
 }
 
 async function main(signal: AbortSignal) {
@@ -163,26 +181,53 @@ async function main(signal: AbortSignal) {
   const pending = files.filter((file) => !existing.has(file.relPath));
   const failed: { file: string; reason: string }[] = [];
   let imported = 0; let cursor = 0;
+  let lastReport = 0;
+  // At most three original decodes and six in-flight storage/registration operations.
+  const converters = Array.from({ length: 3 }, () => Promise.resolve());
+  let nextConverter = 0;
+  function convert(file: string) {
+    const lane = nextConverter++ % converters.length;
+    const task = converters[lane].then(() => {
+      signal.throwIfAborted();
+      return renderOriginalDerivatives(file);
+    });
+    converters[lane] = task.then(() => undefined, () => undefined);
+    return task;
+  }
   report(0, pending.length, "사진 가져오기를 시작합니다.");
   async function worker() {
     // 저장소 업로드와 이미지 등록을 끝낸 다음 취소 여부를 다시 확인한다.
     while (!signal.aborted) {
       const index = cursor++; const file = pending[index]; if (!file) return;
       try {
-        const imageId = randomUUID(); const image = sharp(file.absolutePath, { failOn: "none" }).rotate(); const metadata = await image.metadata();
-        const thumb = await image.clone().resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
-        const preview = await image.clone().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+        const imageId = randomUUID();
+        const { metadata, thumb, preview } = await convert(file.absolutePath);
+        if (signal.aborted) return;
         const thumbPath = `${eventId}/${imageId}_thumb.jpg`; const previewPath = `${eventId}/${imageId}_preview.jpg`; const storage = db.storage.from(PERSON_SELECT_BUCKET);
         const [a, b] = await Promise.all([storage.upload(thumbPath, thumb, { contentType: "image/jpeg" }), storage.upload(previewPath, preview, { contentType: "image/jpeg" })]);
-        if (a.error || b.error) throw a.error || b.error;
+        if (a.error || b.error) {
+          if (!a.error || !b.error) await storage.remove([a.error ? previewPath : thumbPath]);
+          throw a.error || b.error;
+        }
         const owner = accessMode !== "project_shared" && file.ownerName ? peopleByDisplay.get(normalizeLoginName(file.ownerName)) : null;
         const { error } = await db.from("person_select_images").insert({ id: imageId, event_id: eventId, category_key: file.category, owner_person_id: owner && owner.display_name === file.ownerName ? owner.id : null, owner_group: file.ownerGroup, original_file_name: file.fileName, source_rel_path: file.relPath, thumb_path: thumbPath, preview_path: previewPath, width: metadata.width ?? null, height: metadata.height ?? null, sort_order: index });
-        if (error) throw error; imported += 1;
-      } catch (error) { failed.push({ file: file.relPath, reason: error instanceof Error ? error.message : "가져오기 실패" }); }
-      report(index + 1, pending.length, file.fileName);
+        if (error) {
+          if (error.code === "23505") await storage.remove([thumbPath, previewPath]);
+          throw error;
+        }
+        imported += 1;
+      } catch (error) {
+        if (signal.aborted && error === signal.reason) return;
+        failed.push({ file: file.relPath, reason: error instanceof Error ? error.message : "가져오기 실패" });
+      }
+      const finished = imported + failed.length;
+      if (finished === pending.length || Date.now() - lastReport >= 400) {
+        report(finished, pending.length, file.fileName);
+        lastReport = Date.now();
+      }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(4, Math.max(1, pending.length)) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(6, Math.max(1, pending.length)) }, () => worker()));
   const canceled = signal.aborted && imported + failed.length < pending.length;
   const result = { ok: failed.length === 0, canceled, eventId, photoCount: files.length, folderCount, importedCount: imported, skippedCount: files.length - pending.length, peopleCount: peopleByDisplay.size, createdPeople, skippedFolders, groupFolders, unnamedFolders, emptyFolders, failedCount: failed.length, failed };
   process.stdout.write(`${JSON.stringify(result)}\n`); if (failed.length && !canceled) process.exitCode = 1;
