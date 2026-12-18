@@ -50,6 +50,7 @@ export function PersonSelectUploadPanel({
     setUploadKind,
     localFolderName,
     localScan,
+    hasLocalOriginals,
     localInputRef,
     jobId,
     result,
@@ -149,13 +150,13 @@ export function PersonSelectUploadPanel({
         <p className={styles.summary}>{sourceMode === "local" ? "지금 Olivia를 연 기기" : "Mac Studio"}에서 {isShared ? "프로젝트" : isSchool ? "학교전달" : "촬영"} 폴더를 골라 썸네일과 1600px 미리보기만 올립니다.</p>
         {sourceMode === "remote" && workerOnline === false ? <div className={styles.warning}>Mac Studio가 꺼져 있어요. 켜진 뒤 다시 시도해 주세요.</div> : null}
         <div className={styles.selectedPath}>{sourceMode === "local" ? localFolderName || "선택된 로컬 폴더가 없습니다." : path || "선택된 Mac Studio 폴더가 없습니다."}</div>
-        <input ref={(input) => { localInputRef.current = input; input?.setAttribute("webkitdirectory", ""); input?.setAttribute("directory", ""); }} type="file" accept="image/jpeg,.jpg,.jpeg" multiple className={styles.hiddenInput} onChange={(event) => selectLocalFileList(event.currentTarget.files)} />
+        <input ref={(input) => { localInputRef.current = input; input?.setAttribute("webkitdirectory", ""); input?.setAttribute("directory", ""); }} type="file" multiple className={styles.hiddenInput} onChange={(event) => selectLocalFileList(event.currentTarget.files)} />
         <div className={styles.actions} style={{ justifyContent: "flex-start" }}>
           <button type="button" className={styles.secondary} disabled={originalBusy || (!isLocal && workerOnline === false)}
             onClick={() => isLocal ? void selectLocalFolder() : setPickerOpen(true)}>
             <FolderOpen size={15} />{isLocal && eventUploadJob?.needs_file_reselection ? "같은 폴더 다시 선택" : "폴더 선택"}
           </button>
-          <button type="button" className={styles.primary} disabled={originalBusy || (isLocal ? !localScan?.files.length : workerOnline === false || !path)}
+          <button type="button" className={styles.primary} disabled={originalBusy || (isLocal ? !hasLocalOriginals : workerOnline === false || !path)}
             onClick={() => void startImport()}>
             <Upload size={15} />{scanningLocal ? "하위 폴더 확인 중" : originalBusy ? "업로드 진행 중" : isLocal && eventUploadJob?.needs_file_reselection ? "남은 사진 이어서 올리기" : "사진 올리기"}
           </button>
@@ -164,11 +165,11 @@ export function PersonSelectUploadPanel({
             <X size={15} aria-hidden="true" />{uploadCancelLabel(originalCancelState)}
           </button> : null}
         </div>
-        {sourceMode === "local" && localScan ? <p className={styles.summary}>하위 폴더 {(localScan.folderCount ?? 0).toLocaleString()}개 · 올릴 JPG {localScan.files.length.toLocaleString()}장{localScan.groupFolders.length ? ` · 그룹 폴더 ${localScan.groupFolders.length}개 제외` : ""}{localScan.unnamedFolders.length ? ` · 이름 미변경 ${localScan.unnamedFolders.length}개 제외` : ""}</p> : null}
+        {sourceMode === "local" && localScan ? <p className={styles.summary}>하위 폴더 {(localScan.folderCount ?? 0).toLocaleString()}개 · 사진 {localScan.files.length.toLocaleString()}장</p> : null}
         {isLocal && !scanningLocal && localBusy && localProgress.total > 0 ? <div className={styles.result}>로컬 사진 {localProgress.current.toLocaleString()} / {localProgress.total.toLocaleString()}장 처리 중{localProgress.fileName ? ` · ${localProgress.fileName}` : ""}</div> : null}
         {sourceMode === "local" && eventUploadJob?.status === "paused" ? <div className={styles.warning}>업로드가 일시정지됐어요. {!eventUploadJob.needs_file_reselection ? <button type="button" className={styles.secondary} disabled={cancelingLocal} onClick={() => void resumeLocalImport()}>계속</button> : null}</div> : null}
-        {sourceMode === "local" && eventUploadJob?.needs_file_reselection && !localScan?.files.length ? <div className={styles.warning}>새로고침 뒤에는 브라우저가 로컬 파일 권한을 잃습니다. 같은 원본 폴더를 다시 선택하면 이미 성공한 사진은 건너뛰고 이어서 올립니다.</div> : null}
-        {isLocal && !originalBusy && !eventUploadJob?.needs_file_reselection && !localScan?.files.length ? <p className={styles.disabledReason}>{localScan ? "올릴 JPG가 없습니다. 폴더 구조와 사진 형식을 확인해 주세요." : "사진을 올리려면 이 기기의 폴더를 먼저 선택하세요."}</p> : null}
+        {sourceMode === "local" && eventUploadJob?.needs_file_reselection && !hasLocalOriginals ? <div className={styles.warning}>새로고침 뒤에는 브라우저가 로컬 파일 권한을 잃습니다. 같은 원본 폴더를 다시 선택하면 이미 성공한 사진은 건너뛰고 이어서 올립니다.</div> : null}
+        {isLocal && !originalBusy && !eventUploadJob?.needs_file_reselection && !hasLocalOriginals ? <p className={styles.disabledReason}>{localScan ? "사진이나 하위 폴더를 찾지 못했습니다." : "사진을 올리려면 이 기기의 폴더를 먼저 선택하세요."}</p> : null}
         {sourceMode === "remote" && !path && workerOnline !== false ? <p className={styles.disabledReason}>사진을 올리려면 Mac Studio의 {isSchool ? "학교전달" : "촬영"} 폴더를 먼저 선택하세요.</p> : null}
         {sourceMode === "remote" ? <div className={styles.field} style={{ marginTop: 20 }}><label>경로 직접 입력</label><input className={styles.input} value={path} disabled={originalBusy} onChange={(event) => setPath(event.target.value)} placeholder={isSchool ? "/Users/jakemacstudio/UGnasync/.../학교전달" : "/Volumes/Agentstation(M.2SSD)/.../1031_촬영폴더"} /><small className={styles.summary}>Mac Studio의 폴더 경로를 그대로 붙여넣어도 돼요.</small></div> : null}
         {sourceMode === "local" && !sourceRelativePath ? <p className={styles.summary}>RAW 매칭은 같은 원본 폴더를 Mac Studio 위치에서 다시 선택해 사진 올리기를 실행하면 연결됩니다. 이미 올라온 사진은 건너뜁니다.</p> : null}
@@ -197,6 +198,8 @@ export function PersonSelectUploadPanel({
         {deliveryResult ? <DeliveryImportResult result={deliveryResult} people={people} isShared={isShared} assignments={deliveryAssignments} busy={deliveryBusy} onRetry={() => void startDeliveryImport()} onAssignmentChange={updateDeliveryAssignment} onAssign={(deliveryId) => void assignDelivery(deliveryId)} /> : null}
       </>}
     </section>
-    <aside className={styles.uploadCard}><h2>{uploadKind === "delivery" ? "보정본 연결 기준" : "가져오는 항목"}</h2>{uploadKind === "delivery" ? <><div className={styles.notice}>촬영시각 일치 → 파일명 앞 이름 → 상위 폴더 이름 순으로 고객과 연결합니다.<br />연결하지 못한 파일은 업로드 결과에서 직접 지정할 수 있습니다.</div><div className={styles.colorMatchGuide}><h3>색 맞춤 순서</h3>{["보정본 폴더 선택", "사진보정 앱에서 색 맞춤", "결과 확인", "보정본 올리기"].map((label, index) => <div key={label}><span className={styles.stepNumber}>{index + 1}</span><p><strong>{label}</strong>{index === 0 ? "원본은 읽기만 합니다." : index === 1 ? "사진보정 앱에서 실제 피부 픽셀을 측정합니다." : index === 2 ? "차이와 미리보기를 확인합니다." : "확인한 결과만 고객에게 올립니다."}</p></div>)}</div><p className={styles.summary}>같은 파일명을 다시 올리면 새 버전으로 보관합니다. 고객이 수정 요청한 사진은 새 버전이 올라오면 “수정됨”으로 표시됩니다.</p></> : isShared ? <><div className={styles.notice}>선택한 폴더와 모든 하위 폴더의 JPG·JPEG를 원래 폴더 구조로 가져옵니다.<br />사람 계정이나 개인별 PIN은 만들지 않습니다.</div><p className={styles.summary}>원본과 RAW는 업로드하지 않습니다. 상대경로를 보존한 480px 썸네일과 1600px 미리보기만 private Storage에 저장합니다.</p></> : isSchool ? <><div className={styles.notice}>선생님프로필 → 사람 이름으로 연결<br />담임선생님 → 반 단위로 등록 후 아래에서 연결</div><p className={styles.summary}>이름·반 폴더 아래의 모든 JPG·JPEG를 가져옵니다. 학생사진 폴더는 제외합니다.<br />원본은 업로드하지 않습니다. 480px 썸네일과 1600px 미리보기만 private Storage에 저장합니다.</p></> : <><div className={styles.notice}>김춘자 / 이지영 … 폴더 이름 → 로그인 이름<br />이름 폴더와 모든 하위 폴더의 JPG·JPEG → 그 사람만 보는 사진<br />그룹1, 그룹2 … → 단체사진 폴더 추가로 올리기<br />개인1, 개인2 … → 이름을 바꾼 뒤 다시 올리기</div><p className={styles.summary}>원본과 RAW는 업로드하지 않습니다. 480px 썸네일과 1600px 미리보기만 private Storage에 저장합니다.<br />RAW 매칭은 각 이름 폴더 안에서 같은 파일 이름의 RAW를 찾아 촬영 폴더/Selected_RAW/이름 으로 복사합니다.</p></>}</aside>
+    <aside className={styles.uploadCard}><h2>{uploadKind === "delivery" ? "보정본 연결 기준" : "가져오는 항목"}</h2>{uploadKind === "delivery" ? <><div className={styles.notice}>촬영시각 일치 → 파일명 앞 이름 → 상위 폴더 이름 순으로 고객과 연결합니다.<br />연결하지 못한 파일은 업로드 결과에서 직접 지정할 수 있습니다.</div><div className={styles.colorMatchGuide}><h3>색 맞춤 순서</h3>{["보정본 폴더 선택", "사진보정 앱에서 색 맞춤", "결과 확인", "보정본 올리기"].map((label, index) => <div key={label}><span className={styles.stepNumber}>{index + 1}</span><p><strong>{label}</strong>{index === 0 ? "원본은 읽기만 합니다." : index === 1 ? "사진보정 앱에서 실제 피부 픽셀을 측정합니다." : index === 2 ? "차이와 미리보기를 확인합니다." : "확인한 결과만 고객에게 올립니다."}</p></div>)}</div><p className={styles.summary}>같은 파일명을 다시 올리면 새 버전으로 보관합니다. 고객이 수정 요청한 사진은 새 버전이 올라오면 “수정됨”으로 표시됩니다.</p></> : <><div className={styles.notice}>선택한 폴더의 사진과 모든 하위 폴더를 원래 구조 그대로 가져옵니다. 빈 폴더와 숨김 폴더도 포함합니다.</div>
+      <p className={styles.summary}>{isShared ? "공용 프로젝트에서는 가져온 사진을 검토자가 볼 수 있습니다." : isSchool ? "선생님과 반 폴더는 해당 고객에게 연결합니다. 연결되지 않은 사진은 관리자만 볼 수 있습니다." : "첫 단계 이름 폴더는 해당 고객에게 연결합니다. 단체사진과 이름이 없는 사진도 관리자 원본 전체에 보관됩니다."}</p>
+      <p className={styles.summary}>원본 파일과 RAW는 기기에 두고 썸네일과 1600px 미리보기를 저장합니다.</p></>}</aside>
   </div>;
 }

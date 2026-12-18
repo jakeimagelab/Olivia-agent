@@ -1,4 +1,3 @@
-import { isInsideDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import { displayGalleryRelativePath, galleryFolderPath } from "@/lib/select-gallery/customerBridge";
 
 export const PERSON_SELECT_IMAGE_PAGE_SIZE = 72;
@@ -114,14 +113,14 @@ export function buildPersonSelectFolderManifest(
 
   for (const row of [...rows].sort(compareImageOrder)) {
     const relativePath = displayGalleryRelativePath(row.source_rel_path);
-    if (!relativePath || isInsideDeliveredRoundFolder(relativePath)) continue;
+    if (!relativePath) continue;
     totalCount += 1;
     const path = galleryFolderPath(relativePath);
     if (path) addFolder(path, row.id);
     else rootPhotoCount += 1;
   }
   for (const path of additionalFolders) {
-    if (!isInsideDeliveredRoundFolder(path)) addFolder(displayGalleryRelativePath(path), null);
+    addFolder(displayGalleryRelativePath(path), null);
   }
   // A later upload may add a child after a different branch. Keep each subtree contiguous.
   const ordered: PersonSelectFolderManifestEntry[] = [];
@@ -140,7 +139,7 @@ export function personSelectImageMatchesQuery(
   query: Pick<PersonSelectImagePageQuery, "location" | "folderPath" | "search">,
 ) {
   const relativePath = displayGalleryRelativePath(row.source_rel_path);
-  if (!relativePath || isInsideDeliveredRoundFolder(relativePath)) return false;
+  if (!relativePath) return false;
   if (query.location === "folder") {
     const requestedFolder = displayGalleryRelativePath(query.folderPath);
     if (galleryFolderPath(relativePath) !== requestedFolder) return false;

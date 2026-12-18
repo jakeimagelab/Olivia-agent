@@ -16,7 +16,7 @@ import {
 } from "@/lib/person-select/core";
 import { constantTimePinEqual, createUniquePin } from "@/lib/person-select/serverSecurity";
 import { DEFAULT_PERSON_SELECT_CATEGORIES } from "@/lib/person-select/types";
-import { findSkippedFolders, scanPersonSelectFolders } from "@/scripts/person-select-import";
+import { scanPersonSelectFolders } from "@/scripts/person-select-import";
 import { formatSeoulDeadline, formatSeoulDeadlineCompact, formatSeoulDateTimeInput, parseSeoulDateTime, defaultSeoulDeadlineInput } from "@/lib/person-select/date";
 import { getPersonSelectRoots, resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 
@@ -128,7 +128,7 @@ describe("person select importer", () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
-  it("scans only mapped folders and reports 학생사진 as skipped", async () => {
+  it("imports both mapped and unassigned school photos", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "person-select-skip-"));
     try {
       await mkdir(path.join(root, "선생님프로필", "선생님프로필_고가연"), { recursive: true });
@@ -136,8 +136,9 @@ describe("person select importer", () => {
       await writeFile(path.join(root, "선생님프로필", "선생님프로필_고가연", "A.JPG"), "teacher");
       await writeFile(path.join(root, "학생사진", "학생_가연", "B.JPG"), "student");
       const mappings = [{ folder: "선생님프로필", category: "profile", owner: "person" as const }];
-      expect(await scanPersonSelectFolders(root, mappings)).toHaveLength(1);
-      expect(await findSkippedFolders(root, mappings)).toEqual(["학생사진"]);
+      const files = await scanPersonSelectFolders(root, mappings);
+      expect(files).toHaveLength(2);
+      expect(files.find((file) => file.fileName === "B.JPG")).toMatchObject({ ownerName: null, ownerGroup: null });
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 

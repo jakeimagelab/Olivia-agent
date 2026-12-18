@@ -15,7 +15,6 @@ import { refreshPersonSelectUploadJob } from "@/lib/person-select/uploadJobsServ
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const MAX_MANIFEST_FILES = 5_000;
 const MAX_THUMB_BYTES = 1_000_000;
 const MAX_PREVIEW_BYTES = 3_500_000;
 
@@ -26,9 +25,7 @@ function layoutValue(value: unknown): PersonSelectImportLayout | null {
 }
 
 function parseManifest(value: unknown, layout: PersonSelectImportLayout) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_MANIFEST_FILES) {
-    throw new Error(`가져올 JPG는 한 번에 1장부터 ${MAX_MANIFEST_FILES.toLocaleString()}장까지 선택할 수 있습니다.`);
-  }
+  if (!Array.isArray(value)) throw new Error("사진 목록을 확인해 주세요.");
   const seen = new Set<string>();
   const items: ManifestItem[] = [];
   for (const raw of value) {
@@ -42,7 +39,6 @@ function parseManifest(value: unknown, layout: PersonSelectImportLayout) {
     seen.add(derived.relativePath);
     items.push({ relativePath: derived.relativePath, fileName: derived.fileName });
   }
-  if (!items.length) throw new Error("가져올 JPG가 없습니다.");
   return items;
 }
 
@@ -57,19 +53,21 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
   let additionalFolders: string[];
   try {
     items = parseManifest(body?.files, layout);
-    additionalFolders = validateOriginalFolders(body?.additionalFolders, layout);
+    additionalFolders = validateOriginalFolders(body?.additionalFolders);
+    if (!items.length && !additionalFolders.length) throw new Error("가져올 사진 또는 하위 폴더가 없습니다.");
   }
   catch (error) { return Response.json({ ok: false, error: error instanceof Error ? error.message : "사진 목록을 확인해 주세요." }, { status: 400 }); }
 
   const db = getSupabaseAdmin();
-  const [{ data: event, error: eventError }, existingRows, { data: peopleRows }] = await Promise.all([
+  const [{ data: event, error: eventError }, existingRows, peopleRows] = await Promise.all([
     db.from("person_select_events").select("id,categories,access_mode").eq("id", eventId).maybeSingle(),
     readAllPersonSelectRows((from, to) => db.from("person_select_images")
       .select("id,source_rel_path")
       .eq("event_id", eventId)
       .order("id")
       .range(from, to)),
-    db.from("person_select_people").select("id,display_name,login_name,pin_code").eq("event_id", eventId),
+    readAllPersonSelectRows((from, to) => db.from("person_select_people").select("id,display_name,login_name,pin_code")
+      .eq("event_id", eventId).order("id").range(from, to)),
   ]);
   if (eventError || !event) return Response.json({ ok: false, error: eventError?.message || "행사를 찾을 수 없습니다." }, { status: 404 });
 
@@ -86,8 +84,8 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
     const displayKey = normalizeLoginName(displayName);
     const loginName = derivePersonLoginName(displayName);
     if (peopleByDisplay.has(displayKey)) continue;
-    const sameLogin = peopleByLogin.get(loginName);
-    if (sameLogin) return Response.json({ ok: false, error: `${displayName}의 로그인 이름 '${loginName}'이 ${sameLogin.display_name}과 겹칩니다. 폴더 이름을 확인해 주세요.` }, { status: 409 });
+    // An ambiguous login must not block import or give another customer access.
+    if (peopleByLogin.has(loginName)) continue;
     const pin = createUniquePin(usedPins);
     usedPins.add(pin);
     const { data: person, error } = await db.from("person_select_people")
@@ -101,9 +99,10 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ eve
   }
 
   try {
-    await saveOriginalFolders(db, eventId, layout, additionalFolders);
+    const photoFolders = items.map(({ relativePath }) => relativePath.substring(0, relativePath.lastIndexOf("/"))).filter(Boolean);
+    await saveOriginalFolders(db, eventId, layout, [...additionalFolders, ...photoFolders]);
   } catch {
-    return Response.json({ ok: false, error: "빈 폴더 경로를 저장하지 못했습니다. 다시 시도해 주세요." }, { status: 500 });
+    return Response.json({ ok: false, error: "원본 폴더 경로를 저장하지 못했습니다. 다시 시도해 주세요." }, { status: 500 });
   }
   const eventUpdate: Record<string, unknown> = { source_layout: layout, updated_at: new Date().toISOString() };
   if (layout === "person-folders") {
@@ -138,7 +137,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
   const thumb = form.get("thumb");
   const preview = form.get("preview");
   const uploadJobId = String(form.get("uploadJobId") ?? "").trim();
-  if (!layout || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder >= MAX_MANIFEST_FILES) return Response.json({ ok: false, error: "사진 업로드 정보가 올바르지 않습니다." }, { status: 400 });
+  if (!layout || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 2_147_483_647) return Response.json({ ok: false, error: "사진 업로드 정보가 올바르지 않습니다." }, { status: 400 });
   const derived = deriveLocalImportRecord(layout, relativePath);
   if (!derived) return Response.json({ ok: false, error: "안전하지 않거나 지원하지 않는 사진 경로입니다." }, { status: 400 });
   if (!(thumb instanceof File) || !(preview instanceof File) || thumb.type !== "image/jpeg" || preview.type !== "image/jpeg") return Response.json({ ok: false, error: "썸네일과 미리보기는 JPEG 형식이어야 합니다." }, { status: 400 });
@@ -178,14 +177,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ev
 
   let ownerPersonId: string | null = null;
   if (derived.ownerName && event.access_mode !== "project_shared") {
-    const { data: person } = await db.from("person_select_people")
+    const { data: person, error } = await db.from("person_select_people")
       .select("id")
       .eq("event_id", eventId)
       .eq("display_name", derived.ownerName)
       .limit(1)
       .maybeSingle();
-    if (!person) return Response.json({ ok: false, error: `${derived.ownerName} 등록 정보를 찾지 못했습니다.` }, { status: 409 });
-    ownerPersonId = person.id;
+    if (error) return Response.json({ ok: false, error: "고객 정보를 확인하지 못했습니다." }, { status: 500 });
+    ownerPersonId = person?.id ?? null;
   }
 
   const imageId = randomUUID();

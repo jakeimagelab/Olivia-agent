@@ -17,7 +17,7 @@ function image(index: number, path = `C1/IMG_${String(index).padStart(4, "0")}.J
 }
 
 describe("person-select image metadata paging", () => {
-  it("builds an NFC folder manifest and excludes delivered rounds", () => {
+  it("builds an NFC folder manifest and retains all original folder names", () => {
     const manifest = buildPersonSelectFolderManifest([
       image(1, "C1/A.JPG"),
       image(2, "C1/Detail/B.JPG"),
@@ -27,11 +27,12 @@ describe("person-select image metadata paging", () => {
       image(6, "가/E.JPG"),
     ]);
 
-    expect(manifest.totalCount).toBe(5);
+    expect(manifest.totalCount).toBe(6);
     expect(manifest.rootPhotoCount).toBe(1);
     expect(manifest.folders.map((folder) => ({ path: folder.path, direct: folder.directCount, total: folder.totalCount }))).toEqual([
-      { path: "C1", direct: 1, total: 2 },
+      { path: "C1", direct: 1, total: 3 },
       { path: "C1/Detail", direct: 1, total: 1 },
+      { path: "C1/1차보정본", direct: 1, total: 1 },
       { path: "C2", direct: 1, total: 1 },
       { path: "가", direct: 1, total: 1 },
     ]);

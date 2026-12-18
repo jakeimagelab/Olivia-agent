@@ -51,7 +51,7 @@ describe("person folder layout", () => {
     expect(classifyPersonFolderName(".DS_Store")).toEqual({ kind: "skip" });
   });
 
-  it("reads JPG원본 inside each name folder and never uploads group or RAW files", async () => {
+  it("reads named, group and unnamed folders without assigning strangers or uploading RAW files", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "person-folders-"));
     try {
       await mkdir(path.join(root, "김춘자", "JPG원본"), { recursive: true });
@@ -66,6 +66,8 @@ describe("person folder layout", () => {
       await mkdir(path.join(root, "박빈칸"), { recursive: true });
       const result = await scanPersonFolders(root);
       expect(result.files.map((file) => [file.ownerName, file.relPath, file.category])).toEqual([
+        [null, "개인3/JPG원본/R5K_0200.JPG", "photo"],
+        [null, "그룹1/JPG원본/R5K_0100.JPG", "photo"],
         ["김춘자", "김춘자/JPG원본/R5K_0001.JPG", "photo"],
         ["이지영", "이지영/DSC_0002.jpg", "photo"],
       ]);

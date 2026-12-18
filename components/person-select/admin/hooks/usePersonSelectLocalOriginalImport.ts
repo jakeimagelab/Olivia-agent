@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { preparePersonSelectLocalImport } from "@/lib/person-select/uploadClient";
 import { usePersonSelectUploadManager } from "@/components/person-select/upload/PersonSelectUploadManager";
 import {
   collectLocalPersonSelectFileList,
@@ -114,16 +115,24 @@ export function usePersonSelectLocalOriginalImport({
     }
   }, [layout, setMessage, setResult]);
 
+  const hasLocalOriginals = Boolean(localScan?.files.length || localScan?.additionalFolders?.length);
   const startLocalImport = useCallback(async () => {
     if (localBusy || cancelingLocal) return;
-    if (!localScan?.files.length) {
-      setMessage("JPG가 들어 있는 로컬 폴더를 선택해 주세요.");
+    if (!localScan || !hasLocalOriginals) {
+      setMessage("사진 또는 하위 폴더를 선택해 주세요.");
       return;
     }
     setMessage("");
     setResult(null);
     setStartingLocal(true);
     try {
+      if (!localScan.files.length) {
+        await preparePersonSelectLocalImport(eventId, layout, [], localScan.additionalFolders);
+        setResult({ folderCount: localScan.folderCount, photoCount: 0, importedCount: 0, message: "하위 폴더를 저장했습니다." });
+        await load();
+        onComplete();
+        return;
+      }
       if (eventUploadJob && !["completed", "canceled"].includes(eventUploadJob.status) && (eventUploadJob.needs_file_reselection || eventUploadJob.failed_count > 0)) {
         await uploadManager.reattachLocalFiles(eventUploadJob.id, localScan);
         setResult({ message: "완료된 사진은 건너뛰고 남은 사진을 이어서 올립니다." });
@@ -138,11 +147,13 @@ export function usePersonSelectLocalOriginalImport({
         setResult({ message: "업로드를 시작했어요. 다른 OS 앱으로 이동해도 이 탭이 열려 있는 동안 계속됩니다." });
       }
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "로컬 사진 가져오기에 실패했습니다.");
+      const message = cause instanceof Error ? cause.message : "로컬 사진 가져오기에 실패했습니다.";
+      setMessage(message);
+      setResult({ error: message });
     } finally {
       setStartingLocal(false);
     }
-  }, [cancelingLocal, eventId, eventUploadJob, layout, localBusy, localFolderName, localScan, projectTitle, setMessage, setResult, uploadManager]);
+  }, [cancelingLocal, eventId, eventUploadJob, layout, localBusy, localFolderName, localScan, hasLocalOriginals, load, onComplete, projectTitle, setMessage, setResult, uploadManager]);
 
   const cancelLocalImport = useCallback(async () => {
     if (!eventUploadJob || !canCancelLocal || cancelingLocal) return;
@@ -174,6 +185,7 @@ export function usePersonSelectLocalOriginalImport({
   return {
     localFolderName,
     localScan,
+    hasLocalOriginals,
     localInputRef,
     eventUploadJob,
     localBusy,

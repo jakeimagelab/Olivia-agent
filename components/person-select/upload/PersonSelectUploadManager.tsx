@@ -115,7 +115,7 @@ export function PersonSelectUploadProvider({ children }: { children: ReactNode }
   }, [patchJob, readJobFiles]);
 
   const startLocalUpload = useCallback(async (input: StartUploadInput) => {
-    if (!input.scan.files.length) throw new Error("올릴 JPG가 없습니다.");
+    if (!input.scan.files.length) throw new Error("올릴 사진이 없습니다.");
     const manifest = personSelectUploadManifest(input.scan);
     await preparePersonSelectLocalImport(
       input.eventId,
@@ -145,10 +145,24 @@ export function PersonSelectUploadProvider({ children }: { children: ReactNode }
   const reattachLocalFiles = useCallback(async (jobId: string, scan: LocalPersonSelectScan) => {
     const job = jobs.find((item) => item.id === jobId);
     if (!job) throw new Error("업로드 작업을 찾을 수 없습니다.");
-    const details = await readJobFiles(job.event_id, jobId);
+    let details = await readJobFiles(job.event_id, jobId);
+    // A reload may interrupt the manifest itself before any image was converted.
+    if (details.files.length < details.job.total_count && !details.job.started_at) {
+      const registered = new Set(details.files.map((file) => file.relative_path));
+      const missing = personSelectUploadManifest(scan).filter((file) => !registered.has(file.relativePath));
+      if (scan.files.length !== details.job.total_count || registered.size + missing.length !== scan.files.length) {
+        throw new Error("처음 선택한 원본 폴더를 다시 선택해 주세요.");
+      }
+      await createPersonSelectUploadJob({
+        eventId: job.event_id, layout: job.layout, sourceName: job.source_name, files: missing,
+        resume: { jobId, totalCount: details.job.total_count },
+      });
+      details = await readJobFiles(job.event_id, jobId);
+      if (details.job.status === "completed") return;
+    }
     const runtime = createPersonSelectUploadRuntime({ eventId: job.event_id, layout: job.layout, files: scan.files, queue: [] });
     const queue = resumablePersonSelectUploadPaths(details.files, runtime.files);
-    if (!queue.length) throw new Error("남은 파일과 일치하는 JPG를 찾지 못했습니다. 같은 원본 폴더를 다시 선택해 주세요.");
+    if (!queue.length) throw new Error("남은 파일과 일치하는 사진을 찾지 못했습니다. 같은 원본 폴더를 다시 선택해 주세요.");
     runtime.queue = queue;
     runtimesRef.current.set(jobId, runtime);
     await patchJob(job, { action: "retry_failed" });

@@ -14,7 +14,6 @@ import { displayGalleryRelativePath } from "@/lib/select-gallery/customerBridge"
 import { PublicSelectionRequestError } from "@/lib/select-gallery/publicSelection";
 
 const IMAGE_METADATA_SELECT = "id,original_file_name,source_rel_path,thumb_path,preview_path,width,height,sort_order";
-const DELIVERED_FOLDER_PATTERN = "(^|/)[0-9]+차보정본/";
 const IMAGE_ID_LOOKUP_CHUNK = 200;
 
 function publicImageMetadata(row: Record<string, any>) {
@@ -111,12 +110,10 @@ export async function loadPersonSelectImagePage(
 
   let pageQuery = db.from("person_select_images")
     .select(IMAGE_METADATA_SELECT)
-    .eq("event_id", eventId)
-    .not("source_rel_path", "match", DELIVERED_FOLDER_PATTERN);
+    .eq("event_id", eventId);
   let countQuery = db.from("person_select_images")
     .select("id", { count: "exact", head: true })
-    .eq("event_id", eventId)
-    .not("source_rel_path", "match", DELIVERED_FOLDER_PATTERN);
+    .eq("event_id", eventId);
 
   if (input.location === "folder") {
     // Folder names may contain SQL wildcards (_, %) or PostgREST's * alias.

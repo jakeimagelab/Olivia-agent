@@ -1,7 +1,6 @@
 import { normalizeNfc } from "./folderRules";
 import {
-  deriveLocalImportRecord,
-  isPersonSelectJpegFile,
+  isOriginalPhotoFile,
   isOriginalFolder,
   scanLocalPersonSelectFiles,
   type LocalPersonSelectSource,
@@ -18,14 +17,13 @@ export async function collectLocalPersonSelectFolder(root: FileSystemDirectoryHa
   const folders: string[] = [];
   async function visit(directory: FileSystemDirectoryHandle, prefix: string) {
     for await (const [name, handle] of (directory as DirectoryWithEntries).entries()) {
-      if (name.startsWith(".")) continue;
       const path = normalizeNfc(prefix ? `${prefix}/${name}` : name);
       if (handle.kind === "directory") {
         if (!prefix) topLevelFolders.push(path);
-        if (!isOriginalFolder(layout, path)) continue;
+        if (!isOriginalFolder(path)) continue;
         folders.push(path);
         await visit(handle as FileSystemDirectoryHandle, path);
-      } else if (isPersonSelectJpegFile(name) && deriveLocalImportRecord(layout, path)) {
+      } else if (isOriginalPhotoFile(name)) {
         sources.push({ file: await (handle as FileSystemFileHandle).getFile(), relativePath: path });
       }
     }
@@ -46,10 +44,10 @@ export function collectLocalPersonSelectFileList(fileList: FileList, layout: Per
     if (segments.length > 1) {
       topLevelFolders.add(segments[0]);
       const folder = segments.slice(0, -1).join("/");
-      if (!isOriginalFolder(layout, folder)) continue;
+      if (!isOriginalFolder(folder)) continue;
       folders.add(folder);
     }
-    if (isPersonSelectJpegFile(file.name)) sources.push({ file, relativePath: segments.join("/") });
+    if (isOriginalPhotoFile(file.name)) sources.push({ file, relativePath: segments.join("/") });
   }
   if (!folderName) throw new Error("사진이 들어 있는 폴더 하나를 선택해 주세요.");
   return { folderName, scan: scanLocalPersonSelectFiles(sources, layout, [...topLevelFolders], [...folders]) };

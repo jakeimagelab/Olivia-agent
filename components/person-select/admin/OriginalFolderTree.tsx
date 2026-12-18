@@ -7,7 +7,7 @@ import bridge from "@/components/olivia-bridge/OliviaBridgeWorkspace.module.css"
 
 type Props = {
   manifest: PersonSelectFolderManifest;
-  current: string | undefined;
+  current: string | undefined | null;
   onSelect: (path: string | undefined) => void;
 };
 
@@ -24,7 +24,7 @@ export function OriginalFolderTree({ manifest, current, onSelect }: Props) {
   function row(path: string | undefined, name: string, count: number, depth: number, hasChildren = false) {
     const active = current === path;
     const open = hasChildren && !collapsed.has(path!);
-    return <div key={path ?? "/"} className={bridge.folderTreeRow} style={{ paddingInlineStart: Math.min(depth, 6) * 12 }}>
+    return <div key={path ?? "/"} className={bridge.folderTreeRow} style={{ paddingInlineStart: depth * 12 }}>
       {hasChildren ? <button type="button" className={bridge.folderTreeToggle} aria-expanded={open}
         aria-label={`${path} 하위 폴더 ${open ? "접기" : "펼치기"}`} onClick={() => toggle(path!)}>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}

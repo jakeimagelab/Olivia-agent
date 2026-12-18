@@ -12,7 +12,7 @@ import { assessAccessModeChange, isIndividualPersonSelectAccessAllowed, normaliz
 import { normalizeNasDownloadUrl } from "@/lib/person-select/reviewers";
 import { databaseApiFailure } from "@/lib/supabase/apiError";
 import { personSelectAdminEvent } from "@/lib/person-select/adminData";
-import { listOriginalFolderObjects, loadOriginalFolders } from "@/lib/person-select/server/originalFolders";
+import { listOriginalFolderObjects, loadAdminOriginalFolders } from "@/lib/person-select/server/originalFolders";
 import { loadPersonSelectAdminProject } from "@/lib/person-select/server/adminProjectService";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +25,7 @@ async function getPersonSelectAdminResponse(request: NextRequest, context: { par
   if (!project) return Response.json({ ok: false, error: "행사를 찾을 수 없습니다." }, { status: 404 });
   const [originalFolders, groupPhotos] = await Promise.all([
     project.event.delivery_mode !== "gallery" && project.event.source_layout
-      ? loadOriginalFolders(db, eventId, project.event.source_layout).catch(() => {
-        console.error("[person-select] Could not load empty original folders");
-        return [];
-      }) : [],
+      ? loadAdminOriginalFolders(db, eventId) : [],
     project.event.delivery_mode !== "gallery" && isIndividualPersonSelectAccessAllowed(project.event.access_mode)
       ? loadPersonSelectGroupPhotos(db, eventId).catch(() => {
         console.error("[person-select] Could not load admin group photos");

@@ -31,11 +31,11 @@ export function buildPersonSelectAdminPresentation({
   const selectedPerson = data.people.find((person) => person.id === selectedPersonId) ?? null;
   const categories = data.event.categories ?? [];
   const isSchool = currentLayout === "school";
-  const totalPhotos = isShared
+  const totalPhotos = data.originalImageCount ?? (isShared
     ? Number(data.shared?.image_count ?? 0)
     : data.people.reduce((sum, person) => sum + Object.entries(person.image_counts ?? {})
       .filter(([key]) => key !== "homeroom")
-      .reduce((acc, [, value]) => acc + value, 0), 0);
+      .reduce((acc, [, value]) => acc + value, 0), 0));
   const pickText = isShared
     ? `프로젝트 공용 셀렉 · 검토자 ${sharedReviewers.filter((reviewer) => !reviewer.is_legacy).length}명`
     : categories.length === 1

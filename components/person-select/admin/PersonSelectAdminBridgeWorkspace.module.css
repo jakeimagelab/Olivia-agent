@@ -22,6 +22,7 @@
 .projectSummary { min-width: 0; display: flex; align-items: baseline; gap: 9px; }
 .projectSummary strong { overflow: hidden; color: var(--ui2-text); font-size: var(--ui2-f3); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .projectSummary span { overflow: hidden; color: var(--ui2-dim); font-size: var(--ui2-f1); text-overflow: ellipsis; white-space: nowrap; }
+.workspace .ownerList nav > div { min-width: 100%; width: max-content; }
 .topControls { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .uploadButton { justify-self: end; font-weight: 600; }
 .uploadButton:hover { filter: brightness(.94); }
@@ -126,7 +127,7 @@
 .ownerButton { min-width: 0; flex: 1; min-height: 34px !important; display: grid !important; grid-template-columns: 8px minmax(0, 1fr) auto auto !important; gap: 6px !important; padding: 0 6px 0 2px !important; color: var(--ui2-text) !important; }
 .reviewGroupButton { flex: 1; grid-template-columns: 14px minmax(0, 1fr) auto !important; text-align: left; }
 .compactGroupToggle, .compactFolderSelect { display: none; }
-.workspace .ownerList nav { padding: 4px 0; border-bottom: 1px solid var(--ui2-line); }
+.workspace .ownerList nav { overflow-x: auto; padding: 4px 0; border-bottom: 1px solid var(--ui2-line); }
 @container olivia-bridge (max-width: 760px) {
   .workspace[data-gallery="false"] .gridHeader { display: flex; gap: 10px; }
   .workspace[data-gallery="false"] .gridHeader > div { width: auto; }

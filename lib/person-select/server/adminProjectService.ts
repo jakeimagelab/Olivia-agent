@@ -220,6 +220,7 @@ export async function loadPersonSelectAdminProject(db: SupabaseClient, eventId: 
 
   return {
     event: personSelectAdminEvent(event),
+    originalImageCount: images.length,
     people: peopleRows,
     ...(event.delivery_mode === "gallery" ? {
       gallerySharedPhotos: deliveryRows.filter((photo) => isGallerySharedKind(photo.delivery_kind)),

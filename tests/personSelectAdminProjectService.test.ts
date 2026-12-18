@@ -79,7 +79,8 @@ describe("person select admin project service contract", () => {
 
     expect(result).not.toBeNull();
     if (!result) throw new Error("관리자 프로젝트 응답이 필요합니다.");
-    expect(Object.keys(result).sort()).toEqual(["event", "groups", "people", "shared", "sync"]);
+    expect(Object.keys(result).sort()).toEqual(["event", "groups", "originalImageCount", "people", "shared", "sync"]);
+    expect(result.originalImageCount).toBe(1);
     expect(result.shared).toBeNull();
     expect(result.people).toHaveLength(1);
     expect(result.people[0]).toMatchObject({

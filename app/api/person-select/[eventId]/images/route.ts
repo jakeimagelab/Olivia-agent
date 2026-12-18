@@ -1,6 +1,5 @@
 import type { NextRequest } from "next/server";
 import { isAdminSession } from "@/lib/passkey";
-import { isDeliveredRoundFolder } from "@/lib/photo-bridge/rawMatchDelivery";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
 import { getSharedPersonSelectImageUrls, parseSharedPersonSelectMediaVariant } from "@/lib/person-select/sharedPublic";
 import { PublicSelectionRequestError, readPublicSelectionJson } from "@/lib/select-gallery/publicSelection";
@@ -17,11 +16,6 @@ type AdminImageRow = {
   source_rel_path: string;
   sort_order: number;
 };
-
-function isDeliveredPath(path: string) {
-  const folders = path.normalize("NFC").split(/[\\/]+/).slice(0, -1);
-  return folders.some(isDeliveredRoundFolder);
-}
 
 export async function GET(request: NextRequest, context: { params: Promise<{ eventId: string }> }) {
   if (!isAdminSession(request)) return Response.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
@@ -47,7 +41,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ eve
     });
     return Response.json({
       ok: true,
-      images: rows.filter((row) => !isDeliveredPath(row.source_rel_path)),
+      images: rows,
     }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch (error) {
     console.error("[person-select-admin-image-list] failed", error);
