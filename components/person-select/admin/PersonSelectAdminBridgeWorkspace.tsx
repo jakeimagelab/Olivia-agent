@@ -780,7 +780,7 @@ export function PersonSelectAdminBridgeWorkspace({
           </div>)}</dl>
           <div className={styles.inspectorSection}>
             <h3>전체 RAW 매칭</h3>
-            <p>{rawDisabledReason || "선택본에 맞는 RAW 파일을 고객별 폴더에 복사합니다. 미제출 사진을 포함할지는 실행 전에 선택하세요."}</p>
+            <p>{rawDisabledReason || "선택본에 맞는 RAW 파일을 Selected_RAW 폴더 바로 아래에 복사합니다. 미제출 사진을 포함할지는 실행 전에 선택하세요."}</p>
           </div>
         </div> : inspectorTab === "customer"
           ? activePerson ? <PersonInspector onInvite={() => setInvitePersonId(activePerson.id)} person={activePerson} eventSlug={data.event.slug} rawMatchedAt={data.event.raw_matched_at} onOpenPinList={onOpenPinList} onDeliveryAction={onDeliveryAction} /> : selectedReviewer ? <SharedInspector reviewer={selectedReviewer} deliveryCount={deliveries.length} orderOpen={data.event.offers_open === true} /> : <div className={styles.emptyInspector}><UserRound /><span>고객을 선택하세요.</span></div>
@@ -799,7 +799,7 @@ export function PersonSelectAdminBridgeWorkspace({
         {rawDisabledReason && !rawBusy ? <li className={styles.rawHint} role="status">{rawDisabledReason}</li> : null}
       </ul>
       <div className={`${bridgeStyles.actionTools} ${styles.actionTools}`}>
-        <button disabled={rawDisabled} title={rawDisabledReason || (isShared ? "RAW 매칭" : "프로젝트 선택본을 고객별 폴더로 복사")} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : isShared ? "RAW 매칭" : "전체 RAW 매칭"}</button>
+        <button disabled={rawDisabled} title={rawDisabledReason || "프로젝트 선택본에 맞는 RAW를 Selected_RAW에 복사"} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : isShared ? "RAW 매칭" : "전체 RAW 매칭"}</button>
         <button disabled={rawDisabled} title={rawDisabledReason || (isShared ? "로우 셀렉" : "프로젝트 선택본의 별점과 컬러를 XMP에 기록")} onClick={() => onRawOpen("mark")}><Star size={13} />{isShared ? "로우 셀렉" : "전체 로우 셀렉"}</button>
         <button data-active={data.event.offers_open === true} onClick={() => void onOffersOpenChange(!data.event.offers_open)}><ShoppingBag size={13} />액자·앨범 {data.event.offers_open ? "공개" : "비공개"}</button>
         <button onClick={onOpenSync}><RefreshCw size={13} />동기화 확인</button>

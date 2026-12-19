@@ -88,9 +88,7 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
           <h2 id="raw-match-title">{customerScope ? `${action} 확인` : "RAW 실행 확인"}</h2>
           <p>{mode === "mark"
             ? "RAW 원본 옆의 XMP에 고객 별점과 컬러를 기록합니다."
-            : customerScope
-              ? "선택본과 매칭된 RAW를 Selected_RAW 안에 고객별 폴더로 나눠 복사합니다."
-              : "원본은 변경하지 않고 확정된 RAW만 Selected_RAW 폴더로 복사합니다."}</p>
+            : "선택본과 매칭된 RAW를 Selected_RAW 폴더 바로 아래에 복사합니다."}</p>
         </div>
         <button type="button" className={styles.weak} aria-label="닫기" disabled={busy} onClick={onClose}><X size={20} /></button>
       </div>

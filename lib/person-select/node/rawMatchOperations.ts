@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import type {
   PersonSelectRawLabelNames,
   PersonSelectRawMatchTarget,
@@ -9,7 +7,6 @@ import type {
 } from "@/lib/person-select/node/rawMarkFileOperations";
 import type { PersonSelectRawFile } from "@/lib/person-select/node/rawFileIndex";
 import type { PersonSelectRawCandidateResolution } from "@/lib/person-select/node/rawMatchCandidateResolution";
-import { normalizePersonSelectOutputFolderName } from "@/lib/person-select/node/rawMatchPaths";
 
 export type PersonSelectRawReviewItem = {
   owner: string;
@@ -22,7 +19,7 @@ export type PersonSelectRawReviewItem = {
 
 export type PersonSelectRawMatchExecutionResult = {
   matched: Array<{ name: string; jpg: string; raw: string; attributeVerified: boolean }>;
-  alreadyCopied: Array<{ name: string; raw: string }>;
+  alreadyCopied: Array<{ name: string; jpg: string; raw: string }>;
   missing: Array<{ name: string; jpg: string }>;
   ambiguous: Array<{ name: string; jpg: string; candidates: string[] }>;
   timeMismatch: Array<{ name: string; jpg: string; candidates: string[] }>;
@@ -44,7 +41,6 @@ export type PersonSelectRawMatchExecutionResult = {
 };
 
 export type PersonSelectRawMatchExecutionDependencies = {
-  createDirectory: (directory: string) => Promise<unknown>;
   copyRaw: (input: {
     source: string;
     destinationDirectory: string;
@@ -143,27 +139,23 @@ export async function copyResolvedPersonSelectRaw({
   choice,
   picked,
   outputRoot,
-  createDirectory,
   copyRaw,
 }: {
   result: PersonSelectRawMatchExecutionResult;
   choice: PersonSelectRawMatchTarget;
   picked: PersonSelectRawFile;
   outputRoot: string;
-  createDirectory: PersonSelectRawMatchExecutionDependencies["createDirectory"];
   copyRaw: PersonSelectRawMatchExecutionDependencies["copyRaw"];
 }) {
   const name = choice.ownerName;
-  const targetDir = path.join(outputRoot, normalizePersonSelectOutputFolderName(name));
   try {
-    await createDirectory(targetDir);
     const operation = await copyRaw({
       source: picked.path,
-      destinationDirectory: targetDir,
+      destinationDirectory: outputRoot,
       move: false,
       verifyContents: true,
     });
-    if (operation.alreadyExisted) result.alreadyCopied.push({ name, raw: picked.name });
+    if (operation.alreadyExisted) result.alreadyCopied.push({ name, jpg: choice.originalFileName, raw: picked.relPath });
     else {
       result.matched.push({
         name,

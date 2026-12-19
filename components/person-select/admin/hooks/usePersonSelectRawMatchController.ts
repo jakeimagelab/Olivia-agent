@@ -129,10 +129,7 @@ export function usePersonSelectRawMatchController({
           : "";
   // 폴더 연결과 Mac Studio 재확인은 실행 전 확인 창에서 처리한다.
   const rawDisabled = rawBusy || !hasRawSelection;
-  const rawPathPlan = resolvePersonSelectRawMatchPathPlan(
-    data?.event.source_relative_path ?? "",
-    isShared ? "프로젝트" : "<이름>",
-  );
+  const rawPathPlan = resolvePersonSelectRawMatchPathPlan(data?.event.source_relative_path ?? "");
   const displayedRawResult = rawResult ?? data?.event.raw_match_result ?? null;
 
   function openRawMatchDialog() {

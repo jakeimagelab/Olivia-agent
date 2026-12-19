@@ -49,7 +49,8 @@ describe("person select RAW match admin UI", () => {
     expect(submitted).toContain("매칭 대상 1명 · 3장");
     expect(submitted).toContain("미제출 3장 제외");
     expect(submitted).toContain("검색·필터");
-    expect(submitted).toContain("고객별 폴더");
+    expect(submitted).toContain("Selected_RAW 폴더 바로 아래");
+    expect(submitted).toContain("<dd>project/Selected_RAW</dd>");
     expect(submitted).toContain("가람");
     expect(submitted).toContain("누리");
     expect(submitted.match(/3장 RAW 매칭 실행/g)).toHaveLength(1);
@@ -99,6 +100,7 @@ describe("person select RAW match admin UI", () => {
   it("keeps reviewer scope separate from individual customer folders", () => {
     const shared = confirmation("submitted", "copy", true);
     expect(shared).toContain("전체 합집합");
+    expect(shared).toContain("<dd>project/Selected_RAW</dd>");
     expect(shared).toContain("매칭할 사진 3장");
     expect(shared).not.toContain("고객별 선택본");
     expect(shared).not.toContain("고객별 폴더");

@@ -1,4 +1,5 @@
-import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { resolveDestinationDirectory } from "@/lib/selectMatch/node/rawMatchPathResolution";
 
 import {
   type PersonSelectRawLabelNames,
@@ -32,12 +33,13 @@ export type {
 } from "@/lib/person-select/node/rawMatchOperations";
 
 type ExecutionDependencies = PersonSelectRawMatchExecutionDependencies & {
+  createDirectory: (directory: string, root: string) => Promise<unknown>;
   readCaptureTime: (filePath: string) => Promise<CaptureTime | null>;
 };
 
 const DEFAULT_DEPENDENCIES: ExecutionDependencies = {
   readCaptureTime: readPersonSelectCaptureTime,
-  createDirectory: (directory) => mkdir(directory, { recursive: true }),
+  createDirectory: (directory, root) => resolveDestinationDirectory(root, path.relative(root, directory), "RAW 결과 폴더"),
   copyRaw: (input) => copyOrMovePreservingMetadata(input),
   markRawSidecar: markPersonSelectRawSidecar,
 };
@@ -64,6 +66,11 @@ export async function executePersonSelectRawMatch(input: {
   const result = createPersonSelectRawMatchExecutionResult();
   const captureFor = createPersonSelectCaptureTimeCache(runtime.readCaptureTime);
 
+  if (input.mode === "copy") {
+    input.onStageChange?.("COPYING_RAW");
+    await runtime.createDirectory(input.outputRoot, input.shootingRoot);
+  }
+
   for (const [index, choice] of input.targets.entries()) {
     const rawCandidates = input.rawIndex.get(personSelectRawBasename(choice.originalFileName)) ?? [];
     const resolution = await resolvePersonSelectRawCandidate({
@@ -87,13 +94,11 @@ export async function executePersonSelectRawMatch(input: {
         markRawSidecar: runtime.markRawSidecar,
       });
     } else {
-      input.onStageChange?.("COPYING_RAW");
       await copyResolvedPersonSelectRaw({
         result,
         choice,
         picked: resolution.picked,
         outputRoot: input.outputRoot,
-        createDirectory: runtime.createDirectory,
         copyRaw: runtime.copyRaw,
       });
     }

@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { removeEmptyLegacyRawFolders } from "@/lib/person-select/node/rawMatchPaths";
 import { executePersonSelectRawMatch } from "@/lib/person-select/node/rawMatchExecution";
 import { normalizePersonSelectRawLabelNames, type PersonSelectRawMatchTarget } from "@/lib/person-select/rawMatch";
 import { resolveDownloadSource } from "@/scripts/person-select-download";
@@ -17,7 +18,7 @@ function target(id: string): PersonSelectRawMatchTarget {
 }
 
 describe("person-select workers use verified originals", () => {
-  it("looks up by image id, preserves the original owner for output and excludes unresolved JPGs", async () => {
+  it("looks up by image id, preserves the original owner in the match log and excludes unresolved JPGs", async () => {
     const choices = [target("1"), target("2"), target("3")];
     const { resolved, unresolved } = resolveRawMatchSources(choices, new Map([
       ["1", null], ["2", "moved/deep/A.JPG"],
@@ -45,8 +46,38 @@ describe("person-select workers use verified originals", () => {
         },
       },
     });
-    expect(operations).toEqual(["/shoot/JPG/moved/deep/A.JPG", "/shoot/A.CR3", "/shoot/Selected_RAW/고객2"]);
-    expect(result.matched).toHaveLength(1);
+    expect(operations).toEqual(["/shoot/JPG/moved/deep/A.JPG", "/shoot/A.CR3", "/shoot/Selected_RAW"]);
+    expect(result.matched).toMatchObject([{ name: "고객2", raw: "A.CR3" }]);
+  });
+
+  it("retires only empty folders from the same event's previous copy layout", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "olivia-flat-raw-"));
+    try {
+      const outputRoot = path.join(root, "Selected_RAW");
+      await mkdir(outputRoot);
+      for (const name of ["가0_람", "누리", "기타", "프로젝트"]) await mkdir(path.join(outputRoot, name));
+      await symlink(path.join(outputRoot, "기타"), path.join(outputRoot, "링크"));
+      await writeFile(path.join(outputRoot, "누리", "보정.ARW"), "retouch");
+      const previous = { mode: "copy", eventId: "event", sourceRelativePath: "촬영/JPG", outputRelativePath: "Selected_RAW/<이름>" };
+      const clean = (previousResult: unknown) => removeEmptyLegacyRawFolders({
+        outputRoot, eventId: "event", sourcePath: "촬영/JPG".normalize("NFD"),
+        previousResult, ownerNames: ["가0/람", "누리", "링크", ".", "..", "없는 폴더"],
+      });
+      const entries = async () => (await readdir(outputRoot)).map((name) => name.normalize("NFC")).sort();
+      const initial = await entries();
+      for (const other of [{ eventId: "other" }, { sourceRelativePath: "다른촬영/JPG" }, { mode: "mark" }, { outputRelativePath: "Selected_RAW" }]) {
+        await clean({ ...previous, ...other });
+        expect(await entries()).toEqual(initial);
+      }
+      await clean(previous);
+      await clean(previous);
+      expect(await entries()).toEqual(["기타", "누리", "링크", "프로젝트"].sort());
+      await clean({ ...previous, outputRelativePath: "Selected_RAW/프로젝트" });
+      expect(await entries()).toEqual(["기타", "누리", "링크"].sort());
+      expect(await readdir(path.join(outputRoot, "누리"))).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("uses the moved location for JPGs and sibling RAWs but retains registered names in the archive", async () => {

@@ -19,7 +19,6 @@ function joinLikeSource(source: string, segments: readonly string[]) {
  */
 export function resolvePersonSelectRawMatchPathPlan(
   sourcePath: string,
-  ownerFolder = "<이름>",
 ): PersonSelectRawMatchPathPlan {
   const source = sourcePath.trim().replace(/\\/g, "/").replace(/\/$/, "");
   const segments = normalizedPathSegments(source);
@@ -33,7 +32,7 @@ export function resolvePersonSelectRawMatchPathPlan(
   return {
     sourcePath: source,
     shootingPath,
-    outputPath: [shootingPath, PERSON_SELECT_RAW_OUTPUT_FOLDER, ownerFolder].filter(Boolean).join("/"),
+    outputPath: [shootingPath, PERSON_SELECT_RAW_OUTPUT_FOLDER].filter(Boolean).join("/"),
     derivedFromJpgFolder: canUseParent,
   };
 }

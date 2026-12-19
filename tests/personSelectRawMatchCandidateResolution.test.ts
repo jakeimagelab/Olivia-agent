@@ -5,7 +5,6 @@ import {
   resolvePersonSelectRawCandidate,
 } from "@/lib/person-select/node/rawMatchCandidateResolution";
 import {
-  normalizePersonSelectOutputFolderName,
   resolvePersonSelectSourcePath,
 } from "@/lib/person-select/node/rawMatchPaths";
 import type { PersonSelectRawMatchTarget } from "@/lib/person-select/rawMatch";
@@ -97,10 +96,5 @@ describe("person select RAW match paths", () => {
       .toBe("/shoot/JPG/홍길동/PHOTO_0001.JPG");
     expect(() => resolvePersonSelectSourcePath("/shoot/JPG", "../RAW/PHOTO_0001.CR2"))
       .toThrow("촬영 폴더 밖");
-  });
-
-  it("normalizes unsafe output folder names", () => {
-    expect(normalizePersonSelectOutputFolderName(" 홍/길:동 ")).toBe("홍_길_동");
-    expect(normalizePersonSelectOutputFolderName("  ")).toBe("이름없음");
   });
 });

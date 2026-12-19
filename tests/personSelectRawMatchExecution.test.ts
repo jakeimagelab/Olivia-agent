@@ -78,6 +78,52 @@ describe("person select RAW match execution", () => {
     expect(result.reviewRequired).toEqual([]);
   });
 
+  it("copies four customers' selections into one folder and reuses the verified files on retry", async () => {
+    const choices = Array.from({ length: 12 }, (_, index) => {
+      const owner = `고객${Math.floor(index / 3) + 1}`;
+      const stem = `PHOTO_${index + 1}`;
+      return target({
+        id: stem, ownerId: owner, ownerName: owner, originalFileName: `${stem}.JPG`,
+        sourceRelPath: `${owner}/셔츠/${stem}.JPG`,
+      });
+    });
+    const rawIndex = new Map(choices.map((choice) => {
+      const name = `${choice.id}.ARW`;
+      return [choice.id.toLowerCase(), [{ ...raw(`카메라/${name}`), name }]];
+    }));
+    const folders: string[] = [];
+    const files = new Set<string>();
+    const run = () => executePersonSelectRawMatch({
+      targets: choices, rawIndex, jpgRoot: "/shoot/JPG", shootingRoot: "/shoot",
+      outputRoot: "/shoot/Selected_RAW", mode: "copy", rawMarkJobId: "flat-copy",
+      labelNames: normalizePersonSelectRawLabelNames(undefined),
+      dependencies: {
+        readCaptureTime: async () => capture(10_000),
+        createDirectory: async (directory) => { folders.push(directory); },
+        copyRaw: async ({ source, destinationDirectory, move, verifyContents }) => {
+          expect(move).toBe(false);
+          expect(verifyContents).toBe(true);
+          const destination = `${destinationDirectory}/${source.split("/").at(-1)}`;
+          const alreadyExisted = files.has(destination);
+          files.add(destination);
+          return { alreadyExisted };
+        },
+      },
+    });
+
+    const first = await run();
+    expect(folders).toEqual(["/shoot/Selected_RAW"]);
+    expect([...files]).toEqual(choices.map(({ id }) => `/shoot/Selected_RAW/${id}.ARW`));
+    const records = choices.map(({ id, ownerName, originalFileName }) => ({
+      name: ownerName, jpg: originalFileName, raw: `카메라/${id}.ARW`,
+    }));
+    expect(first.matched).toMatchObject(records);
+    const retry = await run();
+    expect(retry.matched).toHaveLength(0);
+    expect(retry.alreadyCopied).toEqual(records);
+    expect(retry.reviewRequired).toEqual([]);
+  });
+
   it("marks every identical RAW copy but counts the selected photo once", async () => {
     const first = raw("RAW/원본/PHOTO_0001.CR2");
     const duplicate = raw("RAW/백업/PHOTO_0001.CR2");

@@ -4,14 +4,14 @@
  * 개인별 사진 셀렉 → RAW 매칭 (Mac Studio에서 실행)
  *
  * 최종 제출한 사람들이 고른 JPG와 파일 이름이 같은 RAW를 찾아
- * 사진을 가져온 폴더 안 Selected_RAW/<이름>/ 으로 복사한다.
+ * 촬영 폴더의 Selected_RAW 바로 아래에 원래 파일 이름으로 복사한다.
  * - RAW는 먼저 그 사람 폴더 안에서 찾고, 없으면 촬영 폴더 전체에서 찾는다.
  * - 후보가 둘 이상이면 고르지 않고 확인 필요로 남긴다.
  * - 원본 RAW는 옮기거나 지우지 않는다. 이미 같은 파일이 복사돼 있으면 건너뛴다.
  */
 
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   normalizePersonSelectRawMatchSource,
@@ -29,6 +29,7 @@ import {
   indexPersonSelectRawFiles,
 } from "@/lib/person-select/node/rawFileIndex";
 import { executePersonSelectRawMatch, type PersonSelectRawReviewItem } from "@/lib/person-select/node/rawMatchExecution";
+import { removeEmptyLegacyRawFolders } from "@/lib/person-select/node/rawMatchPaths";
 import { getPersonSelectOriginalPaths } from "@/lib/person-select/node/originalJpgManifest";
 import { resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 
@@ -107,10 +108,7 @@ async function main() {
   const { data: event, error: eventError } = await db.from("person_select_events").select("id,title,source_relative_path,access_mode,customer_view_mode,raw_match_result").eq("id", eventId).single();
   if (eventError || !event) throw new Error(eventError?.message || "행사를 찾을 수 없습니다.");
   if (!event.source_relative_path) throw new Error("RAW 매칭에서 Mac Studio의 JPG 원본 폴더를 연결해 주세요.");
-  const pathPlan = resolvePersonSelectRawMatchPathPlan(
-    event.source_relative_path,
-    event.access_mode === "project_shared" ? "프로젝트" : "<이름>",
-  );
+  const pathPlan = resolvePersonSelectRawMatchPathPlan(event.source_relative_path);
   const [jpgLocation, shootingLocation] = await Promise.all([
     resolvePersonSelectSourcePath(pathPlan.sourcePath),
     resolvePersonSelectSourcePath(pathPlan.shootingPath),
@@ -212,9 +210,7 @@ async function main() {
     reviewerIds: targetResult.reviewerIds,
     sourceRelativePath: pathPlan.sourcePath,
     rawSearchRelativePath: pathPlan.shootingPath,
-    outputRelativePath: event.access_mode === "project_shared"
-      ? `${PERSON_SELECT_RAW_OUTPUT}/프로젝트`
-      : `${PERSON_SELECT_RAW_OUTPUT}/<이름>`,
+    outputRelativePath: PERSON_SELECT_RAW_OUTPUT,
     storageRootId: jpgLocation.root.id,
     storageRootLabel: jpgLocation.root.label,
     submittedPeople: targetResult.submittedPeople,
@@ -243,13 +239,19 @@ async function main() {
     completedAt: new Date().toISOString(),
   };
   if (mode === "copy") {
+    if (!reviewRequired.length) {
+      failureStage = "CLEANING_EMPTY_FOLDERS";
+      await removeEmptyLegacyRawFolders({
+        outputRoot, eventId, sourcePath: pathPlan.sourcePath, previousResult: event.raw_match_result,
+        ownerNames: resolved.map((target) => target.ownerName),
+      });
+    }
     failureStage = "WRITING_MATCH_LOG";
-    await mkdir(outputRoot, { recursive: true });
-    const header = ["JPG 이름", "RAW 경로", "결과", "속성 확인"];
+    const header = ["JPG 이름", "RAW 경로", "결과", "속성 확인", "고객"];
     const rows = [
-      ...matched.map((item) => [item.jpg, item.raw, "확정", item.attributeVerified ? "통과" : "실패"]),
-      ...alreadyCopied.map((item) => ["", item.raw, "이미 있음", "통과"]),
-      ...reviewRequired.map((item) => [item.jpg, (item.candidates ?? []).join(" | "), "건너뜀", item.reason]),
+      ...matched.map((item) => [item.jpg, item.raw, "확정", item.attributeVerified ? "통과" : "실패", item.name]),
+      ...alreadyCopied.map((item) => [item.jpg, item.raw, "이미 있음", "통과", item.name]),
+      ...reviewRequired.map((item) => [item.jpg, (item.candidates ?? []).join(" | "), "건너뜀", item.reason, item.owner]),
     ];
     await writeFile(path.join(outputRoot, "_match_log.csv"), `\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")}\n`, "utf8");
   }
