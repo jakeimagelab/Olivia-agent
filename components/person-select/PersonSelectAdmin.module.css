@@ -337,7 +337,17 @@
 .rawMatchToolbar strong { font-size: 12px; font-weight: 600; }
 .rawMatchToolbar span { color: var(--ps-sub); font-size: 11px; }
 .mobileSharedRawMatchToolbar { display: none; }
-.rawMatchDialog { width: min(560px, 100%); }
+.rawMatchDialog { min-width: 0; }
+.rawMatchBody { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 12px; min-height: 0; margin: -2px; padding: 2px; overflow-y: auto; overscroll-behavior: contain; }
+.rawMatchBody .rawMatchOptions { display: flex; flex-wrap: wrap; column-gap: 22px; min-width: 0; }
+.rawMatchOptions strong, .rawMatchCount strong { font-weight: 600; }
+.rawCustomers p { margin: 0 0 8px; color: var(--ps-sub); font-size: 12px; line-height: 1.5; }
+.rawCustomers ul { max-height: 162px; overflow-y: auto; margin: 0; padding: 0; border: 1px solid var(--ps-border); border-radius: 9px; list-style: none; }
+.rawCustomers li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(70px, auto); align-items: center; gap: 12px; padding: 8px 12px; font-size: 12px; overflow-wrap: anywhere; }
+.rawCustomers li + li { border-top: 1px solid var(--ps-border); }
+.rawCustomers li > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.rawCustomers small { color: var(--ps-sub); font-size: 11px; }
+.rawMatchDialog .warning { margin: 0; }
 .rawMatchOptions { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--ps-border); border-radius: 9px; }
 .rawMatchOptions legend { padding: 0 5px; color: var(--ps-sub); font-size: 11px; }
 .rawMatchOptions label { min-height: 32px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
@@ -521,7 +531,7 @@
   .rawMatchToolbar .primary { width: 100%; min-height: 44px; }
   .mobileSharedRawMatchToolbar { display: flex; }
   .bridgeRawButton { display: none; }
-  .rawMatchCount { align-items: flex-start; flex-direction: column; }
+  .rawMatchCount { align-items: flex-start; flex-direction: column; gap: 4px; }
   .rawMatchPaths > div { grid-template-columns: 1fr; gap: 3px; }
   .rawLabelSettings { grid-template-columns: 1fr 1fr; }
   .rawResultLine { align-items: flex-start; flex-direction: column; }

@@ -125,15 +125,15 @@
 .treeRowActive { background: var(--ui2-green-soft); box-shadow: inset 2px 0 var(--ui2-green); }
 .disclosure { width: 24px !important; min-height: 30px !important; display: grid !important; grid-template-columns: 1fr !important; place-items: center; padding: 0 !important; color: var(--ui2-dim) !important; }
 .ownerButton { min-width: 0; flex: 1; min-height: 34px !important; display: grid !important; grid-template-columns: 8px minmax(0, 1fr) auto auto !important; gap: 6px !important; padding: 0 6px 0 2px !important; color: var(--ui2-text) !important; }
-.reviewGroupButton { flex: 1; grid-template-columns: 14px minmax(0, 1fr) auto !important; text-align: left; }
+.projectFolderButton { flex: 1; grid-template-columns: 14px minmax(0, 1fr) auto !important; text-align: left; }
 .compactGroupToggle, .compactFolderSelect { display: none; }
 .workspace .ownerList nav { overflow-x: auto; padding: 4px 0; border-bottom: 1px solid var(--ui2-line); }
 @container olivia-bridge (max-width: 760px) {
   .workspace[data-gallery="false"] .gridHeader { display: flex; gap: 10px; }
   .workspace[data-gallery="false"] .gridHeader > div { width: auto; }
 }
-.reviewGroupButton > svg { color: var(--ui2-green); }
-.reviewGroupButton strong { font-size: var(--ui2-f2); font-weight: 600; }
+.projectFolderButton > svg { color: var(--ui2-green); }
+.projectFolderButton strong { font-size: var(--ui2-f2); font-weight: 600; }
 .ownerButton strong, .ownerButton small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ownerButton strong { font-size: var(--ui2-f2); font-weight: 600; }
 .ownerButton small { color: var(--ui2-dim); font-size: 8px; }
@@ -262,10 +262,10 @@
 .modal > .galleryWizardHeader { gap: 12px; }
 .modal > .galleryWizardHeader > div { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; }
 .galleryWizardHeader b { flex: 0 0 auto; padding: 6px 11px; border-radius: 999px; color: #fff; background: var(--ui2-green); font-size: 12px; font-weight: 600; }
-.previewDialog { position: relative; max-width: min(1100px, 95vw); max-height: 92dvh; display: grid; place-items: center; gap: 9px; padding: 14px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #fff; background: #202020; }
+.previewDialog { position: relative; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: min(1100px, 95vw); max-height: 92dvh; display: grid; place-items: center; gap: 9px; padding: 14px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #fff; background: #202020; }
 .previewDialog > button { position: absolute; z-index: 2; right: 10px; top: 10px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.14); border-radius: 7px; color: #fff; background: rgba(0,0,0,.5); cursor: pointer; }
-.previewDialog img { max-width: 90vw; max-height: calc(92dvh - 60px); object-fit: contain; }
-.previewDialog > strong { font-size: var(--ui2-f2); font-weight: 500; }
+.previewDialog img { min-width: 0; max-width: 100%; max-height: calc(92dvh - 60px); object-fit: contain; }
+.previewDialog > strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui2-f2); font-weight: 500; }
 
 @container olivia-bridge (max-width: 900px) {
   .workspace[data-desktop-ui="true"][data-gallery="false"] .topBar { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; }

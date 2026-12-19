@@ -46,7 +46,14 @@ describe("person select admin UI modules", () => {
     expect(uploadPanel).toContain('from "@/components/person-select/upload/DeliveryImportResult"');
     expect(settingsPanel).toContain("ACCESS_MODE_LABELS");
     expect(settingsPanel).toContain("최종 확정 권한");
-    expect(workspace).toContain("선택분");
+    expect(workspace).toContain("<span>선택본</span>");
+    expect(workspace).toContain("전체 선택본");
+    expect(workspace).toContain("전체 RAW 매칭");
+    expect(workspace).toContain("listIndividualRawChoices(data.people)");
+    expect(workspace).toContain('aria-keyshortcuts="Space"');
+    expect(workspace).toContain("data-bridge-photo-id={photo.id}");
+    expect(workspace).toContain('target.closest("input, textarea, select")');
+    expect(workspace.match(/mergeSelectionMediaUrlRecords\(current, urls\)/g)).toHaveLength(2);
     expect(workspace).toContain("보정본");
     expect(workspace).toContain("PersonSelectAdminStatus");
     expect(workspace).toContain("useBridgeSearchFilterShortcuts");

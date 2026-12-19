@@ -30,6 +30,8 @@ export function usePersonSelectRawMatchController({
   setMessage: (message: string) => void;
 }) {
   const [rawJobId, setRawJobId] = useState("");
+  const enqueueing = useRef(false);
+  const [rawStarting, setRawStarting] = useState(false);
   const [rawResult, setRawResult] = useState<Record<string, unknown> | null>(null);
   const [rawDialogOpen, setRawDialogOpen] = useState(false);
   const [rawMode, setRawMode] = useState<PersonSelectRawMatchMode>("copy");
@@ -105,7 +107,7 @@ export function usePersonSelectRawMatchController({
   const rawSubmittedAll = rawMatchModel.submittedAll;
   const rawCurrentAll = rawMatchModel.currentAll;
   const hasRawSelection = rawMatchModel.hasSelection;
-  const rawBusy = Boolean(rawJobId);
+  const rawBusy = rawStarting || Boolean(rawJobId);
   const rawDisabledReason = !hasRawSelection
     ? "고른 사진이 없어요."
     : !data?.event.source_relative_path
@@ -135,6 +137,9 @@ export function usePersonSelectRawMatchController({
   }
 
   async function startRawMatch(clearMark = false) {
+    if (enqueueing.current || rawJobId) return;
+    enqueueing.current = true;
+    setRawStarting(true);
     setMessage("");
     setRawResult(null);
     const payload = {
@@ -156,6 +161,9 @@ export function usePersonSelectRawMatchController({
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.");
       return;
+    } finally {
+      enqueueing.current = false;
+      setRawStarting(false);
     }
     setRawDialogOpen(false);
     setRawJobId(body.job?.id || body.id || "");

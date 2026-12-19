@@ -8,6 +8,7 @@ import type {
   PersonSelectRawMatchPathPlan,
   PersonSelectRawMatchSource,
 } from "@/lib/person-select/rawMatch";
+import type { IndividualRawScope } from "@/lib/person-select/rawMatchAdmin";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 
 type RawMatchReviewer = {
@@ -16,7 +17,7 @@ type RawMatchReviewer = {
   role_label: string | null;
 };
 
-export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, labelNames, onLabelNamesChange, isShared, reviewerScope, onReviewerScopeChange, reviewers, selectedCount, submittedCount, currentCount, pathPlan, busy, disabledReason, onClose, onRun }: {
+export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, labelNames, onLabelNamesChange, isShared, reviewerScope, onReviewerScopeChange, reviewers, customerScope, selectedCount, submittedCount, currentCount, pathPlan, busy, disabledReason, onClose, onRun }: {
   mode: PersonSelectRawMatchMode;
   onModeChange: (mode: PersonSelectRawMatchMode) => void;
   source: PersonSelectRawMatchSource;
@@ -27,6 +28,7 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
   reviewerScope: string;
   onReviewerScopeChange: (scope: string) => void;
   reviewers: RawMatchReviewer[];
+  customerScope: IndividualRawScope | null;
   selectedCount: number;
   submittedCount: number;
   currentCount: number;
@@ -41,21 +43,67 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, onClose]);
+  const action = mode === "mark" ? "로우 셀렉" : "RAW 매칭";
+  const countLabel = `${selectedCount.toLocaleString()}장`;
+  const runLabel = customerScope ? `${countLabel} ${action} 실행` : `${action} 실행`;
+  const includeDrafts = source === "current";
   return <div className={styles.modalBackdrop} onClick={() => { if (!busy) onClose(); }}>
     <section className={`${styles.pinDialog} ${styles.rawMatchDialog}`} role="dialog" aria-modal="true" aria-labelledby="raw-match-title" onClick={(event) => event.stopPropagation()}>
-      <div className={styles.modalTop}><div><p className={styles.eyebrow}>관리자 실행</p><h2 id="raw-match-title">RAW 실행 확인</h2><p>{mode === "mark" ? "RAW 원본은 수정하지 않고 옆의 XMP에 고객 별점과 컬러를 기록합니다." : "원본은 변경하지 않고 확정된 RAW만 Selected_RAW 폴더로 복사합니다."}</p></div><button type="button" className={styles.weak} aria-label="닫기" disabled={busy} onClick={onClose}><X size={20} /></button></div>
-      <fieldset className={styles.rawMatchOptions}><legend>실행 방식</legend><label><input autoFocus type="radio" name="raw-mode" value="copy" checked={mode === "copy"} onChange={() => onModeChange("copy")} /><span><strong>RAW 매칭</strong> — Selected_RAW로 복사</span></label><label><input type="radio" name="raw-mode" value="mark" checked={mode === "mark"} onChange={() => onModeChange("mark")} /><span><strong>로우 셀렉</strong> — 원본 RAW에 고객 별점·컬러 표시</span></label></fieldset>
-      <fieldset className={styles.rawMatchOptions}><legend>매칭할 셀렉</legend><label><input type="radio" name="raw-source" value="submitted" checked={source === "submitted"} onChange={() => onSourceChange("submitted")} />최종 제출본만</label><label><input type="radio" name="raw-source" value="current" checked={source === "current"} onChange={() => onSourceChange("current")} />지금 고른 상태 <small>제출 전 포함</small></label></fieldset>
-      {isShared ? <div className={styles.field}><label htmlFor="raw-reviewer-scope">검토자</label><select id="raw-reviewer-scope" className={styles.select} value={reviewerScope} onChange={(event) => onReviewerScopeChange(event.target.value)}><option value="all">전체 합집합</option>{reviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.id}>{reviewer.display_name}{reviewer.role_label ? ` · ${reviewer.role_label}` : ""}</option>)}</select></div> : null}
-      {mode === "mark" ? <div className={styles.rawLabelSettings}><span>컬러 라벨 이름</span>{([6, 7, 8, 9] as const).map((value) => <label key={value}><b>{value}</b><input className={styles.input} value={labelNames[value]} maxLength={80} onChange={(event) => onLabelNamesChange({ ...labelNames, [value]: event.target.value })} /></label>)}</div> : null}
-      <dl className={styles.rawMatchPaths}>
-        <div><dt>JPG 위치</dt><dd>{pathPlan.sourcePath || "연결 필요"}</dd></div>
-        <div><dt>RAW 검색 범위</dt><dd>{pathPlan.shootingPath || "연결 필요"}</dd></div>
-        <div><dt>{mode === "mark" ? "표시 위치" : "결과 저장 위치"}</dt><dd>{mode === "mark" ? `${pathPlan.shootingPath || "연결 필요"} · RAW 옆 XMP` : pathPlan.outputPath || "연결 필요"}</dd></div>
-      </dl>
-      <div className={styles.rawMatchCount}><strong>매칭할 사진 {selectedCount.toLocaleString()}장</strong><span>제출본 {submittedCount.toLocaleString()}장 · 제출 전 {currentCount.toLocaleString()}장</span></div>
+      <div className={styles.modalTop}>
+        <div>
+          <p className={styles.eyebrow}>{customerScope ? "프로젝트 전체" : "관리자 실행"}</p>
+          <h2 id="raw-match-title">{customerScope ? `${action} 확인` : "RAW 실행 확인"}</h2>
+          <p>{mode === "mark"
+            ? "RAW 원본 옆의 XMP에 고객 별점과 컬러를 기록합니다."
+            : customerScope
+              ? "선택본과 매칭된 RAW를 Selected_RAW 안에 고객별 폴더로 나눠 복사합니다."
+              : "원본은 변경하지 않고 확정된 RAW만 Selected_RAW 폴더로 복사합니다."}</p>
+        </div>
+        <button type="button" className={styles.weak} aria-label="닫기" disabled={busy} onClick={onClose}><X size={20} /></button>
+      </div>
+      <div className={styles.rawMatchBody}>
+        <fieldset className={styles.rawMatchOptions} disabled={busy}>
+          <legend>실행 방식</legend>
+          <label><input autoFocus type="radio" name="raw-mode" value="copy" checked={mode === "copy"} onChange={() => onModeChange("copy")} /><span><strong>RAW 매칭</strong> — Selected_RAW로 복사</span></label>
+          <label><input type="radio" name="raw-mode" value="mark" checked={mode === "mark"} onChange={() => onModeChange("mark")} /><span><strong>로우 셀렉</strong> — 별점·컬러 표시</span></label>
+        </fieldset>
+        <fieldset className={styles.rawMatchOptions} disabled={busy}>
+          <legend>매칭할 선택본</legend>
+          <label><input type="radio" name="raw-source" value="submitted" checked={!includeDrafts} onChange={() => onSourceChange("submitted")} />최종 제출본만</label>
+          <label><input type="radio" name="raw-source" value="current" checked={includeDrafts} onChange={() => onSourceChange("current")} />지금 고른 상태 <small>제출 전 포함</small></label>
+        </fieldset>
+        {customerScope ? <div className={styles.rawCustomers}>
+          <p>열어 둔 고객 폴더와 검색·필터는 매칭 범위에 영향을 주지 않습니다.</p>
+          <ul aria-label="고객별 선택본">
+            {customerScope.rows.map((row) => <li key={row.id}>
+              <span>{row.name}</span>
+              <small>{row.submitted ? "제출" : "미제출"}</small>
+              {row.excluded ? <small>{row.excluded.toLocaleString()}장 제외</small> : <span>{row.count.toLocaleString()}장</span>}
+            </li>)}
+          </ul>
+        </div> : null}
+        {isShared ? <div className={styles.field}><label htmlFor="raw-reviewer-scope">검토자</label><select id="raw-reviewer-scope" className={styles.select} disabled={busy} value={reviewerScope} onChange={(event) => onReviewerScopeChange(event.target.value)}><option value="all">전체 합집합</option>{reviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.id}>{reviewer.display_name}{reviewer.role_label ? ` · ${reviewer.role_label}` : ""}</option>)}</select></div> : null}
+        {mode === "mark" ? <div className={styles.rawLabelSettings}><span>컬러 라벨 이름</span>{([6, 7, 8, 9] as const).map((value) => <label key={value}><b>{value}</b><input className={styles.input} disabled={busy} value={labelNames[value]} maxLength={80} onChange={(event) => onLabelNamesChange({ ...labelNames, [value]: event.target.value })} /></label>)}</div> : null}
+        <dl className={styles.rawMatchPaths}>
+          <div><dt>JPG 위치</dt><dd>{pathPlan.sourcePath || "연결 필요"}</dd></div>
+          <div><dt>RAW 검색 범위</dt><dd>{pathPlan.shootingPath || "연결 필요"}</dd></div>
+          <div><dt>{mode === "mark" ? "표시 위치" : "결과 저장 위치"}</dt><dd>{mode === "mark" ? `${pathPlan.shootingPath || "연결 필요"} · RAW 옆 XMP` : pathPlan.outputPath || "연결 필요"}</dd></div>
+        </dl>
+      </div>
+      <div className={styles.rawMatchCount} role="status">
+        {customerScope ? <>
+          <strong>매칭 대상 {customerScope.customerCount.toLocaleString()}명 · {countLabel}</strong>
+          {customerScope.draftCount > 0 ? <span>미제출 {customerScope.draftCount.toLocaleString()}장 {includeDrafts ? "포함" : "제외"}</span> : null}
+        </> : <>
+          <strong>매칭할 사진 {countLabel}</strong>
+          <span>제출본 {submittedCount.toLocaleString()}장 · 제출 전 {currentCount.toLocaleString()}장</span>
+        </>}
+      </div>
       {disabledReason ? <div className={styles.warning} role="alert">{disabledReason}</div> : null}
-      <div className={styles.modalActions}><button type="button" className={styles.secondary} disabled={busy} onClick={onClose}>취소</button><button type="button" className={styles.primary} disabled={busy || Boolean(disabledReason) || selectedCount === 0} onClick={onRun}><Link2 size={15} />{busy ? "시작 중" : mode === "mark" ? "로우 셀렉 실행" : "RAW 매칭 실행"}</button></div>
+      <div className={styles.modalActions}>
+        <button type="button" className={styles.secondary} disabled={busy} onClick={onClose}>취소</button>
+        <button type="button" className={styles.primary} disabled={busy || Boolean(disabledReason) || selectedCount === 0} onClick={onRun}><Link2 size={15} />{busy ? "시작 중" : runLabel}</button>
+      </div>
     </section>
   </div>;
 }
