@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import {
+  copyFile,
+  link,
   lstat,
   open,
   realpath,
@@ -71,15 +73,50 @@ async function renameIntoFreePath(source: string, destination: string): Promise<
   });
   let reserved: Stats | undefined;
   try {
-    reserved = await reservation.stat();
+    // An open destination handle can prevent an SMB server from replacing the reservation.
+    try {
+      reserved = await reservation.stat();
+    } finally {
+      await reservation.close();
+    }
     await assertUnchanged(destination, reserved);
     await rename(source, destination);
   } catch (error) {
     if (reserved) await removeIfUnchanged(destination, reserved).catch(() => undefined);
     throw error;
-  } finally {
-    await reservation.close();
   }
+}
+
+// SMB can return EIO before or after committing a rename. Never retry by replacing
+// an existing path. Only publish from our verified temporary copy, never the original.
+async function publishCopy(temporary: string, destination: string, version: Stats) {
+  try {
+    await renameIntoFreePath(temporary, destination);
+    return "renamed";
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException;
+    if (failure.code !== "EIO" || failure.syscall !== "rename") throw error;
+    const remaining = await entryIfPresent(temporary);
+    const final = await entryIfPresent(destination);
+    if (!remaining && final?.isFile()) return "uncertain";
+    if (final) throw new Error(DESTINATION_CONFLICT, { cause: error });
+    if (!isSameFile(remaining, version)) throw error;
+  }
+
+  try {
+    await link(temporary, destination);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw new Error(DESTINATION_CONFLICT, { cause: error });
+    if (!code || !["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM", "EXDEV", "EACCES", "EIO"].includes(code)) throw error;
+    await assertUnchanged(temporary, version);
+    await copyFile(temporary, destination, constants.COPYFILE_EXCL).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code === "EEXIST") throw new Error(DESTINATION_CONFLICT, { cause });
+      throw cause;
+    });
+    return "copied";
+  }
+  return "linked";
 }
 
 async function sha256(filePath: string): Promise<string> {
@@ -203,6 +240,7 @@ type PreservedFileOperationInput = {
   move: boolean;
   keepAddedQuarantine?: boolean;
   strictAttributes?: boolean;
+  verifyContents?: boolean;
 };
 
 function matchesRenamedCopy(published: Stats, verified: Stats) {
@@ -264,23 +302,50 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
   if (keepAddedQuarantine) contentVerifiedWarnings.set(ADDED_QUARANTINE_ATTRIBUTE, QUARANTINE_CONTENT_VERIFIED);
   const temporary = path.join(destinationDirectory, `.olivia-copy-${randomUUID()}-${path.basename(source)}`);
   let published: Stats | undefined;
+  let canRemovePublished = false;
   try {
     await execFileAsync("/usr/bin/ditto", [source, temporary], { maxBuffer: 4 * 1024 * 1024 });
     // 일부 SMB/NAS 서버는 ditto가 보존한 mtime을 파일 생성 시각으로 다시 쓴다.
     // 원본은 건드리지 않고 복사본의 수정일만 원본과 재동기화한다.
     await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
     const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings, false, strict);
-    const temporaryVersion = expectedSource ? await lstat(temporary) : null;
+    const temporaryVersion = await lstat(temporary);
     if (strict) {
       if (!await sameContents(source, temporary)) throw new Error("복사본 SHA-256 불일치");
       if (((await lstat(temporary)).mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
-      if (temporaryVersion) await assertUnchanged(temporary, temporaryVersion);
+      await assertUnchanged(temporary, temporaryVersion);
     }
     await assertUnchanged(source, sourceMetadata);
-    await renameIntoFreePath(temporary, destination);
+    let publication: Awaited<ReturnType<typeof publishCopy>> = "renamed";
+    if (input.move) await renameIntoFreePath(temporary, destination);
+    else publication = await publishCopy(temporary, destination, temporaryVersion);
     published = await lstat(destination);
-    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, strict || checked.bytesAlreadyVerified, strict);
-    if (temporaryVersion) {
+    if (!published.isFile()) throw new Error("대상 항목이 안전한 파일이 아닙니다");
+    canRemovePublished = publication !== "uncertain" && (publication === "copied" || matchesRenamedCopy(published, temporaryVersion));
+    if (publication === "copied" && published.mtimeMs !== temporaryVersion.mtimeMs) {
+      // Some servers drop timestamps on COPYFILE_EXCL. Restore only our copy via its own descriptor.
+      const file = await open(destination, constants.O_WRONLY | constants.O_NOFOLLOW);
+      try {
+        if (!isSameFile(await file.stat(), published)) throw new Error(DESTINATION_CONFLICT);
+        await file.utimes(temporaryVersion.atime, temporaryVersion.mtime);
+        published = await file.stat();
+      } finally {
+        await file.close();
+      }
+    }
+    const verifyFinal = publication !== "renamed" || input.verifyContents === true;
+    if (verifyFinal) {
+      if (!await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
+      await Promise.all([assertUnchanged(source, sourceMetadata), assertUnchanged(destination, published)]);
+      if (strict && (published.mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
+    }
+    const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, verifyFinal || strict || checked.bytesAlreadyVerified, strict);
+    if (publication === "linked" || publication === "copied") {
+      await unlink(temporary);
+      // Removing a temporary hard link changes ctime on the published inode.
+      published = await lstat(destination);
+    }
+    if (expectedSource) {
       if (!published.isFile() || (published.mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
       if (!matchesRenamedCopy(published, temporaryVersion) && !await sameContents(source, destination)) {
         throw new Error("복사본 SHA-256 불일치");
@@ -294,15 +359,15 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
       await unlink(source);
     }
     return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: false, warnings: finalCheck.warnings,
-      ...(temporaryVersion ? { verification: verified(published) } : {}) };
+      ...(expectedSource ? { verification: verified(published) } : {}) };
   } catch (error) {
+    if (published && canRemovePublished && (!input.move || await fileSystemEntryExists(source))) await removeIfUnchanged(destination, published).catch(() => undefined);
     await rm(temporary, { force: true }).catch(() => undefined);
-    if (published && (!input.move || await fileSystemEntryExists(source))) await removeIfUnchanged(destination, published).catch(() => undefined);
     throw error;
   }
 }
 
-/** Finder 복사와 같은 ditto/rename 경로만 사용하며 대상 파일을 절대 덮어쓰지 않는다. */
+/** ditto로 속성을 보존하고 SMB 오류가 발생해도 기존 대상 파일을 덮어쓰지 않는다. */
 export function copyOrMovePreservingMetadata(input: PreservedFileOperationInput): Promise<PreservedOperationResult> {
   return preserveFile(input);
 }

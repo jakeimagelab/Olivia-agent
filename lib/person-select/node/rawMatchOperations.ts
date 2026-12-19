@@ -49,6 +49,7 @@ export type PersonSelectRawMatchExecutionDependencies = {
     source: string;
     destinationDirectory: string;
     move: false;
+    verifyContents: true;
   }) => Promise<{ alreadyExisted: boolean }>;
   markRawSidecar: (input: {
     raw: PersonSelectRawMarkFile;
@@ -160,6 +161,7 @@ export async function copyResolvedPersonSelectRaw({
       source: picked.path,
       destinationDirectory: targetDir,
       move: false,
+      verifyContents: true,
     });
     if (operation.alreadyExisted) result.alreadyCopied.push({ name, raw: picked.name });
     else {
@@ -172,7 +174,7 @@ export async function copyResolvedPersonSelectRaw({
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "RAW 복사 실패";
-    if (message.includes("같은 이름이 있어 덮어쓰지 않음")) {
+    if (message.includes("같은 이름이 있어 덮어쓰지 않음") || message.includes("같은 이름의 다른 파일")) {
       result.conflicts.push({ name, raw: picked.name });
       result.reviewRequired.push({
         owner: name,
