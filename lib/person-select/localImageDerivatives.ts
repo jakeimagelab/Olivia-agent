@@ -92,7 +92,7 @@ function previewDimensions(metadata: JpegMetadata, maxEdge: number) {
   };
 }
 
-export async function createPersonSelectDerivatives(file: File) {
+async function readPhotoBitmap(file: File, maxEdge: number) {
   const header = await file.slice(0, 64 * 1024).arrayBuffer();
   let metadata = parseJpegMetadata(header);
   const bytes = new Uint8Array(header);
@@ -103,7 +103,7 @@ export async function createPersonSelectDerivatives(file: File) {
   let sourceWidth: number | null = null;
   let sourceHeight: number | null = null;
   if (metadata) {
-    const dimensions = previewDimensions(metadata, 1600);
+    const dimensions = previewDimensions(metadata, maxEdge);
     sourceWidth = dimensions.sourceWidth;
     sourceHeight = dimensions.sourceHeight;
     try {
@@ -127,12 +127,27 @@ export async function createPersonSelectDerivatives(file: File) {
       bitmap = await createImageBitmap(file);
     }
   }
+  return { bitmap, sourceWidth: sourceWidth ?? bitmap.width, sourceHeight: sourceHeight ?? bitmap.height };
+}
+
+/** Prepare one display-sized JPEG for an upload with a bounded request body. */
+export async function createUploadJpeg(file: File, maxEdge: number, quality: number) {
+  const { bitmap } = await readPhotoBitmap(file, maxEdge);
+  try {
+    return await canvasJpeg(bitmap, maxEdge, quality);
+  } finally {
+    bitmap.close();
+  }
+}
+
+export async function createPersonSelectDerivatives(file: File) {
+  const { bitmap, sourceWidth, sourceHeight } = await readPhotoBitmap(file, 1600);
   try {
     const [thumb, preview] = await Promise.all([
       canvasJpeg(bitmap, 480, 0.72),
       canvasJpeg(bitmap, 1600, 0.8),
     ]);
-    return { thumb, preview, sourceWidth: sourceWidth ?? bitmap.width, sourceHeight: sourceHeight ?? bitmap.height };
+    return { thumb, preview, sourceWidth, sourceHeight };
   } finally {
     bitmap.close();
   }

@@ -8,6 +8,11 @@
 }
 
 .toolbar > div { margin-bottom: 0; }
+@media (max-width: 480px) {
+  .photoActions.photoActions { display: grid; grid-template-columns: repeat(2, max-content); justify-content: start; }
+  .photoActions button { min-height: 44px; }
+}
+
 .adminTabs { max-width: 100%; flex-wrap: wrap; }
 .panel { padding: 20px; }
 .panel + .panel { margin-top: 14px; }

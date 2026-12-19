@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, RefreshCw, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useDesktopWindowRoute } from "@/lib/desktopWindowContext";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
@@ -10,6 +10,7 @@ import {
   KIOSK_API, kioskMediaUrl, kioskRequestTime,
   type KioskAdminPhoto, type KioskProject, type KioskRequest,
 } from "@/lib/photo-share/kiosk/types";
+import { KIOSK_PHOTO_ACCEPT, uploadKioskPhoto } from "@/lib/photo-share/kiosk/browserUpload";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 import KioskProjectFields from "./KioskProjectFields";
 import { KioskScreenController } from "./KioskScreenController";
@@ -139,7 +140,11 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
   const [authRequired, setAuthRequired] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const photoInput = useRef<HTMLInputElement>(null);
+  const uploadTask = useRef<AbortController | null>(null);
   const api = KIOSK_API + "/" + projectId;
+
+  useEffect(() => () => uploadTask.current?.abort(), [api]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -212,6 +217,50 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
   const deletablePhotos = tab === "photos"
     ? (details?.photos ?? []).filter((photo) => !requestedPhotoIds.has(photo.id))
     : [];
+
+  async function uploadPhotos(files: File[]) {
+    if (!files.length || loading || pending || uploadTask.current) return;
+    const controller = new AbortController();
+    uploadTask.current = controller;
+    setPending("upload");
+    setError("");
+    const failures: string[] = [];
+    let added = 0;
+    let skipped = 0;
+    try {
+      for (const [index, file] of files.entries()) {
+        if (controller.signal.aborted) return;
+        setNotice(`사진 업로드 중 ${index + 1}/${files.length} · ${file.name}`);
+        try {
+          const result = await uploadKioskPhoto(api, file, controller.signal);
+          if (result.added) added++;
+          else skipped++;
+        } catch (cause) {
+          if (controller.signal.aborted) return;
+          failures.push(`${file.name} · ${cause instanceof Error ? cause.message : "업로드 실패"}`);
+          if (cause instanceof ApiResponseError && cause.status === 401) {
+            setAuthRequired(true);
+            break;
+          }
+        }
+      }
+      if (controller.signal.aborted) return;
+      const summary = [`사진 ${added}장 업로드`];
+      if (skipped) summary.push(`같은 파일명 ${skipped}장 건너뜀`);
+      if (failures.length) summary.push(`실패 ${failures.length}장`);
+      const remaining = files.length - added - skipped - failures.length;
+      if (remaining) summary.push(`미전송 ${remaining}장`);
+      setNotice(summary.join(" · "));
+      if (failures.length) setError(failures.join(" / "));
+      setLoading(true);
+      setRefresh((value) => value + 1);
+    } finally {
+      if (uploadTask.current === controller) {
+        uploadTask.current = null;
+        setPending(null);
+      }
+    }
+  }
 
   function deletePhoto(photo: KioskAdminPhoto) {
     if (pending || requestedPhotoIds.has(photo.id) || !window.confirm(`“${photo.file_name}” 사진을 삭제할까요?`)) return;
@@ -319,7 +368,19 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
                     className={tab === id ? styles.segmentActive : undefined}>{label}</button>
                 ))}
               </div>
-              <div className={styles.actions}>
+              <div className={tab === "photos" ? styles.actions + " " + adminStyles.photoActions : styles.actions}>
+                {tab === "photos" && <>
+                  <input ref={photoInput} type="file" multiple accept={KIOSK_PHOTO_ACCEPT} hidden
+                    aria-label="업로드할 사진 선택" onChange={(event) => {
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      event.currentTarget.value = "";
+                      void uploadPhotos(files);
+                    }} />
+                  <button type="button" className={styles.primary} disabled={loading || pending !== null}
+                    onClick={() => photoInput.current?.click()} title="OCR 없이 JPG, PNG, WebP 사진을 여러 장 올립니다.">
+                    <Upload size={15} aria-hidden="true" />{pending === "upload" ? "업로드 중…" : "사진 업로드"}
+                  </button>
+                </>}
                 {!formTab && <button className={styles.secondary} type="button" disabled={loading || pending !== null} onClick={() => {
                   setError("");
                   setLoading(true);
@@ -386,7 +447,9 @@ export default function KioskAdmin({ projectId, initialTab = "requests" }: {
                         <tr key={photo.id}>
                           <td><PhotoLink project={project} photo={photo} name={photo.file_name} /></td>
                           <td className={adminStyles.ocrText}>{photo.ocr_text || "—"}</td>
-                          <td><span className={styles.status + (photo.match_status === "확정" ? "" : " " + styles.statusPending)}>{photo.match_status}</span></td>
+                          <td><span className={styles.status + (photo.match_status === "확정" ? "" : " " + styles.statusPending)}>
+                            {photo.match_status === "확인필요" && !photo.ocr_text && !photo.matched_name ? "이름 미지정" : photo.match_status}
+                          </span></td>
                           <td><PhotoNameForm key={photo.matched_name ?? ""} photo={photo} pending={pending !== null} save={(name) => {
                             void update<{ photo: Pick<KioskAdminPhoto, "id" | "matched_name" | "match_status"> }>(
                               photo.id, { action: "photo", id: photo.id, matched_name: name },

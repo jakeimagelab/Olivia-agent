@@ -66,10 +66,12 @@ export function kioskProjectData(form: FormData, existing: Partial<KioskGridSett
   return { ...details.data, ...grid.data };
 }
 
+export const kioskFileName = z.string().min(1).max(255).refine(
+  (value) => value.trim() === value && !/[/\\\p{Cc}]/u.test(value) && value !== "." && value !== "..",
+);
+
 const uploadSchema = z.object({
-  file_name: z.string().min(1).max(255).refine(
-    (value) => value.trim() === value && !/[/\\\p{Cc}]/u.test(value) && value !== "." && value !== "..",
-  ),
+  file_name: kioskFileName,
   ocr_text: z.string().max(8_000),
   matched_name: kioskName.nullable(),
   match_status: z.enum(KIOSK_MATCH_STATUSES),
