@@ -347,7 +347,12 @@
 .rawCustomers li + li { border-top: 1px solid var(--ps-border); }
 .rawCustomers li > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .rawCustomers small { color: var(--ps-sub); font-size: 11px; }
-.rawMatchDialog .warning { margin: 0; }
+.rawMatchDialog .warning, .rawConnectionStatus { margin: 0; max-height: 15dvh; overflow-y: auto; overflow-wrap: anywhere; }
+.rawConnectionStatus { color: var(--ps-green); font-size: 12px; line-height: 1.5; word-break: keep-all; }
+.rawMatchDialog .modalActions { flex-wrap: wrap; }
+.rawMatchPaths .rawFolder { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rawFolder > span { min-width: 0; }
+.rawFolder > button { flex: none; }
 .rawMatchOptions { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--ps-border); border-radius: 9px; }
 .rawMatchOptions legend { padding: 0 5px; color: var(--ps-sub); font-size: 11px; }
 .rawMatchOptions label { min-height: 32px; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }

@@ -19,6 +19,7 @@ import {
   normalizePersonSelectRawLabelNames,
   PERSON_SELECT_RAW_OUTPUT_FOLDER,
   resolvePersonSelectRawMatchPathPlan,
+  type PersonSelectRawMatchTarget,
 } from "@/lib/person-select/rawMatch";
 import { loadPersonSelectRawMatchTargets } from "@/lib/person-select/node/rawMatchTargets";
 import {
@@ -27,7 +28,8 @@ import {
 import {
   indexPersonSelectRawFiles,
 } from "@/lib/person-select/node/rawFileIndex";
-import { executePersonSelectRawMatch } from "@/lib/person-select/node/rawMatchExecution";
+import { executePersonSelectRawMatch, type PersonSelectRawReviewItem } from "@/lib/person-select/node/rawMatchExecution";
+import { getPersonSelectOriginalPaths } from "@/lib/person-select/node/originalJpgManifest";
 import { resolvePersonSelectSourcePath } from "@/lib/person-select/sourceRoots";
 
 export const PERSON_SELECT_RAW_OUTPUT = PERSON_SELECT_RAW_OUTPUT_FOLDER;
@@ -74,6 +76,29 @@ function csvCell(value: unknown) {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
+export function resolveRawMatchSources(
+  targets: readonly PersonSelectRawMatchTarget[],
+  originalPaths: ReadonlyMap<string, string | null>,
+) {
+  const resolved: PersonSelectRawMatchTarget[] = [];
+  const unresolved: PersonSelectRawReviewItem[] = [];
+  for (const target of targets) {
+    const sourceRelPath = originalPaths.get(target.id);
+    if (sourceRelPath) {
+      // 워커의 원본 조회 경로만 바꾸고 고객 폴더와 등록된 사진 이름은 유지한다.
+      resolved.push({ ...target, sourceRelPath });
+    } else {
+      unresolved.push({
+        owner: target.ownerName,
+        jpg: target.originalFileName,
+        reason: "jpg_unresolved",
+        error: "일치하는 JPG 원본을 하나로 확인할 수 없습니다.",
+      });
+    }
+  }
+  return { resolved, unresolved };
+}
+
 async function main() {
   const { eventId, source, mode, clearMark, labelNames, reviewerIds } = readArgs();
   if (!eventId) throw new Error("--event-id가 필요합니다.");
@@ -81,7 +106,7 @@ async function main() {
   failureStage = "LOADING_PROJECT";
   const { data: event, error: eventError } = await db.from("person_select_events").select("id,title,source_relative_path,access_mode,customer_view_mode,raw_match_result").eq("id", eventId).single();
   if (eventError || !event) throw new Error(eventError?.message || "행사를 찾을 수 없습니다.");
-  if (!event.source_relative_path) throw new Error("사진을 가져온 폴더 기록이 없습니다. 사진 올리기를 한 번 다시 해주세요.");
+  if (!event.source_relative_path) throw new Error("RAW 매칭에서 Mac Studio의 JPG 원본 폴더를 연결해 주세요.");
   const pathPlan = resolvePersonSelectRawMatchPathPlan(
     event.source_relative_path,
     event.access_mode === "project_shared" ? "프로젝트" : "<이름>",
@@ -137,6 +162,12 @@ async function main() {
   const targets = targetResult.targets;
   if (!targets.length) throw new Error(source === "current" ? "RAW 매칭할 현재 선택 사진이 없습니다." : "RAW 매칭할 최종 선택 사진이 없습니다.");
 
+  failureStage = "VERIFYING_JPG";
+  report("SCANNING", 0, targets.length, "프로젝트의 JPG 원본을 확인하고 있어요.");
+  const originalPaths = await getPersonSelectOriginalPaths(db, eventId, jpgRoot);
+  const { resolved, unresolved } = resolveRawMatchSources(targets, originalPaths);
+  if (!resolved.length) throw new Error("선택본과 일치하는 JPG 원본을 확인할 수 없습니다. JPG 폴더 연결을 확인해 주세요.");
+
   failureStage = "SCANNING_RAW";
   report("SCANNING", 0, targets.length, "촬영 폴더에서 RAW를 찾는 중입니다.");
   const rawIndex = await indexPersonSelectRawFiles(shootingRoot);
@@ -144,7 +175,7 @@ async function main() {
   const outputRoot = path.join(shootingRoot, PERSON_SELECT_RAW_OUTPUT);
   const rawMarkJobId = `${eventId}-${Date.now().toString(36)}`;
   const execution = await executePersonSelectRawMatch({
-    targets,
+    targets: resolved,
     rawIndex,
     jpgRoot,
     shootingRoot,
@@ -153,7 +184,7 @@ async function main() {
     labelNames,
     rawMarkJobId,
     onStageChange: (stage) => { failureStage = stage; },
-    onProgress: ({ stage, current, total, message }) => report(stage, current, total, message),
+    onProgress: ({ stage, current, message }) => report(stage, current + unresolved.length, targets.length, message),
   });
   const {
     matched,
@@ -166,11 +197,11 @@ async function main() {
     markedSidecars,
     markFailures,
     copyFailures,
-    reviewRequired,
     ratingCount,
     colorCount,
     conflictCount,
   } = execution;
+  const reviewRequired = [...unresolved, ...execution.reviewRequired];
 
   const result = {
     ok: true,

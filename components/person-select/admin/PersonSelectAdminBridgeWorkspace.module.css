@@ -237,6 +237,7 @@
 .workspace[data-desktop-ui="true"] .actionBar { min-height: 42px; flex-wrap: wrap; gap: 6px 14px; padding-inline: 12px; }
 .actionSummary { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; color: var(--ui2-dim); font-size: var(--ui2-f2); }
 .actionSummary li { white-space: nowrap; }
+.actionSummary .rawHint { color: var(--ui2-green); white-space: normal; word-break: keep-all; }
 .actionSummary b { color: var(--ui2-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .workspace[data-desktop-ui="true"] .actionBar .actionTools { flex: 0 1 auto; flex-wrap: wrap; gap: 6px; overflow: visible; }
 .shortcutBar { min-height: 32px; }

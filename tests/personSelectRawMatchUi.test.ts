@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RawMatchDialog } from "@/components/person-select/admin/RawMatchControls";
@@ -13,7 +13,13 @@ const bridgeCss = readFileSync("components/select-gallery/CustomerBridgeSelect.m
 const workspace = readFileSync("components/person-select/admin/PersonSelectAdminBridgeWorkspace.tsx", "utf8");
 const workspaceCss = readFileSync("components/person-select/admin/PersonSelectAdminBridgeWorkspace.module.css", "utf8");
 
-function confirmation(source: "submitted" | "current", mode: "copy" | "mark", shared = false, busy = false) {
+type DialogOptions = {
+  path?: string;
+  connection?: Partial<ComponentProps<typeof RawMatchDialog>["connection"]>;
+  runError?: string;
+};
+
+function confirmation(source: "submitted" | "current", mode: "copy" | "mark", shared = false, busy = false, options: DialogOptions = {}) {
   const onChange = () => {};
   const includeDraft = source === "current";
   return renderToStaticMarkup(createElement(RawMatchDialog, {
@@ -28,8 +34,12 @@ function confirmation(source: "submitted" | "current", mode: "copy" | "mark", sh
       ],
     },
     selectedCount: includeDraft ? 6 : 3, submittedCount: 3, currentCount: includeDraft ? 3 : 0,
-    pathPlan: resolvePersonSelectRawMatchPathPlan("project/JPG"),
-    busy, disabledReason: "", onClose: onChange, onRun: onChange,
+    pathPlan: resolvePersonSelectRawMatchPathPlan(options.path ?? "project/JPG"),
+    connection: {
+      workerOnline: true, checkWorker: async () => {}, openPicker: onChange, linking: false,
+      error: "", clearError: onChange, verifiedCount: null, ...options.connection,
+    },
+    busy, runError: options.runError ?? "", onClose: onChange, onRun: onChange,
   }));
 }
 
@@ -49,6 +59,41 @@ describe("person select RAW match admin UI", () => {
     expect(current).toContain("6장 로우 셀렉 실행");
     expect(current).toContain("RAW 옆 XMP");
     expect(confirmation("current", "copy", false, true)).toMatch(/<button [^>]*disabled=""[^>]*><svg[\s\S]*?<\/svg>시작 중<\/button>/);
+  });
+
+  it("offers a direct JPG link without running RAW or re-uploading, for copy and XMP", () => {
+    for (const mode of ["copy", "mark"] as const) {
+      const missing = confirmation("current", mode, false, false, { path: "" });
+      expect(missing).toContain("JPG 폴더 연결");
+      expect(missing).toContain("고객별 폴더가 모두 들어 있는");
+      expect(missing).toContain("사진은 다시 올리지 않습니다.");
+      expect(missing).toContain("매칭 대상 2명 · 6장");
+      expect(missing).not.toMatch(/6장 (RAW 매칭|로우 셀렉) 실행|결과 저장 위치|표시 위치/);
+      const linking = confirmation("current", mode, false, true, { path: "", connection: { linking: true } });
+      expect(linking).toMatch(/<button [^>]*disabled=""[^>]*>폴더 확인 중<\/button>/);
+      expect(linking).not.toContain("JPG 폴더 연결");
+    }
+    const linked = confirmation("current", "copy", false, false, { connection: { verifiedCount: 560 } });
+    expect(linked).toContain("JPG 원본 560장 확인");
+    expect(linked).toContain("폴더 변경");
+    expect(linked).toContain("6장 RAW 매칭 실행");
+    expect(linked).not.toContain("JPG 폴더 연결");
+  });
+
+  it("requires a live worker, offers retry and keeps the old path after a failed change", () => {
+    for (const path of ["", "project/JPG"]) {
+      const offline = confirmation("submitted", "copy", false, false, { path, connection: { workerOnline: false } });
+      expect(offline).toContain("Mac Studio 다시 확인");
+      expect(offline).not.toMatch(/3장 RAW 매칭 실행|JPG 폴더 연결/);
+      const checking = confirmation("submitted", "copy", false, false, { path, connection: { workerOnline: null } });
+      expect(checking).toContain("연결 확인 중");
+      expect(checking).not.toMatch(/3장 RAW 매칭 실행|JPG 폴더 연결/);
+    }
+    const failed = confirmation("submitted", "copy", false, false, { connection: { error: "사진이 일치하지 않습니다." } });
+    expect(failed).toContain("사진이 일치하지 않습니다.");
+    expect(failed).toContain("기존 폴더 유지");
+    expect(failed).toContain("JPG 폴더 연결");
+    expect(failed).not.toContain("3장 RAW 매칭 실행");
   });
 
   it("keeps reviewer scope separate from individual customer folders", () => {
@@ -76,8 +121,11 @@ describe("person select RAW match admin UI", () => {
   it("shows the submitted/current chooser and visible disabled reasons", () => {
     expect(rawMatchControls).toContain("지금 고른 상태");
     expect(rawMatchControls).toContain("최종 제출본만");
-    expect(rawMatchController).toContain("원본 폴더를 Mac Studio 위치로 연결해 주세요.");
-    expect(rawMatchController).toContain("Mac Studio가 꺼져 있어요.");
+    expect(rawMatchController).toContain("RAW 매칭에서 JPG 폴더를 연결하세요.");
+    expect(rawMatchController).toContain("const rawDisabled = rawBusy || !hasRawSelection;");
+    expect(rawMatchController).toContain("Mac Studio 연결을 확인해 주세요.");
+    expect(workspace).toContain("styles.rawHint");
+    expect(page).toContain('sourceScope="person-select" purpose="nas-link"');
     expect(rawMatchController).toContain("고른 사진이 없어요.");
     expect(rawMatchControls).toContain("JPG 위치");
     expect(rawMatchControls).toContain("RAW 검색 범위");

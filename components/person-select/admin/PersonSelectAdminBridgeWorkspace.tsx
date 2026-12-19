@@ -796,6 +796,7 @@ export function PersonSelectAdminBridgeWorkspace({
         <li>보정 대기 <b>{statusCounts.retouch_pending}</b></li>
         <li>수정 요청 <b>{statusCounts.revision_requested}</b></li>
         <li>확정 <b>{statusCounts.approved}</b></li>
+        {rawDisabledReason && !rawBusy ? <li className={styles.rawHint} role="status">{rawDisabledReason}</li> : null}
       </ul>
       <div className={`${bridgeStyles.actionTools} ${styles.actionTools}`}>
         <button disabled={rawDisabled} title={rawDisabledReason || (isShared ? "RAW 매칭" : "프로젝트 선택본을 고객별 폴더로 복사")} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : isShared ? "RAW 매칭" : "전체 RAW 매칭"}</button>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { resolveRemoteJobResult, useRemoteJobPoller } from "@/components/person-select/admin/hooks/useRemoteJobPoller";
+import { usePersonSelectRawConnection } from "@/components/person-select/admin/hooks/usePersonSelectRawConnection";
 import type { PersonSelectAdminData } from "@/lib/person-select/adminData";
 import {
   PERSON_SELECT_RAW_LABEL_NAMES,
@@ -18,17 +19,26 @@ export function usePersonSelectRawMatchController({
   eventId,
   data,
   isShared,
-  workerOnline,
+  onLinked,
   load,
   setMessage,
 }: {
   eventId: string;
   data: PersonSelectAdminData | null;
   isShared: boolean;
-  workerOnline: boolean | null;
+  onLinked: (path: string) => void;
   load: () => Promise<void>;
   setMessage: (message: string) => void;
 }) {
+  const [rawRunError, setRawRunError] = useState("");
+  const rawConnection = usePersonSelectRawConnection({
+    eventId, path: data?.event.source_relative_path || null,
+    onLinked: (path) => {
+      setRawRunError("");
+      onLinked(path);
+    },
+  });
+  const { workerOnline } = rawConnection;
   const [rawJobId, setRawJobId] = useState("");
   const enqueueing = useRef(false);
   const [rawStarting, setRawStarting] = useState(false);
@@ -107,17 +117,18 @@ export function usePersonSelectRawMatchController({
   const rawSubmittedAll = rawMatchModel.submittedAll;
   const rawCurrentAll = rawMatchModel.currentAll;
   const hasRawSelection = rawMatchModel.hasSelection;
-  const rawBusy = rawStarting || Boolean(rawJobId);
+  const rawBusy = rawStarting || Boolean(rawJobId) || rawConnection.linking;
   const rawDisabledReason = !hasRawSelection
     ? "고른 사진이 없어요."
-    : !data?.event.source_relative_path
-      ? "원본 폴더를 Mac Studio 위치로 연결해 주세요."
-      : workerOnline === null
-        ? "Mac Studio 상태를 확인하고 있어요."
-        : workerOnline === false
-          ? "Mac Studio가 꺼져 있어요."
+    : workerOnline === null
+      ? "Mac Studio 상태를 확인하고 있어요."
+      : !workerOnline
+        ? "Mac Studio 연결을 확인해 주세요."
+        : !data?.event.source_relative_path
+          ? "RAW 매칭에서 JPG 폴더를 연결하세요."
           : "";
-  const rawDisabled = rawBusy || Boolean(rawDisabledReason);
+  // 폴더 연결과 Mac Studio 재확인은 실행 전 확인 창에서 처리한다.
+  const rawDisabled = rawBusy || !hasRawSelection;
   const rawPathPlan = resolvePersonSelectRawMatchPathPlan(
     data?.event.source_relative_path ?? "",
     isShared ? "프로젝트" : "<이름>",
@@ -128,16 +139,23 @@ export function usePersonSelectRawMatchController({
     const defaultSource = rawSubmittedAll.targets.length === 0 && rawCurrentAll.targets.length > 0 ? "current" : "submitted";
     if (!rawSourceSavedRef.current) setRawSource(defaultSource);
     setRawReviewerScope("all");
+    rawConnection.clearError();
+    setRawRunError("");
+    void rawConnection.checkWorker();
     setRawDialogOpen(true);
   }
 
   function changeRawSource(source: PersonSelectRawMatchSource) {
     rawSourceSavedRef.current = true;
+    setRawRunError("");
     setRawSource(source);
   }
 
   async function startRawMatch(clearMark = false) {
-    if (enqueueing.current || rawJobId) return;
+    if (enqueueing.current || rawBusy) return;
+    if (!clearMark && (!rawDialogOpen || rawConnection.picker || rawConnection.error ||
+      rawDisabledReason || rawPreview.targets.length === 0)) return;
+    setRawRunError("");
     enqueueing.current = true;
     setRawStarting(true);
     setMessage("");
@@ -159,7 +177,12 @@ export function usePersonSelectRawMatchController({
       });
       body = await readApiResponse(response, "RAW 매칭");
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.");
+      const message = cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.";
+      if (clearMark) setMessage(message);
+      else {
+        setRawRunError(message);
+        void rawConnection.checkWorker();
+      }
       return;
     } finally {
       enqueueing.current = false;
@@ -179,6 +202,8 @@ export function usePersonSelectRawMatchController({
   }
 
   return {
+    rawConnection,
+    rawRunError,
     rawDialogOpen,
     setRawDialogOpen,
     rawMode,

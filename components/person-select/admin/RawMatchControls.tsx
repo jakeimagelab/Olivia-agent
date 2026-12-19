@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import { Link2, X } from "lucide-react";
+import { FolderOpen, Link2, RefreshCw, X } from "lucide-react";
 import type {
   PersonSelectRawLabelNames,
   PersonSelectRawMatchMode,
   PersonSelectRawMatchPathPlan,
   PersonSelectRawMatchSource,
 } from "@/lib/person-select/rawMatch";
+import type { usePersonSelectRawConnection } from "./hooks/usePersonSelectRawConnection";
 import type { IndividualRawScope } from "@/lib/person-select/rawMatchAdmin";
 import styles from "@/components/person-select/PersonSelectAdmin.module.css";
 
@@ -17,7 +18,7 @@ type RawMatchReviewer = {
   role_label: string | null;
 };
 
-export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, labelNames, onLabelNamesChange, isShared, reviewerScope, onReviewerScopeChange, reviewers, customerScope, selectedCount, submittedCount, currentCount, pathPlan, busy, disabledReason, onClose, onRun }: {
+export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, labelNames, onLabelNamesChange, isShared, reviewerScope, onReviewerScopeChange, reviewers, customerScope, selectedCount, submittedCount, currentCount, pathPlan, busy, connection, runError, onClose, onRun }: {
   mode: PersonSelectRawMatchMode;
   onModeChange: (mode: PersonSelectRawMatchMode) => void;
   source: PersonSelectRawMatchSource;
@@ -34,7 +35,9 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
   currentCount: number;
   pathPlan: PersonSelectRawMatchPathPlan;
   busy: boolean;
-  disabledReason: string;
+  connection: Pick<ReturnType<typeof usePersonSelectRawConnection>,
+    "workerOnline" | "checkWorker" | "openPicker" | "linking" | "error" | "clearError" | "verifiedCount">;
+  runError: string;
   onClose: () => void;
   onRun: () => void;
 }) {
@@ -47,6 +50,36 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
   const countLabel = `${selectedCount.toLocaleString()}장`;
   const runLabel = customerScope ? `${countLabel} ${action} 실행` : `${action} 실행`;
   const includeDrafts = source === "current";
+  const { workerOnline, linking, verifiedCount } = connection;
+  const linked = Boolean(pathPlan.sourcePath);
+  const needsFolder = !linked || Boolean(connection.error);
+  const emptyScope = selectedCount === 0;
+  const problem = connection.error || runError;
+  function connectionStatus() {
+    if (linking) return "Mac Studio의 JPG 원본과 프로젝트 사진을 대조하고 있어요.";
+    if (workerOnline === null) return "Mac Studio 상태를 확인하고 있어요.";
+    if (!workerOnline) return "Mac Studio에 연결할 수 없습니다. 작업 앱을 켠 뒤 다시 확인하세요.";
+    if (!linked) return isShared
+      ? "Mac Studio에서 프로젝트에 올린 JPG 원본 폴더를 연결하세요. 사진은 다시 올리지 않습니다."
+      : "Mac Studio에서 고객별 폴더가 모두 들어 있는 JPG 원본 폴더를 연결하세요. 사진은 다시 올리지 않습니다.";
+    if (emptyScope) return "선택한 기준에 고른 사진이 없어요.";
+    if (verifiedCount !== null) return `JPG 원본 ${verifiedCount.toLocaleString()}장 확인 · ${pathPlan.sourcePath}`;
+    return "";
+  }
+
+  function renderAction() {
+    if (linking) return <button type="button" className={styles.primary} disabled>폴더 확인 중</button>;
+    if (workerOnline !== true) return <button type="button" className={styles.primary} disabled={busy || workerOnline === null} onClick={() => void connection.checkWorker()}>
+      <RefreshCw size={15} />{workerOnline === null ? "연결 확인 중" : "Mac Studio 다시 확인"}
+    </button>;
+    if (needsFolder) return <>
+      {linked ? <button type="button" className={styles.secondary} disabled={busy} onClick={connection.clearError}>기존 폴더 유지</button> : null}
+      <button type="button" className={styles.primary} disabled={busy} onClick={connection.openPicker}><FolderOpen size={15} />JPG 폴더 연결</button>
+    </>;
+    return <button type="button" className={styles.primary} disabled={busy || emptyScope} onClick={onRun}><Link2 size={15} />{busy ? "시작 중" : runLabel}</button>;
+  }
+
+  const status = connectionStatus();
   return <div className={styles.modalBackdrop} onClick={() => { if (!busy) onClose(); }}>
     <section className={`${styles.pinDialog} ${styles.rawMatchDialog}`} role="dialog" aria-modal="true" aria-labelledby="raw-match-title" onClick={(event) => event.stopPropagation()}>
       <div className={styles.modalTop}>
@@ -84,11 +117,14 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
         </div> : null}
         {isShared ? <div className={styles.field}><label htmlFor="raw-reviewer-scope">검토자</label><select id="raw-reviewer-scope" className={styles.select} disabled={busy} value={reviewerScope} onChange={(event) => onReviewerScopeChange(event.target.value)}><option value="all">전체 합집합</option>{reviewers.map((reviewer) => <option key={reviewer.id} value={reviewer.id}>{reviewer.display_name}{reviewer.role_label ? ` · ${reviewer.role_label}` : ""}</option>)}</select></div> : null}
         {mode === "mark" ? <div className={styles.rawLabelSettings}><span>컬러 라벨 이름</span>{([6, 7, 8, 9] as const).map((value) => <label key={value}><b>{value}</b><input className={styles.input} disabled={busy} value={labelNames[value]} maxLength={80} onChange={(event) => onLabelNamesChange({ ...labelNames, [value]: event.target.value })} /></label>)}</div> : null}
-        <dl className={styles.rawMatchPaths}>
-          <div><dt>JPG 위치</dt><dd>{pathPlan.sourcePath || "연결 필요"}</dd></div>
-          <div><dt>RAW 검색 범위</dt><dd>{pathPlan.shootingPath || "연결 필요"}</dd></div>
-          <div><dt>{mode === "mark" ? "표시 위치" : "결과 저장 위치"}</dt><dd>{mode === "mark" ? `${pathPlan.shootingPath || "연결 필요"} · RAW 옆 XMP` : pathPlan.outputPath || "연결 필요"}</dd></div>
-        </dl>
+        {linked ? <dl className={styles.rawMatchPaths}>
+          <div><dt>JPG 위치</dt><dd className={styles.rawFolder}>
+            <span>{pathPlan.sourcePath}</span>
+            {workerOnline && !connection.error ? <button type="button" className={styles.secondary} disabled={busy} onClick={connection.openPicker}><FolderOpen size={14} />폴더 변경</button> : null}
+          </dd></div>
+          <div><dt>RAW 검색 범위</dt><dd>{pathPlan.shootingPath}</dd></div>
+          <div><dt>{mode === "mark" ? "표시 위치" : "결과 저장 위치"}</dt><dd>{mode === "mark" ? `${pathPlan.shootingPath} · RAW 옆 XMP` : pathPlan.outputPath}</dd></div>
+        </dl> : null}
       </div>
       <div className={styles.rawMatchCount} role="status">
         {customerScope ? <>
@@ -99,10 +135,11 @@ export function RawMatchDialog({ mode, onModeChange, source, onSourceChange, lab
           <span>제출본 {submittedCount.toLocaleString()}장 · 제출 전 {currentCount.toLocaleString()}장</span>
         </>}
       </div>
-      {disabledReason ? <div className={styles.warning} role="alert">{disabledReason}</div> : null}
+      {problem ? <div className={styles.warning} role="alert">{problem}</div> : null}
+      {status ? <p className={styles.rawConnectionStatus} role="status">{status}</p> : null}
       <div className={styles.modalActions}>
         <button type="button" className={styles.secondary} disabled={busy} onClick={onClose}>취소</button>
-        <button type="button" className={styles.primary} disabled={busy || Boolean(disabledReason) || selectedCount === 0} onClick={onRun}><Link2 size={15} />{busy ? "시작 중" : runLabel}</button>
+        {renderAction()}
       </div>
     </section>
   </div>;

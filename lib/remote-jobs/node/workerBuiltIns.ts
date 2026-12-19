@@ -136,6 +136,11 @@ async function listPersonSelectFolder(payload: WorkerJsonRecord): Promise<Worker
   }
 
   const resolved = await resolvePersonSelectSourcePath(virtualPath);
+  const verifyFor = workerStringValue(payload, "verify_originals_for");
+  if (verifyFor) {
+    const { verifyOriginalFolder } = await import("@/lib/person-select/node/originalJpgManifest");
+    return verifyOriginalFolder(verifyFor, virtualPath, resolved.canonicalPath, workerBooleanValue(payload, "preview_raw") === true);
+  }
   const entries: WorkerJsonRecord[] = [];
   try {
     for (const entry of await readdir(resolved.canonicalPath, { withFileTypes: true })) {

@@ -28,7 +28,6 @@ import { buildPersonSelectGallerySetup } from "@/lib/person-select/gallerySetup"
 import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { consumePhotoRetouchReturn } from "@/lib/photo-retouch/handoff";
 import type { PersonSelectImportLayout } from "@/lib/person-select/localImport";
-import { loadRemoteWorkerStatus } from "@/lib/remote-jobs/workerStatusClient";
 import type { SelectionMediaUrls, SelectionMediaVariant } from "@/lib/select-gallery/mediaLoading";
 import type { PersonSelectAdminImage } from "@/lib/person-select/adminData";
 
@@ -46,7 +45,6 @@ export default function PersonSelectDetailPage() {
   const routePath = windowRoute.routeHref ? new URL(windowRoute.routeHref, "https://olivia.local").pathname : "";
   const routeId = routePath.match(/^\/person-select\/([^/]+)\/?$/)?.[1];
   const id = routeId || params.id;
-  const [workerOnline, setWorkerOnline] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pinListOpen, setPinListOpen] = useState(false);
@@ -82,12 +80,6 @@ export default function PersonSelectDetailPage() {
     if (!response.ok || !body.ok || !Array.isArray(body.images)) throw new Error(body.error || "사진 목록을 불러오지 못했습니다.");
     return body.images as PersonSelectAdminImage[];
   }, [id]);
-
-  useEffect(() => {
-    loadRemoteWorkerStatus<{ worker?: { online?: boolean } }>()
-      .then((body) => setWorkerOnline(body.worker?.online ?? false))
-      .catch(() => setWorkerOnline(false));
-  }, []);
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const presentation = useMemo(() => data ? buildPersonSelectAdminPresentation({ data, layout, selectedReviewerId, selectedPersonId: selectedId, origin }) : null, [data, layout, origin, selectedId, selectedReviewerId]);
@@ -139,8 +131,14 @@ export default function PersonSelectDetailPage() {
     rawDialogOpen, setRawDialogOpen, rawMode, setRawMode, rawSource, changeRawSource,
     rawLabelNames, setRawLabelNames, rawReviewerScope, setRawReviewerScope, rawPreview,
     rawBusy, rawDisabledReason, rawDisabled, rawPathPlan, displayedRawResult, rawResult,
-    openRawMatchDialog, startRawMatch,
-  } = usePersonSelectRawMatchController({ eventId: id, data, isShared, workerOnline, load, setMessage: setError });
+    openRawMatchDialog, startRawMatch, rawConnection, rawRunError,
+  } = usePersonSelectRawMatchController({
+    eventId: id, data, isShared, load, setMessage: setError,
+    onLinked: (path) => setData((current) => current?.event.id === id
+      ? { ...current, event: { ...current.event, source_relative_path: path } }
+      : current),
+  });
+  const { workerOnline } = rawConnection;
   const { pickerOpen, setPickerOpen, changeDeliveryOwner, selectRemotePath } = importController;
   const {
     deleteOpen, setDeleteOpen, deleteConfirmTitle, setDeleteConfirmTitle, deleting,
@@ -196,7 +194,23 @@ export default function PersonSelectDetailPage() {
         initialModal={initialAdminModal}
         onBack={() => navigate("/person-select")}
     />
-    {rawDialogOpen ? <RawMatchDialog mode={rawMode} onModeChange={setRawMode} source={rawSource} onSourceChange={changeRawSource} labelNames={rawLabelNames} onLabelNamesChange={setRawLabelNames} isShared={isShared} reviewerScope={rawReviewerScope} onReviewerScopeChange={setRawReviewerScope} reviewers={sharedReviewers.filter((reviewer) => reviewer.active)} customerScope={rawPreview.customerScope} selectedCount={rawPreview.targets.length} submittedCount={rawPreview.submittedSelectedCount} currentCount={rawPreview.currentUnsubmittedCount} pathPlan={rawPathPlan} busy={rawBusy} disabledReason={!rawPreview.targets.length ? "선택한 기준에 고른 사진이 없어요." : rawDisabledReason} onClose={() => setRawDialogOpen(false)} onRun={() => void startRawMatch()} /> : null}
+    {rawDialogOpen && rawConnection.picker ? <PhotoSourcePicker
+      targetWorker="jake-macstudio-01" sourceScope="person-select" purpose="nas-link"
+      rootLabel="Mac Studio" initialPath={rawConnection.picker.previousPath ?? undefined}
+      folderHint={isShared
+        ? "프로젝트에 올린 JPG 원본이 있는 폴더를 선택하세요. 사진은 다시 올리지 않습니다."
+        : "고객별 폴더가 모두 들어 있는 JPG 원본 폴더를 선택하세요. 사진은 다시 올리지 않습니다."}
+      onCancel={rawConnection.closePicker} onSelectRemote={({ path }) => void rawConnection.connect(path)}
+    /> : rawDialogOpen ? <RawMatchDialog
+      mode={rawMode} onModeChange={setRawMode} source={rawSource} onSourceChange={changeRawSource}
+      labelNames={rawLabelNames} onLabelNamesChange={setRawLabelNames} isShared={isShared}
+      reviewerScope={rawReviewerScope} onReviewerScopeChange={setRawReviewerScope}
+      reviewers={sharedReviewers.filter((reviewer) => reviewer.active)} customerScope={rawPreview.customerScope}
+      selectedCount={rawPreview.targets.length} submittedCount={rawPreview.submittedSelectedCount}
+      currentCount={rawPreview.currentUnsubmittedCount} pathPlan={rawPathPlan} busy={rawBusy}
+      connection={rawConnection} runError={rawRunError}
+      onClose={() => setRawDialogOpen(false)} onRun={() => void startRawMatch()}
+    /> : null}
     {pickerOpen ? <PhotoSourcePicker targetWorker="jake-macstudio-01" sourceScope="person-select" onCancel={() => setPickerOpen(false)} onSelectRemote={(selection) => selectRemotePath(selection.path)} /> : null}
     {pinListOpen ? <PinListDialog eventId={id} onClose={() => setPinListOpen(false)} onUpdated={load} /> : null}
     {syncDialogOpen ? <SelectionSyncDialog eventTitle={data.event.title} reviewers={data.shared?.reviewers ?? []} people={data.people} recentFailureCount={data.sync?.recent_failure_count ?? 0} recentFailures={data.sync?.recent_failures ?? []} onClose={() => setSyncDialogOpen(false)} onRefresh={() => void load()} /> : null}
