@@ -13,6 +13,20 @@ html:has(.surface), body:has(.surface) {
   user-select: none;
 }
 
+.opening {
+  display: grid;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  background: #f4f3f0;
+  color: #1e1e1e;
+  text-align: center;
+}
+
+.opening h1 { margin: 0; font-size: clamp(18px, 4vw, 30px); font-weight: 600; text-wrap: balance; }
+
 .kiosk {
   --kiosk-bg: #f5f8f8;
   --kiosk-text: #1d2a29;
@@ -306,6 +320,50 @@ html:has(.surface), body:has(.surface) {
 
 @media (width < 600px) {
   .kiosk[data-grid-gallery] .hero { padding: 8px 16px 20px; }
+}
+
+.surface[data-phone-gallery],
+.surface[data-phone-gallery] .kiosk,
+.surface[data-phone-gallery] .largePhoto { touch-action: pan-y pinch-zoom; }
+
+.surface[data-phone-gallery] .kiosk {
+  --kiosk-bg: #f4f3f0;
+  --kiosk-text: #1e1e1e;
+  --kiosk-muted: #625f58;
+  --kiosk-line: #dedcd6;
+}
+
+.surface[data-phone-gallery] .hero { padding: 20px 16px 18px; }
+.surface[data-phone-gallery] .logo { width: auto; max-width: min(64%, 200px); height: 36px; margin-bottom: 12px; }
+.surface[data-phone-gallery] .hero h1 { font-size: clamp(20px, 5vw, 26px); line-height: 1.25; font-weight: 600; }
+.surface[data-phone-gallery] .content { padding: 16px 12px 24px; }
+.surface[data-phone-gallery] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.surface[data-phone-gallery] .tile { aspect-ratio: 4 / 5; background: #e4e2dc; }
+.surface[data-phone-gallery] .tile:disabled { cursor: default; }
+.surface[data-phone-gallery] .tile img { object-fit: cover; object-position: center 35%; }
+.surface[data-phone-gallery] .lightboxBar { padding: 8px 12px; }
+.surface[data-phone-gallery] .largePhoto { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+
+.receivePhoto {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  background: #37c39d;
+  color: #103e36;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.receivePhoto:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+@media (orientation: landscape) {
+  .surface[data-phone-gallery] .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .surface[data-phone-gallery] .hero { padding-block: 12px; }
 }
 
 .finaleLoading {

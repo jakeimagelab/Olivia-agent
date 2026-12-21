@@ -10,8 +10,9 @@ const HOLD_MS = 3_000;
 const MENU_IDLE_MS = 10_000;
 const FULLSCREEN_EVENTS = ["fullscreenchange", "webkitfullscreenchange"] as const;
 
-export function useScreenWakeLock() {
+export function useScreenWakeLock(enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const wakeLock = navigator.wakeLock;
     if (!wakeLock?.request) return;
 
@@ -50,7 +51,7 @@ export function useScreenWakeLock() {
       document.removeEventListener("visibilitychange", acquire);
       if (sentinel && !sentinel.released) void sentinel.release().catch(() => undefined);
     };
-  }, []);
+  }, [enabled]);
 }
 
 type WebKitDocument = Document & {
@@ -129,8 +130,9 @@ async function setNativeFullscreen(active: boolean) {
   return true;
 }
 
-export function useKioskTouchControls() {
+export function useKioskTouchControls(enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const blockGesture = (event: Event) => event.preventDefault();
     const blockPinch = (event: TouchEvent) => {
       if (event.touches.length > 1) event.preventDefault();
@@ -158,7 +160,7 @@ export function useKioskTouchControls() {
       document.removeEventListener("wheel", blockWheelZoom);
       document.removeEventListener("touchend", startFullscreen, true);
     };
-  }, []);
+  }, [enabled]);
 }
 
 export function useKioskFullscreen() {

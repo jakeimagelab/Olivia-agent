@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
-import { Check, ChevronLeft, ChevronRight, Mail, RefreshCw, Search, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
+import { Check, ChevronLeft, ChevronRight, Download, Mail, RefreshCw, Search, X } from "lucide-react";
+import Link from "next/link";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
 import { KIOSK_API, kioskGridSettings, kioskMediaUrl, type KioskFeatures, type KioskGridSettings, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useKioskTouchControls, useScreenWakeLock } from "./KioskFieldControls";
@@ -15,6 +16,22 @@ const POLL_MS = 10_000;
 const IDLE_MS = 60_000;
 const SUCCESS_MS = 3_000;
 const noPhotos: readonly KioskPhoto[] = [];
+const phoneViewport = "(max-width: 700px), (max-width: 1024px) and (max-height: 540px)";
+
+function subscribePhoneViewport(update: () => void) {
+  const media = window.matchMedia(phoneViewport);
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
+
+const isPhoneViewport = () => window.matchMedia(phoneViewport).matches;
+const unknownViewport = () => null;
+
+export function ResponsiveKioskScreen({ project }: { project: KioskProject }) {
+  const phone = useSyncExternalStore<boolean | null>(subscribePhoneViewport, isPhoneViewport, unknownViewport);
+  if (phone === null) return <main className={css.opening} aria-busy="true"><h1>{project.event_name}</h1></main>;
+  return <KioskScreen key={phone ? "phone" : "kiosk"} project={project} phone={phone} />;
+}
 
 type SearchQuery = { name: string };
 type RequestDraft = { id: string; name: string; photos: KioskPhoto[] };
@@ -43,9 +60,9 @@ function setTileZoom({ currentTarget: image }: SyntheticEvent<HTMLImageElement>)
   image.toggleAttribute("data-tile-zoom", imageRatio >= tileRatio && tileRatio / imageRatio >= 0.9);
 }
 
-export default function KioskScreen({ project, screen = false }: { project: KioskProject; screen?: boolean }) {
-  useScreenWakeLock();
-  useKioskTouchControls();
+export default function KioskScreen({ project, screen = false, phone = false }: { project: KioskProject; screen?: boolean; phone?: boolean }) {
+  useScreenWakeLock(!phone);
+  useKioskTouchControls(!phone);
   const showEventFooter = project.slug === "ihcf-2026";
   const [input, setInput] = useState("");
   const [query, setQuery] = useState<SearchQuery>({ name: "" });
@@ -76,7 +93,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   const remoteFinale = command?.mode === "finale";
   const finale = remoteFinale ? { ...presentation, photos: allPhotos ?? noPhotos } : localFinale;
   const finaleActive = finale !== null;
-  const standbyActive = gridMode && (lightStandby || !galleryOpen) && !finaleActive;
+  const standbyActive = !phone && gridMode && (lightStandby || !galleryOpen) && !finaleActive;
   const standbyPhoto = standbyActive && !presentationScreen && presentation.photo_enlarge_enabled
     ? allPhotos?.find((photo) => photo.id === standbyPhotoId) : undefined;
   const mailEnabled = features.mail_request_enabled && !gridMode;
@@ -97,11 +114,12 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   const currentPhotos = list?.query === query ? list.photos : query.name ? null : allPhotos;
   const photos = currentPhotos ?? [];
   const viewerIndex = viewer ? photos.findIndex((photo) => photo.id === viewer.id) : -1;
-  const viewerPhoto = photos[viewerIndex] ?? viewer;
+  const canOpenPhoto = !phone || !gridMode || presentation.photo_enlarge_enabled;
+  const viewerPhoto = canOpenPhoto ? photos[viewerIndex] ?? (phone ? null : viewer) : null;
   const error = listError?.query === query ? listError : null;
   const loading = currentPhotos === null && !error;
   const disconnected = failedPolls >= 2;
-  const hasDialog = !finaleActive && !standbyActive && Boolean(viewer || (mailEnabled && draft) || success);
+  const hasDialog = !finaleActive && !standbyActive && Boolean(viewerPhoto || (mailEnabled && draft) || success);
 
   const closeStandbyPhoto = useCallback(() => setStandbyPhotoId(null), []);
   const openStandbyPhoto = useCallback((photo: KioskPhoto) => setStandbyPhotoId(photo.id), []);
@@ -139,7 +157,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   }
 
   useEffect(() => {
-    if (standbyActive || finaleActive || presentationScreen) return;
+    if (phone || standbyActive || finaleActive || presentationScreen) return;
     let timer: ReturnType<typeof setTimeout>;
     const events = ["pointerdown", "keydown", "input", "touchstart", "scroll"] as const;
     const refreshTimer = () => {
@@ -153,7 +171,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       for (const event of events) document.removeEventListener(event, refreshTimer, true);
       submitController.current?.abort();
     };
-  }, [finaleActive, gridMode, presentationScreen, reset, returnToStandby, standbyActive]);
+  }, [phone, finaleActive, gridMode, presentationScreen, reset, returnToStandby, standbyActive]);
 
   useEffect(() => {
     if (!success) return;
@@ -222,6 +240,10 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
         }
         setFailedPolls(0);
         setList({ photos: result.photos, query });
+        if (phone) setViewer((open) => {
+          if (!open || (result.grid_mode_enabled && result.photo_enlarge_enabled === false)) return null;
+          return result.photos.some((photo) => photo.id === open.id) ? open : null;
+        });
         if (!query.name) {
           setAllPhotos(result.photos);
           setStandbyPhotoId((id) => id && result.photos.some((photo) => photo.id === id) ? id : null);
@@ -248,7 +270,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, finaleActive, query, refreshKey]);
+  }, [api, finaleActive, phone, query, refreshKey]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -319,7 +341,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       "--kiosk-brand": project.brand_color, "--kiosk-brand-ink": buttonInk(project.brand_color),
     } as CSSProperties}>
       <header className={css.hero}>
-        {gridMode && <div className={css.galleryActions}>
+        {gridMode && !phone && <div className={css.galleryActions}>
           <KioskViewportControls fullscreen={fullscreen} />
           <button type="button" className={css.secondaryButton} onClick={returnToStandby}>처음 화면</button>
         </div>}
@@ -343,7 +365,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
           </div>
         </form>}
         <header className={css.results}>
-          <h2>{query.name ? query.name + " 님의 사진" + (loading ? "" : " " + photos.length + "장") : "전체 사진"}</h2>
+          <h2>{query.name ? query.name + " 님의 사진" : "전체 사진"}{(query.name ? !loading : phone && currentPhotos !== null) && ` ${photos.length}장`}</h2>
           <div>
             {query.name && <button type="button" className={css.secondaryButton} onClick={reset}>전체 사진</button>}
             <button type="button" className={css.secondaryButton} disabled={refreshing}
@@ -355,14 +377,15 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
         </header>
         {loading && <p className={css.message} role="status">사진을 불러오는 중입니다.</p>}
         {error?.validationMessage && <p className={css.message} role="status">{error.validationMessage}</p>}
+        {phone && error && !error.validationMessage && <p className={css.message} role="status">사진을 불러오지 못했습니다. 새로고침해 주세요.</p>}
         {!loading && !error && photos.length === 0 && (
           <p className={css.message}>{query.name ? "찾은 사진이 없습니다. 이름을 확인해 주세요." : "아직 올라온 사진이 없습니다."}</p>
         )}
         {photos.length > 0 && (
           <div className={css.grid}>
             {photos.map((photo, index) => (
-              <button key={photo.id} className={css.tile} type="button" onClick={() => setViewer(photo)}
-                aria-label={`사진 ${index + 1} 크게 보기`} onContextMenu={(event) => event.preventDefault()}>
+              <button key={photo.id} className={css.tile} type="button" onClick={() => setViewer(photo)} disabled={!canOpenPhoto}
+                aria-label={canOpenPhoto ? `사진 ${index + 1} 크게 보기` : `사진 ${index + 1}`} onContextMenu={(event) => event.preventDefault()}>
                 {photoImage(photo, "tile")}
               </button>
             ))}
@@ -389,6 +412,10 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
           <>
             <header className={css.lightboxBar}>
               <h2 id="kiosk-dialog-title">사진 보기</h2>
+              {phone && gridMode && presentation.photo_qr_enabled && <Link className={css.receivePhoto} prefetch={false}
+                href={`/k/${encodeURIComponent(project.slug)}/p/${encodeURIComponent(viewerPhoto.id)}`}>
+                <Download size={19} aria-hidden="true" />사진 받기
+              </Link>}
               {mailEnabled && <MailButton onClick={() => requestPhotos([viewerPhoto])} />}
               <button className={css.close} type="button" aria-label="사진 닫기" onClick={close}><X size={25} /></button>
             </header>
@@ -454,9 +481,9 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
   );
 
   return (
-    <div className={css.surface} data-kiosk-presentation={presentationScreen || undefined}
+    <div className={css.surface} data-kiosk-presentation={presentationScreen || undefined} data-phone-gallery={phone || undefined}
       onContextMenu={(event) => event.preventDefault()}>
-      {gridMode && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
+      {gridMode && !phone && <KioskStandby active={standbyActive} slug={project.slug} title={presentation.event_name}
         logoAssetId={presentation.logo_asset_id} slogan={presentation.grid_slogan}
         backgroundAssetId={presentation.grid_background_asset_id} photos={allPhotos ?? noPhotos} photosReady={allPhotos !== null}
         grid={presentation} orientation={orientation}
@@ -472,7 +499,7 @@ export default function KioskScreen({ project, screen = false }: { project: Kios
       {gallery}
       {finale && <KioskFinalePlayback key={command?.commandId ?? "local"} api={api} slug={project.slug} source={finale} />}
       {disconnected && !hasDialog && !finaleActive && !presentationScreen && <KioskConnectionDot />}
-      {!presentationScreen && <KioskFieldControls
+      {!phone && !presentationScreen && <KioskFieldControls
         onRefresh={finaleActive ? undefined : refreshPhotos} onStandby={returnToStandby} fullscreen={fullscreen}
         onPlayFinale={gridMode && !finaleActive ? playFinale : undefined}
         orientation={gridMode && !finaleActive ? orientation : undefined}
