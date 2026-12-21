@@ -9,7 +9,7 @@ import { KIOSK_BUCKET, kioskBackgroundPath, kioskLandscapeBackgroundPath, kioskL
 import { searchKioskPhotos, type KioskSearchPhoto } from "./search";
 import { KioskError, kioskImageFile, kioskProjectData, kioskSlug, kioskUploadData, kioskUuid } from "./validation";
 import {
-  KIOSK_GRID_DEFAULTS, KIOSK_IMAGE_LIMIT, isLegacyKioskGrid, kioskMediaUrl,
+  KIOSK_GRID_DEFAULTS, KIOSK_IMAGE_LIMIT, isLegacyKioskGrid, kioskJpegFileName, kioskMediaUrl,
   type KioskAdminPhoto, type KioskGridSettings, type KioskPhoto, type KioskProject, type KioskQrPhoto, type KioskRequest,
 } from "./types";
 
@@ -138,8 +138,7 @@ export async function findKioskQrPhoto(projectSlug: string, photoId: string): Pr
     signingDay: Math.floor(Date.now() / (qrUrlDay * 1_000)),
   });
   if (!urls) return null;
-  const fileName = /\.jpe?g$/iu.test(photo.file_name)
-    ? photo.file_name : photo.file_name.replace(/\.[^.]+$/u, "") + ".jpg";
+  const fileName = kioskJpegFileName(photo.file_name);
   const download = new URL(urls.original);
   download.searchParams.set("download", fileName);
   return {

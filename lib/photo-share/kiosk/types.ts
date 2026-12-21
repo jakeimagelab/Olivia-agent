@@ -114,6 +114,10 @@ export function kioskMediaUrl(slug: string, photoId: string, assetId: string, th
   return KIOSK_API + "/public/" + encodeURIComponent(slug) + "/media/" + photoId + "?" + params;
 }
 
+export function kioskJpegFileName(fileName: string) {
+  return /\.jpe?g$/iu.test(fileName) ? fileName : fileName.replace(/\.[^.]+$/u, "") + ".jpg";
+}
+
 export type KioskQrPhoto = {
   event_name: string;
   brand_color: string;

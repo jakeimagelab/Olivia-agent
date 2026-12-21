@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/photo-share/kiosk/public/[projectSlug]/photo/[photoId]/route";
+import { GET as getMedia } from "@/app/api/photo-share/kiosk/public/[projectSlug]/media/[photoId]/route";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 vi.mock("next/cache", () => ({ unstable_cache: (load: unknown) => load }));
@@ -111,5 +112,63 @@ describe("the public kiosk photo QR", () => {
     const result = await (await lookup()).json();
     expect(result.photo.preview_url).toBe(directUrl(originalPath));
     expect(result.logo_url).toBe(null);
+  });
+});
+
+describe("direct kiosk photo downloads", () => {
+  function mediaFixture(qr = true) {
+    const photo = { asset_id: assetId, file_name: "기념 사진(1)'.png" };
+    const project = { id: projectId, logo_asset_id: logoId, grid_mode_enabled: true, photo_qr_enabled: qr };
+    function row(data: object) {
+      return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data, error: null }) };
+    }
+    const projects = row(project);
+    const photos = row(photo);
+    const download = vi.fn().mockResolvedValue({ data: new Blob(["jpeg image"], { type: "image/jpeg" }), error: null });
+    vi.mocked(getSupabaseAdmin).mockReturnValue({
+      from: (table: string) => table === "kiosk_projects" ? projects : photos,
+      storage: { from: () => ({ download }) },
+    } as unknown as ReturnType<typeof getSupabaseAdmin>);
+    return { photos, download };
+  }
+
+  function media(query: string, id = photoId) {
+    return getMedia(new NextRequest(`https://example.test/api/photo-share/kiosk/public/${slug}/media/${id}?${query}`), {
+      params: Promise.resolve({ projectSlug: slug, photoId: id }),
+    });
+  }
+
+  it("returns the selected full-size JPEG as an attachment with its original name and no redirect", async () => {
+    const fixture = mediaFixture();
+    const response = await media(`v=${assetId}&download=1`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const disposition = response.headers.get("content-disposition")!;
+    expect(disposition).toMatch(/^attachment;/);
+    expect(decodeURIComponent(disposition.split("UTF-8''")[1])).toBe("기념 사진(1)'.jpg");
+    expect(disposition).toContain("%28");
+    expect(disposition).toContain("%27");
+    expect(await response.text()).toBe("jpeg image");
+    expect(fixture.photos.eq.mock.calls).toEqual([["project_id", projectId], ["id", photoId]]);
+    expect(fixture.download).toHaveBeenCalledExactlyOnceWith(originalPath);
+  });
+
+  it("keeps preview access available but refuses downloads when photo receiving is disabled", async () => {
+    const fixture = mediaFixture(false);
+    expect((await media("download=1")).status).toBe(404);
+    expect(fixture.download).not.toHaveBeenCalled();
+    const preview = await media(`v=${assetId}`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("content-disposition")).toBe("inline");
+    expect(preview.headers.get("cache-control")).toBe("private, max-age=3600, immutable");
+  });
+
+  it("does not offer thumbnails or project decorations as downloadable photos", async () => {
+    const fixture = mediaFixture();
+    expect((await media("size=thumb&download=1")).status).toBe(404);
+    expect((await media("download=1", "logo")).status).toBe(404);
+    expect(fixture.download).not.toHaveBeenCalled();
   });
 });

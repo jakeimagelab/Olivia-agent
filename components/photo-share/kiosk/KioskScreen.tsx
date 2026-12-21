@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type SyntheticEvent } from "react";
 import { Check, ChevronLeft, ChevronRight, Download, Mail, RefreshCw, Search, X } from "lucide-react";
-import Link from "next/link";
 import { ApiResponseError, readApiResponse } from "@/lib/http/apiResponse";
-import { KIOSK_API, kioskGridSettings, kioskMediaUrl, type KioskFeatures, type KioskGridSettings, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
+import { KIOSK_API, kioskGridSettings, kioskJpegFileName, kioskMediaUrl, type KioskFeatures, type KioskGridSettings, type KioskPhoto, type KioskProject } from "@/lib/photo-share/kiosk/types";
 import KioskFieldControls, { KioskConnectionDot, KioskViewportControls, useKioskFullscreen, useKioskTouchControls, useScreenWakeLock } from "./KioskFieldControls";
 import KioskFinalePlayback, { type FinaleSource } from "./KioskFinalePlayback";
 import KioskPhotoZoom from "./KioskPhotoZoom";
@@ -412,10 +411,11 @@ export default function KioskScreen({ project, screen = false, phone = false }: 
           <>
             <header className={css.lightboxBar}>
               <h2 id="kiosk-dialog-title">사진 보기</h2>
-              {phone && gridMode && presentation.photo_qr_enabled && <Link className={css.receivePhoto} prefetch={false}
-                href={`/k/${encodeURIComponent(project.slug)}/p/${encodeURIComponent(viewerPhoto.id)}`}>
+              {phone && gridMode && presentation.photo_qr_enabled && <a className={css.receivePhoto}
+                href={kioskMediaUrl(project.slug, viewerPhoto.id, viewerPhoto.asset_id) + "&download=1"}
+                download={kioskJpegFileName(viewerPhoto.file_name)}>
                 <Download size={19} aria-hidden="true" />사진 받기
-              </Link>}
+              </a>}
               {mailEnabled && <MailButton onClick={() => requestPhotos([viewerPhoto])} />}
               <button className={css.close} type="button" aria-label="사진 닫기" onClick={close}><X size={25} /></button>
             </header>
