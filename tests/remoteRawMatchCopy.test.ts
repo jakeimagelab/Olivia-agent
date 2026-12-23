@@ -70,6 +70,21 @@ describe("RAW 속성 비교 허용 범위", () => {
       warnings: ["확장속성 차이: com.apple.provenance"],
     });
   });
+
+  it("일반 RAW 복사도 Finder 파일 유형·생성자 및 연결 앱 정보를 잃으면 실패한다", () => {
+    const finderInfo = "415257203842494d000000000000000000000000000000000000000000000000";
+    const from = snapshot({ xattrs: {
+      "com.apple.FinderInfo": finderInfo, "com.apple.LaunchServices.OpenWith": "1234",
+    } });
+    const result = verifyFileAttributeSnapshot(from, snapshot());
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toEqual([
+      "확장속성 차이: com.apple.FinderInfo",
+      "확장속성 차이: com.apple.LaunchServices.OpenWith",
+    ]);
+    const empty = snapshot({ xattrs: { "com.apple.FinderInfo": "0".repeat(64) } });
+    expect(verifyFileAttributeSnapshot(snapshot(), empty).ok).toBe(true);
+  });
 });
 
 describe("RAW 매칭 실행 가능 조건", () => {

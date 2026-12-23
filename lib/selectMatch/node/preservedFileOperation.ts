@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import {
-  copyFile,
   link,
   lstat,
   open,
@@ -20,6 +19,7 @@ import {
   ADDED_QUARANTINE_ATTRIBUTE,
   ATTRIBUTE_TIME_TOLERANCE_SECONDS,
   CREATION_TIME_MISMATCH,
+  isFileOpenAttributeMismatch,
   readFileAttributeSnapshot,
   verifyFileAttributeSnapshot,
   type FileAttributeSnapshot,
@@ -87,18 +87,78 @@ async function renameIntoFreePath(source: string, destination: string): Promise<
   }
 }
 
+// copyfile(3): COPYFILE_ALL = COPYFILE_ACL | COPYFILE_STAT | COPYFILE_XATTR | COPYFILE_DATA.
+// Pass the already-open file descriptors to the macOS implementation so the
+// fallback preserves Finder metadata without opening or overwriting a path again.
+const nativeCopyScript = `
+ObjC.import("Foundation");
+ObjC.bindFunction("fcopyfile", ["int", ["int", "int", "void *", "uint32_t"]]);
+function run() {
+  const COPYFILE_ALL = 15;
+  if ($.fcopyfile(3, 4, null, COPYFILE_ALL) !== 0) throw new Error("fcopyfile failed");
+}
+`;
+
+function copyNativeAttributes(sourceFd: number, destinationFd: number) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", nativeCopyScript], {
+      stdio: ["ignore", "ignore", "ignore", sourceFd, destinationFd],
+    });
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error("macOS 파일 속성 보존 복사에 실패했습니다."));
+    });
+  });
+}
+
+async function copyNativeExclusive(source: string, destination: string, version: Stats): Promise<Stats> {
+  const original = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!isSameFile(await original.stat(), version)) throw new Error("작업 도중 파일이 변경되었습니다");
+    const target = await open(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      version.mode & 0o777).catch((cause: NodeJS.ErrnoException) => {
+      if (cause.code === "EEXIST") throw new Error(DESTINATION_CONFLICT, { cause });
+      throw cause;
+    });
+    let failedVersion: Stats | undefined;
+    try {
+      try {
+        await copyNativeAttributes(original.fd, target.fd);
+        // Some SMB servers replace the modification time during copy.
+        if ((await target.stat()).mtimeMs !== version.mtimeMs) await target.utimes(version.atime, version.mtime);
+        const copied = await target.stat();
+        await assertUnchanged(destination, copied);
+        await assertUnchanged(source, version);
+        return copied;
+      } catch (error) {
+        failedVersion = await target.stat().catch(() => undefined);
+        throw error;
+      } finally {
+        await target.close();
+      }
+    } finally {
+      if (failedVersion && failedVersion.ino !== 0) await removeIfUnchanged(destination, failedVersion).catch(() => undefined);
+    }
+  } finally {
+    await original.close();
+  }
+}
+
+type CopyPublication = { kind: "renamed" | "uncertain" | "linked" } | { kind: "copied"; metadata: Stats };
+
 // SMB can return EIO before or after committing a rename. Never retry by replacing
 // an existing path. Only publish from our verified temporary copy, never the original.
-async function publishCopy(temporary: string, destination: string, version: Stats) {
+async function publishCopy(temporary: string, destination: string, version: Stats): Promise<CopyPublication> {
   try {
     await renameIntoFreePath(temporary, destination);
-    return "renamed";
+    return { kind: "renamed" };
   } catch (error) {
     const failure = error as NodeJS.ErrnoException;
     if (failure.code !== "EIO" || failure.syscall !== "rename") throw error;
     const remaining = await entryIfPresent(temporary);
     const final = await entryIfPresent(destination);
-    if (!remaining && final?.isFile()) return "uncertain";
+    if (!remaining && final?.isFile()) return { kind: "uncertain" };
     if (final) throw new Error(DESTINATION_CONFLICT, { cause: error });
     if (!isSameFile(remaining, version)) throw error;
   }
@@ -109,14 +169,9 @@ async function publishCopy(temporary: string, destination: string, version: Stat
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "EEXIST") throw new Error(DESTINATION_CONFLICT, { cause: error });
     if (!code || !["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EPERM", "EXDEV", "EACCES", "EIO"].includes(code)) throw error;
-    await assertUnchanged(temporary, version);
-    await copyFile(temporary, destination, constants.COPYFILE_EXCL).catch((cause: NodeJS.ErrnoException) => {
-      if (cause.code === "EEXIST") throw new Error(DESTINATION_CONFLICT, { cause });
-      throw cause;
-    });
-    return "copied";
+    return { kind: "copied", metadata: await copyNativeExclusive(temporary, destination, version) };
   }
-  return "linked";
+  return { kind: "linked" };
 }
 
 async function sha256(filePath: string): Promise<string> {
@@ -173,7 +228,7 @@ async function verifyExistingCopy(
   if (strict && ((destinationMetadata.mode & 0o777) !== (sourceMetadata.mode & 0o777) || !checked.ok)) {
     throw new Error("기존 파일 속성 불일치: " + (checked.reasons.join(", ") || "권한 차이"));
   }
-  const forbiddenReasons = checked.reasons.filter((reason) => reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
+  const forbiddenReasons = checked.reasons.filter((reason) => isFileOpenAttributeMismatch(reason) || reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
     || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
   if (forbiddenReasons.length) throw new Error("속성 확인 실패: " + forbiddenReasons.join(", "));
   return [
@@ -316,31 +371,25 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
       await assertUnchanged(temporary, temporaryVersion);
     }
     await assertUnchanged(source, sourceMetadata);
-    let publication: Awaited<ReturnType<typeof publishCopy>> = "renamed";
+    let publication: CopyPublication = { kind: "renamed" };
     if (input.move) await renameIntoFreePath(temporary, destination);
     else publication = await publishCopy(temporary, destination, temporaryVersion);
     published = await lstat(destination);
     if (!published.isFile()) throw new Error("대상 항목이 안전한 파일이 아닙니다");
-    canRemovePublished = publication !== "uncertain" && (publication === "copied" || matchesRenamedCopy(published, temporaryVersion));
-    if (publication === "copied" && published.mtimeMs !== temporaryVersion.mtimeMs) {
-      // Some servers drop timestamps on COPYFILE_EXCL. Restore only our copy via its own descriptor.
-      const file = await open(destination, constants.O_WRONLY | constants.O_NOFOLLOW);
-      try {
-        if (!isSameFile(await file.stat(), published)) throw new Error(DESTINATION_CONFLICT);
-        await file.utimes(temporaryVersion.atime, temporaryVersion.mtime);
-        published = await file.stat();
-      } finally {
-        await file.close();
-      }
+    canRemovePublished = publication.kind !== "uncertain" && (publication.kind === "copied"
+      ? publication.metadata.ino !== 0 && isSameFile(published, publication.metadata)
+      : matchesRenamedCopy(published, temporaryVersion));
+    if (publication.kind === "copied" && !isSameFile(published, publication.metadata)) {
+      throw new Error(DESTINATION_CONFLICT);
     }
-    const verifyFinal = publication !== "renamed" || input.verifyContents === true;
+    const verifyFinal = publication.kind !== "renamed" || input.verifyContents === true;
     if (verifyFinal) {
       if (!await sameContents(source, destination)) throw new Error("복사본 SHA-256 불일치");
       await Promise.all([assertUnchanged(source, sourceMetadata), assertUnchanged(destination, published)]);
       if (strict && (published.mode & 0o777) !== (sourceMetadata.mode & 0o777)) throw new Error("복사본 권한 불일치");
     }
     const finalCheck = await verifyCopiedFile(source, sourceSnapshot, destination, contentVerifiedWarnings, verifyFinal || strict || checked.bytesAlreadyVerified, strict);
-    if (publication === "linked" || publication === "copied") {
+    if (publication.kind === "linked" || publication.kind === "copied") {
       await unlink(temporary);
       // Removing a temporary hard link changes ctime on the published inode.
       published = await lstat(destination);

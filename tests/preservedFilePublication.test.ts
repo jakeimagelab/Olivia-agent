@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
-import { copyFile, link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,10 +9,10 @@ import { copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFi
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...fs, rename: vi.fn(fs.rename), open: vi.fn(fs.open), link: vi.fn(fs.link), copyFile: vi.fn(fs.copyFile) };
+  return { ...fs, rename: vi.fn(fs.rename), open: vi.fn(fs.open), link: vi.fn(fs.link) };
 });
 
-const { rename: realRename, copyFile: realCopyFile } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+const { rename: realRename } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
 const ioError = () => Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO", syscall: "rename" });
 
 describe.runIf(process.platform === "darwin")("RAW copy publication on SMB", () => {
@@ -67,15 +68,14 @@ describe.runIf(process.platform === "darwin")("RAW copy publication on SMB", () 
     disableRenameAndLinks();
     const old = new Date("2020-10-10T10:10:10Z");
     await utimes(source, old, old);
-    vi.mocked(copyFile).mockImplementationOnce(async (from, to, flags) => {
-      await realCopyFile(from, to, flags);
-      const serverTime = new Date("2025-01-01T00:00:00Z");
-      await utimes(to, serverTime, serverTime);
-    });
-
+    const finderInfo = "415257203842494d000000000000000000000000000000000000000000000000";
+    execFileSync("/usr/bin/xattr", ["-wx", "com.apple.FinderInfo", finderInfo, source]);
     await expect(copy()).resolves.toMatchObject({ moved: false, attributeVerified: true });
     expect(link).toHaveBeenCalled();
-    expect(copyFile).toHaveBeenCalledWith(expect.any(String), expect.any(String), constants.COPYFILE_EXCL);
+    expect(open).toHaveBeenCalledWith(destination,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, expect.any(Number));
+    expect(execFileSync("/usr/bin/xattr", ["-px", "com.apple.FinderInfo", destination], { encoding: "utf8" })
+      .replace(/\s/gu, "").toLowerCase()).toBe(finderInfo);
     expect((await stat(destination)).mtimeMs).toBe(old.getTime());
     expect((await stat(source)).mtimeMs).toBe(old.getTime());
     await expectCopy(bytes);
@@ -84,13 +84,25 @@ describe.runIf(process.platform === "darwin")("RAW copy publication on SMB", () 
   it("keeps a foreign file that wins the fallback copy race", async () => {
     disableRenameAndLinks();
     const rival = Buffer.from("foreign data");
-    vi.mocked(copyFile).mockImplementationOnce(async (from, to, flags) => {
-      await writeFile(to, rival, { flag: "wx" });
-      await realCopyFile(from, to, flags);
+    vi.mocked(link).mockImplementationOnce(async () => {
+      await writeFile(destination, rival, { flag: "wx" });
+      throw Object.assign(new Error("SMB link unavailable"), { code: "ENOTSUP" });
     });
     await expect(copy()).rejects.toThrow();
-    expect(copyFile).toHaveBeenCalledWith(expect.any(String), expect.any(String), constants.COPYFILE_EXCL);
+    expect(open).toHaveBeenCalledWith(destination,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, expect.any(Number));
     await expectCopy(rival);
+  });
+
+  it("reports an existing byte-identical copy that lost its Finder file type without changing either file", async () => {
+    const finderInfo = "415257203842494d000000000000000000000000000000000000000000000000";
+    execFileSync("/usr/bin/xattr", ["-wx", "com.apple.FinderInfo", finderInfo, source]);
+    await writeFile(destination, bytes);
+    const old = new Date("2020-10-10T10:10:10Z");
+    await Promise.all([utimes(source, old, old), utimes(destination, old, old)]);
+    await expect(copy()).rejects.toThrow("com.apple.FinderInfo");
+    await expectCopy(bytes);
+    expect(execFileSync("/usr/bin/xattr", [destination], { encoding: "utf8" })).not.toContain("com.apple.FinderInfo");
   });
 
   it.each(["transient", "persistent", "already committed"])("recovers from rename EIO (%s) and remains idempotent", async (fault) => {

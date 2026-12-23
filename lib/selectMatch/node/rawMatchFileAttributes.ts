@@ -14,6 +14,21 @@ const FORBIDDEN_ADDED_XATTRS = [
   "com.apple.metadata:kMDItemWhereFroms",
 ] as const;
 
+const FINDER_INFO_ATTRIBUTE = "com.apple.FinderInfo";
+const OPEN_WITH_ATTRIBUTE = "com.apple.LaunchServices.OpenWith";
+
+export function isFileOpenAttributeMismatch(reason: string) {
+  return reason === `확장속성 차이: ${FINDER_INFO_ATTRIBUTE}` || reason === `확장속성 차이: ${OPEN_WITH_ATTRIBUTE}`;
+}
+
+function changesFileOpening(name: string, source: string | undefined, destination: string | undefined) {
+  if (name === OPEN_WITH_ATTRIBUTE) return source !== destination;
+  if (name !== FINDER_INFO_ATTRIBUTE) return false;
+  // The first eight bytes contain Finder's file type and creator codes.
+  const typeAndCreator = (value: string | undefined) => (value ?? "").slice(0, 16).padEnd(16, "0");
+  return typeAndCreator(source) !== typeAndCreator(destination);
+}
+
 export type FileAttributeSnapshot = {
   size: number;
   mtimeSeconds: number;
@@ -74,7 +89,8 @@ export function verifyFileAttributeSnapshot(
     if (!strict && FORBIDDEN_ADDED_XATTRS.includes(name as typeof FORBIDDEN_ADDED_XATTRS[number])) continue;
     if (source.xattrs[name] === destination.xattrs[name]) continue;
     // macOS can assign its own provenance to the copy. Strict copies still verify SHA-256.
-    const mismatches = strict && name !== "com.apple.provenance" ? reasons : warnings;
+    const mismatches = (strict && name !== "com.apple.provenance")
+      || changesFileOpening(name, source.xattrs[name], destination.xattrs[name]) ? reasons : warnings;
     mismatches.push(`확장속성 차이: ${name}`);
   }
   return { ok: reasons.length === 0, reasons, warnings };
