@@ -1,6 +1,7 @@
-// RAW 파일은 수십~수백 MB일 수 있어 arrayBuffer()로 전체를 메모리에 올리지 않고 스트리밍으로 복사한다.
-// (video-sorting/page.tsx와 동일한 패턴 — 기존 셀렉/매칭 파일은 건드리지 않고 이 기능 전용으로 둔다.)
+import { assertBrowserFileTransferAllowed } from "@/lib/photo/extensions";
+
 export async function copyFileStreamed(src: FileSystemFileHandle, dest: FileSystemDirectoryHandle, name: string) {
+  assertBrowserFileTransferAllowed(src.name, name);
   const file = await src.getFile();
   const fh = await (dest as any).getFileHandle(name, { create: true });
   const wr = await fh.createWritable();
@@ -24,6 +25,7 @@ export async function copyFileStreamedAndVerify(
   dest: FileSystemDirectoryHandle,
   name: string,
 ): Promise<FileSystemFileHandle> {
+  assertBrowserFileTransferAllowed(src.name, name);
   const sourceFile = await src.getFile();
   const destinationHandle = await (dest as any).getFileHandle(name, { create: true }) as FileSystemFileHandle;
   const writable = await (destinationHandle as any).createWritable();

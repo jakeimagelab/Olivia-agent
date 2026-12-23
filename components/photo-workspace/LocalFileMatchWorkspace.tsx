@@ -11,7 +11,6 @@ import {
   LOCAL_FILE_MATCH_MIN_RATING,
   LOCAL_FILE_MATCH_OUTPUT_NAME,
   openLocalMatchOutputFolder,
-  supportsLocalFileMatchMove,
   verifyLocalFileMatch,
   type LocalFileMatchAction,
   type LocalFileMatchPlan,
@@ -19,6 +18,7 @@ import {
   type LocalFileMatchResult,
   type LocalFileMatchSelectionMode,
 } from "@/lib/selectMatch/localFileMatch";
+import { usePhotoStudioExecution } from "./PhotoStudioExecutionContext";
 import workspaceStyles from "./PhotoWorkspace.module.css";
 import styles from "./LocalFileMatchWorkspace.module.css";
 
@@ -124,6 +124,7 @@ function ResultTable({ rows, filtered }: { rows: LocalFileMatchPlan["rows"]; fil
 
 export default function LocalFileMatchWorkspace({ embedded = false }: { embedded?: boolean }) {
   const picker = usePhotoFolderPicker();
+  const { workerPresence } = usePhotoStudioExecution();
   const [jpgFolder, setJpgFolder] = useState<FileSystemDirectoryHandle>();
   const [rawFolder, setRawFolder] = useState<FileSystemDirectoryHandle>();
   const [selectionMode, setSelectionMode] = useState<Exclude<LocalFileMatchSelectionMode, "auto">>("rated");
@@ -142,14 +143,13 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
   useEffect(() => () => task.current?.abort(), []);
 
   const permissions = globalThis.FileSystemDirectoryHandle?.prototype as PermissionMethods | undefined;
-  const supported = picker.supported && window.isSecureContext && Boolean(navigator.locks)
-    && typeof globalThis.FileSystemFileHandle?.prototype.createWritable === "function"
+  const supported = picker.supported && window.isSecureContext
     && typeof permissions?.requestPermission === "function"
     && typeof permissions?.queryPermission === "function";
   const canDrop = typeof DataTransferItem !== "undefined"
     && typeof (DataTransferItem.prototype as DroppedItem).getAsFileSystemHandle === "function";
-  const canMove = supported && supportsLocalFileMatchMove();
-  const ready = Boolean(plan?.folders.outputFolder && plan.files.length && !result);
+  const canMove = supported && workerPresence.online === true;
+  const ready = Boolean(workerPresence.online === true && plan?.folders.outputFolder && plan.files.length && !result);
   const transferCount = plan?.transferCount ?? 0;
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
@@ -213,7 +213,7 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
 
   function pickOutput(create: boolean) {
     void run(async (signal) => {
-      const selected = await picker.pick("readwrite", { startIn: outputFolder ?? rawFolder });
+      const selected = await picker.pick(create ? "readwrite" : "read", { startIn: outputFolder ?? rawFolder });
       if (!selected || signal.aborted) return;
       const folder = create ? await openLocalMatchOutputFolder(selected, newFolderName.trim()) : selected;
       if (jpgFolder && rawFolder) await assertLocalFileMatchOutput({ jpgFolder, rawFolder, outputFolder: folder });
@@ -228,7 +228,7 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
     setConfirmMove(false);
     if (!plan || !ready || (action === "move" && (!canMove || !transferCount))) return;
     void run(async (signal) => {
-      const next = await executeLocalFileMatch(plan, action, signal, setProgress);
+      const next = await executeLocalFileMatch(plan, action, signal, setProgress, workerPresence.online);
       if (!signal.aborted) setResult(next);
     });
   }
@@ -332,8 +332,8 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
             <div>
               {!plan ? <p className={styles.help}>검증 결과를 확인하면 파일을 처리할 수 있습니다.</p> : null}
               {plan && !plan.files.length ? <p className={styles.help}>처리할 수 있는 RAW가 없습니다.</p> : null}
-              <p className={styles.help}>RAW의 촬영 정보와 파일명을 보존합니다. Finder의 파일 날짜와 태그는 유지되지 않을 수 있습니다.</p>
-              {!canMove ? <p className={styles.help}>이 브라우저는 원본 폴더의 쓰기 권한과 파일 제거를 지원하지 않습니다.</p> : null}
+              <p className={styles.help}>Mac Studio Worker가 RAW를 복사하고 파일 속성을 확인합니다. 결과 폴더는 RAW 검색 폴더 내부에서 선택해 주세요.</p>
+              {workerPresence.online !== true ? <p className={styles.help}>Mac Studio Worker 연결이 필요합니다.</p> : null}
             </div>
             <div className={styles.actions}>
               <button type="button" className={styles.button} data-primary={ready} disabled={busy || !ready} onClick={() => execute("copy")}><Copy size={15} aria-hidden="true" /> 복사</button>
@@ -347,7 +347,7 @@ export default function LocalFileMatchWorkspace({ embedded = false }: { embedded
       {confirmMove ? (
         <ConfirmDialog
           title={`RAW ${number.format(transferCount)}장을 이동할까요?`}
-          description={`${outputFolder?.name}에 저장된 파일의 내용을 확인한 후 원본 위치에서 파일을 제거합니다. Finder의 날짜와 태그는 유지되지 않을 수 있습니다.`}
+          description={`${outputFolder?.name}에 저장된 파일의 내용을 확인한 후 원본 위치에서 파일을 제거합니다. Mac Studio가 파일 속성을 보존하고 검증합니다.`}
           confirmLabel="이동"
           onConfirm={() => execute("move")}
           onCancel={() => setConfirmMove(false)}

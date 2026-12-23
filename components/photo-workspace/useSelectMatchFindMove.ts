@@ -45,8 +45,8 @@ export function useSelectMatchFindMove({
   const pickFolder = useCallback(async () => {
     try {
       const directory = await (window as typeof window & {
-        showDirectoryPicker(options: { mode: "readwrite" }): Promise<FileSystemDirectoryHandle>;
-      }).showDirectoryPicker({ mode: "readwrite" });
+        showDirectoryPicker(options: { mode: "read" }): Promise<FileSystemDirectoryHandle>;
+      }).showDirectoryPicker({ mode: "read" });
       setRootDir(directory);
     } catch (error) {
       if (!(error instanceof DOMException) || error.name !== "AbortError") alert("폴더 선택 실패");

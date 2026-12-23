@@ -73,6 +73,9 @@ function normalizeItem(entry: unknown, index: number): RemoteJobPayload {
     rawAction: item.rawAction === "move" ? "move" : "copy",
     rawExpectedSize,
     rawExpectedCaptureTimeMs,
+    ...(item.rawExpectedLastModifiedMs === undefined ? {} : {
+      rawExpectedLastModifiedMs: finiteNumber(item.rawExpectedLastModifiedMs, "RAW 수정 시각", 0, Number.MAX_SAFE_INTEGER),
+    }),
     ...(jpgPath
       ? { jpgPath, jpgExpectedSize, jpgExpectedCaptureTimeMs, ...(jpgDestDir ? { jpgDestDir } : {}) }
       : {}),

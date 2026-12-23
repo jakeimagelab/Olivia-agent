@@ -1,3 +1,4 @@
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION, normalizeRawDownloadMarksPath } from "@/lib/selectMatch/rawDownloadMarks";
 import { normalizePersonSelectRequestPayload } from "./personSelectRequestPayload";
 import { normalizePhotoBrowseRequestPayload } from "./photoBrowseRequestPayload";
 import { normalizePhotoOperationRequestPayload } from "./photoOperationRequestPayload";
@@ -18,6 +19,7 @@ export function normalizeRemoteJobRequestPayload(
   action: RemoteJobAction,
   requested: RemoteJobPayload,
 ): RemoteJobPayload {
+  if (action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION) return { outputDir: normalizeRawDownloadMarksPath(requested.outputDir) };
   if (action === BRIDGE_FILE_ACTION) return normalizeBridgeFileRequestPayload(requested);
   if (action === FIRST_ROUND_JPG_ACTION) {
     const names = safeFileNames(requested.reference_names, { required: true, max: FIRST_ROUND_JPG_LIMIT });

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { executeBrowserBridgeRawMatch, previewBrowserBridgeRawMatch } from "@/lib/selectMatch/browserBridgeRawMatch";
+import { resolveDroppedRawSearchFolder } from "@/lib/photo-bridge/browserRawSearchFolder";
+import { runRemoteRawMatchCopy } from "@/lib/selectMatch/remoteRawMatch";
+vi.mock("@/lib/photo-bridge/browserRawSearchFolder", () => ({ resolveDroppedRawSearchFolder: vi.fn() }));
+vi.mock("@/lib/selectMatch/remoteRawMatch", () => ({ runRemoteRawMatchCopy: vi.fn() }));
 import {
   ensureLocalFolderPermission,
   executeLocalFileMatch,
@@ -116,7 +119,7 @@ class TestFolder {
 function fixture() {
   const jpg = new TestFolder("셀렉 JPG");
   const raw = new TestFolder("RAW");
-  const output = new TestFolder("Selected_RAW");
+  const output = raw.folder("Selected_RAW");
   const folders = { jpgFolder: jpg.handle(), rawFolder: raw.handle(), outputFolder: output.handle() };
   const signal = new AbortController().signal;
   const verify = () => verifyLocalFileMatch(folders, signal);
@@ -134,108 +137,6 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("local file matching", () => {
-  it("copies only unambiguous matches and their sidecars from the dropped RAW folder", async () => {
-    const { raw, signal } = fixture();
-    const shoot = raw.folder("Shoot");
-    shoot.file("DSC0100.ARW", "RAW");
-    shoot.file("DSC0100.xmp", "sidecar");
-    shoot.file("DSC0200.ARW");
-    raw.folder("Other").file("DSC0200.ARW");
-    const files = ["dsc0100", "DSC0200", "DSC0300"].map((name) => ({ name }));
-    const preview = () => previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
-    const first = await preview();
-    expect(first.result).toMatchObject({ preview: { found: 1 }, missing: 1, duplicates: 1 });
-    expect(raw.folders.has("Selected_RAW")).toBe(false);
-    expect(await executeBrowserBridgeRawMatch(first.plan, "copy", signal)).toMatchObject({ copied: 1, failed: 0 });
-    const output = raw.folders.get("Selected_RAW")!;
-    expect([...output.files.keys()]).toEqual(["DSC0100.ARW", "DSC0100.xmp"]);
-    expect(await output.files.get("DSC0100.xmp")?.text()).toBe("sidecar");
-    expect(shoot.files.has("DSC0100.ARW")).toBe(true);
-    expect(await executeBrowserBridgeRawMatch((await preview()).plan, "copy", signal)).toMatchObject({ copied: 0, alreadyCopied: 1 });
-  });
-
-  it("browser RAW move verifies every copy before removing RAWs and keeps source XMPs", async () => {
-    const { raw, signal } = fixture();
-    const shoot = raw.folder("Shoot");
-    shoot.file("DSC0100.ARW", "first RAW");
-    shoot.file("DSC0100.xmp", "sidecar");
-    shoot.file("DSC0200.ARW", "second RAW");
-    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
-    const { plan, result } = await previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
-    const expectedOutput = ["DSC0100.ARW", "DSC0100.xmp", "DSC0200.ARW"];
-    expect(result.preview?.movable).toBe(2);
-    shoot.beforeRemove = () => {
-      const output = raw.folders.get("Selected_RAW")!;
-      expect([...output.files.keys()].sort()).toEqual(expectedOutput);
-      expect(output.files.get("DSC0200.ARW")?.size).toBe(shoot.files.get("DSC0200.ARW")?.size);
-    };
-
-    expect(await executeBrowserBridgeRawMatch(plan, "move", signal)).toMatchObject({ moved: 2, failed: 0 });
-    expect(shoot.removals).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
-    expect([...shoot.files.keys()]).toEqual(["DSC0100.xmp"]);
-    const output = raw.folders.get("Selected_RAW")!;
-    expect(await output.files.get("DSC0100.xmp")?.text()).toBe("sidecar");
-    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
-    expect(await output.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
-  });
-
-  it("browser RAW move preserves every original after the second copy fails and can retry with the identical first copy", async () => {
-    const { raw, signal } = fixture();
-    raw.file("DSC0100.ARW", "first RAW");
-    raw.file("DSC0200.ARW", "second RAW");
-    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
-    const output = raw.folder("Selected_RAW");
-    output.writeError = "NAS disconnected on second write";
-    output.failWriteFor = "DSC0200.ARW";
-    const preview = () => previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
-
-    expect(await executeBrowserBridgeRawMatch((await preview()).plan, "move", signal)).toMatchObject({ moved: 0, failed: 1 });
-    expect(raw.removals).toEqual([]);
-    expect([...raw.files.keys()]).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
-    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
-
-    output.writeError = undefined;
-    const retry = await preview();
-    expect(retry.result).toMatchObject({ alreadyCopied: 1, preview: { movable: 2 } });
-    expect(await executeBrowserBridgeRawMatch(retry.plan, "move", signal)).toMatchObject({ moved: 2, failed: 0 });
-    expect(raw.removals).toEqual(["DSC0100.ARW", "DSC0200.ARW"]);
-    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
-    expect(await output.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
-  });
-
-  it("browser RAW move rejects a destination collision that appears after preview", async () => {
-    const { raw, signal } = fixture();
-    raw.file("DSC0100.ARW", "first RAW");
-    const { plan } = await previewBrowserBridgeRawMatch(raw.handle(), [{ name: "DSC0100" }], true, "Selected_RAW", signal);
-    const output = raw.folder("Selected_RAW");
-    output.file("DSC0100.ARW", "different RAW");
-
-    await expect(executeBrowserBridgeRawMatch(plan, "move", signal)).rejects.toThrow("미리 확인");
-    expect(raw.removals).toEqual([]);
-    expect(await raw.files.get("DSC0100.ARW")?.text()).toBe("first RAW");
-    expect(await output.files.get("DSC0100.ARW")?.text()).toBe("different RAW");
-  });
-
-  it("browser RAW move preserves the next original if its verified copy is overwritten without changing size or mtime", async () => {
-    const { raw, signal } = fixture();
-    raw.file("DSC0100.ARW", "first RAW");
-    raw.file("DSC0200.ARW", "second RAW");
-    const files = ["DSC0100", "DSC0200"].map((name) => ({ name }));
-    const { plan } = await previewBrowserBridgeRawMatch(raw.handle(), files, true, "Selected_RAW", signal);
-    raw.beforeRemove = (name) => {
-      if (name !== "DSC0100.ARW") return;
-      const output = raw.folders.get("Selected_RAW")!;
-      const verified = output.files.get("DSC0200.ARW")!;
-      output.file(verified.name, "broken RAW", verified.lastModified);
-      expect(output.files.get(verified.name)?.size).toBe(verified.size);
-    };
-
-    expect(await executeBrowserBridgeRawMatch(plan, "move", signal)).toMatchObject({ moved: 1, failed: 1 });
-    expect(raw.removals).toEqual(["DSC0100.ARW"]);
-    expect(await raw.files.get("DSC0200.ARW")?.text()).toBe("second RAW");
-    expect(await raw.folders.get("Selected_RAW")?.files.get("DSC0200.ARW")?.text()).toBe("broken RAW");
-  });
-
   it("finds 17 selected JPGs across nested RAW folders and copies the exact filenames and bytes", async () => {
     const { jpg, raw, output, verify, signal } = fixture();
     const stems = ["R5K05250", "R5K05499", "DSC00909", "DSC01219",
@@ -252,11 +153,6 @@ describe("local file matching", () => {
     expect(plan.transferCount).toBe(17);
     expect(plan.expectedBytes).toBe(stems.reduce((size, _, index) => size + `RAW/EXIF ${index}`.length, 0));
     expect(output.files.size).toBe(0);
-    const progress = vi.fn();
-    expect(await executeLocalFileMatch(plan, "copy", signal, progress)).toEqual({ action: "copy", completed: 17, skipped: 0, failures: [] });
-    expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ processed: 17, completed: 17, total: 17, errors: 0 }));
-    expect(await output.files.get("R5K05250.aRw")!.text()).toBe("RAW/EXIF 0");
-    expect(raw.folder("촬영").folder("0").files.has("R5K05250.aRw")).toBe(true);
   });
 
   it("matches composed and decomposed stems while retaining the original RAW filename", async () => {
@@ -266,8 +162,7 @@ describe("local file matching", () => {
     raw.file(rawName);
     const plan = await verify();
     expect(plan.rows).toEqual([{ jpgPath: "유동균.E01.JpEg", rawPaths: [rawName], status: "matched" }]);
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ completed: 1 });
-    expect([...output.files.keys()]).toEqual([rawName]);
+    expect(plan.files[0].raw.relativePath).toBe(rawName);
   });
 
   it("uses XMP ratings beside the JPGs and copies only rated matches", async () => {
@@ -279,8 +174,7 @@ describe("local file matching", () => {
     const plan = await verify();
     expect(plan).toMatchObject({ jpgCount: 2, usesSidecarRatings: true, transferCount: 1 });
     expect(plan.rows).toEqual([{ jpgPath: "셀렉/유동균.JPEG", rawPaths: ["촬영/유동균.NEF"], status: "matched" }]);
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ completed: 1, failures: [] });
-    expect([...output.files.keys()]).toEqual(["유동균.NEF"]);
+    expect(plan.files).toHaveLength(1);
   });
 
   it("uses RAW sidecars as a fallback and respects an explicit unrated JPG sidecar", async () => {
@@ -339,11 +233,11 @@ describe("local file matching", () => {
     jpg.file("R5K05250.xmp", '<rdf:Description xmp:Rating="5" />');
     const plan = await verify();
     jpg.file("R5K05250.xmp", '<rdf:Description xmp:Rating="0" />');
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({
-      completed: 0, failures: [{ message: expect.stringContaining("별점 또는 셀렉 JPG가 바뀌었습니다") }],
+    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress, true)).toMatchObject({
+      completed: 0, failures: [{ message: expect.stringContaining("RAW 또는 셀렉 결과가 바뀌었습니다") }],
     });
     jpg.files.delete("R5K05250.xmp");
-    await expect(executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).rejects.toThrow("사이드카를 찾을 수 없습니다");
+    await expect(executeLocalFileMatch(plan, "copy", signal, ignoreProgress, true)).rejects.toThrow("사이드카를 찾을 수 없습니다");
     expect(output.files.size).toBe(0);
   });
 
@@ -357,8 +251,7 @@ describe("local file matching", () => {
     const plan = await verify();
     expect(plan.counts).toMatchObject({ matched: 1, missing: 1, duplicate: 1 });
     expect(plan.rows.find(({ status }) => status === "duplicate")?.rawPaths).toHaveLength(2);
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ completed: 1, failures: [] });
-    expect([...output.files.keys()]).toEqual(["R5K05250.ARW"]);
+    expect(plan.files).toHaveLength(1);
   });
 
   it("never overwrites files or folders with the same normalized name and skips byte-identical files", async () => {
@@ -372,7 +265,7 @@ describe("local file matching", () => {
     const plan = await verify();
     expect(plan.counts).toMatchObject({ existing: 1, conflict: 2 });
     expect(plan.expectedBytes).toBe(0);
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ skipped: 1, completed: 0, failures: [] });
+    expect(plan.files).toHaveLength(1);
     expect(await output.files.get("R5K05499.ARW")!.text()).toBe("RAW + EXIF altered");
     expect(output.folders.has("DSC00909.ARW")).toBe(true);
   });
@@ -382,7 +275,7 @@ describe("local file matching", () => {
     pair();
     const plan = await verify();
     output.file("r5k05250.arw", "RAW - EXIF fixture");
-    const result = await executeLocalFileMatch(plan, "copy", signal, ignoreProgress);
+    const result = await executeLocalFileMatch(plan, "copy", signal, ignoreProgress, true);
     expect(result).toMatchObject({ completed: 0, skipped: 0, failures: [{ path: "R5K05250.ARW" }] });
     expect(await output.files.get("r5k05250.arw")!.text()).toBe("RAW - EXIF fixture");
   });
@@ -408,96 +301,25 @@ describe("local file matching", () => {
     await expect(verifyLocalFileMatch({ ...folders, rawFolder, outputFolder: parent.handle() }, signal)).rejects.toThrow("상위 폴더");
   });
 
-  it("leaves originals readable after a mid-copy failure and supports retry", async () => {
+  it.each(["copy", "move"] as const)("dispatches %s to Mac Studio without writing or removing browser files", async (action) => {
     const { raw, output, verify, signal, pair } = fixture();
     pair();
+    vi.mocked(resolveDroppedRawSearchFolder).mockResolvedValue({ sourceKind: "nas", path: "/Volumes/Work/RAW", label: "RAW" });
+    vi.mocked(runRemoteRawMatchCopy).mockResolvedValue({ ok: true, status: "PHOTO_RAW_MATCH_COPY_COMPLETED", outputDir: "/Volumes/Work/RAW/Selected_RAW", copied: action === "copy" ? 1 : 0, rawMoved: action === "move" ? 1 : 0, alreadyCopied: 0, jpgMoved: 0, xmpMoved: 0, failed: 0, failures: [], warnings: [], attributePassed: 1, attributeFailed: 0, logPath: "" });
     const plan = await verify();
-    output.writeError = "쓰기 도중 디스크 연결 끊김";
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({
-      completed: 0, failures: [{ path: "R5K05250.ARW", message: output.writeError }],
-    });
+    expect(await executeLocalFileMatch(plan, action, signal, ignoreProgress, true)).toEqual({ action, completed: 1, skipped: 0, failures: [] });
+    expect(runRemoteRawMatchCopy).toHaveBeenCalledWith(expect.objectContaining({ rawRootPath: "/Volumes/Work/RAW", items: [expect.objectContaining({ rawPath: "R5K05250.ARW", destDir: "Selected_RAW", rawAction: action, rawExpectedLastModifiedMs: 100 })] }), expect.objectContaining({ workerOnline: true }));
     expect(output.files.size).toBe(0);
-    expect(await raw.files.get("R5K05250.ARW")!.text()).toBe("RAW + EXIF fixture");
-    output.writeError = undefined;
-    expect(await executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).toMatchObject({ completed: 1, failures: [] });
-  });
-
-  it("checks the results again before reporting a completed batch", async () => {
-    const { raw, output, verify, signal, pair } = fixture();
-    pair();
-    const result = await executeLocalFileMatch(await verify(), "copy", signal, ({ processed, currentFile }) => {
-      if (processed === 1 && currentFile === "R5K05250.ARW") output.files.delete(currentFile);
-    });
-    expect(result).toMatchObject({ completed: 0, failures: [{ message: expect.stringContaining("최종 결과") }] });
+    expect(raw.removals).toEqual([]);
     expect(raw.files.has("R5K05250.ARW")).toBe(true);
   });
 
-  it("does a single copy and verified removal for two JPGs pointing to the same RAW on another root", async () => {
-    const { jpg, raw, output, verify, signal, pair } = fixture();
-    pair("DSC01219");
-    jpg.folder("다른 셀렉").file("dsc01219.JPEG", "second jpg");
-    raw.beforeRemove = (name) => {
-      expect(output.files.get(name)?.size).toBe(raw.files.get(name)?.size);
-    };
-    const plan = await verify();
-    expect(plan.rows).toHaveLength(2);
-    expect(plan.transferCount).toBe(1);
-    expect(await executeLocalFileMatch(plan, "move", signal, ignoreProgress)).toEqual({ action: "move", completed: 1, skipped: 0, failures: [] });
-    expect(raw.removals).toEqual(["DSC01219.ARW"]);
-    expect(raw.files.size).toBe(0);
-    expect(await output.files.get("DSC01219.ARW")!.text()).toBe("RAW + EXIF fixture");
-    expect(jpg.files.has("DSC01219.JPG")).toBe(true);
-  });
-
-  it("preserves the source if the result is corrupted without changing its size", async () => {
-    const { raw, output, verify, signal, pair } = fixture();
+  it("does not transfer RAW with an offline worker", async () => {
+    const { output, verify, signal, pair } = fixture();
     pair();
-    const plan = await verify();
-    output.corruptWrite = true;
-    expect(await executeLocalFileMatch(plan, "move", signal, ignoreProgress)).toMatchObject({
-      completed: 0, failures: [{ path: "R5K05250.ARW", message: expect.stringContaining("일치하지 않습니다") }],
-    });
-    expect(raw.removals).toEqual([]);
-    expect(await raw.files.get("R5K05250.ARW")!.text()).toBe("RAW + EXIF fixture");
-  });
-
-  it("keeps the verified output and original and reports a failed source removal", async () => {
-    const { raw, output, verify, signal, pair } = fixture();
-    pair();
-    raw.failRemoval = true;
-    const result = await executeLocalFileMatch(await verify(), "move", signal, ignoreProgress);
-    expect(result).toMatchObject({ completed: 0, failures: [{ message: expect.stringContaining("원본 제거에 실패") }] });
-    expect(await raw.files.get("R5K05250.ARW")!.text()).toBe(await output.files.get("R5K05250.ARW")!.text());
-  });
-
-  it("requires read and write permissions and refuses execution if a mounted share vanishes", async () => {
-    const { jpg, raw, output, verify, signal, pair } = fixture();
-    pair();
-    jpg.readable = false;
-    await expect(ensureLocalFolderPermission(jpg.handle(), "read")).rejects.toThrow("읽기 권한");
-    const plan = await verify();
-    output.writable = false;
-    await expect(executeLocalFileMatch(plan, "copy", signal, ignoreProgress)).rejects.toThrow("쓰기 권한");
-    output.writable = true;
-    raw.writable = false;
-    await expect(executeLocalFileMatch(plan, "move", signal, ignoreProgress)).rejects.toThrow("쓰기 권한");
-    raw.writable = true;
-    raw.mountOffline = true;
-    await expect(executeLocalFileMatch(plan, "move", signal, ignoreProgress)).rejects.toThrow("NAS volume disconnected");
-    expect(raw.removals).toEqual([]);
-    expect(output.files.size).toBe(0);
-  });
-
-  it("refuses to move a file if the scan finds a new duplicate or the original has changed", async () => {
-    const { raw, output, verify, signal, pair } = fixture();
-    pair();
-    pair("R5K05499");
-    const plan = await verify();
-    raw.folder("다른 폴더").file("R5K05250.CR3");
-    raw.file("R5K05499.ARW", "new contents", 101);
-    const result = await executeLocalFileMatch(plan, "move", signal, ignoreProgress);
-    expect(result.failures).toHaveLength(2);
-    expect(raw.removals).toEqual([]);
+    vi.mocked(runRemoteRawMatchCopy).mockClear();
+    await expect(executeLocalFileMatch(await verify(), "copy", signal, ignoreProgress, false)).rejects.toThrow("Mac Studio Worker");
+    expect(runRemoteRawMatchCopy).not.toHaveBeenCalled();
     expect(output.files.size).toBe(0);
   });
 });

@@ -244,7 +244,7 @@ describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워
     }
   });
 
-  it.each([false, true])("복사본의 격리 속성은 SHA-256 일치 시에만 허용한다 (내용 손상 %s)", async (corrupt) => {
+  it.each([false, true])("복사본에 격리 속성이 추가되면 거부한다 (내용 손상 %s)", async (corrupt) => {
     const root = await realpath(await temporaryRoot());
     const project = "RAID 촬영";
     const projectRoot = path.join(root, project);
@@ -285,16 +285,8 @@ describe.runIf(process.platform === "darwin")("로컬 JPG 셀렉 → NAS RAW 워
       const result = await execute();
       expect(await readFile(source)).toEqual(raw);
       expect((await readSnapshot(source)).xattrs["com.apple.quarantine"]).toBeUndefined();
-      if (corrupt) {
-        expect(result).toMatchObject({ copied: 0, failed: 1, failures: [{ stage: "raw_copy", error: "복사본 SHA-256 불일치" }] });
-        await expect(readFile(destination)).rejects.toMatchObject({ code: "ENOENT" });
-      } else {
-        expect(result).toMatchObject({ copied: 1, failed: 0 });
-        expect(await readFile(destination)).toEqual(raw);
-        expect((await readSnapshot(destination)).xattrs["com.apple.quarantine"]).toBeDefined();
-        expect(await readFile(path.join(output, "_match_log.csv"), "utf8")).toContain("복사본 격리 속성 유지 · 파일 내용 SHA-256 일치");
-        expect(await execute()).toMatchObject({ copied: 0, alreadyCopied: 1, failed: 0 });
-      }
+      expect(result).toMatchObject({ copied: 0, failed: 1, failures: [{ stage: "raw_copy", error: expect.stringContaining("격리 속성") }] });
+      await expect(readFile(destination)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       snapshots.mockRestore();
       vi.unstubAllEnvs();

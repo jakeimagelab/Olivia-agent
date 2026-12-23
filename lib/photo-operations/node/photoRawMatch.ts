@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
-import { constants as fsConstants, createReadStream } from "node:fs";
-import { copyFile, lstat, open, readdir, readFile, rename, stat, statfs, unlink, utimes } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { lstat, open, readdir, readFile, stat, statfs } from "node:fs/promises";
 import path from "node:path";
 import type { RunnerProgress, RunnerRoots } from "@/lib/photo-classifier/node/types";
 import { readRatingFromXmpText } from "@/lib/selectMatch/bridgeRating";
+import { copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFileOperation";
+import { assertNoRawDownloadMarks } from "@/lib/selectMatch/node/rawMatchFileAttributes";
 import { SELECT_MATCH_RAW_EXTENSIONS } from "@/lib/selectMatch/nameParsing";
 import { ensureSafeDirectory, extension, posixRelative, resolvePhotoProjectDirectories } from "./common";
 
 const JPG_EXTENSIONS = new Set(["jpg", "jpeg"]);
 const OUTPUT_DIRECTORY = "Selected_RAW";
-const TEMP_SUFFIX = ".olivia-part";
+
 const DEFAULT_MIN_FREE_BYTES = 30 * 1024 ** 3;
 const MIN_SAFETY_MARGIN_BYTES = 1024 ** 3;
 
@@ -220,6 +222,11 @@ export async function runPhotoRawMatch(input: PhotoRawMatchInput): Promise<Photo
         rawSourceUnchanged: true, outputRelativePath: OUTPUT_DIRECTORY, error: `같은 이름의 다른 RAW 결과가 이미 존재합니다: ${file.name}`,
       });
     }
+    try { await assertNoRawDownloadMarks(destination); } catch (error) {
+      return failure({ status: "REVIEW_REQUIRED", projectRelativePath: directories.relativePath, selectionSource, selectedCount: selected.length,
+        rawFoundCount: rawCollection.files.length, matchedCount: 0, alreadyCopiedCount: existing.size, missingNames, ambiguousNames,
+        rawSourceUnchanged: true, outputRelativePath: OUTPUT_DIRECTORY, error: String(error) });
+    }
     existing.add(file.name);
   }
 
@@ -251,21 +258,7 @@ export async function runPhotoRawMatch(input: PhotoRawMatchInput): Promise<Photo
   try {
     for (const file of matches) {
       if (existing.has(file.name)) continue;
-      const destination = path.join(outputDirectory, file.name);
-      const temporary = path.join(outputDirectory, `.${file.name}${TEMP_SUFFIX}`);
-      const temporaryMetadata = await lstat(temporary).catch(() => null);
-      if (temporaryMetadata) {
-        if (temporaryMetadata.isSymbolicLink() || !temporaryMetadata.isFile()) throw new Error(`안전하지 않은 임시 RAW 파일입니다: ${file.name}`);
-        await unlink(temporary);
-      }
-      await copyFile(file.path, temporary, fsConstants.COPYFILE_EXCL);
-      const copiedMetadata = await stat(temporary);
-      if (copiedMetadata.size !== file.size) {
-        await unlink(temporary).catch(() => undefined);
-        throw new Error(`RAW 복사 크기 검증에 실패했습니다: ${file.name}`);
-      }
-      await utimes(temporary, new Date(), new Date(file.mtimeMs));
-      await rename(temporary, destination);
+      await copyOrMovePreservingMetadata({ source: file.path, destinationDirectory: outputDirectory, move: false, verifyContents: true, rejectExisting: true });
       copied += 1;
       input.onProgress?.({ stage: "COPYING", current: existing.size + copied, total: matches.length, message: `RAW 복사: ${file.name}` });
     }
@@ -276,6 +269,7 @@ export async function runPhotoRawMatch(input: PhotoRawMatchInput): Promise<Photo
       const destination = path.join(outputDirectory, file.name);
       const metadata = await stat(destination);
       if (metadata.size !== file.size) throw new Error(`RAW 결과 검증에 실패했습니다: ${file.name}`);
+      await assertNoRawDownloadMarks(destination);
     }
     return {
       ok: true, status: "RAW_MATCH_COMPLETED", projectRelativePath: directories.relativePath, selectionSource,

@@ -1,5 +1,6 @@
 "use client";
 
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownloadMarks";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Square, TriangleAlert } from "lucide-react";
 import { cancelRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
@@ -46,6 +47,7 @@ function operationLabel(job: PhotoTaskJob): string {
   if (job.action === "PERSON_SELECT_DELIVERY_PURGE") return "보정본 보관 정리";
   if (job.action === "PERSON_SELECT_RAW_MATCH") return "개인별 셀렉 RAW 매칭";
   if (job.action === BRIDGE_RAW_COPY_ACTION) return "RAW 매칭";
+  if (job.action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION) return "RAW 다운로드 표시 정리";
   if (job.action === BRIDGE_RAW_CHECKED_ACTION) {
     if (job.payload?.mode === "preview") return "RAW 미리 확인";
     if (job.payload?.mode === "open") return "RAW 결과 폴더 열기";

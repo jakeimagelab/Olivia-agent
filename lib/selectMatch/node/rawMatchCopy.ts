@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -8,6 +8,7 @@ import type {
   RemoteRawMatchCopyResult,
   RemoteRawMatchCopyWarning,
 } from "@/lib/selectMatch/remoteRawMatch";
+import { assertNoRawDownloadMarks } from "./rawMatchFileAttributes";
 import { writeMatchLog } from "@/lib/selectMatch/node/matchLog";
 import {
   copyOrMovePreservingMetadata,
@@ -140,6 +141,10 @@ export async function executeRemoteRawMatchCopy(
       try {
         const rawSource = await resolveSourceFile(rawRoot, item.rawPath, "RAW 원본");
         await assertRawIdentity(rawSource, item.rawExpectedSize, item.rawExpectedCaptureTimeMs);
+        if (item.rawExpectedLastModifiedMs !== undefined
+          && Math.abs((await stat(rawSource)).mtimeMs - item.rawExpectedLastModifiedMs) > 2_000) {
+          throw new Error("검증한 RAW의 수정 시각이 바뀌었습니다. 다시 검증해 주세요.");
+        }
         const rawDestination = await resolveDestinationDirectory(rawRoot, item.destDir, "RAW 결과 폴더");
         rawOperation = await copyOrMovePreservingMetadata({
           source: rawSource,
@@ -156,6 +161,7 @@ export async function executeRemoteRawMatchCopy(
           item.rawExpectedCaptureTimeMs,
         );
         if (!completed) throw error;
+        await assertNoRawDownloadMarks(completed);
         rawOperation = {
           source: item.rawPath,
           destination: completed,

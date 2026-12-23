@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownloadMarks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
@@ -113,7 +114,7 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
   const isFirstRound = job.action === FIRST_ROUND_JPG_ACTION;
   const isBridgeFileAction = job.action === BRIDGE_FILE_ACTION;
   const isPersonSelectImport = job.action === "PERSON_SELECT_IMPORT" || job.action === "PERSON_SELECT_DELIVERY_IMPORT";
-  const reportsFileProgress = isBridgeRawCopy || isFirstRound || isBridgeFileAction;
+  const reportsFileProgress = job.action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION || isBridgeRawCopy || isFirstRound || isBridgeFileAction;
   const supportsSafeCancellation = job.action === "PHOTO_SORT" || job.action === "PHOTO_RAW_MATCH_COPY" || reportsFileProgress || isPersonSelectImport;
   if (supportsSafeCancellation && await isCancellationRequested(job.job_id)) {
     await reportJob(job.job_id, { status: "CANCELED", message: "사용자 취소 요청으로 작업을 시작하지 않았습니다." });
@@ -149,6 +150,7 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
       }
       await reportJob(job.job_id, canceled
         ? { status: "CANCELED", result, message: isBridgeFileAction ? "남은 Bridge 파일 작업을 취소했습니다."
+          : job.action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION ? "남은 RAW 다운로드 표시 정리를 취소했습니다."
           : isFirstRound ? "남은 1차보정본 이동을 취소했습니다."
           : job.payload.mode === "preview" ? "RAW 미리 확인을 취소했습니다."
             : job.payload.mode === "move" ? "남은 RAW 이동을 취소했습니다." : "남은 RAW 복사를 취소했습니다." }

@@ -211,7 +211,6 @@ export async function executeRemoteBridgeRawMatch(
         source: raw.absolutePath,
         destinationDirectory: outputDir,
         move: false,
-        keepAddedQuarantine: !moveJpgs,
       });
       if (rawOperation.alreadyExisted) alreadyCopied += 1;
       else copied += 1;

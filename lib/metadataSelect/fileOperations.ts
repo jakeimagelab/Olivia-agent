@@ -1,3 +1,4 @@
+import { assertBrowserFileTransferAllowed } from "@/lib/photo/extensions";
 import { copyFileStreamedAndVerify } from "@/lib/metadataSelect/copy";
 
 export type MetadataFileTransfer = {
@@ -133,6 +134,7 @@ export async function transferFilesSafely({
   deleteSources: boolean;
   onProgress?: FileOperationProgress;
 }): Promise<{ createdNames: string[] }> {
+  for (const transfer of transfers) assertBrowserFileTransferAllowed(sourceNameOf(transfer), destinationNameOf(transfer));
   await assertNoDestinationCollisions(destination, transfers);
   const created: CreatedFile[] = [];
   const attempted: CreatedFile[] = [];

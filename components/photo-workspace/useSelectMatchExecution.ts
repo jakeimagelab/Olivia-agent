@@ -12,7 +12,6 @@ import type { BridgeRawFolderCandidate } from "@/lib/photo-bridge/recentFolder";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import type { ApprovedCaptureMatch, CaptureMatchPreflight } from "@/lib/selectMatch/captureMatch";
 import { formatCaptureTime } from "@/lib/selectMatch/captureTime";
-import { copyLocalRawMatches } from "@/lib/selectMatch/localRawMatchCopy";
 import {
   remoteRawMatchUnavailableReason,
   runRemoteRawMatchCopy,
@@ -71,7 +70,6 @@ export function useSelectMatchExecution({
   preflight,
   approvedMatches,
   workerOnline,
-  localRawMatch,
   projectKey,
   rawMatchFolderPath,
   moveMatchedJpgs,
@@ -85,7 +83,6 @@ export function useSelectMatchExecution({
   preflight: CaptureMatchPreflight | null;
   approvedMatches: readonly ApprovedCaptureMatch[];
   workerOnline: boolean | null;
-  localRawMatch: boolean;
   projectKey: string;
   rawMatchFolderPath: string;
   moveMatchedJpgs: boolean;
@@ -110,7 +107,7 @@ export function useSelectMatchExecution({
       setRemoteExecutionError("확정된 RAW가 1장 이상 필요합니다.");
       return;
     }
-    const unavailableReason = localRawMatch ? null : remoteRawMatchUnavailableReason(workerOnline);
+    const unavailableReason = remoteRawMatchUnavailableReason(workerOnline);
     if (unavailableReason) {
       setRemoteExecutionError(unavailableReason);
       return;
@@ -142,7 +139,7 @@ export function useSelectMatchExecution({
     setProgress({
       cur: 0,
       total: approvedMatches.length,
-      msg: localRawMatch ? "이 Mac에서 RAW 복사를 준비하고 있습니다." : "Mac Studio 워커에 속성 보존 작업을 전달하고 있습니다.",
+      msg: "Mac Studio 워커에 속성 보존 작업을 전달하고 있습니다.",
     });
 
     const approvedById = new Map(approvedMatches.map((match) => [match.item.id, match]));
@@ -150,27 +147,6 @@ export function useSelectMatchExecution({
       .filter((item) => !approvedById.has(item.id))
       .map((item) => `${item.jpg.name} — ${item.status === "time_mismatch" ? "촬영시각 불일치" : item.status === "multiple_candidates" ? "후보 여러 개" : item.status === "missing_time" ? "촬영시각 없음" : "RAW 없음"}`);
     try {
-      if (localRawMatch) {
-        const copied = await copyLocalRawMatches({ rawDirectory, preflight, approvedMatches, shouldCancel: () => cancelRef.current, onProgress: setProgress });
-        setRawOutputPath(copied.outputPath);
-        setProgress({ cur: copied.processed, total: approvedMatches.length, msg: cancelRef.current ? "RAW 매칭 중단됨" : "RAW 매칭 완료" });
-        setResult({
-          ...EMPTY_RESULT,
-          localCopy: true,
-          logWritten: copied.logWritten,
-          matched: copied.copied + copied.alreadyCopied,
-          alreadyCopied: copied.alreadyCopied,
-          missing: missingNames.length,
-          selected: preflight.items.length,
-          failed: copied.failedNames.length,
-          missingNames,
-          failedNames: copied.failedNames,
-          cancelled: cancelRef.current,
-        });
-        setStep("done");
-        useBackgroundJobsStore.getState().finishJob(RAW_MATCH_JOB_ID, cancelRef.current ? "cancelled" : "done");
-        return;
-      }
       const approvedRawPaths = approvedMatches.map(({ candidate }) => (
         relativeToDirectoryRoot(candidate.entry.relativePath, rawDirectory.name)
       ));
@@ -264,7 +240,7 @@ export function useSelectMatchExecution({
       if (cancelRef.current) {
         setResult((current) => ({
           ...current,
-          localCopy: localRawMatch,
+          localCopy: false,
           selected: preflight.items.length,
           missing: missingNames.length,
           cancelled: true,
@@ -278,7 +254,7 @@ export function useSelectMatchExecution({
     } finally {
       remoteRawMatchJobIdRef.current = "";
     }
-  }, [approvedMatches, deliveredFolderName, jpgRootDir, localRawMatch, moveMatchedJpgs, preflight, projectKey, rawMatchFolderCandidates, rawMatchFolderPath, rawRootDir, rootDir, setProgress, setStep, workerOnline]);
+  }, [approvedMatches, deliveredFolderName, jpgRootDir, moveMatchedJpgs, preflight, projectKey, rawMatchFolderCandidates, rawMatchFolderPath, rawRootDir, rootDir, setProgress, setStep, workerOnline]);
 
   const cancelRawMatch = useCallback(() => {
     cancelRef.current = true;

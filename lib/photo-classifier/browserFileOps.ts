@@ -1,4 +1,4 @@
-import { CAMERA_JPG_EXTENSIONS, isHiddenSystemFile, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
+import { assertBrowserFileTransferAllowed, CAMERA_JPG_EXTENSIONS, isHiddenSystemFile, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
 
 export type SplitRawFile = {
   name: string;
@@ -79,6 +79,7 @@ export async function copyFileHandle(
   destination: FileSystemDirectoryHandle,
   name: string,
 ) {
+  assertBrowserFileTransferAllowed(source.name, name);
   await withTimeout((async () => {
     const file = await source.getFile();
     const destinationHandle = await destination.getFileHandle(name, { create: true });
@@ -98,13 +99,14 @@ export async function renameDirHandle(
   sourceDir: FileSystemDirectoryHandle,
 ): Promise<FileSystemDirectoryHandle> {
   if (oldName === newName) return sourceDir;
-  const newDir = await parentDir.getDirectoryHandle(newName, { create: true });
   const entries: Array<[string, FileSystemFileHandle]> = [];
   for await (const [fileName, fileHandle] of (sourceDir as FileSystemDirectoryHandle & {
     entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
   }).entries()) {
     if (fileHandle.kind === "file") entries.push([fileName, fileHandle as FileSystemFileHandle]);
   }
+  for (const [fileName] of entries) assertBrowserFileTransferAllowed(fileName);
+  const newDir = await parentDir.getDirectoryHandle(newName, { create: true });
   for (const [fileName, fileHandle] of entries) {
     await copyFileHandle(fileHandle, newDir, fileName);
     await sourceDir.removeEntry(fileName);

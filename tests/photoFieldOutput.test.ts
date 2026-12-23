@@ -110,6 +110,10 @@ describe("field output", () => {
       rootDirectory: asDirectory(root),
       scenes: [makeScene(sourceJpg)],
       rawFiles: [{ name: "A.CR3", handle: {} as FileSystemFileHandle }],
+      moveRawFiles: async (_root, raws) => {
+        expect(raws.map(({ name }) => name)).toEqual(["A.CR3"]);
+        return new Map();
+      },
       boundaryDecisions: [],
       sceneCorrections: [],
       accuracyReport: null,
@@ -124,8 +128,8 @@ describe("field output", () => {
       now: () => "2026-11-13T00:00:00.000Z",
     });
 
-    expect(copied).toEqual(["A.CR3", "A.JPG"]);
-    expect(root.removed).toEqual(["A.CR3", "A.JPG"]);
+    expect(copied).toEqual(["A.JPG"]);
+    expect(root.removed).toEqual(["A.JPG"]);
     expect(result).toMatchObject({ totalFiles: 1 });
     expect(result.operations.map((operation) => operation.status)).toEqual(["completed", "completed"]);
     expect(result.scenes[0]).toMatchObject({ folderName: "01_상담", files: [{ thumbUrl: "thumb:A.JPG" }] });

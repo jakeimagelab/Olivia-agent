@@ -88,6 +88,17 @@ function transfer(directory: MemoryDirectoryHandle, name: string): MetadataFileT
 }
 
 describe("metadata select safe file transfers", () => {
+  it("blocks a browser batch containing RAW before creating or removing any file", async () => {
+    const source = new MemoryDirectoryHandle("source");
+    const destination = new MemoryDirectoryHandle("destination");
+    addFile(source, "A.JPG", "jpg");
+    addFile(source, "A.ARW", "raw");
+    await expect(transferFilesSafely({ transfers: [transfer(source, "A.JPG"), transfer(source, "A.ARW")],
+      destination: destination as unknown as FileSystemDirectoryHandle, deleteSources: true })).rejects.toThrow("Mac Studio");
+    expect([...source.files.keys()]).toEqual(["A.JPG", "A.ARW"]);
+    expect(destination.files.size).toBe(0);
+  });
+
   it("stops before writing when a destination name collides", async () => {
     const source = new MemoryDirectoryHandle("JPG전체");
     const destination = new MemoryDirectoryHandle(JPG_RETOUCHED_DIRECTORY);

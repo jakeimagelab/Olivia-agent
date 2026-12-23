@@ -9,7 +9,7 @@ export const CREATION_TIME_MISMATCH = "생성일 불일치";
 export const ADDED_QUARANTINE_ATTRIBUTE = "복사본에 격리 속성이 추가됨";
 export const ADDED_DOWNLOAD_SOURCE_ATTRIBUTE = "복사본에 다운로드 출처 속성이 추가됨";
 
-const FORBIDDEN_ADDED_XATTRS = [
+export const RAW_DOWNLOAD_MARK_ATTRIBUTES = [
   "com.apple.quarantine",
   "com.apple.metadata:kMDItemWhereFroms",
 ] as const;
@@ -66,10 +66,17 @@ export async function readFileAttributeSnapshot(filePath: string): Promise<FileA
   };
 }
 
+export async function assertNoRawDownloadMarks(filePath: string) {
+  const snapshot = await readFileAttributeSnapshot(filePath);
+  const marked = RAW_DOWNLOAD_MARK_ATTRIBUTES.filter((name) => name in snapshot.xattrs);
+  if (marked.length) throw new Error(`RAW 다운로드 표시가 남아 있습니다: ${marked.join(", ")}`);
+}
+
 export function verifyFileAttributeSnapshot(
   source: FileAttributeSnapshot,
   destination: FileAttributeSnapshot,
   strict = false,
+  requireCleanDownloadMarks = false,
 ): { ok: boolean; reasons: string[]; warnings: string[] } {
   const reasons: string[] = [];
   const warnings: string[] = [];
@@ -77,8 +84,8 @@ export function verifyFileAttributeSnapshot(
   const timeTolerance = strict ? 0 : ATTRIBUTE_TIME_TOLERANCE_SECONDS;
   if (Math.abs(source.mtimeSeconds - destination.mtimeSeconds) > timeTolerance) reasons.push("수정일 불일치");
   if (Math.abs(source.birthtimeSeconds - destination.birthtimeSeconds) > timeTolerance) reasons.push(CREATION_TIME_MISMATCH);
-  for (const name of FORBIDDEN_ADDED_XATTRS) {
-    if (!(name in source.xattrs) && name in destination.xattrs) {
+  for (const name of RAW_DOWNLOAD_MARK_ATTRIBUTES) {
+    if ((requireCleanDownloadMarks || !(name in source.xattrs)) && name in destination.xattrs) {
       reasons.push(name === "com.apple.quarantine"
         ? ADDED_QUARANTINE_ATTRIBUTE
         : ADDED_DOWNLOAD_SOURCE_ATTRIBUTE);
@@ -86,7 +93,7 @@ export function verifyFileAttributeSnapshot(
   }
   const xattrNames = new Set([...Object.keys(source.xattrs), ...Object.keys(destination.xattrs)]);
   for (const name of xattrNames) {
-    if (!strict && FORBIDDEN_ADDED_XATTRS.includes(name as typeof FORBIDDEN_ADDED_XATTRS[number])) continue;
+    if (!strict && RAW_DOWNLOAD_MARK_ATTRIBUTES.includes(name as typeof RAW_DOWNLOAD_MARK_ATTRIBUTES[number])) continue;
     if (source.xattrs[name] === destination.xattrs[name]) continue;
     // macOS can assign its own provenance to the copy. Strict copies still verify SHA-256.
     const mismatches = (strict && name !== "com.apple.provenance")

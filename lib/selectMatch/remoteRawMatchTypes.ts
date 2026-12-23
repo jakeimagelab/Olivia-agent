@@ -6,6 +6,7 @@ export type RemoteRawMatchCopyItem = {
   rawAction?: "copy" | "move";
   rawExpectedSize: number;
   rawExpectedCaptureTimeMs: number | null;
+  rawExpectedLastModifiedMs?: number;
   jpgPath?: string;
   jpgDestDir?: string;
   jpgExpectedSize?: number;

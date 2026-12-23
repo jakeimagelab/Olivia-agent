@@ -43,8 +43,7 @@ function BridgeRawMatch({
   bridgeTargetMode = "criteria",
   linkedNasSource,
   folderIdentity,
-  onUseLocal,
-}: Props & { folderIdentity: string; onUseLocal?: () => void }) {
+}: Props & { folderIdentity: string }) {
   const { jpgRatingsByName, jpgColorLabelsByName, workerPresence } = usePhotoStudioExecution();
   const [selection, setSelection] = useState<RemoteNasSelection | null>(() => linkedNasSource ? linkedNasRawSearchFolder(linkedNasSource.selection) : null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -101,9 +100,6 @@ function BridgeRawMatch({
         {linkedNasSource || bridgeTargetMode === "active-selection" ? "Bridge에서 고른 작업 대상" : "사진 셀렉에서 확정한 JPG"}{" "}
         <strong style={{ color: "var(--tool-accent)" }}>{selectedJpgs.length.toLocaleString("ko-KR")}장</strong>을 매칭 대상으로 불러왔습니다.
       </div>
-      {pickerDisabledReason && onUseLocal ? <div style={{ padding: "0 16px 14px" }}>
-        <PhotoToolButton variant="primary" onClick={onUseLocal}>이 Mac에서 RAW 매칭</PhotoToolButton>
-      </div> : null}
       {selection ? (
         <RemoteBridgeRawMatchWorkspace
           key={selection.path}
@@ -136,26 +132,13 @@ function BridgeRawMatch({
 }
 
 export default function PhotoRawMatchWorkspace(props: Props) {
-  const { currentLocalFolder, rawMatchFolderPath, workerPresence } = usePhotoStudioExecution();
-  const canUseLocal = Boolean(currentLocalFolder && (!props.sourceFolder || props.linkedNasSource));
-  const [matchOnThisMac, setMatchOnThisMac] = useState(() => canUseLocal && workerPresence.online !== true);
+  const { currentLocalFolder, rawMatchFolderPath } = usePhotoStudioExecution();
   if (props.bridgeLinked) {
     const folderIdentity = props.sourceFolder?.path || rawMatchFolderPath || currentLocalFolder?.name || "";
-    if (canUseLocal && matchOnThisMac) return <SelectMatchWorkspace
-      key={folderIdentity}
-      embedded
-      bridgeLinked
-      rawMatchOnThisMac
-      bridgeJpgRoot={props.bridgeJpgRoot}
-      bridgeTargetMode={props.bridgeTargetMode}
-      initialView="raw"
-      selectedJpgNames={props.selectedJpgNames}
-    />;
     return <BridgeRawMatch
       key={folderIdentity}
       {...props}
       folderIdentity={folderIdentity}
-      onUseLocal={canUseLocal ? () => setMatchOnThisMac(true) : undefined}
     />;
   }
 

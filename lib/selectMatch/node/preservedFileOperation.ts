@@ -12,9 +12,11 @@ import {
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
+import { RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
 import { promisify } from "node:util";
 
 import {
+  assertNoRawDownloadMarks,
   ADDED_DOWNLOAD_SOURCE_ATTRIBUTE,
   ADDED_QUARANTINE_ATTRIBUTE,
   ATTRIBUTE_TIME_TOLERANCE_SECONDS,
@@ -27,7 +29,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const DESTINATION_CONFLICT = "대상 폴더에 같은 이름의 다른 파일이 있습니다";
-const QUARANTINE_CONTENT_VERIFIED = "복사본 격리 속성 유지 · 파일 내용 SHA-256 일치";
+const isRaw = (file: string) => RAW_PHOTO_EXTENSIONS.has(path.extname(file).slice(1).toLowerCase());
 
 export type PreservedOperationResult = {
   source: string;
@@ -194,7 +196,7 @@ async function verifyCopiedFile(
   bytesAlreadyVerified = false,
   strict = false,
 ) {
-  const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination), strict);
+  const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination), strict, isRaw(source));
   if (checked.ok) return { warnings: checked.warnings, bytesAlreadyVerified };
   const warnings = [...checked.warnings];
   for (const reason of checked.reasons) {
@@ -213,7 +215,6 @@ async function verifyExistingCopy(
   destination: string,
   destinationMetadata: Stats,
   strict: boolean,
-  keepAddedQuarantine: boolean,
 ) {
   if (!destinationMetadata.isFile()) throw new Error("대상 항목이 안전한 파일이 아닙니다");
   const destinationSnapshot = await readFileAttributeSnapshot(destination);
@@ -224,16 +225,16 @@ async function verifyExistingCopy(
   }
   await assertUnchanged(source, sourceMetadata);
   await assertUnchanged(destination, destinationMetadata);
-  const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot, strict);
+  const checked = verifyFileAttributeSnapshot(sourceSnapshot, destinationSnapshot, strict, isRaw(source));
   if (strict && ((destinationMetadata.mode & 0o777) !== (sourceMetadata.mode & 0o777) || !checked.ok)) {
     throw new Error("기존 파일 속성 불일치: " + (checked.reasons.join(", ") || "권한 차이"));
   }
   const forbiddenReasons = checked.reasons.filter((reason) => isFileOpenAttributeMismatch(reason) || reason === ADDED_DOWNLOAD_SOURCE_ATTRIBUTE
-    || (reason === ADDED_QUARANTINE_ATTRIBUTE && !keepAddedQuarantine));
+    || reason === ADDED_QUARANTINE_ATTRIBUTE);
   if (forbiddenReasons.length) throw new Error("속성 확인 실패: " + forbiddenReasons.join(", "));
   return [
     ...checked.warnings,
-    ...checked.reasons.map((reason) => reason === ADDED_QUARANTINE_ATTRIBUTE ? QUARANTINE_CONTENT_VERIFIED : reason),
+    ...checked.reasons,
   ];
 }
 
@@ -242,10 +243,13 @@ export async function checkExistingPreservedCopy(source: string, destinationDire
   const destination = path.join(destinationDirectory, path.basename(source));
   const destinationMetadata = await entryIfPresent(destination);
   if (!destinationMetadata) return false;
-  if (source === destination) return true;
+  if (source === destination) {
+    if (isRaw(source)) await assertNoRawDownloadMarks(destination);
+    return true;
+  }
   const sourceMetadata = await lstat(source);
   if (!sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
-  await verifyExistingCopy(source, await readFileAttributeSnapshot(source), sourceMetadata, destination, destinationMetadata, true, false);
+  await verifyExistingCopy(source, await readFileAttributeSnapshot(source), sourceMetadata, destination, destinationMetadata, true);
   return true;
 }
 
@@ -293,7 +297,6 @@ type PreservedFileOperationInput = {
   destinationName?: string;
   rejectExisting?: boolean;
   move: boolean;
-  keepAddedQuarantine?: boolean;
   strictAttributes?: boolean;
   verifyContents?: boolean;
 };
@@ -306,7 +309,6 @@ function matchesRenamedCopy(published: Stats, verified: Stats) {
 
 async function preserveFile(input: PreservedFileOperationInput, expectedSource?: Stats): Promise<PreservedOperationResult & { verification?: VerifiedMoveCopy }> {
   const strict = input.strictAttributes === true;
-  const keepAddedQuarantine = !strict && !input.move && input.keepAddedQuarantine === true;
   const sourceMetadata = await lstat(input.source);
   if (sourceMetadata.isSymbolicLink() || !sourceMetadata.isFile()) throw new Error("원본이 안전한 파일이 아닙니다.");
   if (expectedSource && !isSameFile(sourceMetadata, expectedSource)) throw new Error("복사 준비 중 원본이 변경되었습니다");
@@ -316,14 +318,17 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
   if (!name || name === "." || name === ".." || /[/\\\0]/u.test(name)) throw new Error("대상 파일 이름이 올바르지 않습니다.");
   const destination = path.join(destinationDirectory, name);
   if ((input.rejectExisting || expectedSource) && source === destination) throw new Error(DESTINATION_CONFLICT);
-  if (source === destination) return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings: [] };
+  if (source === destination) {
+    if (isRaw(source)) await assertNoRawDownloadMarks(destination);
+    return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings: [] };
+  }
   const verified = (destinationMetadata: Stats): VerifiedMoveCopy => ({ source, metadata: sourceMetadata, destination, destinationMetadata });
   const sourceSnapshot = await readFileAttributeSnapshot(source);
   const existingDestination = await entryIfPresent(destination);
   if (existingDestination) {
     if (input.rejectExisting) throw new Error(DESTINATION_CONFLICT);
     const warnings = await verifyExistingCopy(
-      source, sourceSnapshot, sourceMetadata, destination, existingDestination, strict, keepAddedQuarantine,
+      source, sourceSnapshot, sourceMetadata, destination, existingDestination, strict,
     );
     if (input.move) await unlink(source);
     return { source, destination, attributeVerified: true, moved: input.move, alreadyExisted: true, warnings,
@@ -338,7 +343,7 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
     await renameIntoFreePath(source, destination);
     const moved = await lstat(destination);
     try {
-      const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination));
+      const checked = verifyFileAttributeSnapshot(sourceSnapshot, await readFileAttributeSnapshot(destination), false, isRaw(source));
       if (!checked.ok) throw new Error(`속성 확인 실패: ${checked.reasons.join(", ")}`);
       return { source, destination, attributeVerified: true, moved: true, alreadyExisted: false, warnings: checked.warnings };
     } catch (error) {
@@ -354,7 +359,6 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
 
   const contentVerifiedWarnings = new Map<string, string>();
   if (!strict && !input.move) contentVerifiedWarnings.set(CREATION_TIME_MISMATCH, "생성일 차이 · 파일 내용 SHA-256 일치");
-  if (keepAddedQuarantine) contentVerifiedWarnings.set(ADDED_QUARANTINE_ATTRIBUTE, QUARANTINE_CONTENT_VERIFIED);
   const temporary = path.join(destinationDirectory, `.olivia-copy-${randomUUID()}-${path.basename(source)}`);
   let published: Stats | undefined;
   let canRemovePublished = false;

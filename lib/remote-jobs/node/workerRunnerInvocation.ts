@@ -266,6 +266,7 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
     case "PHOTO_RAW_MATCH_COPY":
     case "PHOTO_BRIDGE_RAW_MATCH":
     case "PHOTO_BRIDGE_RAW_COPY":
+    case "PHOTO_RAW_CLEAN_DOWNLOAD_MARKS":
     case "PHOTO_BRIDGE_RAW_CHECKED":
     case "PHOTO_FIRST_ROUND_JPG":
       return null;

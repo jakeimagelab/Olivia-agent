@@ -10,8 +10,6 @@ import { useEffect, useState } from "react";
 
 import { PHOTO_TASK_JOBS_CHANGED } from "@/components/olivia-os/usePhotoTaskJobs";
 import { usePhotoStudioExecution } from "@/components/photo-workspace/PhotoStudioExecutionContext";
-import { BRIDGE_LOCAL_WORKER_ID } from "@/lib/photo-bridge/rawCopyPayload";
-import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 import { rawMatchProgressPercent } from "@/lib/photo-bridge/rawMatchDelivery";
 import { mapWithConcurrency } from "@/lib/photo-classifier/browserProcessing";
@@ -82,17 +80,14 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount,
   chat?: BridgeChatTaskHandoff;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
-  const { workers } = useSharedPhotoWorkerStatus();
-  const localOnline = workers.find((worker) => worker.workerId === BRIDGE_LOCAL_WORKER_ID)?.online;
   const [job, setJob] = useState<Job | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
-  const local = draft.source.kind === "local";
   const activeJobId = job && (job.status === "QUEUED" || job.status === "RUNNING") ? job.id : undefined;
   const running = starting || Boolean(activeJobId);
   usePhotoToolProgress("RAW 매칭", !chat && starting, 0, selectedCount ?? draft.photos.length, "RAW 복사 준비 중");
   const result = job?.status === "COMPLETED" ? job.result : undefined;
-  const canStart = !running && (local ? localOnline === true : workerPresence.online === true) && (Boolean(prepare) || draft.photos.length > 0);
+  const canStart = !running && workerPresence.online === true && (Boolean(prepare) || draft.photos.length > 0);
 
   useEffect(() => {
     if (!activeJobId) return;
@@ -129,7 +124,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount,
       const next = await readJob(await fetch("/api/remote-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: BRIDGE_RAW_COPY_ACTION, payload, ...(local ? { target_worker: BRIDGE_LOCAL_WORKER_ID } : {}) }),
+        body: JSON.stringify({ action: BRIDGE_RAW_COPY_ACTION, payload }),
       }));
       setJob(next);
       window.dispatchEvent(new Event(PHOTO_TASK_JOBS_CHANGED));
@@ -170,7 +165,7 @@ export function OliviaBridgeRawCopy({ draft, onComplete, prepare, selectedCount,
       <PhotoToolButton variant="primary"
         disabledReason={running ? "RAW 복사 작업을 처리하고 있습니다."
           : !prepare && !draft.photos.length ? "선택된 JPG가 없습니다."
-          : (local ? localOnline : workerPresence.online) === false ? "사진을 읽는 Mac의 Olivia Worker를 연결해 주세요."
+          : workerPresence.online === false ? "Mac Studio Worker를 연결해 주세요."
           : !canStart ? "Olivia Worker 연결 확인 중" : null}
         onClick={() => void start()}>
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : null}

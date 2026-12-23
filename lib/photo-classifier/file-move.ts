@@ -1,3 +1,5 @@
+import { assertBrowserFileTransferAllowed } from "@/lib/photo/extensions";
+
 async function copyFileHandle(
   src: FileSystemFileHandle,
   dest: FileSystemDirectoryHandle,
@@ -43,6 +45,7 @@ export async function moveFileFast({
   destDir: FileSystemDirectoryHandle;
   fileName: string;
 }): Promise<MoveFileResult> {
+  assertBrowserFileTransferAllowed(src.name, fileName);
   const anySrc = src as any;
   let nativeMoveError: unknown | null = null;
 

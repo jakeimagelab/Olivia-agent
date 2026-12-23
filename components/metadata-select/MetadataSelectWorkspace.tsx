@@ -4,13 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, FolderOpen, HelpCircle, XCircle } from "lucide-react";
 import GlobalHeader from "@/components/GlobalHeader";
 import { useDesktopWindowMode } from "@/lib/desktopWindowContext";
+import { resolveDroppedRawSearchFolder } from "@/lib/photo-bridge/browserRawSearchFolder";
+import { runRemoteRawMatchCopy } from "@/lib/selectMatch/remoteRawMatch";
 import { scanJpgFiles, scanRawFiles, type ScannedFile } from "@/lib/metadataSelect/folderScan";
 import { readExifDateTime } from "@/lib/metadataSelect/readExifDateTime";
 import {
   assertNoDestinationCollisions,
   MetadataFileOperationError,
-  removeTransferredCopies,
-  transferFilesSafely,
   type MetadataFileTransfer,
 } from "@/lib/metadataSelect/fileOperations";
 import { validateMetadataSelectFolders } from "@/lib/metadataSelect/folderValidation";
@@ -207,7 +207,7 @@ function FolderPickerRow({ step, label, hint, dir, onPick, onClear, disabled, da
 }
 
 export default function MetadataSelectWorkspace({ selectedJpgNames = [], bridgeLinked = false }: { selectedJpgNames?: readonly string[]; bridgeLinked?: boolean }) {
-  const { currentLocalFolder, setCurrentLocalFolder } = usePhotoStudioExecution();
+  const { currentLocalFolder, setCurrentLocalFolder, workerPresence } = usePhotoStudioExecution();
   const desktopWindowMode = useDesktopWindowMode();
   const panelCard = desktopWindowMode ? "rgba(255,255,255,.025)" : C.white;
   const panelGroup = desktopWindowMode ? "rgba(255,255,255,.045)" : C.light;
@@ -441,44 +441,34 @@ export default function MetadataSelectWorkspace({ selectedJpgNames = [], bridgeL
   async function executeMatch() {
     if (!rawDir || !plan) return;
     setError("");
-    let destination: FileSystemDirectoryHandle | null = null;
-    let rawCreatedNames: string[] = [];
     try {
+      if (workerPresence.online !== true) throw new Error("Mac Studio Worker를 연결해 주세요.");
       setPhase(plan.rawMoveTransfers.length > 0 ? "moving_finished_raw" : "copying_raw");
-      if (plan.rawCopyTransfers.length > 0 || plan.rawMoveTransfers.length > 0) {
-        destination = await (rawDir as any).getDirectoryHandle(plan.destinationDirectory, { create: true }) as FileSystemDirectoryHandle;
-      }
-      if (destination && plan.rawCopyTransfers.length > 0) {
-        const rawResult = await transferFilesSafely({
-          transfers: plan.rawCopyTransfers,
-          destination,
-          deleteSources: false,
-          onProgress: (current, total, name) => setPhaseDetail(`${current} / ${total} · ${name}`),
+      const transfers = [...plan.rawCopyTransfers.map((transfer) => ({ transfer, action: "copy" as const })),
+        ...plan.rawMoveTransfers.map((transfer) => ({ transfer, action: "move" as const }))];
+      if (transfers.length) {
+        const signal = new AbortController().signal;
+        const rawRoot = await resolveDroppedRawSearchFolder(rawDir, ["nas"], signal);
+        const items = await Promise.all(transfers.map(async ({ transfer, action }) => {
+          const relative = await rawDir.resolve(transfer.sourceHandle);
+          if (!relative?.length) throw new Error(`${transfer.name}: RAW 위치를 다시 확인해 주세요.`);
+          const file = await transfer.sourceHandle.getFile();
+          return { rawPath: relative.join("/"), destDir: plan.destinationDirectory, rawAction: action,
+            rawExpectedSize: file.size, rawExpectedCaptureTimeMs: null, rawExpectedLastModifiedMs: file.lastModified };
+        }));
+        const result = await runRemoteRawMatchCopy({ rawRootPath: rawRoot.path, items, logRows: [] }, {
+          workerOnline: workerPresence.online, onJob: (job) => {
+            if (job.progress) setPhaseDetail(`${job.progress.current} / ${job.progress.total} · ${job.progress.message}`);
+          },
         });
-        rawCreatedNames = rawResult.createdNames;
+        if (result.failed) throw new Error(`완료 ${result.copied + result.rawMoved + result.alreadyCopied}장 · 실패 ${result.failed}장\n${result.failures.map(({ path, error }) => `${path}: ${error}`).join("\n")}`);
       }
-
-      if (destination && plan.rawMoveTransfers.length > 0) {
-        setPhase("moving_finished_raw");
-        await transferFilesSafely({
-          transfers: plan.rawMoveTransfers,
-          destination,
-          deleteSources: true,
-          onProgress: (current, total, name) => setPhaseDetail(`${current} / ${total} · ${name}`),
-        });
-      }
-
       setRows(plan.rows);
       setPlan(null);
-      const transferCount = plan.rawCopyTransfers.length + plan.rawMoveTransfers.length;
-      setPhaseDetail(`RAW ${transferCount}장 ${plan.rawCopyTransfers.length > 0 ? "복사 완료" : "이동 완료"}`);
+      setPhaseDetail(`RAW ${transfers.length}장 ${plan.rawCopyTransfers.length > 0 ? "복사 완료" : "이동 완료"}`);
       setPhase("done");
     } catch (executionError) {
-      const cleanupFailures = destination && rawCreatedNames.length > 0
-        ? await removeTransferredCopies(destination, rawCreatedNames)
-        : [];
-      const base = errorMessage(executionError);
-      setError(cleanupFailures.length > 0 ? `${base}\nRAW 복사본 정리 실패: ${cleanupFailures.join(", ")}` : base);
+      setError(errorMessage(executionError));
       setPhaseDetail("");
       setPhase("failed");
     }
@@ -567,7 +557,7 @@ export default function MetadataSelectWorkspace({ selectedJpgNames = [], bridgeL
               onPick={() => pick(setSourceDir, "read")}
               onClear={() => { setSourceDir(null); resetAnalysis(); }}
             />
-            <FolderPickerRow dark={desktopWindowMode} step={3} label={excludeCompleted ? "RAW 작업본" : "RAW 원본"} dir={rawDir} disabled={running} onPick={() => pick(setRawDir, "readwrite")} />
+            <FolderPickerRow dark={desktopWindowMode} step={3} label={excludeCompleted ? "RAW 작업본" : "RAW 원본"} dir={rawDir} disabled={running} onPick={() => pick(setRawDir, "read")} />
 
             <div style={{ marginTop: 16, display: "grid", gap: 6 }} aria-live="polite">
               {missingRequirements.map((message) => <div key={message} style={{ fontSize: 11, color: C.orange }}>• {message}</div>)}

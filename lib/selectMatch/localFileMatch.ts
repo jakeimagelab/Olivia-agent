@@ -1,3 +1,5 @@
+import { resolveDroppedRawSearchFolder } from "@/lib/photo-bridge/browserRawSearchFolder";
+import { runRemoteRawMatchCopy } from "./remoteRawMatch";
 import { CAMERA_JPG_EXTENSIONS, RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
 import { DEFAULT_RAW_MATCH_CRITERIA } from "@/lib/photo-bridge/rawMatchDelivery";
 import { readBridgeMarkFromJpegHeader, readRatingFromXmpText } from "@/lib/selectMatch/bridgeMarkReader";
@@ -18,7 +20,6 @@ type PermissionDirectory = FileSystemDirectoryHandle & {
 type DirectoryEntries = FileSystemDirectoryHandle & {
   entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
 };
-type WritableOptions = FileSystemCreateWritableOptions & { mode: "exclusive" };
 
 type Folders = {
   jpgFolder: FileSystemDirectoryHandle;
@@ -59,13 +60,8 @@ export type LocalFileMatchResult = {
   failures: { path: string; message: string }[];
 };
 
-const lockName = "olivia-local-file-match";
 const bytesPerComparison = 4 * 1024 * 1024;
 const nameSorter = new Intl.Collator("ko", { numeric: true });
-
-function isErrorNamed(error: unknown, name: string) {
-  return error instanceof DOMException && error.name === name;
-}
 
 export async function ensureLocalFolderPermission(
   folder: FileSystemDirectoryHandle,
@@ -79,11 +75,6 @@ export async function ensureLocalFolderPermission(
   if (permission !== "granted") {
     throw new Error(`${folder.name} 폴더의 ${mode === "readwrite" ? "읽기·쓰기" : "읽기"} 권한을 허용해 주세요.`);
   }
-}
-
-export function supportsLocalFileMatchMove(): boolean {
-  return typeof FileSystemDirectoryHandle !== "undefined"
-    && typeof FileSystemDirectoryHandle.prototype.removeEntry === "function";
 }
 
 export async function assertLocalFileMatchOutput({ jpgFolder, rawFolder, outputFolder }: Folders) {
@@ -356,208 +347,61 @@ export async function verifyLocalFileMatch(
   return { folders, rows, files, counts, jpgCount, usesSidecarRatings, selectionMode, transferCount, expectedBytes };
 }
 
-async function findFile(folder: FileSystemDirectoryHandle, name: string) {
-  try {
-    return await folder.getFileHandle(name);
-  } catch (error) {
-    if (isErrorNamed(error, "NotFoundError")) return null;
-    throw error;
-  }
-}
-
-async function copyIntoFreeEntry(source: File, output: FileSystemDirectoryHandle, signal: AbortSignal) {
-  signal.throwIfAborted();
-  if (await findFile(output, source.name)) throw new Error("결과 폴더에 같은 이름의 파일이 생겼습니다.");
-  const destination = await output.getFileHandle(source.name, { create: true });
-  const reserved = await destination.getFile();
-  if (reserved.size !== 0) throw new Error("결과 폴더에 같은 이름의 파일이 생겼습니다.");
-
-  const options: WritableOptions = { mode: "exclusive" };
-  let writer: FileSystemWritableFileStream | undefined;
-  try {
-    writer = await destination.createWritable(options);
-    await source.stream().pipeTo(writer, { preventClose: true, signal });
-    if (!sameSnapshot(reserved, await destination.getFile())) {
-      throw new Error("저장 중 결과 파일이 변경되었습니다.");
-    }
-    signal.throwIfAborted();
-    await writer.close();
-  } catch (error) {
-    await writer?.abort().catch(() => undefined);
-    // Only clean up the empty entry reserved by this copy. Leave a changed or published file for review.
-    const current = await findFile(output, source.name).catch(() => null);
-    if (writer && current && await current.isSameEntry(destination) &&
-      await current.getFile().then((file) => sameSnapshot(reserved, file), () => false)) {
-      await output.removeEntry(source.name).catch(() => undefined);
-    }
-    throw error;
-  }
-  return destination;
-}
-
-async function sourceIfUnchanged({ raw, source }: MatchFile) {
-  const current = await raw.dirHandle.getFileHandle(raw.fileHandle.name);
-  const file = await current.getFile();
-  if (!await current.isSameEntry(raw.fileHandle) || !sameSnapshot(source, file)) {
-    throw new Error("검증 이후 RAW가 변경되었습니다. 다시 검증해 주세요.");
-  }
-  return file;
-}
-
-export async function verifyResultFile(
-  file: MatchFile,
-  output: FileSystemDirectoryHandle,
-  destination: FileSystemFileHandle,
-  signal: AbortSignal,
-) {
-  const [source, resultHandle] = await Promise.all([sourceIfUnchanged(file), output.getFileHandle(destination.name)]);
-  if (!await resultHandle.isSameEntry(destination) || await resultHandle.isSameEntry(file.raw.fileHandle)) {
-    throw new Error("결과 파일의 위치가 변경되었습니다.");
-  }
-  const result = await resultHandle.getFile();
-  if (!await sameContents(source, result, signal)
-    || !sameSnapshot(source, await sourceIfUnchanged(file))
-    || !sameSnapshot(result, await resultHandle.getFile())) {
-    throw new Error("결과 파일이 검증한 RAW와 일치하지 않습니다.");
-  }
-  return { size: result.size, lastModified: result.lastModified };
-}
-
-export async function previewLocalMatchCopy(raw: RawIndexEntry, destinations: DestinationIndex, signal: AbortSignal): Promise<MatchFile> {
-  signal.throwIfAborted();
-  const source = await raw.fileHandle.getFile();
-  const entries = destinationEntries(destinations, source.name);
-  const [existing] = entries;
-  if (existing && (entries.length !== 1 || existing.kind !== "file" || await existing.isSameEntry(raw.fileHandle)
-    || !await sameContents(source, await (existing as FileSystemFileHandle).getFile(), signal))) {
-    throw new Error("결과 폴더에 내용이 다른 같은 이름의 파일이 있습니다.");
-  }
-  return { raw, source: { size: source.size, lastModified: source.lastModified }, alreadyPresent: Boolean(existing) };
-}
-
-export async function copyCheckedLocalMatchFile(
-  file: MatchFile, output: FileSystemDirectoryHandle, destinations: DestinationIndex, signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const source = await sourceIfUnchanged(file);
-  const entries = destinationEntries(destinations, source.name);
-  const [existing] = entries;
-  if (entries.length > 1 || (existing && existing.kind !== "file")) throw new Error("결과 폴더에 같은 이름의 항목이 있습니다.");
-  const existingFile = (existing as FileSystemFileHandle | undefined) ?? await findFile(output, source.name);
-  if (file.alreadyPresent && !existingFile) throw new Error("기존 결과 파일이 사라졌습니다. 다시 검증해 주세요.");
-  const destination = existingFile ?? await copyIntoFreeEntry(source, output, signal);
-  const snapshot = await verifyResultFile(file, output, destination, signal);
-  destinations.set(normalizeRawBasename(source.name), [destination]);
-  return { file, destination, snapshot, alreadyPresent: Boolean(existingFile) };
-}
-
-export async function assertLocalMatchCopyUnchanged(
-  { file, destination, snapshot }: Awaited<ReturnType<typeof copyCheckedLocalMatchFile>>,
-  output: FileSystemDirectoryHandle,
-) {
-  const [current] = await Promise.all([
-    output.getFileHandle(destination.name),
-    sourceIfUnchanged(file),
-  ]);
-  if (!await current.isSameEntry(destination) || !sameSnapshot(snapshot, await current.getFile())) {
-    throw new Error("검증한 결과 파일이 변경되었습니다. 미리 확인을 다시 해 주세요.");
-  }
-}
-
-export async function withLocalFileMatchLock<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
-  return await navigator.locks.request(lockName, { signal }, run);
-}
-
+/**
+ * Browser handles are used for reading and for matching identity only.
+ * Mac Studio writes the actual RAW files and preserves native metadata.
+ */
 export async function executeLocalFileMatch(
   plan: LocalFileMatchPlan,
   action: LocalFileMatchAction,
   signal: AbortSignal,
   onProgress: (progress: LocalFileMatchProgress) => void,
+  workerOnline: boolean | null,
 ): Promise<LocalFileMatchResult> {
-  const { rawFolder, outputFolder: output } = plan.folders;
-  if (!output) throw new Error("결과 폴더를 선택해 주세요.");
-  // Start permission requests from the confirmation click, before the scan or lock wait.
-  if (action === "move") {
-    await Promise.all([
-      ensureLocalFolderPermission(rawFolder, "readwrite"),
-      ensureLocalFolderPermission(output, "readwrite", false),
-    ]);
-  } else {
-    await ensureLocalFolderPermission(output, "readwrite");
+  if (workerOnline !== true) throw new Error("Mac Studio Worker를 연결해 주세요.");
+  const { rawFolder, outputFolder } = plan.folders;
+  if (!outputFolder) throw new Error("결과 폴더를 선택해 주세요.");
+  await assertLocalFileMatchOutput(plan.folders);
+  const destination = await rawFolder.resolve(outputFolder);
+  if (!destination?.length) throw new Error("Mac Studio가 확인할 수 있도록 RAW 검색 폴더 안에 결과 폴더를 선택해 주세요.");
+  const current = await verifyLocalFileMatch(plan.folders, signal, plan.selectionMode);
+  if (plan.usesSidecarRatings && !current.usesSidecarRatings) throw new Error("검증할 때 사용한 사이드카를 찾을 수 없습니다. 다시 검증해 주세요.");
+  const currentFiles = new Map(current.files.map((file) => [file.raw.relativePath, file]));
+  const result: LocalFileMatchResult = { action, completed: 0, skipped: 0, failures: [] };
+  const selected: MatchFile[] = [];
+  for (const file of plan.files) {
+    signal.throwIfAborted();
+    const latest = currentFiles.get(file.raw.relativePath);
+    if (!latest || !sameSnapshot(file.source, latest.source) || !await latest.raw.fileHandle.isSameEntry(file.raw.fileHandle)) {
+      result.failures.push({ path: file.raw.relativePath, message: "RAW 또는 셀렉 결과가 바뀌었습니다. 다시 검증해 주세요." });
+    } else {
+      selected.push(latest);
+    }
   }
-
-  const run = async () => {
-    await assertLocalFileMatchOutput(plan.folders);
-    const result: LocalFileMatchResult = { action, completed: 0, skipped: 0, failures: [] };
-    const verified: {
-      path: string;
-      destination: FileSystemFileHandle;
-      snapshot: MatchFile["source"];
-      alreadyPresent: boolean;
-    }[] = [];
-    const total = plan.files.length;
-    const report = (processed: number, currentFile: string) => onProgress({
-      processed, completed: result.completed + result.skipped, total, currentFile, errors: result.failures.length,
-    });
-    report(0, "검증한 파일 다시 확인 중");
-    const [destinations, selection] = await Promise.all([
-      indexDestination(output, signal),
-      scanLocalMatchSelection(plan.folders, signal, plan.selectionMode),
-    ]);
-    if (plan.selectionMode === "auto" && plan.usesSidecarRatings && !selection.usesSidecarRatings) {
-      throw new Error("검증할 때 사용한 사이드카를 찾을 수 없습니다. 다시 검증해 주세요.");
-    }
-    const stillSelected = new Set(selection.jpgs.map((jpg) => jpg.stem));
-    for (const [index, file] of plan.files.entries()) {
-      signal.throwIfAborted();
-      const { raw } = file;
-      report(index, raw.fileHandle.name);
-      try {
-        const stem = photoParts(raw.fileHandle.name)!.stem;
-        if (!stillSelected.has(stem)) throw new Error("별점 또는 셀렉 JPG가 바뀌었습니다. 다시 검증해 주세요.");
-        const current = selection.rawIndex.get(stem);
-        if (current?.length !== 1 || current[0].relativePath !== raw.relativePath ||
-          !await current[0].fileHandle.isSameEntry(raw.fileHandle)) {
-          throw new Error("RAW 검색 결과가 바뀌었습니다. 다시 검증해 주세요.");
-        }
-        const { destination, snapshot, alreadyPresent } = await copyCheckedLocalMatchFile(file, output, destinations, signal);
-        if (alreadyPresent) {
-          result.skipped += 1;
-        } else {
-          signal.throwIfAborted();
-          if (action === "move") {
-            try {
-              await raw.dirHandle.removeEntry(raw.fileHandle.name);
-            } catch (error) {
-              throw new Error("결과 파일은 확인했으나 원본 제거에 실패했습니다. 두 위치를 확인해 주세요.", { cause: error });
-            }
-          }
-          result.completed += 1;
-        }
-        verified.push({ path: raw.relativePath, destination, snapshot, alreadyPresent });
-      } catch (error) {
-        signal.throwIfAborted();
-        result.failures.push({ path: raw.relativePath, message: error instanceof Error ? error.message : "파일 처리 오류" });
-      }
-      report(index + 1, raw.fileHandle.name);
-    }
-    if (verified.length) report(total, "결과 폴더 재검증 중");
-    for (const { path, destination, snapshot, alreadyPresent } of verified) {
-      signal.throwIfAborted();
-      try {
-        const current = await output.getFileHandle(destination.name);
-        if (!await current.isSameEntry(destination) || !sameSnapshot(snapshot, await current.getFile())) {
-          throw new Error("파일의 위치 또는 내용이 변경되었습니다.");
-        }
-      } catch (error) {
-        if (alreadyPresent) result.skipped -= 1;
-        else result.completed -= 1;
-        result.failures.push({ path, message: `최종 결과를 확인할 수 없습니다. ${error instanceof Error ? error.message : ""}`.trim() });
-      }
-    }
-    report(total, "");
-    return result;
-  };
-
-  return withLocalFileMatchLock(signal, run);
+  if (!selected.length) return result;
+  const folder = await resolveDroppedRawSearchFolder(rawFolder, ["nas"], signal);
+  signal.throwIfAborted();
+  const copied = await runRemoteRawMatchCopy({
+    rawRootPath: folder.path,
+    items: selected.map((file) => ({
+      rawPath: file.raw.relativePath,
+      destDir: destination.join("/"),
+      rawAction: file.alreadyPresent ? "copy" : action,
+      rawExpectedSize: file.source.size,
+      rawExpectedCaptureTimeMs: null,
+      rawExpectedLastModifiedMs: file.source.lastModified,
+    })),
+    logRows: [],
+  }, {
+    workerOnline, signal, onJob: (job) => {
+      if (job.progress) onProgress({
+        processed: job.progress.current + result.skipped, completed: result.skipped,
+        total: plan.files.length, currentFile: job.progress.message, errors: result.failures.length,
+      });
+    },
+  });
+  result.completed = action === "move" ? copied.rawMoved : copied.copied;
+  result.skipped += copied.alreadyCopied;
+  result.failures.push(...copied.failures.map((failure) => ({ path: failure.path, message: failure.error })));
+  return result;
 }

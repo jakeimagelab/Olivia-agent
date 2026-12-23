@@ -28,3 +28,10 @@ export const SELECTABLE_IMAGE_EXTENSIONS = new Set([
 export function isHiddenSystemFile(name: string): boolean {
   return name.startsWith(".");
 }
+
+/** Chromium writes download metadata onto copied RAW files on macOS. */
+export function assertBrowserFileTransferAllowed(...names: string[]) {
+  if (names.some((name) => typeof name === "string" && RAW_PHOTO_EXTENSIONS.has(name.split(".").at(-1)?.toLowerCase() ?? ""))) {
+    throw new Error("RAW 복사·이동은 Mac Studio의 사진 폴더에서 실행해 주세요.");
+  }
+}

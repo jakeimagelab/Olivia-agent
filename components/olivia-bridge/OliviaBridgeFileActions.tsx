@@ -12,7 +12,8 @@ import {
   bridgeRenamedFileName, type BridgeFileAction, type BridgeFileActionResult, type BridgeRemoteFileAction,
 } from "@/lib/photo-bridge/fileActions";
 import { applyBridgeLocalFileAction } from "@/lib/photo-bridge/localFileActions";
-import { requestBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
+import { RAW_PHOTO_EXTENSIONS } from "@/lib/photo/extensions";
+import { findBridgeNasFolderLink, readBridgeNasFolderLinks, requestBridgeFolderTrailPermission } from "@/lib/photo-bridge/recentFolder";
 import { usePhotoFolderPicker } from "@/lib/photo/useFolderPicker";
 import styles from "./OliviaBridgeWorkspace.module.css";
 
@@ -155,6 +156,14 @@ export function useOliviaBridgeFileActions({ getFolderLoadGeneration, refresh, n
 
   const begin = async (request: FileActionRequest) => {
     if (active.current || pending) return;
+    if (!request.remotePath && request.files.some(({ name }) => RAW_PHOTO_EXTENSIONS.has(name.split(".").at(-1)?.toLowerCase() ?? ""))) {
+      const link = request.folder ? await findBridgeNasFolderLink(request.folder, await readBridgeNasFolderLinks().catch(() => [])).catch(() => undefined) : undefined;
+      if (!link || link.sourceKind === "local") {
+        notify("RAW 파일 작업은 Mac Studio의 사진 폴더를 열고 실행해 주세요.", 8_000);
+        return;
+      }
+      request = { ...request, remotePath: [link.selection.path, ...link.childNames].join("/") };
+    }
     if (request.action === "rename" || request.action === "trash" || request.remotePath) {
       setPending(request);
       return;

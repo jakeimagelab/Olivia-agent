@@ -1,3 +1,5 @@
+import { cleanRawDownloadMarks } from "@/lib/selectMatch/node/rawDownloadMarksCleanup";
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownloadMarks";
 import { randomUUID } from "node:crypto";
 import {
   copyFile,
@@ -248,6 +250,12 @@ export async function executeWorkerBuiltIn(
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
   if (job.action === FIRST_ROUND_JPG_ACTION) {
     return moveFirstRoundJpgsOnWorker(job.payload as FirstRoundJpgPayload, {
+      shouldCancel: options.shouldCancel,
+      onProgress: async (current, total, message) => options.onProgress?.({ stage: "ORGANIZING", current, total, message }),
+    });
+  }
+  if (job.action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION) {
+    return cleanRawDownloadMarks(job.payload.outputDir, {
       shouldCancel: options.shouldCancel,
       onProgress: async (current, total, message) => options.onProgress?.({ stage: "ORGANIZING", current, total, message }),
     });

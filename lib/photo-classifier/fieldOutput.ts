@@ -1,4 +1,7 @@
 import { copyFileHandle, renameDirHandle, type SplitRawFile } from "./browserFileOps";
+import { resolveDroppedRawSearchFolder } from "@/lib/photo-bridge/browserRawSearchFolder";
+import { loadRemoteWorkerStatus } from "@/lib/remote-jobs/workerStatusClient";
+import { runRemoteRawMatchCopy } from "@/lib/selectMatch/remoteRawMatch";
 import { loadThumb } from "./browserProcessing";
 import { clearClassificationCheckpoint } from "./scene-cache";
 import { isCameraGeneratedFolderName } from "./departmentResolver";
@@ -112,6 +115,30 @@ async function writeReport(
   await writer.close();
 }
 
+async function moveRawFilesOnWorker(root: FileSystemDirectoryHandle, raws: readonly SplitRawFile[], isCancelled: () => boolean, onProgress?: (progress: FieldOutputProgress) => void) {
+  const status = await loadRemoteWorkerStatus<{ workers?: Array<{ online: boolean | null }> }>("all=1");
+  if (status.workers?.[0]?.online !== true) throw new Error("Mac Studio Worker를 연결해 RAW를 이동해 주세요.");
+  const signal = new AbortController().signal;
+  const directory = await resolveDroppedRawSearchFolder(root, ["nas"], signal);
+  const items = await Promise.all(raws.map(async (raw) => {
+    const file = await raw.handle.getFile();
+    return { rawPath: raw.name, destDir: "RAW", rawAction: "move" as const, rawExpectedSize: file.size, rawExpectedCaptureTimeMs: null, rawExpectedLastModifiedMs: file.lastModified };
+  }));
+  if (isCancelled()) throw new Error("RAW 이동 취소");
+  let cancelRequested = false;
+  const result = await runRemoteRawMatchCopy({ rawRootPath: directory.path, items, logRows: [] }, {
+    workerOnline: true,
+    onJob: (job) => {
+      if (job.progress) onProgress?.({ completed: job.progress.current, total: job.progress.total, message: job.progress.message });
+      if (isCancelled() && !cancelRequested && (job.status === "RUNNING" || job.status === "QUEUED")) {
+        cancelRequested = true;
+        void fetch(`/api/remote-jobs?id=${encodeURIComponent(job.id)}`, { method: "DELETE" }).catch(() => { cancelRequested = false; });
+      }
+    },
+  });
+  return new Map(result.failures.map(({ path, error }) => [path, error]));
+}
+
 export async function executePlannedFieldOutput({
   rootDirectory,
   scenes,
@@ -123,6 +150,7 @@ export async function executePlannedFieldOutput({
   isCancelled,
   onProgress,
   copyFile = copyFileHandle,
+  moveRawFiles = moveRawFilesOnWorker,
   thumbnailLoader = loadThumb,
   clearCheckpoint = clearClassificationCheckpoint,
   now = () => new Date().toISOString(),
@@ -138,6 +166,7 @@ export async function executePlannedFieldOutput({
   isCancelled: () => boolean;
   onProgress?: (progress: FieldOutputProgress) => void;
   copyFile?: typeof copyFileHandle;
+  moveRawFiles?: typeof moveRawFilesOnWorker;
   thumbnailLoader?: (file: File, size?: number) => Promise<string | null>;
   clearCheckpoint?: (id: string) => Promise<void>;
   now?: () => string;
@@ -179,39 +208,20 @@ export async function executePlannedFieldOutput({
     return journalWriteChain;
   };
 
-  const rawDirectory = rawFiles.length
-    ? await rootDirectory.getDirectoryHandle("RAW", { create: true })
-    : null;
-  for (let index = 0; index < rawFiles.length; index += 1) {
-    if (isCancelled()) break;
-    const raw = rawFiles[index];
-    if (index % 10 === 0 || Date.now() - lastUpdate > 300) {
-      onProgress?.({ completed: index, total: rawFiles.length, message: `RAW 이동: ${raw.name}` });
-      lastUpdate = Date.now();
-    }
+  if (rawFiles.length && !isCancelled()) {
+    let failures: Map<string, string>;
     try {
-      await copyFile(raw.handle, rawDirectory!, raw.name);
-      await rootDirectory.removeEntry(raw.name).catch(onSuppressedError);
-      operations.push({
-        type: "copy_remove",
-        category: "RAW",
-        source: raw.name,
-        destination: `RAW/${raw.name}`,
-        status: "completed",
-        at: now(),
-      });
+      failures = await moveRawFiles(rootDirectory, rawFiles, isCancelled, onProgress);
     } catch (error) {
-      operations.push({
-        type: "copy_remove",
-        category: "RAW",
-        source: raw.name,
-        destination: `RAW/${raw.name}`,
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-        at: now(),
-      });
+      const message = error instanceof Error ? error.message : String(error);
+      failures = new Map(rawFiles.map(({ name }) => [name, message]));
     }
-    if (index % 10 === 0) await flushJournal();
+    for (const raw of rawFiles) {
+      const error = failures.get(raw.name);
+      operations.push({ type: "copy_remove", category: "RAW", source: raw.name, destination: `RAW/${raw.name}`,
+        status: error ? "failed" : "completed", ...(error ? { error } : {}), at: now() });
+    }
+    await flushJournal();
   }
 
   const jpgBaseDirectory = directSceneOutput

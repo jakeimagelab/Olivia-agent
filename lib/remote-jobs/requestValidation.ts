@@ -1,3 +1,4 @@
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownloadMarks";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
 import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
@@ -21,6 +22,7 @@ const REMOTE_JOB_ACTIONS = [
   "PHOTO_BRIDGE_RAW_MATCH",
   BRIDGE_RAW_COPY_ACTION,
   BRIDGE_RAW_CHECKED_ACTION,
+  RAW_DOWNLOAD_MARKS_CLEANUP_ACTION,
   "PHOTO_RESIZE",
   "PHOTO_AI_SELECT",
   "PHOTO_RETOUCH",
@@ -58,7 +60,7 @@ export function normalizeRemoteJobAction(value: unknown): RemoteJobAction | null
 
 export function canRunOnNonPrimaryWorker(action: RemoteJobAction, payload?: Record<string, unknown>): boolean {
   return NON_PRIMARY_WORKER_ACTIONS.has(action)
-    || ((action === BRIDGE_RAW_COPY_ACTION || action === BRIDGE_RAW_CHECKED_ACTION) && payload?.sourceKind === "local");
+    || (action === BRIDGE_RAW_CHECKED_ACTION && payload?.sourceKind === "local" && (payload.mode === "preview" || payload.mode === "open"));
 }
 
 export function isRemoteJobUuid(value: unknown): value is string {

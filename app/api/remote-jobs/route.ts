@@ -1,3 +1,4 @@
+import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownloadMarks";
 import { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { isAdminSession } from "@/lib/passkey";
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = getSupabaseAdmin();
 
-    if (action === BRIDGE_RAW_CHECKED_ACTION || action === BRIDGE_FILE_ACTION) {
+    if (action === BRIDGE_RAW_CHECKED_ACTION || action === BRIDGE_FILE_ACTION || action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION) {
       const { data: worker, error: presenceError } = await supabase.from("remote_workers")
         .select("last_seen_at,nas_connected").eq("worker_id", targetWorker).maybeSingle();
       if (presenceError) throw presenceError;
