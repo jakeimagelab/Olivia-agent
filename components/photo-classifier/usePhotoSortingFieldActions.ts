@@ -19,7 +19,7 @@ import type { SceneWeightProfile } from "@/lib/photo-classifier/pattern-analysis
 import type { MergeDecision, SceneMergeCandidate } from "@/lib/photo-classifier/scene-merge-types";
 import { DEPARTMENT_DISPLAY, type FieldScene, type FieldStats, type MedicalDepartment } from "@/lib/photo-classifier/types";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
-import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
+import { savePhotoJobResult } from "@/lib/photo-bridge/savePhotoJobResult";
 import type { PhotoClassificationProgress } from "./usePhotoClassificationProgress";
 
 export const PHOTO_CLASSIFY_JOB_ID = "photo-classify";
@@ -209,15 +209,8 @@ export function usePhotoSortingFieldActions({
 
       if (announceCompletion && !chatTask) {
         const needsReviewCount = newScenes.filter((scene) => scene.boundaryBefore?.needsReview).length;
-        const summary = `사진 분류 완료\n\n총 사진 ${classification.total}장\n분류 Scene ${newScenes.length}개${needsReviewCount > 0 ? `\n확인 필요 ${needsReviewCount}개` : ""}`;
-        useOliviaConversationStore.getState().appendMessage({
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: summary,
-          blocks: [{ type: "text", text: summary }],
-          createdAt: new Date().toISOString(),
-          status: "complete",
-        });
+        const summary = `분류를 마쳤어요.\n총 사진 ${classification.total}장\n분류 Scene ${newScenes.length}개${needsReviewCount > 0 ? `\n확인 필요 ${needsReviewCount}개` : ""}`;
+        void savePhotoJobResult({ jobId: crypto.randomUUID(), label: "사진 분류", state: "done", text: summary });
       }
 
       if (!chatTask && newScenes.length > 0 && (
@@ -234,7 +227,10 @@ export function usePhotoSortingFieldActions({
       ]);
       setClassificationJobState("WAITING_REVIEW");
       if (chatTask) reportBridgeChatJob(chatTask, "error", message);
-      else useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "error");
+      else {
+        useBackgroundJobsStore.getState().finishJob(PHOTO_CLASSIFY_JOB_ID, "error");
+        if (announceCompletion) void savePhotoJobResult({ jobId: crypto.randomUUID(), label: "사진 분류", state: "error", text: message });
+      }
     }
   }, [
     analyzeScenes,

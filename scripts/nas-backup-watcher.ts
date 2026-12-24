@@ -17,7 +17,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvConfig } from "@next/env";
-import { PhotoStorageWatcher, type PhotoWatcherHeartbeat, type PhotoWatcherReadyReport } from "@/lib/photo-classifier/node/photoWatcher";
+import { PhotoStorageWatcher, type PhotoWatcherCountsReport, type PhotoWatcherHeartbeat, type PhotoWatcherReadyReport } from "@/lib/photo-classifier/node/photoWatcher";
 import { startPhotoWatcherWithLockRetry } from "@/lib/photo-classifier/node/watcherStartup";
 import { resolveServerBaseUrl } from "@/lib/baseUrl";
 
@@ -89,8 +89,20 @@ type BackupReadyEventPayload = {
   folderName: string;
   fileCount: number;
   totalBytes: number;
+  rawCount: number;
+  jpgCount: number;
+  jpgBytes: number;
   detectedAt: string;
   readyAt: string;
+};
+
+type PhotoCountsPayload = {
+  workerId: string;
+  eventType: "PHOTO_COUNTS";
+  folderName: string;
+  rawCount: number;
+  jpgCount: number;
+  jpgBytes: number;
 };
 
 const args = process.argv.slice(2);
@@ -143,6 +155,26 @@ async function main(): Promise<void> {
   const heartbeatPath = process.env.OLIVIA_NAS_WATCH_HEARTBEAT_PATH?.trim()
     || path.join(workerHome, "state", "nas-watcher-heartbeat");
 
+  const postEvent = async (payload: BackupReadyEventPayload | PhotoCountsPayload): Promise<void> => {
+    const response = await fetch(eventsUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${workerToken}`,
+        "x-olivia-worker": workerId,
+        ...(vercelBypassSecret ? { "x-vercel-protection-bypass": vercelBypassSecret } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    // §13 "Application Error 방지" — 이 리포트 실패가 watcher 프로세스를 죽이면 안 된다.
+    // 예외를 던지면 PhotoStorageWatcher가 serverSyncStatus를 PENDING으로 유지하고
+    // 다음 scan에서 자동 재전송한다(§8 "전송 실패하면 BACKUP_READY 상태 유지").
+    if (response.status !== 200 && response.status !== 201) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`이벤트 전송 실패 (${response.status})${body ? `: ${body.slice(0, 200)}` : ""}`);
+    }
+  };
+
   const watcher = new PhotoStorageWatcher({
     roots: { sourceRoot, workRoot },
     // §7 "이미 알려준 폴더를 다시 BACKUP_READY로 알리지 말 것" — 기존 photo:watch와 완전히
@@ -170,27 +202,19 @@ async function main(): Promise<void> {
         folderName: report.projectName,
         fileCount: report.fileCount,
         totalBytes: report.totalBytes,
+        rawCount: report.rawCount,
+        jpgCount: report.jpgCount,
+        jpgBytes: report.jpgBytes,
         detectedAt: report.firstSeenAt,
         readyAt: new Date().toISOString(),
       };
-      const response = await fetch(eventsUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${workerToken}`,
-          "x-olivia-worker": workerId,
-          ...(vercelBypassSecret ? { "x-vercel-protection-bypass": vercelBypassSecret } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-      // §13 "Application Error 방지" — 이 리포트 실패가 watcher 프로세스를 죽이면 안 된다.
-      // 예외를 던지면 PhotoStorageWatcher가 serverSyncStatus를 PENDING으로 유지하고
-      // 다음 scan에서 자동 재전송한다(§8 "전송 실패하면 BACKUP_READY 상태 유지").
-      if (response.status !== 200 && response.status !== 201) {
-        const body = await response.text().catch(() => "");
-        throw new Error(`이벤트 전송 실패 (${response.status})${body ? `: ${body.slice(0, 200)}` : ""}`);
-      }
+      await postEvent(payload);
     },
+    // 새 알림 없이 이미 등록된 폴더의 장수만 고친다. 옛 서버는 이 eventType을 거절하므로
+    // 서버가 먼저 배포되지 않아도 가짜 백업 알림이 생기지 않는다.
+    reportCounts: async ({ projectName, rawCount, jpgCount, jpgBytes }: PhotoWatcherCountsReport) => postEvent({
+      workerId, eventType: "PHOTO_COUNTS", folderName: projectName, rawCount, jpgCount, jpgBytes,
+    }),
   });
 
   let shuttingDown = false;

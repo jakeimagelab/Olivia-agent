@@ -14,7 +14,7 @@ import {
 } from "@/lib/photo-classifier/departmentResolver";
 import type { MedicalDepartment } from "@/lib/photo-classifier/types";
 import type { StudioOptions, StudioSubMode } from "@/lib/photo-classifier/studioGrouping";
-import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
+import { savePhotoJobResult } from "@/lib/photo-bridge/savePhotoJobResult";
 import { usePhotoClassificationHandoffStore } from "@/lib/store/usePhotoClassificationHandoffStore";
 import type { PhotoShootingMode } from "./PhotoShootingModeControl";
 
@@ -119,14 +119,7 @@ export function usePhotoSortingHandoff({
       : runStudioClassification();
     run.catch((error) => {
       const message = error instanceof Error ? error.message : "사진 분류 중 오류가 발생했습니다.";
-      useOliviaConversationStore.getState().appendMessage({
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: `사진 분류 중 오류가 발생했습니다. (${message})`,
-        blocks: [{ type: "text", text: `사진 분류 중 오류가 발생했습니다. (${message})` }],
-        createdAt: new Date().toISOString(),
-        status: "complete",
-      });
+      void savePhotoJobResult({ jobId: crypto.randomUUID(), label: "사진 분류", state: "error", text: message });
     });
   }, [photoMode, rootDirectory, runFieldClassification, runStudioClassification]);
 }

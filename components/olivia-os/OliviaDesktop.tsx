@@ -94,7 +94,8 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
   const toolTitle = standaloneTool ? BRIDGE_STANDALONE_TOOL_TITLES[standaloneTool] : reviewTitle;
   const toolChatScope = toolTitle ? `${activeWindowId}:${activeWindow?.context?.launchRequestId ?? ""}:${toolTitle}` : null;
   const showToolChat = toolChatScope !== null && closedToolChat !== toolChatScope;
-  const showAppChat = Boolean(appChatOpen && !toolChatScope && activeWindowId !== "olivia-chat");
+  // 홈은 본문에 채팅이 있으므로 같은 채팅을 옆 패널로 또 열지 않는다.
+  const showAppChat = Boolean(appChatOpen && activeWindowId && !toolChatScope && activeWindowId !== "olivia-chat");
 
   useEffect(() => {
     if (closedToolChat !== null && closedToolChat !== toolChatScope) setClosedToolChat(null);
@@ -102,7 +103,9 @@ function OliviaDesktopContent({ initialLaunch }: { initialLaunch?: OliviaRootLau
 
   const toggleAppChat = useCallback(() => {
     if (toolChatScope) setClosedToolChat((current) => current === toolChatScope ? null : toolChatScope);
-    else useOliviaDesktopUtilityStore.getState().toggleAppChat();
+    else if (!useOliviaDesktopStore.getState().activeWindowId) {
+      document.querySelector<HTMLTextAreaElement>('[data-olivia-chat-dock="desktop-home"] textarea')?.focus();
+    } else useOliviaDesktopUtilityStore.getState().toggleAppChat();
   }, [toolChatScope]);
 
   const chatScreenTitle = [

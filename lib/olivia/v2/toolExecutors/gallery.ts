@@ -14,7 +14,7 @@ export async function executeGalleryTool(
     return {
       tool: name,
       success: true,
-      data: { flowId: crypto.randomUUID() },
+      data: { flowId: crypto.randomUUID(), started: false, message: "설정 카드만 열었어요. 아직 시작하지 않았어요. 카드에서 폴더를 골라야 합니다." },
       verification: createVerification({ executed: true }),
     };
   }

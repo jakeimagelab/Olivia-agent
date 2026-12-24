@@ -21,7 +21,7 @@ registerInlineTool({
   id: SELECT_MATCH_TOOL_ID,
   component: SelectMatchChatCard,
   onStart: (flowId) => useSelectMatchChatStore.getState().startFlow(flowId),
-  duplicateRunMessage: "현재 셀렉/매칭이 진행 중입니다. 완료 후 다시 시도해주세요.",
+  duplicateRunMessage: "셀렉/RAW 매칭 카드가 이미 위에 열려 있어요. 새로 시작한 작업은 없어요. 열린 카드에서 이어서 진행해 주세요.",
 });
 
 registerInlineTool({
@@ -50,5 +50,5 @@ registerInlineTool({
   id: PHOTO_CLASSIFICATION_TOOL_ID,
   component: PhotoClassificationChatCard,
   onStart: (flowId) => usePhotoClassificationChatStore.getState().startFlow(flowId),
-  duplicateRunMessage: "현재 사진 분류가 진행 중입니다. 완료 후 다시 시도해주세요.",
+  duplicateRunMessage: "사진 분류 카드가 이미 위에 열려 있어요. 새로 시작한 작업은 없어요. 열린 카드에서 이어서 진행해 주세요.",
 });

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { isAdminSession } from "@/lib/passkey";
 import { authorizeWorker } from "@/lib/remoteWorkerAuth";
-import { registerDetectedPhotoProject } from "@/lib/photo-storage/shootingProgress";
+import { registerDetectedPhotoProject, updateDetectedPhotoCounts } from "@/lib/photo-storage/shootingProgress";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,6 +12,10 @@ const ALLOWED_SOURCES = new Set(["NAS"]);
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function optionalCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : undefined;
 }
 
 // Mac Studio nas-backup-watcher.ts가 감지한 BACKUP_READY 이벤트를 기록한다(§8).
@@ -28,10 +32,28 @@ export async function POST(request: NextRequest) {
   const source = optionalString(body.source) || "NAS";
   const sourceRoot = optionalString(body.sourceRoot);
   const folderName = optionalString(body.folderName);
-  const fileCount = typeof body.fileCount === "number" && Number.isFinite(body.fileCount) ? Math.max(0, Math.trunc(body.fileCount)) : undefined;
-  const totalBytes = typeof body.totalBytes === "number" && Number.isFinite(body.totalBytes) ? Math.max(0, Math.trunc(body.totalBytes)) : undefined;
+  const fileCount = optionalCount(body.fileCount);
+  const totalBytes = optionalCount(body.totalBytes);
+  const counts = { rawCount: optionalCount(body.rawCount), jpgCount: optionalCount(body.jpgCount), jpgBytes: optionalCount(body.jpgBytes) };
   const detectedAt = optionalString(body.detectedAt);
   const readyAt = optionalString(body.readyAt);
+
+  // 장수만 고치는 보고다. 알림(worker_events)이나 새 프로젝트는 만들지 않는다.
+  if (eventType === "PHOTO_COUNTS") {
+    if (!folderName || counts.rawCount === undefined || counts.jpgCount === undefined || counts.jpgBytes === undefined) {
+      return Response.json({ ok: false, error: "folderName/rawCount/jpgCount/jpgBytes가 모두 필요합니다." }, { status: 400 });
+    }
+    if (workerId !== authenticatedWorkerId) {
+      return Response.json({ ok: false, error: "인증된 Worker와 workerId가 일치하지 않습니다." }, { status: 403 });
+    }
+    try {
+      const updated = await updateDetectedPhotoCounts(getSupabaseAdmin(), folderName, counts);
+      return Response.json({ ok: true, updated });
+    } catch (error) {
+      console.error("[worker/events counts]", error);
+      return Response.json({ ok: false, error: "촬영 장수를 저장하지 못했습니다." }, { status: 500 });
+    }
+  }
 
   if (!workerId || !eventType || !sourceRoot || !folderName || fileCount === undefined || totalBytes === undefined || !detectedAt || !readyAt) {
     return Response.json({ ok: false, error: "workerId/eventType/sourceRoot/folderName/fileCount/totalBytes/detectedAt/readyAt가 모두 필요합니다." }, { status: 400 });
@@ -79,6 +101,7 @@ export async function POST(request: NextRequest) {
         detectedAt,
         fileCount,
         totalBytes,
+        ...counts,
       });
     } catch (linkError) {
       // 일정/워크플로 연결은 보조 기능이다. 매칭 실패나 이전 마이그레이션 상태 때문에 NAS 감지

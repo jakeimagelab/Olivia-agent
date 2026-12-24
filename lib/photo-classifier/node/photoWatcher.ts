@@ -49,6 +49,8 @@ export type PhotoWatcherProjectState = {
   serverSyncStatus?: "PENDING" | "SYNCED";
   serverSyncError?: string | null;
   serverReportedAt?: string | null;
+  /** 서버에 마지막으로 알린 장수. 같은 값은 다시 보내지 않는다. */
+  countsReportedKey?: string;
 };
 
 export type PhotoWatcherReadyReport = {
@@ -68,6 +70,8 @@ export type PhotoWatcherReadyReport = {
   totalBytes: number;
   firstSeenAt: string;
 };
+
+export type PhotoWatcherCountsReport = Pick<PhotoWatcherReadyReport, "projectName" | "rawCount" | "jpgCount" | "jpgBytes">;
 
 export type PhotoWatcherState = {
   version: 1;
@@ -106,6 +110,8 @@ export type PhotoStorageWatcherOptions = {
   now?: () => Date;
   logger?: (message: string) => void;
   reportReady?: (report: PhotoWatcherReadyReport) => Promise<void>;
+  /** 이미 등록된 폴더의 장수가 달라졌을 때 알린다. 새 알림이나 새 프로젝트를 만들지 않는다. */
+  reportCounts?: (report: PhotoWatcherCountsReport) => Promise<void>;
   reportHeartbeat?: (heartbeat: PhotoWatcherHeartbeat) => Promise<void>;
 };
 
@@ -135,6 +141,10 @@ function sameFingerprint(left: PhotoProjectFingerprint | null, right: PhotoProje
     && left.jpgBytes === right.jpgBytes
     && left.jpgRootCount === right.jpgRootCount
     && left.jpgOriginalCount === right.jpgOriginalCount;
+}
+
+function countsKey({ rawCount, jpgCount, jpgBytes }: PhotoProjectFingerprint): string {
+  return `${rawCount}:${jpgCount}:${jpgBytes}`;
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -262,6 +272,8 @@ export class PhotoStorageWatcher {
   private readonly now: () => Date;
   private readonly logger: (message: string) => void;
   private readonly reportReady?: (report: PhotoWatcherReadyReport) => Promise<void>;
+  private readonly reportCounts?: (report: PhotoWatcherCountsReport) => Promise<void>;
+  private countReportsLeft = 0;
   private readonly reportHeartbeat?: (heartbeat: PhotoWatcherHeartbeat) => Promise<void>;
   private state: PhotoWatcherState | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -281,6 +293,7 @@ export class PhotoStorageWatcher {
     this.now = options.now ?? (() => new Date());
     this.logger = options.logger ?? ((message) => console.log(message));
     this.reportReady = options.reportReady;
+    this.reportCounts = options.reportCounts;
     this.reportHeartbeat = options.reportHeartbeat;
   }
 
@@ -428,6 +441,10 @@ export class PhotoStorageWatcher {
       entry.serverSyncStatus = "SYNCED";
       entry.serverSyncError = null;
       entry.serverReportedAt = this.now().toISOString();
+      // 장수는 요약이 아니라 지금 폴더 상태로 비교한다. 준비 뒤 바뀌었으면 다음 확인에서 다시 알린다.
+      if (!entry.summary || (entry.summary.rawCount === entry.fingerprint.rawCount && entry.summary.jpgCount === entry.fingerprint.jpgCount)) {
+        entry.countsReportedKey = countsKey(entry.fingerprint);
+      }
       this.log(`server report synced: ${projectName}`);
     } catch (error) {
       entry.serverSyncStatus = "PENDING";
@@ -436,7 +453,25 @@ export class PhotoStorageWatcher {
     }
   }
 
+  // 복사 중인 장수를 보내지 않도록 지난 확인과 같을 때만 부른다. 처음 켰을 때 기존 폴더를
+  // 한꺼번에 보내지 않게 한 번 확인할 때 보내는 수를 제한하고, 실패하면 다음 확인까지 쉰다.
+  private async syncProjectCounts(projectName: string, entry: PhotoWatcherProjectState): Promise<void> {
+    if (!this.reportCounts || !entry.fingerprint || this.countReportsLeft <= 0) return;
+    const { rawCount, jpgCount, jpgBytes } = entry.fingerprint;
+    const key = countsKey(entry.fingerprint);
+    if (entry.countsReportedKey === key || (!rawCount && !jpgCount)) return;
+    this.countReportsLeft -= 1;
+    try {
+      await this.reportCounts({ projectName, rawCount, jpgCount, jpgBytes });
+      entry.countsReportedKey = key;
+    } catch (error) {
+      this.countReportsLeft = 0;
+      this.log(`counts report pending: ${projectName} (${redactedError(safeError(error), this.roots)})`);
+    }
+  }
+
   private async performScan(): Promise<PhotoWatcherScanResult> {
+    this.countReportsLeft = 20;
     const { state, existed } = await this.ensureState();
     const sourceRoot = await this.sourceRoot();
     if (!sourceRoot) {
@@ -541,7 +576,7 @@ export class PhotoStorageWatcher {
           previous.fingerprint = fingerprint;
           result.changedProjects.push(projectName);
           this.log(`changed existing project: ${projectName}`);
-        }
+        } else await this.syncProjectCounts(projectName, previous);
         continue;
       }
       if (previous.status === "REVIEW_REQUIRED") {
@@ -551,6 +586,7 @@ export class PhotoStorageWatcher {
       }
       if (previous.status === "CHANGED_EXISTING" || previous.status === "ERROR") {
         if (changed) previous.fingerprint = fingerprint;
+        else if (previous.status === "CHANGED_EXISTING") await this.syncProjectCounts(projectName, previous);
         continue;
       }
       if (previous.status === "READY") {
@@ -558,6 +594,7 @@ export class PhotoStorageWatcher {
           previous.fingerprint = fingerprint;
         } else {
           await this.syncReadyProject(projectName, previous);
+          if (previous.serverSyncStatus !== "PENDING") await this.syncProjectCounts(projectName, previous);
         }
         continue;
       }

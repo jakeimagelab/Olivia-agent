@@ -45,7 +45,10 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
     if (!turn) return false;
     const result = await turn.start?.();
     if (result?.job && result.job.kind !== "local") {
-      verifiedWork = { kind: "record", summary: result.message ?? `${result.job.label} 작업을 등록했어요.` };
+      const { id, label } = result.job;
+      const task = result.job.task === "jpg-prep" ? "jpg-prep" as const : "classification" as const;
+      verifiedWork = { kind: "record", summary: result.message ?? `${label} 작업을 등록했어요.`,
+        ...(result.job.kind === "project" && !result.finished ? { photoJob: { id, task, label } } : {}) };
     }
     const pending = turn.start ? nextBridgePhotoFlow(turn.flow, result?.job)
       : turn.flow ?? (request?.kind === "question" || request?.kind === "invalid" ? previous : undefined);

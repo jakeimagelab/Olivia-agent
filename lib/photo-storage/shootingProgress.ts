@@ -242,6 +242,36 @@ export async function resolvePhotoWorkflowLink(
   };
 }
 
+type DetectedCounts = { rawCount?: number; jpgCount?: number; jpgBytes?: number };
+type StoredCounts = { status?: string | null; raw_count?: number | null; jpg_count?: number | null; jpg_bytes?: number | null };
+
+// JPG정리가 시작되면 파일이 옮겨지며 감지 장수가 흔들린다. 그때부터는 작업 보고가 기준이므로,
+// 아직 승인 전이거나 장수를 한 번도 모르는 행만 감지 결과로 채운다.
+function detectedCountPatch(existing: StoredCounts, counts: DetectedCounts): Record<string, number> {
+  if (!["READY", "DEFERRED"].includes(existing.status ?? "") && (existing.jpg_count ?? 0) > 0) return {};
+  const patch: Record<string, number> = {};
+  if (counts.rawCount !== undefined && counts.rawCount !== existing.raw_count) patch.raw_count = counts.rawCount;
+  if (counts.jpgCount !== undefined && counts.jpgCount !== existing.jpg_count) patch.jpg_count = counts.jpgCount;
+  if (counts.jpgBytes !== undefined && counts.jpgBytes !== existing.jpg_bytes) patch.jpg_bytes = counts.jpgBytes;
+  return patch;
+}
+
+/** 이미 등록된 촬영 폴더의 장수만 고친다. 행이 없으면 아무것도 만들지 않는다. */
+export async function updateDetectedPhotoCounts(db: SupabaseClient, folderName: string, counts: DetectedCounts): Promise<boolean> {
+  const { data: existing, error: readError } = await db
+    .from("photo_storage_projects")
+    .select("id,status,raw_count,jpg_count,jpg_bytes")
+    .eq("source_relative_path", validatePhotoProjectRelativePath(folderName))
+    .maybeSingle();
+  if (readError) throw readError;
+  const patch = existing ? detectedCountPatch(existing, counts) : {};
+  if (!existing || !Object.keys(patch).length) return false;
+  // updated_at은 승인 대기 순서에 쓰이므로 장수만 바뀐 것으로 앞당기지 않는다.
+  const { error } = await db.from("photo_storage_projects").update(patch).eq("id", existing.id);
+  if (error) throw error;
+  return true;
+}
+
 export async function registerDetectedPhotoProject(
   db: SupabaseClient,
   input: {
@@ -249,13 +279,13 @@ export async function registerDetectedPhotoProject(
     detectedAt?: string | null;
     fileCount?: number;
     totalBytes?: number;
-  },
+  } & DetectedCounts,
 ): Promise<{ projectId: string; link: PhotoWorkflowLink; created: boolean }> {
   const sourceRelativePath = validatePhotoProjectRelativePath(input.folderName);
   const link = await resolvePhotoWorkflowLink(db, input);
   const { data: existing, error: readError } = await db
     .from("photo_storage_projects")
-    .select("id,workflow_run_id,calendar_task_id")
+    .select("id,workflow_run_id,calendar_task_id,status,raw_count,jpg_count,jpg_bytes")
     .eq("source_relative_path", sourceRelativePath)
     .maybeSingle();
   if (readError) throw readError;
@@ -265,7 +295,7 @@ export async function registerDetectedPhotoProject(
   let created = false;
   if (existing) {
     projectId = String(existing.id);
-    const patch: Record<string, unknown> = {};
+    const patch: Record<string, unknown> = detectedCountPatch(existing, input);
     if (!existing.workflow_run_id && link.workflowRunId) patch.workflow_run_id = link.workflowRunId;
     if (!existing.calendar_task_id && link.calendarTaskId) patch.calendar_task_id = link.calendarTaskId;
     if (Object.keys(patch).length > 0) {
@@ -278,9 +308,9 @@ export async function registerDetectedPhotoProject(
       project_name: input.folderName,
       source_relative_path: sourceRelativePath,
       status: "READY",
-      raw_count: 0,
-      jpg_count: 0,
-      jpg_bytes: 0,
+      raw_count: input.rawCount ?? 0,
+      jpg_count: input.jpgCount ?? 0,
+      jpg_bytes: input.jpgBytes ?? 0,
       fingerprint: null,
       discovered_at: input.detectedAt || now,
       workflow_run_id: link.workflowRunId,

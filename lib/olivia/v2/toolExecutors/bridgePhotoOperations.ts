@@ -6,6 +6,7 @@ import { bridgePhotoToolHref } from "@/lib/photo-bridge/photoToolLink";
 import { readBridgeSelection } from "@/lib/photo-bridge/node/sharedSelectionStorage";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
 import { startPhotoSourcePreparation } from "@/lib/photo-storage/nasClassifyHandoff";
+import { photoStartSummary } from "@/lib/photo-storage/startSummary";
 
 const operationLabels: Record<BridgePhotoIntent, string> = {
   "jpg-prep": "JPG 정리", "raw-match": "RAW 매칭", resize: "리사이즈", rename: "이름변경",
@@ -68,7 +69,8 @@ export function planBridgePhotoOperation(
         const project = await startPhotoSourcePreparation(db, {
           folderName: row.nas_path, jpgCount: row.selection_state.fileCount, approvedBy: "olivia-chat",
         });
-        return { projectId: project.id, summary: "Mac Studio에 JPG 정리를 요청했습니다." };
+        const { text, finished } = photoStartSummary("jpg-prep", project);
+        return { projectId: project.id, summary: text, finished };
       }
       return null;
     },

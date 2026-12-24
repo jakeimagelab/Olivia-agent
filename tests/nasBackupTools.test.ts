@@ -157,7 +157,7 @@ describe("NAS Backup Watcher 신규 tool — watcher 자체는 안 건드리고 
     }, context, defaultDependencies());
     expect(result).toMatchObject({
       success: true,
-      data: { createdProject: true, status: "MERGE_APPROVED", summary: "JPG정리를 시작했습니다. RAW는 원래 자리에 그대로 둡니다." },
+      data: { createdProject: true, status: "MERGE_APPROVED", summary: "JPG정리를 시작했습니다. RAW는 원래 자리에 그대로 둡니다. (작업 id project-1)" },
     });
     expect(state.projects).toMatchObject([{
       source_relative_path: "0923_연세라이프구강내과", status: "MERGE_APPROVED", raw_count: 1, jpg_count: 1, jpg_bytes: 100,

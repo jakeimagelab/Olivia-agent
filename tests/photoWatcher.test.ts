@@ -189,6 +189,30 @@ describe("SSD1 photo watcher", () => {
     expect((await readState(statePath)).projects["report-me"].serverSyncStatus).toBe("SYNCED");
   });
 
+  it("reports changed photo counts for a synced project without a new READY event", async () => {
+    const { roots, statePath, lockPath } = await testRoots();
+    let time = Date.parse("2026-12-24T00:00:00.000Z");
+    const reportReady = vi.fn(async () => undefined);
+    const reportCounts = vi.fn(async () => undefined);
+    const watcher = new PhotoStorageWatcher({ roots, statePath, lockPath, stableSeconds: 1, logger: () => undefined, now: () => new Date(time), reportReady, reportCounts });
+    await watcher.scanOnce();
+    const project = path.join(roots.sourceRoot, "1224_new");
+    await mkdir(project);
+    await writeFile(path.join(project, "A001.JPG"), "one");
+    for (let scan = 0; scan < 4; scan += 1) { await watcher.scanOnce(); time += 2_000; }
+    expect(reportReady).toHaveBeenCalledTimes(1);
+    expect(reportCounts).not.toHaveBeenCalled();
+
+    await writeFile(path.join(project, "A002.JPG"), "two");
+    await watcher.scanOnce();
+    expect(reportCounts).not.toHaveBeenCalled();
+    reportCounts.mockRejectedValueOnce(new Error("offline"));
+    for (let scan = 0; scan < 3; scan += 1) await watcher.scanOnce();
+    expect(reportCounts).toHaveBeenCalledTimes(2);
+    expect(reportCounts).toHaveBeenLastCalledWith({ projectName: "1224_new", rawCount: 0, jpgCount: 2, jpgBytes: 6 });
+    expect(reportReady).toHaveBeenCalledTimes(1);
+  });
+
   it("reports SOURCE_OFFLINE without changing project state", async () => {
     const { roots, statePath, lockPath } = await testRoots();
     const project = path.join(roots.sourceRoot, "existing");

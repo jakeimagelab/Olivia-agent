@@ -472,7 +472,7 @@ export function buildStatusPanelCollections(input: {
       level: "info",
       title: `${project.project_name || "이름 없는 폴더"} · ${firstApproval ? "JPG정리 승인 대기" : "JPG정리 완료"}`,
       detail: firstApproval
-        ? `JPG ${(project.jpg_count ?? 0).toLocaleString("ko-KR")}장 · 진행하면 JPG정리를 시작합니다.`
+        ? `JPG ${project.jpg_count ? `${project.jpg_count.toLocaleString("ko-KR")}장` : "장수 확인 중"} · 진행하면 JPG정리를 시작합니다.`
         : `씬 분류를 시작할 차례입니다. ${STEP_INFO.backup_sorting?.desc ?? "사진 분류 단계를 진행합니다."}`,
       href,
       workflowRunId: project.workflow_run_id,

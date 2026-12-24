@@ -12,7 +12,7 @@ import type {
   StudioStats,
   StudioSubMode,
 } from "@/lib/photo-classifier/studioGrouping";
-import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
+import { savePhotoJobResult } from "@/lib/photo-bridge/savePhotoJobResult";
 import type { PhotoClassificationProgress } from "./usePhotoClassificationProgress";
 
 export function usePhotoSortingStudioActions({
@@ -83,19 +83,12 @@ export function usePhotoSortingStudioActions({
       setPersonGroups(result.personGroups);
       setStep(3);
       if (announceCompletion) {
-        const summary = `사진 분류 완료\n\n총 사진 ${result.total}장`;
-        useOliviaConversationStore.getState().appendMessage({
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: summary,
-          blocks: [{ type: "text", text: summary }],
-          createdAt: new Date().toISOString(),
-          status: "complete",
-        });
+        void savePhotoJobResult({ jobId: crypto.randomUUID(), label: "사진 분류", state: "done", text: `분류를 마쳤어요. 총 사진 ${result.total}장` });
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setCopyLog((previous) => [...previous, `❌ 오류: 파일 분류를 진행하지 못했습니다 — ${message}`]);
+      if (announceCompletion) void savePhotoJobResult({ jobId: crypto.randomUUID(), label: "사진 분류", state: "error", text: message });
       setStep(0);
     }
   }, [announceCompletion, cancelRef, gapMinutes, groupSortMode, lightingSensitivity, rootDirectory, setConceptGroups, setCopyLog, setFiles, setPersonGroups, setRawCount, setStep, subMode, updateProgress]);

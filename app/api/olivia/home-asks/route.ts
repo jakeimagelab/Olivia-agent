@@ -1,0 +1,45 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
+import { answerHomeAsk, checkHomeAsks } from "@/lib/olivia/homeAsks";
+import { reconcilePhotoJobResults } from "@/lib/olivia/photoJobResults";
+import { isAdminSession } from "@/lib/passkey";
+import { getSupabaseAdmin } from "@/lib/supabase";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const bodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("check") }),
+  z.object({
+    action: z.literal("answer"),
+    askId: z.string().startsWith("home-ask:").max(200),
+    answer: z.enum(["done", "approve", "later"]),
+    projectIds: z.array(z.uuid()).max(30).optional(),
+  }),
+]);
+
+export async function POST(req: NextRequest) {
+  if (!isAdminSession(req)) return NextResponse.json({ ok: false, error: "관리자 로그인이 필요합니다." }, { status: 401 });
+  const body = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!body.success) return NextResponse.json({ ok: false, error: "요청 내용을 확인해 주세요." }, { status: 400 });
+  try {
+    const db = getSupabaseAdmin();
+    const owner = await ensurePrimaryAssistantOwner(db);
+    if (body.data.action === "check") {
+      const recorded = await reconcilePhotoJobResults(db, owner.id).catch((error) => {
+        console.error("[home-asks] 작업 결과 확인 실패", error);
+        return 0;
+      });
+      const changed = await checkHomeAsks(db, owner.id);
+      return NextResponse.json({ ok: true, changed: changed + recorded });
+    }
+    const { askId, answer, projectIds } = body.data;
+    const result = await answerHomeAsk(db, { ownerId: owner.id, askId, answer, projectIds });
+    if (!result.ok) return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("[home-asks]", error);
+    return NextResponse.json({ ok: false, error: "처리하지 못했어요. 다시 눌러 주세요." }, { status: 500 });
+  }
+}

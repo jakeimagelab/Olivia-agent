@@ -23,6 +23,7 @@ import { classifyOliviaRequest } from "@/lib/olivia/v2/modelRouter";
 import { isDirectToolExecutionEnabled, resolveOliviaEngineRoute } from "@/lib/olivia/v2/engineRouting";
 import type { OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
+import { resolveServerBaseUrl } from "@/lib/baseUrl";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { classifyRequestKind } from "@/lib/olivia/orchestrator/classifyRequest";
 import { applyAliasRewrite } from "@/lib/olivia/intelligence/aliasResolver";
@@ -74,7 +75,7 @@ import {
 } from "@/lib/core/context/clientTarget";
 import { buildAssistantEngineMetadata } from "@/lib/olivia/v2/fallbackMetadata";
 import { buildExecutedToolsContext, withExecutedToolsMetadata } from "@/lib/olivia/v2/executionEvidence";
-import { summarizeVerifiedWork, verifiedWorkFromMetadata, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
+import { summarizeVerifiedWork, trackedPhotoJobs, verifiedWorkFromMetadata, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 import { handlePendingActionTurn } from "@/lib/olivia/v2/stream/pendingAction";
 import { runHermesTurn, type ChatRouteLabel } from "@/lib/olivia/v2/stream/hermesTurn";
 import { resourceMetadataFromTool } from "@/lib/olivia/v2/stream/resourceMetadata";
@@ -153,7 +154,11 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   // 오늘 날짜와 확정된 화면 이동은 코드에서 직접 처리한다.
   const oliviaRuntime = buildOliviaRuntimeContext();
   const requestKind = classifyRequestKind(message);
-  const deterministic = resolveDeterministicResponse(message, oliviaRuntime, context);
+  // 설정 카드는 폴더를 고를 수 있는 브라우저에서만 열린다. 옛 화면은 이 값을 보내지 않으므로 기존대로 연다.
+  const deterministic = resolveDeterministicResponse(message, oliviaRuntime, context, {
+    canOpenCards: messageChannel === "web" && body.canOpenCards !== false,
+    linkBase: messageChannel === "web" ? "" : resolveServerBaseUrl(),
+  });
 
   const requestClass = classifyOliviaRequest(message, context);
   // 화면 선택보다 원문에 적힌 고객명·항목이 우선이다. 여러 줄 견적 원문은 파서가
@@ -422,8 +427,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           const verifiedWork = verifiedWorkFromMetadata(metadata.verifiedWork);
           const verifiedWorkSummary = summarizeVerifiedWork(verifiedWork);
           if (verifiedWork.some((work) => work.kind === "calendar")) send({ type: "calendar_updated" });
+          const startedPhotoJobs = trackedPhotoJobs(verifiedWork);
           const enrichedMetadata = withExecutedToolsMetadata(
-            buildAssistantEngineMetadata({ ...metadata, requestId }, {
+            buildAssistantEngineMetadata({ ...metadata, requestId, ...(startedPhotoJobs.length ? { trackedPhotoJobs: startedPhotoJobs } : {}) }, {
               agentEngine: activeAgentEngine,
               fallbackReason,
             }),
@@ -808,7 +814,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
                 try {
                   const result = await plan.execute(db);
                   if (result) {
-                    verifiedWork = { kind: "record", summary: result.summary };
+                    verifiedWork = { kind: "record", summary: result.summary, ...(result.finished ? {} : { photoJob: { id: result.projectId, task: "jpg-prep", label: "JPG 정리" } }) };
                     summary += `\n${result.summary}`;
                     send({ type: "text_delta", messageId, delta: `\n${result.summary}` });
                   } else if (plan.href) {

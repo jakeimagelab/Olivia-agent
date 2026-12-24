@@ -18,6 +18,7 @@ import { createVerification } from "./verification";
 import type { MedicalDepartment } from "@/lib/photo-classifier/types";
 import { resolveNasPhotoDepartment } from "@/lib/photo-classifier/departmentServerResolver";
 import { isPhotoAutomationAvailable } from "@/lib/photo-storage/photoAutomation";
+import { photoStartSummary } from "@/lib/photo-storage/startSummary";
 
 // NAS Backup Watcher — Phase 2 §5. Watcher 자체(Mac Studio nas-backup-watcher.ts)는 건드리지
 // 않는다 — 여기는 조회 + 승인된 후속 작업(분류 시작)만 제공한다.
@@ -203,18 +204,20 @@ export async function executeNasBackupTool(
         confirmRestart: input.confirmRestart === true,
         approvedBy: "olivia-chat",
       });
+      const start = photoStartSummary("jpg-prep", project);
       return {
         tool: name,
         success: true,
         data: {
           projectId: project.id,
+          alreadyFinished: start.finished,
           folderName: candidate.displayName,
           sourceRelativePath: candidate.sourceRelativePath,
           status: project.status,
           createdProject: !existing,
           summary: project.status === "MERGE_COMPLETED"
             ? `"${candidate.displayName}"은(는) 이미 JPG정리가 완료되어 있어요.`
-            : `JPG정리를 시작했습니다. RAW는 원래 자리에 그대로 둡니다.`,
+            : start.started ? `JPG정리를 시작했습니다. RAW는 원래 자리에 그대로 둡니다. (작업 id ${project.id})` : start.text,
         },
         verification: createVerification({ executed: true, persisted: true, resourceExists: true, details: { projectId: project.id } }),
       };
@@ -268,11 +271,13 @@ export async function executeNasBackupTool(
       await db.from("worker_events").update({ status: "STARTED" }).eq("id", eventId);
     }
 
+    const start = photoStartSummary("classification", project);
     return {
       tool: name,
       success: true,
       data: {
         projectId: project.id,
+        alreadyFinished: start.finished,
         folderName: candidate.displayName,
         sourceRelativePath: candidate.sourceRelativePath,
         department,
@@ -281,7 +286,8 @@ export async function executeNasBackupTool(
         createdProject: !existing,
         summary: project.status === "CLASSIFY_COMPLETED"
           ? `"${candidate.displayName}"은(는) 이미 분류가 완료되어 있어요.`
-          : only === "all" ? "JPG정리와 전체 분류를 시작했습니다. 진행 중입니다." : `${only}정리를 시작했습니다. 진행 중입니다.`,
+          : !start.started ? start.text
+          : `${only === "all" ? "JPG정리와 전체 분류를" : `${only}정리를`} 시작했습니다. 진행 중입니다. (작업 id ${project.id})`,
       },
       verification: createVerification({ executed: true, persisted: true, resourceExists: true, details: { projectId: project.id } }),
     };

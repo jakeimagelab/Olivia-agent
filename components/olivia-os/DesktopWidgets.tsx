@@ -1,17 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, FileText, Images, LayoutPanelTop, LoaderCircle } from "lucide-react";
-import { useHomeDashboardData } from "@/components/dashboard/HomeDashboardData";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, FileText, Images, LayoutPanelTop } from "lucide-react";
+import { useHomeDashboardData, type HomeCalendarTask } from "@/components/dashboard/HomeDashboardData";
+import OliviaChatDockTarget from "@/components/olivia/OliviaChatDockTarget";
 import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import { resolveOliviaAppRoute } from "./registry/oliviaAppRegistry";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
+import { splitHomeEntries } from "@/lib/olivia/desktop/homeSections";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { DailyWorkMemoCard } from "./DailyWorkMemoCard";
-import styles from "./OliviaDesktop.module.css";
+import { HomeScheduleSection } from "./HomeScheduleSection";
+import { useHomeAsks } from "./useHomeAsks";
+import shell from "./OliviaDesktop.module.css";
+import styles from "./DesktopHome.module.css";
 
 export type HomeFilter = "all" | "document" | "media";
+type SectionKey = "schedule" | "continue" | "confirm";
+
+const SECTIONS_STORAGE_KEY = "olivia-home-sections-v1";
+const DEFAULT_OPEN: Record<SectionKey, boolean> = { schedule: true, continue: true, confirm: false };
+const CONTINUE_LIMIT = 5;
 
 function dateHeading() {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "long", day: "numeric", weekday: "long" }).format(new Date());
@@ -25,15 +35,78 @@ function relativeTime(value?: string | null) {
   return `${days}일 전`;
 }
 
+function exactTime(value?: string | null) {
+  return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : undefined;
+}
+
 function entryKind(entry: StatusPanelEntry): Exclude<HomeFilter, "all"> {
   const value = `${entry.kind} ${entry.href ?? ""}`.toLowerCase();
   return /(photo|bridge|gallery|select|video|sorting|raw)/.test(value) ? "media" : "document";
 }
 
 function EntryIcon({ entry }: { entry: StatusPanelEntry }) {
-  if (entryKind(entry) === "media") return <Images size={17} />;
-  if (/conti/.test(`${entry.kind} ${entry.href ?? ""}`)) return <LayoutPanelTop size={17} />;
-  return <FileText size={17} />;
+  if (entryKind(entry) === "media") return <Images size={17} aria-hidden="true" />;
+  if (/conti/.test(`${entry.kind} ${entry.href ?? ""}`)) return <LayoutPanelTop size={17} aria-hidden="true" />;
+  return <FileText size={17} aria-hidden="true" />;
+}
+
+function useOpenSections() {
+  const [open, setOpen] = useState(DEFAULT_OPEN);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SECTIONS_STORAGE_KEY) || "null") as Partial<Record<SectionKey, unknown>> | null;
+      if (!saved) return;
+      setOpen((current) => {
+        const next = { ...current };
+        for (const key of Object.keys(DEFAULT_OPEN) as SectionKey[]) if (typeof saved[key] === "boolean") next[key] = saved[key];
+        return next;
+      });
+    } catch (error) { console.warn("[home] 펼침 상태를 읽지 못해 기본값으로 보여줍니다.", error); }
+  }, []);
+  const toggle = (key: SectionKey) => {
+    const next = { ...open, [key]: !open[key] };
+    setOpen(next);
+    try { localStorage.setItem(SECTIONS_STORAGE_KEY, JSON.stringify(next)); }
+    catch (error) { console.warn("[home] 펼침 상태를 기억하지 못했습니다.", error); }
+  };
+  return { open, toggle };
+}
+
+function HomeSection({ id, title, badge, attention, preview, open, onToggle, children }: {
+  id: SectionKey;
+  title: string;
+  badge: string;
+  attention: boolean;
+  preview: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className={styles.section}>
+      <h2>
+        <button type="button" className={styles.sectionHead} aria-expanded={open} aria-controls={`home-section-${id}`} onClick={onToggle}>
+          <span className={styles.sectionTitle}>{title}</span>
+          <span className={styles.badge} data-attention={attention || undefined}>{badge}</span>
+          <span className={styles.preview}>{open ? "" : preview}</span>
+          <span className={styles.toggle}>{open ? <>접기<ChevronUp size={14} aria-hidden="true" /></> : <>펼치기<ChevronDown size={14} aria-hidden="true" /></>}</span>
+        </button>
+      </h2>
+      <div id={`home-section-${id}`} className={styles.sectionBody} hidden={!open}>{children}</div>
+    </section>
+  );
+}
+
+function OverdueRow({ task }: { task: HomeCalendarTask }) {
+  const { savingTaskIds, setTaskCompleted } = useHomeDashboardData();
+  const saving = savingTaskIds.has(task.id);
+  const date = task.date ? `${Number(task.date.slice(5, 7))}월 ${Number(task.date.slice(8, 10))}일` : "";
+  return (
+    <div className={styles.row}>
+      <span className={styles.rowText}><strong>{task.title}</strong><small>{[date, task.time?.slice(0, 5)].filter(Boolean).join(" ")} · 끝났는지 체크해 주세요</small></span>
+      <button type="button" className={styles.outlineButton} disabled={saving} onClick={() => void setTaskCompleted(task.id, true)}>{saving ? "저장 중…" : "끝남"}</button>
+    </div>
+  );
 }
 
 export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowMode?: boolean; filter?: HomeFilter }) {
@@ -41,20 +114,29 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
   const launchHref = useDesktopAppLauncher();
   const { data: panel, initialized: panelLoaded } = useOliviaRuntimeStatus();
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const { open, toggle } = useOpenSections();
+  useHomeAsks();
 
-  const continueEntries = useMemo(() => {
-    const merged = [...(panel?.myTurn ?? []), ...(panel?.recentActivity ?? [])];
-    const seen = new Set<string>();
-    return merged.filter((entry) => {
-      if (!entry.href || seen.has(entry.href)) return false;
-      seen.add(entry.href);
-      return filter === "all" || entryKind(entry) === filter;
-    }).slice(0, 4);
-  }, [filter, panel]);
-  const confirmations = panel?.myTurn.slice(0, 3) ?? [];
-  const schedule = data?.todayTasks.slice(0, 3) ?? [];
-  const loading = state === "loading" && !panel;
+  const { confirmations, continueEntries: allContinue } = useMemo(() => splitHomeEntries(panel), [panel]);
+  const continueEntries = useMemo(
+    () => allContinue.filter((entry) => filter === "all" || entryKind(entry) === filter).slice(0, CONTINUE_LIMIT),
+    [allContinue, filter],
+  );
+  const schedule = data?.todayTasks ?? [];
+  const overdue = (data?.overdueTasks ?? []).filter(({ completed }) => !completed);
+  const overdueToday = schedule.filter((task) => overdue.some(({ id }) => id === task.id)).length;
+  const mailing = data?.mailing?.pending ?? [];
+  const confirmCount = overdue.length + confirmations.length + mailing.length;
+  const nextSchedule = schedule.find(({ completed }) => !completed) ?? schedule[0];
+  const firstConfirmation = overdue[0]?.title ?? confirmations[0]?.title ?? (mailing[0] ? `${mailing[0].hospital_name || "메일"} 발송 대기` : "");
+  const confirmLoading = !panelLoaded || state === "loading";
   const selectedEntry = continueEntries.find((entry) => entry.id === selectedEntryId) ?? continueEntries[0] ?? null;
+
+  const openEntry = (entry: StatusPanelEntry) => {
+    if (!entry.href) return;
+    setSelectedEntryId(entry.id);
+    launchHref(entry.href, entry.title, { clientId: entry.clientId ?? undefined, workflowRunId: entry.workflowRunId ?? undefined });
+  };
 
   useEffect(() => {
     if (!selectedEntry) {
@@ -81,59 +163,61 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
     });
   }, [selectedEntry]);
 
+  const entryRow = (entry: StatusPanelEntry) => (
+    <div key={entry.id} className={styles.row}>
+      <button type="button" className={styles.rowMain} disabled={!entry.href} title={entry.href ? undefined : "열 수 있는 화면이 없는 항목이에요"} onClick={() => openEntry(entry)}>
+        <span className={styles.rowIcon}><EntryIcon entry={entry} /></span>
+        <span className={styles.rowText}><strong>{entry.title}</strong><small>{entry.detail || "이어서 확인하세요"}</small></span>
+        <time title={exactTime(entry.createdAt)}>{relativeTime(entry.createdAt)}</time>
+      </button>
+      {entry.href ? <button type="button" className={styles.outlineButton} aria-label={`${entry.title} 열기`} onClick={() => openEntry(entry)}>열기</button> : null}
+    </div>
+  );
+
   return (
-    <main className={`${styles.homeWorkspace} ${windowMode ? styles.homeWorkspaceWindow : ""}`}>
-      <header className={styles.homeHeading}>
-        <div><h1>오늘의 작업</h1><span>{dateHeading()} · 하던 작업을 이어갑니다.</span></div>
+    <main className={`${shell.homeWorkspace} ${windowMode ? shell.homeWorkspaceWindow : ""}`}>
+      <header className={shell.homeHeading}>
+        <div><h1>오늘의 작업</h1><span>{dateHeading()} · 올리비아에게 말하거나, 올리비아의 질문에 답하세요.</span></div>
       </header>
 
-      <section className={styles.homeContinue} aria-labelledby="home-continue-title">
-        <div className={styles.homeSectionHead}>
-          <h2 id="home-continue-title">이어할 작업</h2>
-        </div>
-        <div className={styles.homeWorkList}>
-          {loading ? <p className={styles.homeEmpty}><LoaderCircle size={16} /> 작업을 불러오는 중이에요</p> : null}
-          {!loading && continueEntries.length === 0 ? <p className={styles.homeEmpty}>이어할 작업이 없습니다.</p> : null}
-          {continueEntries.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={styles.homeWorkRow}
-              data-selected={selectedEntry?.id === entry.id}
-              aria-pressed={selectedEntry?.id === entry.id}
-              onClick={() => setSelectedEntryId(entry.id)}
-              onDoubleClick={() => launchHref(entry.href!, entry.title, { clientId: entry.clientId ?? undefined, workflowRunId: entry.workflowRunId ?? undefined })}
-            >
-              <span className={styles.homeWorkIcon}><EntryIcon entry={entry} /></span>
-              <span className={styles.homeWorkText}><strong>{entry.title}</strong><small>{entry.detail || "이어서 확인하세요"}</small></span>
-              <time>{relativeTime(entry.createdAt)}</time><ArrowUpRight className={styles.homeWorkArrow} size={16} />
-            </button>
-          ))}
-        </div>
-      </section>
+      <div className={styles.layout}>
+        <section className={styles.chatPane} aria-label="올리비아 채팅">
+          <OliviaChatDockTarget id="desktop-home" priority={40} className={`${shell.appChatDock} ${styles.chat}`} />
+        </section>
 
-      <div className={styles.homeLowerGrid}>
-        <section className={styles.homeSummaryCard}>
-          <header><span>오늘 일정</span></header>
-          <div>
-            {state === "loading" ? <p className={styles.homeEmpty}>일정을 불러오는 중이에요</p> : null}
-            {state !== "loading" && schedule.length === 0 ? <p className={styles.homeEmpty}>오늘 예정된 일정이 없습니다.</p> : null}
-            {schedule.map((item) => <div className={styles.homeSummaryRow} key={item.id}><time>{item.time?.slice(0, 5) || "종일"}</time><span><strong>{item.title}</strong><small>{item.location || item.category || "일정"}</small></span></div>)}
-          </div>
-        </section>
-        <section className={styles.homeSummaryCard}>
-          <header><span>대표님 확인</span></header>
-          <div>
-            {!panelLoaded ? <p className={styles.homeEmpty}>확인할 내용을 불러오는 중이에요</p> : null}
-            {panelLoaded && !panel ? <p className={styles.homeEmpty}>확인할 내용을 불러오지 못했어요.</p> : null}
-            {panel && confirmations.length === 0 ? <p className={styles.homeEmpty}>지금 확인할 내용이 없습니다.</p> : null}
-            {confirmations.map((entry) => (
-              <button key={entry.id} type="button" className={styles.homeSummaryRow} disabled={!entry.href} onClick={() => entry.href && launchHref(entry.href, entry.title)}>
-                <span className={styles.homeCheckDot} /><span><strong>{entry.title}</strong><small>{entry.detail || "확인이 필요합니다"}</small></span>{entry.href ? <ArrowUpRight size={14} /> : null}
-              </button>
+        <aside className={styles.sections} aria-label="오늘 할 일">
+          <HomeSection id="schedule" title="오늘 일정" open={open.schedule} onToggle={() => toggle("schedule")}
+            badge={state === "loading" ? "…" : overdueToday ? `${overdueToday} 미체크` : String(schedule.length)} attention={overdueToday > 0}
+            preview={nextSchedule ? `${nextSchedule.time?.slice(0, 5) || "종일"} ${nextSchedule.title}` : state === "loading" ? "불러오는 중" : "예정된 일정 없음"}>
+            <HomeScheduleSection />
+          </HomeSection>
+
+          <HomeSection id="continue" title="이어할 작업" open={open.continue} onToggle={() => toggle("continue")}
+            badge={panelLoaded ? String(continueEntries.length) : "…"} attention={false}
+            preview={continueEntries[0]?.title ?? (panelLoaded ? "이어할 작업 없음" : "불러오는 중")}>
+            {!panelLoaded ? <p className={styles.empty}>작업을 불러오는 중이에요</p> : null}
+            {panelLoaded && !panel ? <p className={styles.empty}>작업을 불러오지 못했어요.</p> : null}
+            {panel && !continueEntries.length ? <p className={styles.empty}>이어할 작업이 없습니다.</p> : null}
+            {continueEntries.map(entryRow)}
+          </HomeSection>
+
+          <HomeSection id="confirm" title="대표님 확인" open={open.confirm} onToggle={() => toggle("confirm")}
+            badge={confirmLoading ? "…" : String(confirmCount)} attention={confirmCount > 0}
+            preview={firstConfirmation || (confirmLoading ? "불러오는 중" : "확인할 내용 없음")}>
+            {confirmLoading ? <p className={styles.empty}>확인할 내용을 불러오는 중이에요</p> : null}
+            {!confirmLoading && (!panel || !data) ? <p className={styles.empty}>{!panel && !data ? "확인할 내용을" : !panel ? "승인 대기를" : "지난 일정과 발송 대기를"} 불러오지 못했어요.</p> : null}
+            {panel && data && !confirmCount ? <p className={styles.empty}>지금 확인할 내용이 없습니다.</p> : null}
+            {overdue.map((task) => <OverdueRow key={task.id} task={task} />)}
+            {confirmations.map(entryRow)}
+            {mailing.map((mail) => (
+              <div key={mail.id} className={styles.row}>
+                <span className={styles.rowText}><strong>{mail.hospital_name || "받는 곳 미정"}</strong><small>메일 발송 대기 · {mail.status === "ready" ? "보낼 준비됨" : "작성 중"}</small></span>
+                <time title={exactTime(mail.created_at)}>{relativeTime(mail.created_at)}</time>
+                <button type="button" className={styles.outlineButton} aria-label={`${mail.hospital_name || "메일"} 발송 대기 열기`} onClick={() => launchHref("/mailing", "메일 발송")}>열기</button>
+              </div>
             ))}
-          </div>
-        </section>
+          </HomeSection>
+        </aside>
       </div>
       <DailyWorkMemoCard />
     </main>

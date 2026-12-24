@@ -1,6 +1,7 @@
 "use client";
 
 import { OliviaBridgePhotoProgress } from "./OliviaBridgePhotoProgress";
+import { OliviaHomeAskCard } from "./OliviaHomeAskCard";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, Maximize2, Minimize2, Minus, Paperclip, Plus, Search, Square } from "lucide-react";
 import { MarkdownText, OliviaIcon } from "@/components/olivia/OliviaChatPrimitives";
@@ -31,7 +32,7 @@ import { OLIVIA_CONVERSATION_POLL_INTERVAL_MS, shouldRunVisiblePoll } from "@/li
 import { useHermesState } from "@/lib/system-status/useHermesState";
 
 const DEFAULT_SUGGESTIONS = ["프로젝트 요약해줘", "일정 확인 및 정리", "보고서 초안 작성", "고객 응대 문구 추천"];
-const DESKTOP_HOME_SUGGESTIONS = ["지관서가 씬 분류", "청담스시 계약서 만들어", "이번 주 촬영 뭐 있지", "전주푸른안과 콘티 보여줘"];
+const DESKTOP_HOME_SUGGESTIONS = ["오늘 일정 알려줘", "JPG 정리해", "견적서 만들어", "어제 뭐 했지?"];
 const MOBILE_SUGGESTIONS = ["견적 만들어줘", "오늘 일정 알려줘", "메모 남겨줘"];
 
 // PHASE 4 작업 1(2026-09-25) — Hermes 실패 뒤 안전한 대체 경로로 처리했음을 접었다 펼치는 배지로 보여준다.
@@ -239,7 +240,8 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
     // 홈 채팅에 한정 — 촬영일이 지났는데 아직 "촬영" 단계인 프로젝트가 있으면 올리비아가
     // 먼저 물어보는 메시지를 대화 맨 끝에 꽂아 넣는다. 이미 같은 insight로 물어본 적 있으면
     // (메시지 목록에 이미 있으면) 다시 안 넣는다.
-    if (variant !== "home" || !isHydrated) return;
+    // 데스크톱 홈은 지난 일정·승인 대기 두 가지만 먼저 묻는다(app/api/olivia/home-asks).
+    if (variant !== "home" || activeDockId === "desktop-home" || !isHydrated) return;
     let cancelled = false;
     fetch("/api/olivia/shoot-confirmations")
       .then((response) => response.json())
@@ -264,7 +266,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
       })
       .catch((error) => { console.error("[OLIVIA] Suppressed promise rejection", error); });
     return () => { cancelled = true; };
-  }, [variant, isHydrated, appendMessage]);
+  }, [variant, activeDockId, isHydrated, appendMessage]);
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -552,6 +554,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                         <button type="button" onClick={() => void snoozeShootConfirmation(block.insightId)}>아직이에요</button>
                       </div> : null}
                     </div>;
+                    if (block.type === "home_ask") return <OliviaHomeAskCard key={index} block={block} />;
                     if (block.type === "client_task") {
                       const definition = getInlineTool(block.task);
                       if (!definition) return null;
@@ -629,10 +632,10 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
         </div>
         </div>
       </div>
-      {isHome && isEmpty ? (
+      {isHome && (isEmpty || activeDockId === "desktop-home") ? (
         <div className="olivia-conversation__suggestions olivia-conversation__suggestions--below-composer">
           {activeDockId === "desktop-home" ? DESKTOP_HOME_SUGGESTIONS.map((prompt) => (
-            <button key={prompt} type="button" onClick={() => void sendMessage(prompt)}>{prompt}</button>
+            <button key={prompt} type="button" disabled={isSending} onClick={() => void sendMessage(prompt)}>{prompt}</button>
           )) : <>
             <button type="button" onClick={() => prefillHomePrompt("업무 요청: ")}><Paperclip size={15} strokeWidth={1.7} /> 업무 요청</button>
             <button type="button" onClick={() => prefillHomePrompt("정보 검색: ")}><Search size={15} strokeWidth={1.7} /> 정보 검색</button>

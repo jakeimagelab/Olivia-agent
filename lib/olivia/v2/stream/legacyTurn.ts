@@ -15,6 +15,7 @@ import { buildContractRoundConfirmation } from "@/lib/olivia/output/contractConf
 import { OLIVIA_FALLBACK_MESSAGES } from "@/lib/olivia/output/errorMessages";
 import { buildQuoteRoundConfirmation } from "@/lib/olivia/output/quoteConfirmations";
 import { executeOliviaToolBatch } from "@/lib/olivia/v2/toolScheduler";
+import { trackedPhotoJobs, verifiedWorkFromTool, type VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 import { executeAgentTool } from "@/lib/olivia/v2/toolExecutor";
 import type {
   OliviaContextSnapshot,
@@ -146,6 +147,7 @@ export async function runLegacyTurn({
     success: boolean;
     verification?: OliviaToolResult["verification"];
   }> = [];
+  const startedWork: VerifiedWork[] = [];
   const guardCompletionText = (text: string, round: number | "final") => {
     const guarded = enforceCompletionClaims({ text, executedTools: cloudToolCalls });
     if (guarded.unsupported.length) {
@@ -259,6 +261,8 @@ export async function runLegacyTurn({
         success: execution.result.success,
         verification: execution.result.verification,
       });
+      const work = verifiedWorkFromTool(execution.result);
+      if (work) startedWork.push(work);
       if (execution.result.success) {
         latestResourceMetadata = {
           ...latestResourceMetadata,
@@ -343,12 +347,15 @@ export async function runLegacyTurn({
   // 추가되어도 저장된 대화 기록에 근거 없는 완료 주장이 남지 않도록 마지막에 다시 검증한다.
   finalText = guardCompletionText(finalText, "final");
   const approvalBlock = pendingActionBlock(nextPendingAction);
+  const startedPhotoJobs = trackedPhotoJobs(startedWork);
   await saveTurnAssistant(finalText, {
     blocks: [{ type: "text", text: finalText }, ...(approvalBlock ? [approvalBlock] : [])],
     model,
     requestClass,
     ...(safeRequiredFollowupTool ? { requiredFollowupTool: safeRequiredFollowupTool } : {}),
     toolCalls: cloudToolCalls,
+    // 끝나면 같은 대화에 결과를 남길 작업
+    ...(startedPhotoJobs.length ? { trackedPhotoJobs: startedPhotoJobs } : {}),
     ...latestResourceMetadata,
   });
   if (nextPendingAction) {

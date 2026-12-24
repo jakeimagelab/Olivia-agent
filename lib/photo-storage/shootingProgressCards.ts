@@ -305,7 +305,7 @@ export function buildShootingProgressCards(input: {
       : STEP_PROGRESS[stage];
     const detail = [
       shootDate ? `${Number(shootDate.slice(5, 7))}월 ${Number(shootDate.slice(8, 10))}일 촬영` : "촬영일 미연결",
-      `JPG ${project.jpg_count.toLocaleString("ko-KR")}장`,
+      `JPG ${project.jpg_count ? `${project.jpg_count.toLocaleString("ko-KR")}장` : "장수 확인 중"}`,
       project.workflow_run_id ? "고객 연결됨" : "고객 미연결",
     ].join(" · ");
     return [{

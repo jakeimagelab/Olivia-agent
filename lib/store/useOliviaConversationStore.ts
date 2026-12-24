@@ -17,6 +17,7 @@ import { getInlineTool, hasInProgressInlineTool } from "@/lib/olivia/inline-tool
 import { useOliviaLayoutStore } from "@/lib/store/useOliviaLayoutStore";
 import type { OliviaMessageBlock, OliviaProgressStep, OliviaRunStreamPayload, OliviaStreamEvent, OliviaV2Message } from "@/lib/olivia/v2/types";
 import { mergeConversationMessages } from "@/lib/olivia/conversationTimeline";
+import { useOliviaChatDockStore } from "@/lib/store/useOliviaChatDockStore";
 import { sanitizeOliviaAttachments, type OliviaChatAttachment } from "@/lib/olivia/chatAttachments";
 import { resourceReferenceFromToolResult } from "@/lib/olivia/mobile/resources";
 import {
@@ -119,7 +120,11 @@ function readConversationCache(): ConversationCache | undefined {
   if (typeof window === "undefined") return undefined;
   try {
     const parsed = JSON.parse(localStorage.getItem(CONVERSATION_CACHE_KEY) || "null") as ConversationCache | null;
-    return parsed?.version === 2 && Array.isArray(parsed.messages) ? parsed : undefined;
+    if (parsed?.version !== 2 || !Array.isArray(parsed.messages)) return undefined;
+    // 고른 폴더와 진행 상태는 새로고침하면 사라진다. 빈 카드가 "이미 열려 있음"으로 남지 않게 뺀다.
+    return { ...parsed, messages: parsed.messages.map((message) => ({
+      ...message, blocks: (message.blocks ?? []).filter((block) => block.type !== "client_task"),
+    })) };
   } catch {
     return undefined;
   }
@@ -150,6 +155,12 @@ function newId(prefix: string) {
   return typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** 설정 카드는 폴더를 직접 고르는 카드다. 휴대폰 화면이나 폴더 선택이 없는 브라우저에서는 쓸 수 없다. */
+function canOpenSetupCards() {
+  return typeof window !== "undefined" && "showDirectoryPicker" in window
+    && useOliviaChatDockStore.getState().activeDockId !== "mobile-os";
 }
 
 function notifyAgentCenter(){
@@ -502,6 +513,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
           recentUserText,
           context,
           pageContext: buildOliviaPageContext(pathname),
+          canOpenCards: canOpenSetupCards(),
         }),
         signal: requestController.signal,
       });

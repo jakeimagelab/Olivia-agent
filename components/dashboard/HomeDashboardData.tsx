@@ -9,6 +9,7 @@ export type HomeCalendarTask = {
   completed: boolean;
   date?: string | null;
   time?: string | null;
+  end_time?: string | null;
   location?: string | null;
   memo?: string | null;
 };
@@ -25,8 +26,10 @@ export type HomeWorkspaceTask = {
 export type HomeDashboardPayload = {
   ok: boolean;
   todayTasks: HomeCalendarTask[];
+  /** 끝날 시각이 지났는데 체크하지 않은 어제·오늘 일정 */
+  overdueTasks?: HomeCalendarTask[];
   workspaceTodayTasks?: HomeWorkspaceTask[];
-  mailing?: { pending?: unknown[]; failed?: unknown[]; recent?: unknown[] };
+  mailing?: { pending?: { id: string; type?: string | null; hospital_name?: string | null; status: string; created_at?: string | null }[]; failed?: unknown[]; recent?: unknown[] };
   clients?: {
     quoteFollowUp?: unknown[];
     contractPending?: unknown[];
@@ -116,31 +119,36 @@ export function HomeDashboardDataProvider({ children }: { children: ReactNode })
   useEffect(() => {
     mountedRef.current = true;
     void refresh();
+    const onCalendarUpdated = () => { void refresh(); };
+    window.addEventListener("olivia-calendar-updated", onCalendarUpdated);
     return () => {
       mountedRef.current = false;
+      window.removeEventListener("olivia-calendar-updated", onCalendarUpdated);
     };
   }, [refresh]);
 
   const setTaskCompleted = useCallback(async (taskId: string, completed: boolean) => {
     const current = dataRef.current;
     if (!current || savingTaskIdsRef.current.has(taskId)) return false;
-    const previousCompleted = current.todayTasks.find((task) => task.id === taskId)?.completed;
+    const previousCompleted = [...current.todayTasks, ...(current.overdueTasks ?? [])].find((task) => task.id === taskId)?.completed;
     if (previousCompleted == null) return false;
     savingTaskIdsRef.current.add(taskId);
     const optimistic = {
       ...current,
       todayTasks: current.todayTasks.map((task) => task.id === taskId ? { ...task, completed } : task),
+      overdueTasks: current.overdueTasks?.map((task) => task.id === taskId ? { ...task, completed } : task),
     };
     applyData(optimistic);
     setSavingTaskIds((ids) => new Set(ids).add(taskId));
     try {
-      const response = await fetch("/api/calendar", {
-        method: "PATCH",
+      const response = await fetch("/api/calendar/complete", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: taskId, completed }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.ok) throw new Error(result?.error || "완료 상태를 저장하지 못했습니다.");
+      window.dispatchEvent(new CustomEvent("olivia-calendar-updated"));
       return true;
     } catch (saveError) {
       const latest = dataRef.current;
@@ -148,6 +156,9 @@ export function HomeDashboardDataProvider({ children }: { children: ReactNode })
         applyData({
           ...latest,
           todayTasks: latest.todayTasks.map((task) => (
+            task.id === taskId ? { ...task, completed: previousCompleted } : task
+          )),
+          overdueTasks: latest.overdueTasks?.map((task) => (
             task.id === taskId ? { ...task, completed: previousCompleted } : task
           )),
         });

@@ -43,7 +43,7 @@ type ShellTab = {
 };
 
 const DEDICATED_INSPECTOR_APPS = new Set(["olivia-bridge"]);
-const DEFAULT_CLOSED_PANEL_APPS = new Set(["olivia-bridge", "quote"]);
+const DEFAULT_CLOSED_PANEL_APPS = new Set(["home", "olivia-bridge", "quote"]);
 const APP_LABELS: Record<string, string> = {
   home: "홈",
   customer: "고객관리",
@@ -319,7 +319,8 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
           <header className={styles.casePanelHeader}><strong>{PANEL_LABELS[appId] ?? "작업 정보"}</strong><button type="button" onClick={() => setPanelOpen(false)} aria-label="패널 닫기"><X size={16} /></button></header>
           <div className={styles.casePanelTabs} role="tablist" aria-label="오른쪽 패널">
             <button type="button" role="tab" aria-selected={panelTab === "info"} onClick={() => setPanelTab("info")}>작업 정보</button>
-            <button type="button" role="tab" aria-selected={panelTab === "olivia"} onClick={() => setPanelTab("olivia")}>Olivia</button>
+            {/* 홈은 본문에 채팅이 있다. 채팅은 하나뿐이라 여기서 열면 본문 채팅이 비게 된다. */}
+            {appId === "home" ? null : <button type="button" role="tab" aria-selected={panelTab === "olivia"} onClick={() => setPanelTab("olivia")}>Olivia</button>}
           </div>
           {panelTab === "info" ? appId === "conti" ? (
             <div className={styles.casePanelInfo}>

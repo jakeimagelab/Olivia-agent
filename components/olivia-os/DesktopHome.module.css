@@ -1,0 +1,138 @@
+/* 홈: 왼쪽 채팅, 오른쪽 펼치는 섹션. 좁아지면 채팅 → 섹션 순서로 쌓인다. */
+.layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
+
+.chatPane {
+  flex: 999 1 640px;
+  min-width: 0;
+  height: 600px;
+  overflow: hidden;
+  border: 1px solid var(--ui-border, #D5DBD3);
+  border-radius: 16px;
+  background: #F6F6F2;
+}
+
+/* 옆에 있을 때는 520~640px, 아래로 내려가면 전체 폭을 쓴다. */
+.sections { flex: 1 1 clamp(520px, 25%, 640px); min-width: 0; display: grid; gap: 12px; }
+
+/* 채팅 모양은 앱 옆 채팅(.appChatDock)과 같게 쓰고, 옛 홈 채팅의 고정 높이·둥근 상자만 푼다. */
+.chat.chat { height: 100%; border-radius: inherit; }
+.chat.chat :global(.olivia-chat-portal-host) { width: 100%; height: 100%; border-radius: inherit; }
+.chat.chat :global(.olivia-conversation.olivia-conversation--home) {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.chat.chat :global(.olivia-conversation--home .olivia-conversation__header) {
+  display: flex;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--ui-border, #D5DBD3);
+  background: #fff;
+}
+.chat.chat :global(.olivia-conversation--home .olivia-conversation__stage) { min-height: 0; }
+.chat.chat :global(.olivia-conversation--home .olivia-message) { max-width: min(88%, 820px); }
+.chat.chat :global(.olivia-conversation--home .olivia-composer-shell) { padding: 10px 14px 0; }
+.chat.chat :global(.olivia-conversation--home .olivia-composer) { max-width: none; min-height: 52px; margin: 0; border-radius: 12px; }
+.chat.chat :global(.olivia-conversation--home .olivia-composer textarea) { font-size: var(--ui2-f3, 13px); font-weight: 400; }
+.chat.chat :global(.olivia-conversation--home .olivia-composer > button) { width: 36px; height: 36px; flex: 0 0 36px; }
+.chat.chat :global(.olivia-conversation--home .olivia-conversation__suggestions--below-composer) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 14px 12px;
+  background: #F6F6F2;
+}
+.chat.chat :global(.olivia-conversation--home .olivia-conversation__suggestions button) {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ui2-green, #155855);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ui2-green, #155855);
+  font-size: var(--ui2-f2, 11px);
+  font-weight: 500;
+}
+.chat.chat :global(.olivia-conversation--home .olivia-conversation__suggestions button:disabled) { border-color: var(--ui-border, #D5DBD3); background: transparent; color: var(--ui-text-secondary, #626D65); cursor: default; }
+/* 화면에서 채워진 실행 버튼은 위쪽 ‘이어 열기’ 하나만 둔다. */
+.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions) { flex-wrap: wrap; }
+.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions button:first-child) { border-color: var(--ui2-green, #155855); background: #fff; color: var(--ui2-green, #155855); }
+.chat.chat :global(.olivia-conversation--home .olivia-approval-card > strong) { font-size: var(--ui2-f3, 13px); }
+.chat.chat :global(.olivia-conversation--home .olivia-approval-card label) { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.chat.chat :global(.olivia-conversation--home .olivia-approval-card input) { margin: 0; accent-color: var(--ui2-green, #155855); }
+
+.section { min-width: 0; overflow: hidden; border: 1px solid var(--ui-border, #D5DBD3); border-radius: 12px; background: var(--ui-surface, #FCFBF8); }
+.section h2 { margin: 0; font: inherit; }
+.sectionHead {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text, #2F3833);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sectionHead:hover { background: var(--ui-green-soft, #E2EBE3); }
+.sectionTitle { flex: none; font-size: 14px; font-weight: 600; }
+.badge { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--ui-green-soft, #E2EBE3); color: var(--ui-brand-green, #155855); font-size: var(--ui2-f2, 11px); font-weight: 500; font-variant-numeric: tabular-nums; }
+.badge[data-attention] { background: var(--ui-orange-soft, #FBEAE3); color: var(--ui-orange-strong, #C94C22); }
+.preview { flex: 1; min-width: 0; overflow: hidden; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); text-overflow: ellipsis; white-space: nowrap; }
+.toggle { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
+
+.sectionBody { max-height: 330px; overflow: auto; border-top: 1px solid var(--ui-border, #D5DBD3); background: #fff; }
+/* 수정 칸을 열면 저장 버튼까지 한 번에 보이게 한다. */
+.sectionBody:has(.editor) { max-height: 600px; }
+.sectionBody[hidden] { display: none; }
+.empty { margin: 0; padding: 18px 16px; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
+.error { margin: 0; padding: 8px 16px; color: var(--ui-orange-strong, #C94C22); font-size: var(--ui2-f2, 11px); }
+
+.item + .item,
+.row + .row { border-top: 1px solid var(--ui-border, #D5DBD3); }
+.row { min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.row > time,
+.rowMain time { flex: none; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); font-variant-numeric: tabular-nums; }
+.rowMain { flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 6px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rowMain:hover strong { color: var(--ui-brand-green, #155855); }
+.rowMain:disabled { cursor: default; }
+.rowIcon { flex: none; display: grid; place-items: center; color: var(--ui-brand-green, #155855); }
+.rowText { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.rowText strong,
+.rowText small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rowText strong { color: var(--ui-text, #2F3833); font-size: var(--ui2-f3, 13px); font-weight: 500; }
+.rowText small { color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
+.row[data-done] strong { color: var(--ui-text-secondary, #626D65); text-decoration: line-through; }
+.check { flex: none; width: 36px; height: 44px; display: grid; place-items: center; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-brand-green, #155855); cursor: inherit; }
+
+.outlineButton,
+.weakButton { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--ui-brand-green, #155855); border-radius: 8px; background: #fff; color: var(--ui-brand-green, #155855); font-family: inherit; font-size: var(--ui2-f2, 11px); font-weight: 500; line-height: 1; cursor: pointer; }
+.weakButton { border-color: transparent; background: transparent; color: #5A7470; }
+.outlineButton:hover { background: var(--ui-green-soft, #E2EBE3); }
+.outlineButton:disabled { border-color: var(--ui-border, #D5DBD3); background: transparent; color: var(--ui-text-secondary, #626D65); cursor: default; }
+
+.editor { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px 10px; padding: 4px 16px 14px; }
+.editor label { min-width: 0; display: grid; gap: 4px; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
+.editor .wide,
+.editor .error,
+.editorActions { grid-column: 1 / -1; }
+.editor .error { padding: 0; }
+.editor input,
+.editor textarea,
+.addForm input { width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 6px 9px; border: 1px solid var(--ui-border, #D5DBD3); border-radius: 8px; background: #fff; color: var(--ui-text, #2F3833); font-family: inherit; font-size: var(--ui2-f3, 13px); font-weight: 400; line-height: 1.4; }
+.editor textarea { resize: vertical; }
+.editorActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+.addForm { display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px; }
+.item + .addForm { border-top: 1px solid var(--ui-border, #D5DBD3); }
+.addForm input { border-style: dashed; }

@@ -114,11 +114,11 @@ export async function executePhotoOperationTool(
     ? `"${candidate.displayName}" ${operationLabel}은(는) 이미 완료되어 있어요.`
     : job.reused
       ? `"${candidate.displayName}" ${operationLabel} 작업이 이미 ${job.status === "RUNNING" ? "진행 중" : "대기 중"}이에요.`
-      : `"${candidate.displayName}" ${operationLabel} 작업을 Mac Studio에 주문했어요.`;
+      : `"${candidate.displayName}" ${operationLabel} 작업을 시작했어요. Mac Studio 대기열에 올렸습니다. (작업 id ${job.id})`;
   return {
     tool: name,
     success: true,
-    data: { projectId: project.id, jobId: job.id, status: job.status, action, folderName: candidate.displayName, sourceRelativePath: candidate.sourceRelativePath, createdProject: project.created, summary },
+    data: { projectId: project.id, jobId: job.id, status: job.status, alreadyFinished: job.status === "COMPLETED", action, folderName: candidate.displayName, sourceRelativePath: candidate.sourceRelativePath, createdProject: project.created, summary },
     verification: createVerification({ executed: true, persisted: true, resourceExists: true, details: { projectId: project.id, jobId: job.id } }),
   };
 }

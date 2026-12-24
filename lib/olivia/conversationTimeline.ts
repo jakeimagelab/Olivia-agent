@@ -165,7 +165,20 @@ export function mergeConversationMessages(local: OliviaV2Message[], server: Oliv
     !serverIdentities.has(messageIdentity(message))
     && (message.status === "sending" || message.status === "streaming" || message.status === "error")
   );
-  return [...server, ...pendingLocal].sort((left, right) => {
+  // 설정 카드는 진행 상태가 이 브라우저에만 있어 서버 기록에 없다. 끝나지 않은 카드는 새로 읽어도 남긴다.
+  const openCards = new Map<string, OliviaV2Message["blocks"]>();
+  for (const message of local) {
+    const cards = message.blocks.filter((block) => block.type === "client_task" && block.state !== "done" && block.state !== "cancelled");
+    if (!cards.length) continue;
+    openCards.set(message.id, cards);
+    if (message.externalMessageId) openCards.set(message.externalMessageId, cards);
+  }
+  const persisted = openCards.size ? server.map((message) => {
+    const cards = openCards.get(message.id) ?? (message.externalMessageId ? openCards.get(message.externalMessageId) : undefined);
+    return cards && !message.blocks.some((block) => block.type === "client_task")
+      ? { ...message, blocks: [...message.blocks, ...cards] } : message;
+  }) : server;
+  return [...persisted, ...pendingLocal].sort((left, right) => {
     const time = validDate(left.createdAt).getTime() - validDate(right.createdAt).getTime();
     return time || left.id.localeCompare(right.id);
   });

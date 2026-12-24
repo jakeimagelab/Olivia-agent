@@ -7,6 +7,7 @@ import { BRIDGE_STANDALONE_TOOL_TITLES, bridgePhotoToolHref } from "@/lib/photo-
 import type { BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { isPhotoAutomationAvailable } from "@/lib/photo-storage/photoAutomation";
 import { readExistingPhotoProject, startNasBackupClassification, startPhotoSourcePreparation } from "@/lib/photo-storage/nasClassifyHandoff";
+import { photoStartSummary } from "@/lib/photo-storage/startSummary";
 import { photoFolderSubject } from "@/lib/photo-storage/shootingProgress";
 import { PHOTO_PROJECT_STATUSES } from "@/lib/photo-storage/types";
 import { bridgeNasFolderSource, type ResolvedBridgePhotoFolder } from "./bridgePhotoFolders";
@@ -29,7 +30,7 @@ export const BRIDGE_TASK_HELP: Record<BridgePhotoTaskKind, string> = {
   "customer-import": "‘고객이 고른 거 불러와’라고 하면 선택 결과를 Bridge에서 확인하고 반영할 수 있습니다.",
 };
 
-export type BridgePhotoRun = { message?: string; action?: OliviaUiAction; job?: BridgeChatJob };
+export type BridgePhotoRun = { message?: string; /** 요청 전에 이미 끝나 있던 작업 */ finished?: boolean; action?: OliviaUiAction; job?: BridgeChatJob };
 
 function localFolderKey(folder: ResolvedBridgePhotoFolder) {
   // A shared NAS selection can be opened anywhere. A local alias remains in the browser that granted it.
@@ -92,7 +93,8 @@ export async function startBridgePhotoTask(
   if (task === "jpg-prep" && folder.nasPath && !folder.localPath) {
     const project = await startPhotoSourcePreparation(db, { folderName: folder.projectPath ?? folder.nasPath, jpgCount: count });
     const opened = openBridgeTaskTool(request, scope, decisions.whole, false, project.id);
-    return { ...opened, message: "JPG 정리 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };
+    const summary = photoStartSummary("jpg-prep", project);
+    return { ...opened, message: summary.text, finished: summary.finished, job: { kind: "project", id: project.id, label, task, count } };
   }
   if (task === "classification" && folder.nasPath && !folder.localPath) {
     const projectPath = folder.projectPath ?? folder.nasPath;
@@ -106,7 +108,8 @@ export async function startBridgePhotoTask(
       folderName: projectPath, department: resolvedDepartment.department, only,
       prepareFirst: true, jpgCount: count, approvedBy: "olivia-chat",
     });
-    return { message: decisions.prepare ? "JPG 정리 후에 분류가 이어집니다." : "사진 분류 작업을 등록했습니다.", job: { kind: "project", id: project.id, label, task, count } };
+    const summary = photoStartSummary("classification", project);
+    return { message: decisions.prepare && summary.started ? `${summary.text}\nJPG 정리 후에 분류가 이어집니다.` : summary.text, finished: summary.finished, job: { kind: "project", id: project.id, label, task, count } };
   }
   return openBridgeTaskTool(request, scope, decisions.whole, decisions.prepare);
 }

@@ -130,7 +130,7 @@ export default function PhotoClassificationChatCard({ flowId }: { flowId: string
     });
     executeOliviaAction({ type: "OPEN_WORKSPACE", workspace: "photo-sort" });
     store().setStep(flowId, "done");
-    appendAssistantText("사진 분류를 시작할게요. 왼쪽 화면에서 진행 상황을 확인할 수 있어요.");
+    appendAssistantText("설정을 사진 분류 화면으로 넘겼어요. 끝나면 결과를 여기에 남길게요.");
   };
 
   return (
@@ -265,7 +265,7 @@ export default function PhotoClassificationChatCard({ flowId }: { flowId: string
 
       {flow.step === "done" && (
         <div className="olivia-select-match-card__section">
-          <p>사진 분류를 시작했어요. 왼쪽 화면을 확인해주세요.</p>
+          <p>설정을 사진 분류 화면으로 넘겼어요. 진행 상황은 그 화면에서 확인해 주세요.</p>
         </div>
       )}
 

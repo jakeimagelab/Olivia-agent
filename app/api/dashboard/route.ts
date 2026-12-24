@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { applyScheduleChecks, findOverdueSchedules } from "@/lib/olivia/scheduleCheck";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,7 +32,7 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(5),
     db.from("calendar_tasks")
-      .select("id, title, category, completed, date, time, location, memo")
+      .select("id, title, category, completed, date, time, end_time, location, memo")
       .eq("date", todayStr)
       .order("created_at", { ascending: true }),
   ]);
@@ -40,7 +41,17 @@ export async function GET() {
   const activeRuns = runsRes.data ?? [];
   const idea       = ideaRes.data?.[0] ?? null;
   const memos      = memosRes.data ?? [];
-  const todayTasks = tasksRes.data ?? [];
+  // 업무 카드에서 한 체크도 완료로 보여준다. 그 기록을 못 읽어도 홈 전체를 막지 않는다.
+  const [todayTasks, overdueTasks] = await Promise.all([
+    applyScheduleChecks(db, tasksRes.data ?? []).catch((error) => {
+      console.error("[dashboard] 업무 체크 조회 실패", error);
+      return tasksRes.data ?? [];
+    }),
+    findOverdueSchedules(db, todayStr).catch((error) => {
+      console.error("[dashboard] 지난 일정 조회 실패", error);
+      return [];
+    }),
+  ]);
 
   const pendingApprovalRunIds = new Set(
     (approvalsRes.data ?? []).map((a: { workflow_run_id: string }) => a.workflow_run_id)
@@ -104,6 +115,7 @@ export async function GET() {
     todayIdea:   idea,
     recentMemos: memos,
     todayTasks,
+    overdueTasks,
     workspaceTodayTasks,
   });
 }

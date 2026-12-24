@@ -19,7 +19,24 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
   select() { return this; }
   eq(column: string, value: unknown) { this.filters.push((row) => row[column] === value); return this; }
   in(column: string, values: unknown[]) { this.filters.push((row) => values.includes(row[column])); return this; }
-  order(column: string, options?: { ascending?: boolean }) {
+  is(column: string, value: unknown) { this.filters.push((row) => (row[column] ?? null) === value); return this; }
+  like(column: string, pattern: string) {
+    const prefix = pattern.replace(/%$/, "");
+    this.filters.push((row) => String(row[column] ?? "").startsWith(prefix));
+    return this;
+  }
+  gte(column: string, value: string) { this.filters.push((row) => String(row[column] ?? "") >= value); return this; }
+  not(column: string, _operator: "is", value: unknown) {
+    this.filters.push((row) => (column.split("->").reduce<any>((current, key) => current?.[key], row) ?? null) !== value);
+    return this;
+  }
+  /** metadata 안의 배열에서 같은 id가 있는 행만 고른다. */
+  contains(column: string, value: Record<string, Array<Record<string, unknown>>>) {
+    this.filters.push((row) => Object.entries(value).every(([key, items]) => items.every((item) => (
+      (row[column]?.[key] ?? []) as MemoryRow[]).some((stored) => Object.entries(item).every(([name, expected]) => stored[name] === expected)))));
+    return this;
+  }
+  order(column: string, options?: { ascending?: boolean; nullsFirst?: boolean }) {
     this.orderBy = { column, ascending: options?.ascending ?? true };
     return this;
   }

@@ -34,7 +34,21 @@ export type OliviaMessageBlock =
   // PHASE 4 작업 2(2026-09-25) — guarded 턴(텍스트를 실시간으로 안 흘리는 턴)에서 agent_status/
   // tool_start/tool_result를 진행 타임라인으로 보여준다. 새 이벤트를 만들지 않고 기존 스트림
   // 이벤트를 프런트에서 이 블록으로 누적한다(lib/store/useOliviaConversationStore.ts).
-  | { type: "progress"; steps: OliviaProgressStep[] };
+  | { type: "progress"; steps: OliviaProgressStep[] }
+  | HomeAskBlock;
+
+/** 홈 채팅에서 올리비아가 먼저 묻는 카드. 답한 내용까지 서버에 저장해 다시 묻지 않는다. */
+export type HomeAskBlock = {
+  type: "home_ask";
+  askId: string;
+  /** expired: 답하기 전에 다른 곳에서 이미 처리됐거나 새 카드로 다시 물은 상태 */
+  state: "pending" | "done" | "later" | "expired";
+  error?: string;
+  attempts?: number;
+} & (
+  | { kind: "schedule_overdue"; taskId: string; title: string; date: string; time: string | null }
+  | { kind: "jpg_approval"; projects: { id: string; name: string }[] }
+);
 
 export type OliviaProgressStep = { id: string; label: string; state: "active" | "done" | "error"; toolCallId?: string };
 

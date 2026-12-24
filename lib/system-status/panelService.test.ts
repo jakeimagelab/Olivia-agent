@@ -81,6 +81,16 @@ describe("buildStatusPanelCollections", () => {
     expect(result.myTurn[0]?.actions?.some((action) => action.auto)).toBe(false);
   });
 
+  it("장수를 모르면 0장 대신 확인 중이라고 말한다", () => {
+    const detail = (jpg_count: number | null) => buildStatusPanelCollections({
+      diagnostics,
+      photoProjects: [{ id: "photo-1", project_name: "촬영", source_relative_path: "촬영", status: "READY", workflow_run_id: null, jpg_count, updated_at: null }],
+    }).myTurn[0]?.detail;
+    expect(detail(342)).toContain("JPG 342장");
+    expect(detail(0)).toContain("JPG 장수 확인 중");
+    expect(detail(null)).not.toContain("0장");
+  });
+
   it("폴더 딥링크를 remoteFolder 쿼리로 인코딩한다", () => {
     expect(photoSortingHref("0927 르셀/원본")).toBe("/photo-sorting?remoteFolder=0927%20%EB%A5%B4%EC%85%80%2F%EC%9B%90%EB%B3%B8");
     expect(photoSortingHref(null)).toBe("/photo-sorting");

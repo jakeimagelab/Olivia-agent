@@ -9,6 +9,33 @@ import { isQuoteNavigationShortcutBlocked } from "@/lib/olivia/capabilities/quot
 import { isContractNavigationShortcutBlocked } from "@/lib/olivia/capabilities/contractCreateIntent";
 import type { DeterministicOliviaResult } from "./types";
 
+export type ChatCardSurface = {
+  /** 이 화면의 채팅에서 폴더를 고르는 설정 카드를 열 수 있는지 */
+  canOpenCards: boolean;
+  /** 채팅 밖(텔레그램)에서도 눌리도록 링크 앞에 붙일 주소 */
+  linkBase?: string;
+};
+
+// 설정 카드는 폴더를 받기 위한 화면일 뿐 작업을 만들지 않는다. 그래서 "시작했어요"라고 말하지 않는다.
+function setupCardResponse(
+  surface: ChatCardSurface,
+  card: { task: "select_match" | "photo_classification"; name: string; screen: string; path: string; routeDecision: string },
+): DeterministicOliviaResult {
+  if (!surface.canOpenCards) {
+    const link = `${surface.linkBase ?? ""}${card.path}`;
+    return {
+      text: `아직 시작하지 않았어요. 여기서는 ${card.name} 설정 카드를 열 수 없어요. PC의 ${card.screen} 화면에서 폴더를 골라 주세요.\n${surface.linkBase ? link : `[${card.screen} 열기](${link})`}`,
+      uiActions: [],
+      routeDecision: card.routeDecision,
+    };
+  }
+  return {
+    text: `${card.name} 설정 카드를 열었어요. 아직 시작하지 않았어요. 폴더를 골라 주세요.`,
+    uiActions: [{ type: "OPEN_CLIENT_TASK", task: card.task, flowId: crypto.randomUUID() }],
+    routeDecision: card.routeDecision,
+  };
+}
+
 // Olivia Orchestrator의 핵심 결정 함수. "GPT가 모든 요청의 첫 관문이 되면 안 된다"는 원칙에 따라
 // app/api/olivia/v2/stream/route.ts는 OpenAI를 부르기 전에 이 함수를 먼저 호출한다.
 // null이 아닌 결과가 오면 GPT를 아예 호출하지 않고 그 결과를 그대로 스트리밍한다.
@@ -20,6 +47,7 @@ export function resolveDeterministicResponse(
   message: string,
   runtime: OliviaRuntimeContext,
   _context: OliviaContextSnapshot,
+  surface: ChatCardSurface = { canOpenCards: true },
 ): DeterministicOliviaResult | null {
   const runtimeAnswer = answerRuntimeQuery(message, runtime);
   if (runtimeAnswer) {
@@ -32,22 +60,18 @@ export function resolveDeterministicResponse(
   // (2026-08-29 사용자 리포트). "페이지"/"화면"을 명시한 경우는 selectMatchIntent.ts가 스스로
   // false를 반환해 아래 OPEN 경로로 자연스럽게 넘어간다.
   if (isSelectMatchRunIntent(message)) {
-    return {
-      text: "셀렉/RAW 매칭을 시작할게요.",
-      uiActions: [{ type: "OPEN_CLIENT_TASK", task: "select_match", flowId: crypto.randomUUID() }],
-      routeDecision: "SELECT_MATCH_RUN_INTENT",
-    };
+    return setupCardResponse(surface, {
+      task: "select_match", name: "셀렉/RAW 매칭", screen: "RAW 매칭", path: "/photo-sorting?mode=raw-match", routeDecision: "SELECT_MATCH_RUN_INTENT",
+    });
   }
 
   // "사진 분류하자"류(PHASE 4, 2026-08-30)도 select_match와 동일하게 완전 결정론적으로 바로
   // Inline Tool을 띄운다 — 채팅에서 단계별로 설정을 모으는 흐름이라 첫 메시지에 파라미터가
   // 필요 없다.
   if (isPhotoClassificationRunIntent(message)) {
-    return {
-      text: "사진 분류를 시작할게요.",
-      uiActions: [{ type: "OPEN_CLIENT_TASK", task: "photo_classification", flowId: crypto.randomUUID() }],
-      routeDecision: "PHOTO_CLASSIFICATION_RUN_INTENT",
-    };
+    return setupCardResponse(surface, {
+      task: "photo_classification", name: "사진 분류", screen: "사진 분류", path: "/photo-sorting?mode=classification", routeDecision: "PHOTO_CLASSIFICATION_RUN_INTENT",
+    });
   }
 
   const navigation = resolveNavigationCapability(message);

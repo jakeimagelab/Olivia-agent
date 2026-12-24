@@ -7,6 +7,7 @@ import { parseRemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { syncPhotoMergeProject } from "@/lib/photo-storage/mergeSync";
 import { syncPhotoStageProject } from "@/lib/photo-storage/copySync";
 import { syncPhotoClassificationProject } from "@/lib/photo-storage/classificationSync";
+import { recordPhotoJobResult } from "@/lib/olivia/photoJobResults";
 import { syncRawMatchWorkflow } from "@/lib/photo-storage/shootingProgress";
 
 export const dynamic = "force-dynamic";
@@ -215,6 +216,17 @@ export async function POST(request: NextRequest) {
         // RUNNING progress remains observational: a transient project sync
         // failure must not prevent the worker from continuing its active job.
         console.warn("[worker/report photo project sync]", projectError instanceof Error ? projectError.message : projectError);
+      }
+    }
+
+    // 채팅에서 시작한 사진 작업이면 같은 대화에 결과를 남긴다. 분류·JPG정리는 프로젝트, 나머지는 작업 id로 찾는다.
+    if (status !== "RUNNING" && typeof data.action === "string" && data.action.startsWith("PHOTO_")) {
+      const trackedId = PHOTO_LIFECYCLE_ACTIONS.has(data.action) ? data.payload?.project_id : data.id;
+      try {
+        if (typeof trackedId === "string") await recordPhotoJobResult(supabase, trackedId);
+      } catch (resultError) {
+        // 채팅 기록은 홈의 10분 확인에서 다시 남긴다. 작업 완료 보고 자체를 실패시키지 않는다.
+        console.warn("[worker/report chat result]", resultError instanceof Error ? resultError.message : resultError);
       }
     }
 

@@ -122,6 +122,28 @@ describe("shooting progress automation", () => {
     expect(db.tables.workflow_runs[0]).toMatchObject({ current_step_key: "shooting" });
   });
 
+  it("stores detected photo counts and fills in an existing row", async () => {
+    const db = createDb({ calendar_tasks: [], workflow_runs: [], photo_storage_projects: [] });
+    const { registerDetectedPhotoProject, updateDetectedPhotoCounts } = await import("@/lib/photo-storage/shootingProgress");
+    await registerDetectedPhotoProject(db as any, { folderName: "0911_WINF", rawCount: 10, jpgCount: 12, jpgBytes: 1200 });
+    const row = db.tables.photo_storage_projects[0];
+    expect(row).toMatchObject({ raw_count: 10, jpg_count: 12, jpg_bytes: 1200 });
+
+    // 옛 감지기는 장수를 보내지 않는다. 이미 아는 값을 0으로 되돌리지 않는다.
+    await registerDetectedPhotoProject(db as any, { folderName: "0911_WINF" });
+    expect(row.jpg_count).toBe(12);
+    expect(await updateDetectedPhotoCounts(db as any, "0911_WINF", { rawCount: 10, jpgCount: 15, jpgBytes: 1500 })).toBe(true);
+    expect(row.jpg_count).toBe(15);
+
+    // 정리가 시작된 뒤에는 작업 보고가 기준이다. 단, 한 번도 몰랐던 장수는 채운다.
+    row.status = "MERGE_COMPLETED";
+    expect(await updateDetectedPhotoCounts(db as any, "0911_WINF", { rawCount: 10, jpgCount: 30, jpgBytes: 3000 })).toBe(false);
+    row.jpg_count = 0;
+    expect(await updateDetectedPhotoCounts(db as any, "0911_WINF", { rawCount: 10, jpgCount: 15, jpgBytes: 1500 })).toBe(true);
+    expect(await updateDetectedPhotoCounts(db as any, "unknown", { rawCount: 1, jpgCount: 1, jpgBytes: 1 })).toBe(false);
+    expect(db.tables.photo_storage_projects).toHaveLength(1);
+  });
+
   it("keeps an unmatched folder as a standalone photo project", async () => {
     const db = createDb({ calendar_tasks: [], workflow_runs: [], photo_storage_projects: [] });
     const { registerDetectedPhotoProject } = await import("@/lib/photo-storage/shootingProgress");

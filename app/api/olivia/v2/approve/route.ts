@@ -8,7 +8,7 @@ import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import { mergeAssistantConversationMetadata, saveAssistantMessage, updateAssistantApprovalBlockState } from "@/lib/assistant/conversations/service";
 import { pendingActionBlock, pendingActionFromUiAction, readPendingAction, resolvePendingActionContext, transitionPendingAction } from "@/lib/olivia/conversation/dialogueState";
 import { renderOliviaOutcome, toolResultOutcome } from "@/lib/olivia/conversation/response";
-import { verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
+import { trackedPhotoJobs, verifiedWorkFromTool } from "@/lib/olivia/v2/verifiedWork";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
     await updateAssistantApprovalBlockState(db, { ownerId: owner.id, conversationId, approvalId: matchingPending.id, state: execution.result.success ? "approved" : "error" });
     const approvalBlock = pendingActionBlock(nextPendingAction);
     const verifiedWork = verifiedWorkFromTool(execution.result);
+    const startedPhotoJobs = verifiedWork ? trackedPhotoJobs([verifiedWork]) : [];
     await saveAssistantMessage(db, {
       ownerId: owner.id,
       conversationId,
@@ -77,6 +78,7 @@ export async function POST(req: NextRequest) {
         dialogueResolution: "approve",
         toolCalls: [{ id: body.approvalId, name: toolName, success: execution.result.success, verification: execution.result.verification }],
         ...(verifiedWork ? { verifiedWork: [verifiedWork] } : {}),
+        ...(startedPhotoJobs.length ? { trackedPhotoJobs: startedPhotoJobs } : {}),
       },
     });
   }
