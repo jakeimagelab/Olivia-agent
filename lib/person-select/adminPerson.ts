@@ -7,6 +7,8 @@ export type PersonSelectAdminChoice = {
   retouch_keys: string[];
   memo: string;
   updated_at: string;
+  customer_rating?: number | null;
+  customer_color_label?: number | null;
   person_select_images: {
     original_file_name: string;
     source_rel_path: string;

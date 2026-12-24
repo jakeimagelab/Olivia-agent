@@ -40,18 +40,22 @@ function MenuItem({ icon, children, onClick, disabledReason, submenu = false, de
   </button>;
 }
 
-export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onColor, onExcluded, onSend, onFileAction, fileReason, sendReason, rating }: {
-  context: BridgePhotoContext;
+export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onColor, onExcluded, onSend, onFileAction, fileReason, sendReason, rating,
+  tools, excludeLabel = "셀렉 제외 전환" }: {
+  context: Pick<BridgePhotoContext, "x" | "y" | "isPhoto"> & { photo: { name: string }; files: readonly unknown[] };
   onClose: (restoreFocus?: boolean) => void;
   onOpen: () => void;
   onRating: (value: number) => void;
   onColor: (value: BridgeColorLabel | null) => void;
   onExcluded: () => void;
   onSend: (tool: BridgeToolCommand) => void;
-  onFileAction: (action: BridgeFileAction) => void;
-  fileReason: (action: BridgeFileAction) => string | undefined;
+  /** 파일을 직접 다루지 않는 화면에서는 비워 두면 파일 메뉴가 나오지 않는다. */
+  onFileAction?: (action: BridgeFileAction) => void;
+  fileReason?: (action: BridgeFileAction) => string | undefined;
   sendReason: (tool: BridgeToolCommand) => string | undefined;
   rating: number | null;
+  tools?: readonly BridgeToolCommand[];
+  excludeLabel?: string;
 }) {
   const [page, setPage] = useState<"actions" | "send" | "labels">("actions");
   const menuRef = useRef<HTMLDivElement>(null);
@@ -122,7 +126,7 @@ export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onCo
     <div className={styles.photoMenuHeading} title={heading}>{heading}</div>
     {page === "send" ? <>
       <MenuItem icon={<ArrowLeft size={16} />} onClick={() => setPage("actions")}>사진 작업</MenuItem>
-      {sendTools.map(({ tool, label }) => <MenuItem key={tool} icon={tool === "gallery-send" ? <Send size={15} aria-hidden="true" /> : <Wrench size={15} aria-hidden="true" />}
+      {sendTools.filter(({ tool }) => !tools || tools.includes(tool)).map(({ tool, label }) => <MenuItem key={tool} icon={tool === "gallery-send" ? <Send size={15} aria-hidden="true" /> : <Wrench size={15} aria-hidden="true" />}
         disabledReason={sendReason(tool)}
         onClick={() => run(() => onSend(tool))}>{label}</MenuItem>)}
     </> : page === "labels" ? <>
@@ -130,7 +134,7 @@ export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onCo
       {colors.map((color) => <MenuItem key={color} icon={<i className={styles.photoMenuSwatch} style={{ background: BRIDGE_COLOR_LABELS[color].color }} />}
         onClick={() => run(() => onColor(color))}>{BRIDGE_COLOR_LABELS[color].name}</MenuItem>)}
       <MenuItem icon={<Ban size={16} />} onClick={() => run(() => onColor(null))}>컬러 지우기</MenuItem>
-      <MenuItem icon={<Ban size={16} />} onClick={() => run(onExcluded)}>셀렉 제외 전환</MenuItem>
+      {onFileAction ? <MenuItem icon={<Ban size={16} />} onClick={() => run(onExcluded)}>{excludeLabel}</MenuItem> : null}
     </> : <>
       {context.isPhoto ? <>
         <MenuItem icon={<Maximize2 size={16} />} onClick={() => run(onOpen)}>크게 보기</MenuItem>
@@ -143,15 +147,15 @@ export function OliviaBridgePhotoMenu({ context, onClose, onOpen, onRating, onCo
           </button>)}
         </div>
         <MenuItem icon={<Tag size={16} />} submenu onClick={() => setPage("labels")}>레이블</MenuItem>
-        <div role="separator" className={styles.photoMenuSeparator} />
+        {onFileAction ? <div role="separator" className={styles.photoMenuSeparator} /> : <MenuItem icon={<Ban size={16} />} onClick={() => run(onExcluded)}>{excludeLabel}</MenuItem>}
       </> : null}
-      <MenuItem icon={<PencilLine size={16} />} disabledReason={fileReason("rename")} onClick={() => run(() => onFileAction("rename"))}>
+      {onFileAction ? <><MenuItem icon={<PencilLine size={16} />} disabledReason={fileReason?.("rename")} onClick={() => run(() => onFileAction("rename"))}>
         {context.files.length > 1 ? "일괄 이름 바꾸기" : "이름 바꾸기"}
       </MenuItem>
-      <MenuItem icon={<FolderInput size={16} />} disabledReason={fileReason("move")} onClick={() => run(() => onFileAction("move"))}>이동 위치…</MenuItem>
-      <MenuItem icon={<Copy size={16} />} disabledReason={fileReason("copy")} onClick={() => run(() => onFileAction("copy"))}>복사 위치…</MenuItem>
+      <MenuItem icon={<FolderInput size={16} />} disabledReason={fileReason?.("move")} onClick={() => run(() => onFileAction("move"))}>이동 위치…</MenuItem>
+      <MenuItem icon={<Copy size={16} />} disabledReason={fileReason?.("copy")} onClick={() => run(() => onFileAction("copy"))}>복사 위치…</MenuItem>
       <div role="separator" className={styles.photoMenuSeparator} />
-      <MenuItem icon={<Trash2 size={16} />} disabledReason={fileReason("trash")} onClick={() => run(() => onFileAction("trash"))} destructive>삭제…</MenuItem>
+      <MenuItem icon={<Trash2 size={16} />} disabledReason={fileReason?.("trash")} onClick={() => run(() => onFileAction("trash"))} destructive>삭제…</MenuItem></> : null}
     </>}
   </div>, document.body);
 }

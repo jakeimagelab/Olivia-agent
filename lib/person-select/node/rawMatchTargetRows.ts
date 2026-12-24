@@ -16,6 +16,8 @@ export type ChoiceRow = {
   person_id: string;
   image_id: string;
   updated_at?: string | null;
+  customer_rating?: number | null;
+  customer_color_label?: number | null;
   person_select_images: SharedImageRow | null;
 };
 

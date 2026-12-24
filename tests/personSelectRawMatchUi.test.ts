@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ProjectRawMatchPanel } from "@/components/person-select/admin/ProjectRawMatchPanel";
 import { RawMatchDialog } from "@/components/person-select/admin/RawMatchControls";
 import { PERSON_SELECT_RAW_LABEL_NAMES, resolvePersonSelectRawMatchPathPlan } from "@/lib/person-select/rawMatch";
 
 const page = readFileSync("app/(client-hub)/person-select/[id]/page.tsx", "utf8");
 const rawMatchControls = readFileSync("components/person-select/admin/RawMatchControls.tsx", "utf8");
+const rawPanel = readFileSync("components/person-select/admin/ProjectRawMatchPanel.tsx", "utf8");
 const rawMatchController = readFileSync("components/person-select/admin/hooks/usePersonSelectRawMatchController.ts", "utf8");
 const bridgeHeader = readFileSync("components/select-gallery/CustomerBridgeHeader.tsx", "utf8");
 const bridgeCss = readFileSync("components/select-gallery/CustomerBridgeSelect.module.css", "utf8");
@@ -19,11 +21,11 @@ type DialogOptions = {
   runError?: string;
 };
 
-function confirmation(source: "submitted" | "current", mode: "copy" | "mark", shared = false, busy = false, options: DialogOptions = {}) {
+function confirmation(source: "submitted" | "current", shared = false, busy = false, options: DialogOptions = {}) {
   const onChange = () => {};
   const includeDraft = source === "current";
   return renderToStaticMarkup(createElement(RawMatchDialog, {
-    mode, onModeChange: onChange, source, onSourceChange: onChange,
+    source, onSourceChange: onChange,
     labelNames: PERSON_SELECT_RAW_LABEL_NAMES, onLabelNamesChange: onChange,
     isShared: shared, reviewerScope: "all", onReviewerScopeChange: onChange, reviewers: [],
     customerScope: shared ? null : {
@@ -44,64 +46,63 @@ function confirmation(source: "submitted" | "current", mode: "copy" | "mark", sh
 }
 
 describe("person select RAW match admin UI", () => {
-  it("specifies project scope, draft inclusion and a single counted action for both RAW modes", () => {
-    const submitted = confirmation("submitted", "copy");
-    expect(submitted).toContain("매칭 대상 1명 · 3장");
+  it("specifies project scope, draft inclusion and a single counted action for 로우 셀렉", () => {
+    const submitted = confirmation("submitted");
+    expect(submitted).toContain("표시 대상 1명 · 3장");
     expect(submitted).toContain("미제출 3장 제외");
     expect(submitted).toContain("검색·필터");
-    expect(submitted).toContain("Selected_RAW 폴더 바로 아래");
-    expect(submitted).toContain("<dd>project/Selected_RAW</dd>");
+    expect(submitted).toContain("RAW 원본 옆의 XMP");
+    expect(submitted).not.toContain("Selected_RAW");
     expect(submitted).toContain("가람");
     expect(submitted).toContain("누리");
-    expect(submitted.match(/3장 RAW 매칭 실행/g)).toHaveLength(1);
-    const current = confirmation("current", "mark");
-    expect(current).toContain("매칭 대상 2명 · 6장");
+    expect(submitted.match(/3장 로우 셀렉 실행/g)).toHaveLength(1);
+    const current = confirmation("current");
+    expect(current).toContain("표시 대상 2명 · 6장");
     expect(current).toContain("미제출 3장 포함");
     expect(current).toContain("6장 로우 셀렉 실행");
     expect(current).toContain("RAW 옆 XMP");
-    expect(confirmation("current", "copy", false, true)).toMatch(/<button [^>]*disabled=""[^>]*><svg[\s\S]*?<\/svg>시작 중<\/button>/);
+    expect(confirmation("current", false, true)).toMatch(/<button [^>]*disabled=""[^>]*><svg[\s\S]*?<\/svg>시작 중<\/button>/);
   });
 
-  it("offers a direct JPG link without running RAW or re-uploading, for copy and XMP", () => {
-    for (const mode of ["copy", "mark"] as const) {
-      const missing = confirmation("current", mode, false, false, { path: "" });
+  it("offers a direct JPG link without running RAW or re-uploading", () => {
+    {
+      const missing = confirmation("current", false, false, { path: "" });
       expect(missing).toContain("JPG 폴더 연결");
       expect(missing).toContain("고객별 폴더가 모두 들어 있는");
       expect(missing).toContain("사진은 다시 올리지 않습니다.");
-      expect(missing).toContain("매칭 대상 2명 · 6장");
-      expect(missing).not.toMatch(/6장 (RAW 매칭|로우 셀렉) 실행|결과 저장 위치|표시 위치/);
-      const linking = confirmation("current", mode, false, true, { path: "", connection: { linking: true } });
+      expect(missing).toContain("표시 대상 2명 · 6장");
+      expect(missing).not.toMatch(/6장 로우 셀렉 실행|표시 위치/);
+      const linking = confirmation("current", false, true, { path: "", connection: { linking: true } });
       expect(linking).toMatch(/<button [^>]*disabled=""[^>]*>폴더 확인 중<\/button>/);
       expect(linking).not.toContain("JPG 폴더 연결");
     }
-    const linked = confirmation("current", "copy", false, false, { connection: { verifiedCount: 560 } });
+    const linked = confirmation("current", false, false, { connection: { verifiedCount: 560 } });
     expect(linked).toContain("JPG 원본 560장 확인");
     expect(linked).toContain("폴더 변경");
-    expect(linked).toContain("6장 RAW 매칭 실행");
+    expect(linked).toContain("6장 로우 셀렉 실행");
     expect(linked).not.toContain("JPG 폴더 연결");
   });
 
   it("requires a live worker, offers retry and keeps the old path after a failed change", () => {
     for (const path of ["", "project/JPG"]) {
-      const offline = confirmation("submitted", "copy", false, false, { path, connection: { workerOnline: false } });
+      const offline = confirmation("submitted", false, false, { path, connection: { workerOnline: false } });
       expect(offline).toContain("Mac Studio 다시 확인");
-      expect(offline).not.toMatch(/3장 RAW 매칭 실행|JPG 폴더 연결/);
-      const checking = confirmation("submitted", "copy", false, false, { path, connection: { workerOnline: null } });
+      expect(offline).not.toMatch(/3장 로우 셀렉 실행|JPG 폴더 연결/);
+      const checking = confirmation("submitted", false, false, { path, connection: { workerOnline: null } });
       expect(checking).toContain("연결 확인 중");
-      expect(checking).not.toMatch(/3장 RAW 매칭 실행|JPG 폴더 연결/);
+      expect(checking).not.toMatch(/3장 로우 셀렉 실행|JPG 폴더 연결/);
     }
-    const failed = confirmation("submitted", "copy", false, false, { connection: { error: "사진이 일치하지 않습니다." } });
+    const failed = confirmation("submitted", false, false, { connection: { error: "사진이 일치하지 않습니다." } });
     expect(failed).toContain("사진이 일치하지 않습니다.");
     expect(failed).toContain("기존 폴더 유지");
     expect(failed).toContain("JPG 폴더 연결");
-    expect(failed).not.toContain("3장 RAW 매칭 실행");
+    expect(failed).not.toContain("3장 로우 셀렉 실행");
   });
 
   it("keeps reviewer scope separate from individual customer folders", () => {
-    const shared = confirmation("submitted", "copy", true);
+    const shared = confirmation("submitted", true);
     expect(shared).toContain("전체 합집합");
-    expect(shared).toContain("<dd>project/Selected_RAW</dd>");
-    expect(shared).toContain("매칭할 사진 3장");
+    expect(shared).toContain("표시할 사진 3장");
     expect(shared).not.toContain("고객별 선택본");
     expect(shared).not.toContain("고객별 폴더");
   });
@@ -123,7 +124,7 @@ describe("person select RAW match admin UI", () => {
   it("shows the submitted/current chooser and visible disabled reasons", () => {
     expect(rawMatchControls).toContain("지금 고른 상태");
     expect(rawMatchControls).toContain("최종 제출본만");
-    expect(rawMatchController).toContain("RAW 매칭에서 JPG 폴더를 연결하세요.");
+    expect(rawMatchController).toContain("로우 셀렉에서 JPG 폴더를 연결하세요.");
     expect(rawMatchController).toContain("const rawDisabled = rawBusy || !hasRawSelection;");
     expect(rawMatchController).toContain("Mac Studio 연결을 확인해 주세요.");
     expect(workspace).toContain("styles.rawHint");
@@ -131,7 +132,23 @@ describe("person select RAW match admin UI", () => {
     expect(rawMatchController).toContain("고른 사진이 없어요.");
     expect(rawMatchControls).toContain("JPG 위치");
     expect(rawMatchControls).toContain("RAW 검색 범위");
-    expect(rawMatchControls).toContain("결과 저장 위치");
+    expect(rawMatchControls).toContain("표시 위치");
+  });
+
+  it("opens the real Bridge RAW 매칭 screen for the project selection", () => {
+    expect(page).toContain("<ProjectRawMatchPanel");
+    expect(page).toContain("openRawPanel(pickedPaths)");
+    expect(rawPanel).toContain("<StandaloneBridgeRawMatch");
+    const markup = renderToStaticMarkup(createElement(ProjectRawMatchPanel, {
+      title: "서울온안과", sourcePath: "root-0/1216_서울온안과",
+      scope: { source: "submitted", paths: ["가람/A.JPG", "가람/B.JPG"], excludedCount: 3 }, pickedCount: 0,
+      reviewers: [], reviewerScope: "all", onSourceChange: () => {}, onReviewerScopeChange: () => {},
+      onTransferQueued: () => {}, onClose: () => {},
+    }));
+    for (const text of ["최종 제출본 · 2장", "제출 전 3장 제외", "RAW 찾는 위치", "결과 폴더", "미리 확인", "RAW 복사 실행", "RAW 이동 실행", "ESC 프로젝트로"]) {
+      expect(markup).toContain(text);
+    }
+    expect(markup).not.toContain("Bridge로");
   });
 
   it("keeps the customer Bridge footer above the mobile safe area", () => {

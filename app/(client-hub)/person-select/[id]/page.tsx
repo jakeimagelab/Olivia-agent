@@ -12,8 +12,10 @@ import type { GallerySettingsDrawer } from "@/components/person-select/admin/Per
 import { PersonSelectSettingsPanel } from "@/components/person-select/admin/PersonSelectSettingsPanel";
 import { PersonSelectUploadPanel } from "@/components/person-select/admin/PersonSelectUploadPanel";
 import { PinListDialog } from "@/components/person-select/admin/PinListDialog";
+import { ProjectRawMatchPanel } from "@/components/person-select/admin/ProjectRawMatchPanel";
 import { RawMatchDialog, RawMatchResult } from "@/components/person-select/admin/RawMatchControls";
 import { SelectionSyncDialog } from "@/components/person-select/admin/SelectionSyncDialog";
+import { usePersonSelectAdminMarks } from "@/components/person-select/admin/hooks/usePersonSelectAdminMarks";
 import { usePersonSelectAdminData } from "@/components/person-select/admin/hooks/usePersonSelectAdminData";
 import { usePersonSelectImportController } from "@/components/person-select/admin/hooks/usePersonSelectImportController";
 import { usePersonSelectProjectActions } from "@/components/person-select/admin/hooks/usePersonSelectProjectActions";
@@ -60,6 +62,7 @@ export default function PersonSelectDetailPage() {
     selectedReviewerId,
     setSelectedReviewerId,
   } = usePersonSelectAdminData({ eventId: id, onError: setError });
+  const marks = usePersonSelectAdminMarks({ eventId: id, data, load, onMessage: setError });
 
   const loadImageUrls = useCallback(async (imageIds: string[], options?: { variant: SelectionMediaVariant }) => {
     const response = await fetch(`/api/person-select/${id}/images`, {
@@ -128,16 +131,18 @@ export default function PersonSelectDetailPage() {
   }, [importController, retouchReturnId]);
   const reviewerActions = usePersonSelectReviewerActions({ eventId: id, isShared, load, setSelectedReviewerId, setMessage: setError });
   const {
-    rawDialogOpen, setRawDialogOpen, rawMode, setRawMode, rawSource, changeRawSource,
+    rawDialogOpen, setRawDialogOpen, rawPanelOpen, setRawPanelOpen, openRawPanel, rawPanelScope, rawPickedCount,
+    changeRawPanelSource, trackRawCopy, rawSource, changeRawSource,
     rawLabelNames, setRawLabelNames, rawReviewerScope, setRawReviewerScope, rawPreview,
     rawBusy, rawDisabledReason, rawDisabled, rawPathPlan, displayedRawResult, rawResult,
     openRawMatchDialog, startRawMatch, rawConnection, rawRunError,
   } = usePersonSelectRawMatchController({
-    eventId: id, data, isShared, load, setMessage: setError,
+    eventId: id, data: marks.data, isShared, load, saveMarks: marks.flush, setMessage: setError,
     onLinked: (path) => setData((current) => current?.event.id === id
       ? { ...current, event: { ...current.event, source_relative_path: path } }
       : current),
   });
+  const closeRawPanel = useCallback(() => setRawPanelOpen(false), [setRawPanelOpen]);
   const { workerOnline } = rawConnection;
   const { pickerOpen, setPickerOpen, changeDeliveryOwner, selectRemotePath } = importController;
   const {
@@ -172,11 +177,11 @@ export default function PersonSelectDetailPage() {
       {data.sync?.recent_failure_count ? <div className={styles.warning} role="alert">최근 고객 저장 실패 {data.sync.recent_failure_count}건이 있습니다. 동기화 확인에서 검토해 주세요.</div> : null}
     </div> : null}
     <PersonSelectAdminBridgeWorkspace
-        eventId={id} data={data} selectedPersonId={selectedId} selectedReviewerId={selectedReviewerId}
+        eventId={id} data={marks.data ?? data} onMarksChange={marks.apply} covered={rawPanelOpen} selectedPersonId={selectedId} selectedReviewerId={selectedReviewerId}
         rawBusy={rawBusy} rawDisabled={rawDisabled} rawDisabledReason={rawDisabledReason} rawStatus={rawStatus}
         uploadPanel={uploadPanel} renderSettingsPanel={renderSettingsPanel} gallerySetup={gallerySetup}
         loadImages={loadImages} loadImageUrls={loadImageUrls} onPersonSelect={setSelectedId} onReviewerSelect={setSelectedReviewerId}
-        onRawOpen={(mode) => { setRawMode(mode); openRawMatchDialog(); }} onReload={load} onMessage={setError}
+        onRawOpen={(mode, pickedPaths) => { if (mode === "mark") openRawMatchDialog(); else openRawPanel(pickedPaths); }} onReload={load} onMessage={setError}
         onOpenPinList={openPinList} onOpenSync={() => setSyncDialogOpen(true)} onCopyNotice={() => void navigator.clipboard.writeText(notice)}
         onDeliveryAction={changeDeliveryOwner}
         onDeliveryDrop={async (fileNames) => {
@@ -190,10 +195,14 @@ export default function PersonSelectDetailPage() {
           setError(`${fileNames.length}개 파일을 확인합니다. 연결된 보정본 폴더 전체에서 자동 매칭합니다.`);
           await importController.startDeliveryImport();
         }}
-        onOffersOpenChange={async (open) => { setData({ ...data, event: { ...data.event, offers_open: open } }); await saveSettings({ offers_open: open }); }}
+        onOffersOpenChange={async (open) => { setData((current) => current && { ...current, event: { ...current.event, offers_open: open } }); await saveSettings({ offers_open: open }); }}
         initialModal={initialAdminModal}
         onBack={() => navigate("/person-select")}
     />
+    {rawPanelOpen ? <ProjectRawMatchPanel key={id} title={data.event.title} sourcePath={data.event.source_relative_path || null}
+      scope={rawPanelScope} pickedCount={rawPickedCount} reviewers={isShared ? sharedReviewers.filter((reviewer) => reviewer.active) : []}
+      reviewerScope={rawReviewerScope} onSourceChange={changeRawPanelSource} onReviewerScopeChange={setRawReviewerScope}
+      onTransferQueued={trackRawCopy} onClose={closeRawPanel} /> : null}
     {rawDialogOpen && rawConnection.picker ? <PhotoSourcePicker
       targetWorker="jake-macstudio-01" sourceScope="person-select" purpose="nas-link"
       rootLabel="Mac Studio" initialPath={rawConnection.picker.previousPath ?? undefined}
@@ -202,7 +211,7 @@ export default function PersonSelectDetailPage() {
         : "고객별 폴더가 모두 들어 있는 JPG 원본 폴더를 선택하세요. 사진은 다시 올리지 않습니다."}
       onCancel={rawConnection.closePicker} onSelectRemote={({ path }) => void rawConnection.connect(path)}
     /> : rawDialogOpen ? <RawMatchDialog
-      mode={rawMode} onModeChange={setRawMode} source={rawSource} onSourceChange={changeRawSource}
+      source={rawSource} onSourceChange={changeRawSource}
       labelNames={rawLabelNames} onLabelNamesChange={setRawLabelNames} isShared={isShared}
       reviewerScope={rawReviewerScope} onReviewerScopeChange={setRawReviewerScope}
       reviewers={sharedReviewers.filter((reviewer) => reviewer.active)} customerScope={rawPreview.customerScope}

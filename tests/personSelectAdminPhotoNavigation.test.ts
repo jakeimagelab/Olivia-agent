@@ -84,4 +84,34 @@ describe("사진프로젝트 키 조작은 Bridge와 같다", () => {
       expect(options.onPreviewChange).not.toHaveBeenCalled();
     }
   });
+
+  it("숫자와 X로 별점·컬러·빼기를 하고, 확대 중에는 보고 있는 사진만 바꾼다", () => {
+    const onMark = vi.fn();
+    const grid = setup({ onMark });
+    grid.press("4");
+    grid.press("0");
+    grid.press("7");
+    grid.press("ㅌ", { code: "KeyX" });
+    expect(onMark.mock.calls).toEqual([
+      [{ kind: "rating", rating: 4 }, null], [{ kind: "rating", rating: 0 }, null],
+      [{ kind: "color", label: 7 }, null], [{ kind: "remove" }, null],
+    ]);
+    onMark.mockClear();
+    setup({ onMark, previewPhotoId: "b" }).press("x");
+    expect(onMark).toHaveBeenCalledWith({ kind: "remove" }, ["b"]);
+    onMark.mockClear();
+    grid.press("5", { metaKey: true });
+    grid.press("5", { target: new FakeElement(["input"]) });
+    setup({ onMark, blocked: true }).press("5");
+    expect(onMark).not.toHaveBeenCalled();
+  });
+
+  it("⌘A로 모두 고르고, 고칠 수 없는 화면에서는 아무 일도 하지 않는다", () => {
+    const onSelectAll = vi.fn();
+    setup({ onSelectAll }).press("a", { metaKey: true, code: "KeyA" });
+    expect(onSelectAll).toHaveBeenCalledOnce();
+    const readOnly = setup();
+    expect(readOnly.press("a", { metaKey: true, code: "KeyA" }).preventDefault).not.toHaveBeenCalled();
+    expect(readOnly.press("5").preventDefault).not.toHaveBeenCalled();
+  });
 });

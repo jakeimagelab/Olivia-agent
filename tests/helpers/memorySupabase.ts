@@ -5,10 +5,12 @@ type MemoryError = { message: string; code?: string };
 
 export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: MemoryError | null }> {
   private filters: Array<(row: MemoryRow) => boolean> = [];
-  private operation: "select" | "update" | "insert" | "delete" = "select";
+  private operation: "select" | "update" | "insert" | "upsert" | "delete" = "select";
   private patch: MemoryRow | MemoryRow[] = {};
   private orderBy: { column: string; ascending: boolean } | null = null;
   private rowLimit: number | null = null;
+  private rowRange: [number, number] | null = null;
+  private conflictColumns: string[] = ["id"];
 
   constructor(
     private readonly tables: MemoryTables,
@@ -41,9 +43,13 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
     this.orderBy = { column, ascending: options?.ascending ?? true };
     return this;
   }
+  range(from: number, to: number) { this.rowRange = [from, to]; return this; }
   limit(value: number) { this.rowLimit = value; return this; }
   update(patch: MemoryRow) { this.operation = "update"; this.patch = patch; return this; }
   insert(row: MemoryRow | MemoryRow[]) { this.operation = "insert"; this.patch = row; return this; }
+  upsert(row: MemoryRow | MemoryRow[], options?: { onConflict?: string }) {
+    this.operation = "upsert"; this.patch = row; this.conflictColumns = (options?.onConflict ?? "id").split(","); return this;
+  }
   delete() { this.operation = "delete"; return this; }
 
   private matchingRows() {
@@ -55,12 +61,24 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
         return ascending ? comparison : -comparison;
       });
     }
+    if (this.rowRange) rows = rows.slice(this.rowRange[0], this.rowRange[1] + 1);
     if (this.rowLimit !== null) rows = rows.slice(0, this.rowLimit);
     return rows;
   }
 
   private executeMany() {
     if (this.errors[this.table]) return { data: [] as MemoryRow[], error: this.errors[this.table] };
+    if (this.operation === "upsert") {
+      const target = (this.tables[this.table] ??= []);
+      const rows = (Array.isArray(this.patch) ? this.patch : [this.patch]).map((patch) => {
+        const existing = target.find((row) => this.conflictColumns.every((column) => row[column] === patch[column]));
+        if (existing) return Object.assign(existing, patch);
+        const created = { id: `${this.table}-${target.length + 1}`, ...patch };
+        target.push(created);
+        return created;
+      });
+      return { data: rows.map((row) => ({ ...row })), error: null };
+    }
     if (this.operation === "insert") {
       const target = (this.tables[this.table] ??= []);
       const rows = (Array.isArray(this.patch) ? this.patch : [this.patch]).map((patch, index) => ({ id: `${this.table}-${target.length + index + 1}`, ...patch }));

@@ -64,10 +64,6 @@ function fixture({ previous = null, online = true, result = {}, onVerify }: {
         not(key: string, _op: string, value: unknown) {
           return this.in(key, tables[table].map((row) => row[key]).filter((item) => item !== value));
         }
-        async range(from: number, to: number) {
-          const { data, error } = await this;
-          return { data: data.slice(from, to + 1), error };
-        }
       }(tables, table);
     },
   };

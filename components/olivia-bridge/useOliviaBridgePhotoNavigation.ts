@@ -42,7 +42,7 @@ type UseOliviaBridgePhotoNavigationOptions = {
   onOpenPhotoMenu: (photo: BridgeJpgFile, files: readonly BridgeJpgFile[], bounds: { anchor: HTMLElement; x: number; y: number }) => void;
 };
 
-function isMacControlClick(event: { ctrlKey: boolean; metaKey: boolean }) {
+export function isMacControlClick(event: { ctrlKey: boolean; metaKey: boolean }) {
   if (!event.ctrlKey || event.metaKey) return false;
   return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 }

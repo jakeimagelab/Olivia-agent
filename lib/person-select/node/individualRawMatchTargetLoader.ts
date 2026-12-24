@@ -6,6 +6,7 @@ import {
   type PersonRow,
 } from "@/lib/person-select/node/rawMatchTargetRows";
 import { readAllPersonSelectRows } from "@/lib/person-select/paging";
+import { withChoiceMarkColumns } from "@/lib/person-select/server/choiceMarkColumns";
 
 export async function loadIndividualRawMatchTargets(input: LoadRawMatchTargetsInput) {
   const [people, choices] = await Promise.all([
@@ -15,12 +16,12 @@ export async function loadIndividualRawMatchTargets(input: LoadRawMatchTargetsIn
       .eq("event_id", input.eventId)
       .order("id")
       .range(from, to)),
-    readAllPersonSelectRows<ChoiceRow>((from, to) => input.db
+    withChoiceMarkColumns((markColumns) => readAllPersonSelectRows<ChoiceRow>((from, to) => input.db
       .from("person_select_choices")
-      .select("person_id,image_id,updated_at,person_select_images(id,original_file_name,source_rel_path)")
+      .select(`person_id,image_id,updated_at${markColumns},person_select_images(id,original_file_name,source_rel_path)`)
       .eq("event_id", input.eventId)
       .order("id")
-      .range(from, to) as unknown as PromiseLike<{ data: ChoiceRow[] | null; error: { message?: string } | null }>),
+      .range(from, to) as unknown as PromiseLike<{ data: ChoiceRow[] | null; error: { message?: string } | null }>)),
   ]);
   const result = resolveIndividualRawMatchTargets({
     source: input.source,
@@ -32,7 +33,11 @@ export async function loadIndividualRawMatchTargets(input: LoadRawMatchTargetsIn
     choices: choices.map((choice) => ({
       personId: choice.person_id,
       image: choice.person_select_images
-        ? rawMatchImageRow(choice.person_select_images, { markSavedAt: choice.updated_at ?? null })
+        ? rawMatchImageRow(choice.person_select_images, {
+            customerRating: choice.customer_rating ?? null,
+            customerColorLabel: choice.customer_color_label ?? null,
+            markSavedAt: choice.updated_at ?? null,
+          })
         : null,
     })),
   });

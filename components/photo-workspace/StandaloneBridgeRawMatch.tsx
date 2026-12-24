@@ -101,6 +101,8 @@ function hasImageItem(transfer: DataTransfer) {
 
 export default function StandaloneBridgeRawMatch({
   target, chat, jpgFolderHint, onReturn, filenameInput, setFilenameInput, panelClass, changingJpgFolder, children,
+  targetText, targetControls, emptyReason = "Bridge에서 선택하거나 파일명을 입력해 주세요.", returnLabel = "Bridge로",
+  initialRawDirectory, resolvingRawDirectory = false, onTransferQueued,
 }: {
   target: BridgePhotoToolTarget | null;
   chat?: BridgeChatTaskHandoff;
@@ -111,10 +113,20 @@ export default function StandaloneBridgeRawMatch({
   panelClass: string;
   changingJpgFolder: boolean;
   children: ReactNode;
+  /** 사진프로젝트처럼 Bridge 밖에서 열 때 대상 이름과 고르는 칸을 바꾼다. */
+  targetText?: string;
+  targetControls?: (disabled: boolean) => ReactNode;
+  emptyReason?: string;
+  returnLabel?: string;
+  /** 아직 고르지 않았을 때만 채워 넣는 RAW 폴더. */
+  initialRawDirectory?: RawSearchDirectory;
+  resolvingRawDirectory?: boolean;
+  onTransferQueued?: (jobId: string) => void;
 }) {
   const { workerPresence } = usePhotoStudioExecution();
   const { state: connection } = useSharedPhotoWorkerStatus();
-  const [rawDirectory, setRawDirectory] = useState<RawSearchDirectory>();
+  const [chosenRawDirectory, setRawDirectory] = useState<RawSearchDirectory>();
+  const rawDirectory = chosenRawDirectory ?? initialRawDirectory;
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [checkingRawFolder, setCheckingRawFolder] = useState(false);
@@ -170,7 +182,7 @@ export default function StandaloneBridgeRawMatch({
   const suggestedFolder = shootFolder(knownNasJpgFolder ?? target?.localPath ?? jpgFolderHint).replace(/^root-\d+\//u, "");
   const checkingRawFolderReason = "드롭한 RAW 폴더를 확인하고 있습니다.";
   const previewReason = checkingRawFolder ? checkingRawFolderReason
-    : !files.length ? "Bridge에서 선택하거나 파일명을 입력해 주세요."
+    : !files.length ? emptyReason
     : files.length > 10_000 ? "파일명을 10,000개 이하로 나눠 주세요."
     : !sourceKind ? "RAW 찾을 폴더를 선택해 주세요."
     : !output || output === "." || output === ".." || /[/\\]/u.test(output) ? "결과 폴더 이름만 입력해 주세요."
@@ -226,6 +238,7 @@ export default function StandaloneBridgeRawMatch({
         : { action: BRIDGE_RAW_CHECKED_ACTION, payload }),
     }));
     let remoteJob = next;
+    if (payload.mode === "copy" || payload.mode === "move") onTransferQueued?.(remoteJob.id);
     current.job = remoteJob;
     setJob(remoteJob);
     if (command) {
@@ -506,7 +519,8 @@ export default function StandaloneBridgeRawMatch({
         <div>
           <h3>대상</h3>
           <p>{manual ? `입력한 파일명 ${names?.size.toLocaleString("ko-KR")}개`
-            : targetLabel(target, chat) + " · " + showCount(count)}</p>
+            : (targetText ?? targetLabel(target, chat)) + " · " + showCount(count)}</p>
+          {manual ? null : targetControls?.(Boolean(busyReason))}
           <PhotoToolButton aria-expanded={manual} aria-controls={manual ? filenameId : undefined} disabled={Boolean(busyReason)} onClick={() => {
             setFilenameInput((current) => ({ ...current, active: !current.active }));
             resetVerification();
@@ -524,6 +538,7 @@ export default function StandaloneBridgeRawMatch({
           <PhotoToolButton aria-haspopup="dialog" disabled={Boolean(busyReason)} onClick={chooseRawFolder}>폴더 선택</PhotoToolButton>
           {folderError ? <p role="alert" className={styles.path}>{folderError}</p>
             : rawDirectory ? <p>{workerName}</p>
+            : resolvingRawDirectory ? <p role="status">프로젝트 촬영 폴더를 찾고 있습니다.</p>
             : !checkingRawFolder && suggestedFolder ? <p className={styles.path}>제안 {suggestedFolder.normalize("NFC")}</p> : null}
           <label className={styles.scope}>
             <input type="checkbox" checked={includeSubfolders} disabled={Boolean(operation)} onChange={(event) => {
@@ -621,7 +636,7 @@ export default function StandaloneBridgeRawMatch({
       <MatchIssues issues={result.issues} />
       {transferJob ? <div className={styles.actions}>
         {remoteTransfer ? <PhotoToolButton disabledReason={busyReason ?? openReason} onClick={() => void run("open")}><FolderOpen size={15} />결과 폴더 열기</PhotoToolButton> : null}
-        <PhotoToolButton variant="cancel" onClick={onReturn}>Bridge로</PhotoToolButton>
+        <PhotoToolButton variant="cancel" onClick={onReturn}>{returnLabel}</PhotoToolButton>
       </div> : null}
     </div> : null}
     {pickerOpen ? <PhotoSourcePicker sourceScope="raw-search" purpose="raw-match" rootLabel="사진 저장소"

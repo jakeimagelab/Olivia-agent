@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 
@@ -78,6 +79,16 @@ import { useBridgeSearchFilterShortcuts } from "@/lib/photo-bridge/useBridgeSear
 import { mergeSelectionMediaUrlRecords, type SelectionMediaUrls, type SelectionMediaVariant } from "@/lib/select-gallery/mediaLoading";
 import type { GallerySettingsDrawer } from "./PersonSelectGallerySettings";
 import { BridgeFullscreenFrame } from "@/components/olivia-bridge/OliviaBridgeMedia";
+import { OliviaBridgePhotoMenu } from "@/components/olivia-bridge/OliviaBridgePhotoMenu";
+import { useOliviaBridgeMarqueeSelection } from "@/components/olivia-bridge/useOliviaBridgeMarqueeSelection";
+import { isMacControlClick } from "@/components/olivia-bridge/useOliviaBridgePhotoNavigation";
+import {
+  adminMarkOf, adminMarkOwnerId, EMPTY_ADMIN_MARK, isPendingAdminChoice, nextAdminMarks,
+  type AdminMarkCommand, type AdminMarkEdit,
+} from "@/lib/person-select/adminMarks";
+import { updateBridgeSelection } from "@/lib/photo-bridge/bridgeFiles";
+import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
+import { bridgeKeyboardRangeSelection } from "@/lib/photo-bridge/reviewMode";
 import { usePersonSelectAdminPhotoNavigation } from "./hooks/usePersonSelectAdminPhotoNavigation";
 import bridgeStyles from "@/components/olivia-bridge/OliviaBridgeWorkspace.module.css";
 import adminStyles from "@/components/person-select/PersonSelectAdmin.module.css";
@@ -122,6 +133,7 @@ export function PersonSelectAdminBridgeWorkspace({
   rawDisabled,
   rawDisabledReason,
   rawStatus,
+  onMarksChange,
   uploadPanel,
   renderSettingsPanel,
   gallerySetup,
@@ -130,6 +142,7 @@ export function PersonSelectAdminBridgeWorkspace({
   onPersonSelect,
   onReviewerSelect,
   onRawOpen,
+  covered = false,
   onReload,
   onMessage,
   onOpenPinList,
@@ -156,7 +169,12 @@ export function PersonSelectAdminBridgeWorkspace({
   loadImageUrls: (imageIds: string[], options?: { variant: SelectionMediaVariant }) => Promise<Record<string, SelectionMediaUrls>>;
   onPersonSelect: (personId: string) => void;
   onReviewerSelect: (reviewerId: string) => void;
-  onRawOpen: (mode: "copy" | "mark") => void;
+  /** 관리자가 고친 선택·별점·컬러. 고객 선택본에 바로 저장된다. */
+  onMarksChange: (edits: readonly AdminMarkEdit[]) => void;
+  /** pickedPaths가 있으면 화면에서 고른 사진만 매칭한다. */
+  onRawOpen: (mode: "copy" | "mark", pickedPaths?: string[]) => void;
+  /** RAW 매칭 화면이 위를 덮고 있으면 뒤쪽은 조작하지 못하게 한다. */
+  covered?: boolean;
   onReload: () => Promise<void>;
   onMessage: (message: string) => void;
   onOpenPinList: () => void;
@@ -182,6 +200,9 @@ export function PersonSelectAdminBridgeWorkspace({
   const showReviewGroup = hasReviewGroup && node.kind === "review-group";
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
+  const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [pickAnchorId, setPickAnchorId] = useState<string | null>(null);
+  const [photoMenu, setPhotoMenu] = useState<{ anchor: HTMLElement; x: number; y: number; photoId: string; photoIds: string[] } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [labelFilters, setLabelFilters] = useState<BridgeLabelFilters>(() => ({ ...EMPTY_BRIDGE_LABEL_FILTERS }));
   const [scopedImages, setScopedImages] = useState<PersonSelectAdminImage[]>([]);
@@ -243,9 +264,14 @@ export function PersonSelectAdminBridgeWorkspace({
     }
     return { choices: items.map(({ choice }) => choice), owners, order, ownerCounts };
   }, [data.people, isIndividual]);
+  // 원본·그룹 화면에도 모든 고객의 선택 표시가 보여야 바로 고칠 수 있다.
+  const acrossOwners = isIndividual && (showAllSelections || node.kind === "originals" || node.kind === "group");
+  const imageById = useMemo(() => new Map(scopedImages.map((image) => [image.id, image])), [scopedImages]);
+  const focusedOwner = acrossOwners && selectedPhotoId ? projectSelections.owners.get(selectedPhotoId)
+    ?? data.people.find((person) => person.id === imageById.get(selectedPhotoId)?.owner_person_id) : undefined;
   const activePerson = showAllSelections
-    ? projectSelections.owners.get(selectedPhotoId ?? "") ?? null
-    : !isShared && !showReviewGroup && !(isGallery && node.kind === "group")
+    ? focusedOwner ?? null
+    : focusedOwner ? focusedOwner : !isShared && !showReviewGroup && !(isGallery && node.kind === "group")
     ? data.people.find((person) => person.id === node.ownerId) ?? data.people[0] ?? null : null;
   const sharedItems = useMemo(() => selectedReviewer?.selection?.items ?? selectedReviewer?.draft?.items ?? [], [selectedReviewer]);
   const originalCount = data.originalImageCount ?? data.shared?.image_count;
@@ -262,21 +288,19 @@ export function PersonSelectAdminBridgeWorkspace({
     return () => { active = false; };
   }, [eventId, isGallery, loadImages, originalCount]);
   const allImages = scopedImages;
-  const imageById = useMemo(() => new Map(allImages.map((image) => [image.id, image])), [allImages]);
 
   const selectedChoices = useMemo(() => {
-    if (showAllSelections) return projectSelections.choices;
+    if (acrossOwners) return projectSelections.choices;
     if (isShared) return sharedItems;
     return activePerson?.choices ?? [];
-  }, [activePerson?.choices, isShared, projectSelections.choices, sharedItems, showAllSelections]);
-  const selectedIds = useMemo(() => new Set(selectedChoices.map((choice) => "image_id" in choice ? choice.image_id : "")), [selectedChoices]);
-  const selectedOrder = useMemo(() => showAllSelections ? projectSelections.order
+  }, [acrossOwners, activePerson?.choices, isShared, projectSelections.choices, sharedItems]);
+  const selectedOrder = useMemo(() => acrossOwners ? projectSelections.order
     : new Map(selectedChoices.map((choice, index) => [choice.image_id, index + 1])),
-  [projectSelections.order, selectedChoices, showAllSelections]);
+  [acrossOwners, projectSelections.order, selectedChoices]);
   const choiceByImageId = useMemo(() => new Map(selectedChoices.map((choice) => [choice.image_id, choice])), [selectedChoices]);
-  const ratings = useMemo(() => Object.fromEntries(selectedChoices.map((choice) => {
-    const rating = "customer_rating" in choice ? choice.customer_rating : null;
-    return [choice.image_id, rating || 5];
+  const ratings = useMemo<Record<string, number>>(() => Object.fromEntries(selectedChoices.flatMap((choice) => {
+    const { rating } = adminMarkOf(choice);
+    return rating ? [[choice.image_id, rating]] : [];
   })), [selectedChoices]);
   const colors = useMemo<BridgeColorLabels>(() => Object.fromEntries(selectedChoices.flatMap((choice) => {
     const color = "customer_color_label" in choice ? choice.customer_color_label : null;
@@ -414,6 +438,9 @@ export function PersonSelectAdminBridgeWorkspace({
   useEffect(() => {
     setVisibleLimit(96);
     setSelectedPhotoId(null);
+    setPickedIds(new Set());
+    setPickAnchorId(null);
+    setPhotoMenu(null);
   }, [node.kind, node.ownerId, node.groupLabel, folderPath, searchQuery, labelFilters.color, labelFilters.rating]);
 
   useEffect(() => {
@@ -492,20 +519,89 @@ export function PersonSelectAdminBridgeWorkspace({
     for (const photo of filteredPhotos) byOwner.get(projectSelections.owners.get(photo.id)?.id ?? "")?.push(photo.id);
     return [...byOwner.values()].flat();
   }, [data.people, deliveryPairs.slots, filteredPhotos, projectSelections.owners, showAllSelections, showDeliverySlots]);
-  const selectPhoto = useCallback((photoId: string) => {
+  const canEditMarks = !isGallery && !showReviewGroup && !showDeliverySlots;
+  // 목록에서 사라진 사진은 고른 사진으로 세지 않는다.
+  const pickedPhotoIds = useMemo(() => canEditMarks ? navigablePhotoIds.filter((id) => pickedIds.has(id)) : [], [canEditMarks, navigablePhotoIds, pickedIds]);
+  const focusPhoto = useCallback((photoId: string) => {
     setSelectedPhotoId(photoId);
     if (!showReviewGroup) setInspectorTab("preview");
   }, [showReviewGroup]);
+  const selectPhoto = useCallback((photoId: string, extend = false) => {
+    const anchorId = extend ? [pickAnchorId, selectedPhotoId].find((id) => id && navigablePhotoIds.includes(id)) ?? photoId : photoId;
+    setPickedIds(extend ? bridgeKeyboardRangeSelection({ orderedIds: navigablePhotoIds, anchorId, targetId: photoId }) : new Set([photoId]));
+    setPickAnchorId(anchorId);
+    focusPhoto(photoId);
+  }, [focusPhoto, navigablePhotoIds, pickAnchorId, selectedPhotoId]);
+  const clickPhoto = useCallback((photoId: string, event: ReactMouseEvent) => {
+    setPickedIds(updateBridgeSelection({
+      current: new Set(pickedPhotoIds), orderedIds: navigablePhotoIds, clickedId: photoId, anchorId: pickAnchorId,
+      additive: canEditMarks && (event.metaKey || event.ctrlKey), range: canEditMarks && event.shiftKey,
+    }));
+    setPickAnchorId(photoId);
+    focusPhoto(photoId);
+  }, [canEditMarks, focusPhoto, navigablePhotoIds, pickAnchorId, pickedPhotoIds]);
+  const selectAllPhotos = useCallback(() => {
+    if (!navigablePhotoIds.length) return;
+    const focused = selectedPhotoId && navigablePhotoIds.includes(selectedPhotoId) ? selectedPhotoId : navigablePhotoIds[0];
+    setPickedIds(new Set(navigablePhotoIds));
+    setPickAnchorId(focused);
+    focusPhoto(focused);
+  }, [focusPhoto, navigablePhotoIds, selectedPhotoId]);
+  const clearPicked = () => {
+    setPickedIds(new Set());
+    setPickAnchorId(null);
+    setSelectedPhotoId(null);
+  };
+  const virtualLayoutRef = useRef<BridgeVirtualLayout | null>(null);
+  const marquee = useOliviaBridgeMarqueeSelection({
+    selectedIds: useMemo(() => new Set(pickedPhotoIds), [pickedPhotoIds]),
+    visibleJpgs: useMemo(() => navigablePhotoIds.map((id) => ({ id })), [navigablePhotoIds]),
+    virtualLayoutRef,
+    onCommit: (selection, focusedId) => {
+      setPickedIds(selection);
+      setPickAnchorId(focusedId);
+      if (focusedId) focusPhoto(focusedId);
+      else setSelectedPhotoId(null);
+      rootRef.current?.focus({ preventScroll: true });
+    },
+  });
+
+  const markPhotos = (command: AdminMarkCommand, photoIds: readonly string[] | null) => {
+    const ids = photoIds ?? (pickedPhotoIds.length ? pickedPhotoIds : selectedPhotoId ? [selectedPhotoId] : []);
+    const wanted = new Set(ids);
+    let unowned = 0;
+    const targets = basePhotos.filter((photo) => wanted.has(photo.id)).flatMap((image) => {
+      const ownerId = isShared ? selectedReviewer?.id
+        : showAllSelections ? projectSelections.owners.get(image.id)?.id
+        : acrossOwners ? adminMarkOwnerId(image, data.people) : activePerson?.id;
+      if (!ownerId) { unowned += 1; return []; }
+      const choice = isShared ? choiceByImageId.get(image.id)
+        : data.people.find((person) => person.id === ownerId)?.choices.find((item) => item.image_id === image.id);
+      return [{ image, ownerId, mark: choice ? adminMarkOf(choice) : EMPTY_ADMIN_MARK }];
+    });
+    onMessage("");
+    const next = nextAdminMarks(targets.map(({ mark }) => mark), command);
+    onMarksChange(targets.flatMap(({ image, ownerId, mark }, index) => (
+      next[index].rating === mark.rating && next[index].colorLabel === mark.colorLabel
+        ? [] : [{ ownerId, imageId: image.id, image, ...next[index] }]
+    )));
+    if (unowned) {
+      onMessage(isShared ? "검토자가 없어 선택을 저장할 수 없습니다. 설정에서 검토자를 추가해 주세요."
+        : `${unowned}장은 어느 고객의 선택인지 정할 수 없습니다. 왼쪽에서 고객을 고른 뒤 바꿔 주세요.`);
+    }
+  };
   const { rootRef, handleKeyboard, openPreview, closePreview, movePreview, previewIndex } = usePersonSelectAdminPhotoNavigation({
     photoIds: navigablePhotoIds,
     loadedCount: showDeliverySlots ? navigablePhotoIds.length : visibleLimit,
     onLoadMore: useCallback((minimum: number) => setVisibleLimit((count) => Math.max(count + 96, minimum)), []),
     selectedPhotoId,
     onSelect: selectPhoto,
+    onSelectAll: canEditMarks ? selectAllPhotos : undefined,
+    onMark: canEditMarks ? markPhotos : undefined,
     previewPhotoId,
     onPreviewChange: setPreviewPhotoId,
-    blocked: Boolean(modal || invitePersonId),
-    scope: `${node.kind}:${node.ownerId}:${node.groupLabel ?? ""}:${folderPath ?? "/"}:${imagesLoading}`,
+    blocked: Boolean(covered || modal || invitePersonId || photoMenu),
+    scope: `${node.kind}:${node.ownerId}:${node.groupLabel ?? ""}:${folderPath ?? "/"}:${imagesLoading}:${searchQuery}:${labelFilters.rating ?? ""}:${labelFilters.color ?? ""}`,
     handleSearchFilterShortcut,
     onResizeThumbnails: useCallback((direction: -1 | 1) => setThumbnailSize((current) => (
       Math.min(MAX_THUMBNAIL_SIZE, Math.max(MIN_THUMBNAIL_SIZE, current + direction * THUMBNAIL_STEP))
@@ -550,9 +646,6 @@ export function PersonSelectAdminBridgeWorkspace({
   const selectedDelivery = deliveries.find((delivery) => (isGallery ? delivery.id : delivery.linked_image_id) === selectedPhotoId) ?? null;
   const selectedGalleryKind = selectedDelivery ? adminGalleryDisplayKind(selectedDelivery, data.event.slug) : undefined;
   const previewPhoto = [...basePhotos, ...selectedPhotos].find((photo) => photo.id === previewPhotoId) ?? null;
-  useEffect(() => {
-    if (previewPhotoId && !previewPhoto) closePreview();
-  }, [previewPhotoId, previewPhoto, closePreview]);
   const previewDelivery = showDeliverySlots && previewPhoto
     ? deliveryPairs.slots.find(({ image }) => image.id === previewPhoto.id)?.delivery ?? null : null;
   const previewPhotoUrl = previewPhoto && (previewDelivery?.preview_url || previewPhoto.preview_url || imageUrls[previewPhoto.id]?.image_url || imageUrls[previewPhoto.id]?.thumbnail_url || previewPhoto.thumbnail_url);
@@ -604,22 +697,48 @@ export function PersonSelectAdminBridgeWorkspace({
     <input ref={searchInputRef} type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="파일명 검색" aria-label="파일명 검색" />
     {searchQuery ? <button type="button" aria-label="검색 지우기" onClick={() => setSearchQuery("")}><X size={13} /></button> : <kbd>⌘F</kbd>}
   </label>;
+  const pickedSet = new Set(pickedPhotoIds);
+  const pathsOf = (photoIds: readonly string[]) => {
+    const wanted = new Set(photoIds);
+    return basePhotos.filter((photo) => wanted.has(photo.id)).map((photo) => photo.source_rel_path || photo.original_file_name);
+  };
+  const menuPhoto = photoMenu ? basePhotos.find((photo) => photo.id === photoMenu.photoId) : undefined;
+  const menuRating = photoMenu?.photoIds.every((id) => (ratings[id] ?? 0) === (ratings[photoMenu.photoId] ?? 0)) ? ratings[photoMenu.photoId] ?? 0 : null;
+  const closePhotoMenu = (restoreFocus = false) => {
+    if (restoreFocus) (photoMenu?.anchor.isConnected ? photoMenu.anchor : rootRef.current)?.focus({ preventScroll: true });
+    setPhotoMenu(null);
+  };
+  const openPhotoMenu = (event: ReactMouseEvent<HTMLElement>, photoId: string) => {
+    if (!canEditMarks) return;
+    event.preventDefault();
+    if (isMacControlClick(event)) {
+      clickPhoto(photoId, event);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    focusPhoto(photoId);
+    setPhotoMenu({
+      anchor: event.currentTarget, x: event.clientX || rect.left, y: event.clientY || rect.bottom,
+      photoId, photoIds: pickedSet.has(photoId) ? pickedPhotoIds : [photoId],
+    });
+  };
   const photoGrid = (photos: readonly WorkspacePhoto[]) => <div className={`${bridgeStyles.thumbnailGrid} ${styles.photoGrid}`} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumbnailSize}px, ${thumbnailSize}px))` }}>
     {photos.map((photo) => {
       const thumb = imageUrls[photo.id]?.thumbnail_url || photo.thumbnail_url || imageUrls[photo.id]?.image_url;
       return <button key={photo.id} type="button" data-bridge-photo-id={photo.id} aria-keyshortcuts="Space"
-        title={photo.source_rel_path || photo.original_file_name} className={`${bridgeStyles.thumbnailCard} ${styles.photoCard} ${selectedIds.has(photo.id) ? bridgeStyles.manualSelected : ""} ${selectedPhotoId === photo.id ? bridgeStyles.focused : ""}`}
+        title={photo.source_rel_path || photo.original_file_name} className={`${bridgeStyles.thumbnailCard} ${styles.photoCard} ${pickedSet.has(photo.id) ? `${bridgeStyles.selected} ${bridgeStyles.manualSelected}` : ""} ${selectedPhotoId === photo.id ? bridgeStyles.focused : ""}`}
         onClick={(event) => {
+          if (canEditMarks && isMacControlClick(event)) return;
           event.currentTarget.focus({ preventScroll: true });
-          selectPhoto(photo.id);
-        }} onDoubleClick={() => openPreview(photo.id)}>
-        <span className={`${bridgeStyles.thumbnailMedia} ${styles.photoFrame}`}>{thumb ? <img src={thumb} alt={photo.original_file_name} loading="lazy" /> : <span className={styles.photoPlaceholder}><ImageIcon /></span>}{photo.selectedOrder ? <b className={styles.selectionOrder}>{photo.selectedOrder}</b> : null}{ratings[photo.id] ? <span className={bridgeStyles.rating}>★{ratings[photo.id]}</span> : null}{colors[photo.id] ? <span className={bridgeStyles.colorLabelMark} style={{ background: BRIDGE_COLOR_LABELS[colors[photo.id] as 6 | 7 | 8 | 9].color }} /> : null}</span>
+          clickPhoto(photo.id, event);
+        }} onContextMenu={(event) => openPhotoMenu(event, photo.id)} onDoubleClick={() => openPreview(photo.id)}>
+        <span className={`${bridgeStyles.thumbnailMedia} ${styles.photoFrame}`}>{thumb ? <img src={thumb} alt={photo.original_file_name} loading="lazy" draggable={false} /> : <span className={styles.photoPlaceholder}><ImageIcon /></span>}{photo.selectedOrder ? <b className={styles.selectionOrder}>{photo.selectedOrder}</b> : null}{ratings[photo.id] ? <span className={bridgeStyles.rating}>★{ratings[photo.id]}</span> : null}{colors[photo.id] ? <span className={bridgeStyles.colorLabelMark} style={{ background: BRIDGE_COLOR_LABELS[colors[photo.id] as 6 | 7 | 8 | 9].color }} /> : null}</span>
         <span className={bridgeStyles.photoName}>{compactPersonSelectFilename(photo.original_file_name)}</span>
       </button>;
     })}
   </div>;
 
-  return <section ref={rootRef} className={`${bridgeStyles.bridge} ${styles.workspace}`} data-desktop-ui="true" data-gallery={isGallery} tabIndex={-1} onKeyDown={handleKeyboard}>
+  return <section ref={rootRef} className={`${bridgeStyles.bridge} ${styles.workspace}`} data-desktop-ui="true" data-gallery={isGallery} inert={covered} tabIndex={-1} onKeyDown={handleKeyboard}>
     {gallerySetup ? <header className={`${bridgeStyles.bridgeBar} ${styles.galleryTopBar}`}>
       <button type="button" className={styles.backButton} aria-label="사진공유로 돌아가기" onClick={onBack}><ArrowLeft size={19} /></button>
       <div className={styles.galleryTitle}>
@@ -716,10 +835,23 @@ export function PersonSelectAdminBridgeWorkspace({
       <span className={bridgeStyles.paneDivider} aria-hidden="true" />
 
       <section className={`${bridgeStyles.browserPanel} ${styles.gridPane}`} data-review-group={showReviewGroup} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { const names = droppedFileNames(event); if (!showReviewGroup && names.length) void onDeliveryDrop(names); }}>
-        <header className={`${bridgeStyles.browserHeader} ${styles.gridHeader}`}><div className={bridgeStyles.browserTitle}><strong title={browserTitle}>{browserTitle}</strong><span>{!isGallery && node.kind === "deliveries" ? `${deliveryPairs.slots.length}개 슬롯` : searchQuery ? `검색 ${filteredPhotos.length.toLocaleString()}장` : childFolders.length && !filteringOriginals ? `폴더 ${childFolders.length}개 · ${(filteredPhotos.length + childFolders.reduce((sum, folder) => sum + folder.totalCount, 0)).toLocaleString()}장` : `${filteredPhotos.length.toLocaleString()}장`}</span></div><div className={`${bridgeStyles.thumbnailControls} ${styles.sortControls}`}>{isGallery ? filenameSearch : null}<button aria-label="파일명 순서" title="파일명 순서" aria-pressed={sortMode === "filename"} onClick={() => setSortMode("filename")}><ListOrdered size={15} /></button><button aria-label={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} title={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} aria-pressed={sortMode === "capture"} onClick={() => setSortMode("capture")}>{isGallery ? <FolderOpen size={15} /> : <Clock3 size={15} />}</button></div></header>
-        <div className={`${bridgeStyles.fileArea} ${styles.fileArea}`}>
+        <header className={`${bridgeStyles.browserHeader} ${styles.gridHeader}`}><div className={bridgeStyles.browserTitle}><strong title={browserTitle}>{browserTitle}</strong><span>{!isGallery && node.kind === "deliveries" ? `${deliveryPairs.slots.length}개 슬롯` : searchQuery ? `검색 ${filteredPhotos.length.toLocaleString()}장` : childFolders.length && !filteringOriginals ? `폴더 ${childFolders.length}개 · ${(filteredPhotos.length + childFolders.reduce((sum, folder) => sum + folder.totalCount, 0)).toLocaleString()}장` : `${filteredPhotos.length.toLocaleString()}장`}{pickedPhotoIds.length > 1 ? ` · ${pickedPhotoIds.length.toLocaleString()}장 선택` : ""}</span></div><div className={`${bridgeStyles.thumbnailControls} ${styles.sortControls}`}>{isGallery ? filenameSearch : null}<button aria-label="파일명 순서" title="파일명 순서" aria-pressed={sortMode === "filename"} onClick={() => setSortMode("filename")}><ListOrdered size={15} /></button><button aria-label={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} title={isGallery ? "폴더·파일 번호 순서" : "촬영 순서"} aria-pressed={sortMode === "capture"} onClick={() => setSortMode("capture")}>{isGallery ? <FolderOpen size={15} /> : <Clock3 size={15} />}</button></div></header>
+        <div className={`${bridgeStyles.fileArea} ${styles.fileArea}`} ref={marquee.fileAreaRef}
+          onPointerDown={(event) => {
+            if (canEditMarks && !(event.target instanceof Element && event.target.closest("[data-no-marquee]"))) marquee.handleFileAreaPointerDown(event);
+          }}
+          onPointerMove={marquee.handleFileAreaPointerMove} onPointerUp={marquee.handleFileAreaPointerUp} onPointerCancel={marquee.handleFileAreaPointerCancel}
+          onClickCapture={(event) => {
+            if (!marquee.suppressThumbnailClickRef.current) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            if (canEditMarks && event.target instanceof Element && !event.target.closest("[data-bridge-photo-id], [data-no-marquee], button, a, input, select, summary")) clearPicked();
+          }}>
+          <div ref={marquee.marqueeRef} className={bridgeStyles.selectionMarquee} aria-hidden="true" />
           {folderManifest && !filteringOriginals && <OriginalFolders manifest={folderManifest} current={folderPath} onOpen={(path) => selectFolder(path, personOriginals)} />}
-          {!isGallery && !showReviewGroup && rawStatus ? <div className={styles.rawStatus}>{rawStatus}</div> : null}
+          {!isGallery && !showReviewGroup && rawStatus ? <div className={styles.rawStatus} data-no-marquee>{rawStatus}</div> : null}
           {!isGallery && node.kind === "deliveries" ? <div className={styles.deliveryGrid}>{deliveryPairs.slots.map(({ image, delivery }) => {
             const thumb = imageUrls[image.id]?.thumbnail_url || image.thumbnail_url || imageUrls[image.id]?.image_url;
             return <article key={image.id} data-bridge-photo-id={image.id} tabIndex={-1} className={`${styles.deliverySlot} ${selectedPhotoId === image.id ? styles.photoSelected : ""}`} onClick={() => selectPhoto(image.id)} onDoubleClick={() => openPreview(image.id)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.stopPropagation(); const names = droppedFileNames(event); if (names.length) void onDeliveryDrop(names, image.id); }}>
@@ -785,7 +917,7 @@ export function PersonSelectAdminBridgeWorkspace({
           </div>)}</dl>
           <div className={styles.inspectorSection}>
             <h3>전체 RAW 매칭</h3>
-            <p>{rawDisabledReason || "선택본에 맞는 RAW 파일을 Selected_RAW 폴더 바로 아래에 복사합니다. 미제출 사진을 포함할지는 실행 전에 선택하세요."}</p>
+            <p>선택본에 맞는 RAW 파일을 Selected_RAW 폴더 바로 아래에 복사하거나 옮깁니다. 미제출 사진을 포함할지는 실행 전에 선택하세요.</p>
           </div>
         </div> : inspectorTab === "customer"
           ? activePerson ? <PersonInspector onInvite={() => setInvitePersonId(activePerson.id)} person={activePerson} eventSlug={data.event.slug} rawMatchedAt={data.event.raw_matched_at} onOpenPinList={onOpenPinList} onDeliveryAction={onDeliveryAction} /> : selectedReviewer ? <SharedInspector reviewer={selectedReviewer} deliveryCount={deliveries.length} orderOpen={data.event.offers_open === true} /> : <div className={styles.emptyInspector}><UserRound /><span>고객을 선택하세요.</span></div>
@@ -804,7 +936,7 @@ export function PersonSelectAdminBridgeWorkspace({
         {rawDisabledReason && !rawBusy ? <li className={styles.rawHint} role="status">{rawDisabledReason}</li> : null}
       </ul>
       <div className={`${bridgeStyles.actionTools} ${styles.actionTools}`}>
-        <button disabled={rawDisabled} title={rawDisabledReason || "프로젝트 선택본에 맞는 RAW를 Selected_RAW에 복사"} onClick={() => onRawOpen("copy")}><Link2 size={13} />{rawBusy ? "실행 중" : isShared ? "RAW 매칭" : "전체 RAW 매칭"}</button>
+        <button disabled={rawBusy || (rawDisabled && pickedPhotoIds.length < 2)} title="선택본에 맞는 RAW를 Selected_RAW로 복사하거나 이동" onClick={() => onRawOpen("copy", pickedPhotoIds.length > 1 ? pathsOf(pickedPhotoIds) : undefined)}><Link2 size={13} />{rawBusy ? "실행 중" : isShared ? "RAW 매칭" : "전체 RAW 매칭"}</button>
         <button disabled={rawDisabled} title={rawDisabledReason || (isShared ? "로우 셀렉" : "프로젝트 선택본의 별점과 컬러를 XMP에 기록")} onClick={() => onRawOpen("mark")}><Star size={13} />{isShared ? "로우 셀렉" : "전체 로우 셀렉"}</button>
         <button data-active={data.event.offers_open === true} onClick={() => void onOffersOpenChange(!data.event.offers_open)}><ShoppingBag size={13} />액자·앨범 {data.event.offers_open ? "공개" : "비공개"}</button>
         <button onClick={onOpenSync}><RefreshCw size={13} />동기화 확인</button>
@@ -813,7 +945,7 @@ export function PersonSelectAdminBridgeWorkspace({
         <button onClick={() => setModal("settings")}><Settings size={13} />설정</button>
       </div>
     </section> : null}
-    <footer className={`${bridgeStyles.shortcutBar} ${styles.shortcutBar}`}><div className={bridgeStyles.shortcutHints}><span>←→↑↓ 사진 이동</span><span>Space 확대</span><span>⌥↑↓ {isGallery ? "참석자" : isShared ? "검토자" : "고객"} 이동</span>{!isGallery ? <span>⌥⌘숫자 필터</span> : null}<span>⌘F 검색</span><span>⌘+/− 썸네일</span></div><div className={styles.zoomButtons}><button aria-label="썸네일 축소" onClick={() => setThumbnailSize((value) => Math.max(MIN_THUMBNAIL_SIZE, value - THUMBNAIL_STEP))}><Minus size={13} /></button><span>{thumbnailSize}</span><button aria-label="썸네일 확대" onClick={() => setThumbnailSize((value) => Math.min(MAX_THUMBNAIL_SIZE, value + THUMBNAIL_STEP))}><Plus size={13} /></button></div></footer>
+    <footer className={`${bridgeStyles.shortcutBar} ${styles.shortcutBar}`}><div className={bridgeStyles.shortcutHints}>{canEditMarks ? <><span>0–5 별점 · 6–9 컬러</span><span>X 빼기</span><span>⇧·⌘·드래그 여러 장</span><span>Space 확대</span><span>←→↑↓ 사진 이동</span></> : <><span>←→↑↓ 사진 이동</span><span>Space 확대</span></>}<span>⌥↑↓ {isGallery ? "참석자" : isShared ? "검토자" : "고객"} 이동</span>{!isGallery ? <span>⌥⌘숫자 필터</span> : null}<span>⌘F 검색</span><span>⌘+/− 썸네일</span></div><div className={styles.zoomButtons}><button aria-label="썸네일 축소" onClick={() => setThumbnailSize((value) => Math.max(MIN_THUMBNAIL_SIZE, value - THUMBNAIL_STEP))}><Minus size={13} /></button><span>{thumbnailSize}</span><button aria-label="썸네일 확대" onClick={() => setThumbnailSize((value) => Math.min(MAX_THUMBNAIL_SIZE, value + THUMBNAIL_STEP))}><Plus size={13} /></button></div></footer>
     {invitePersonId && !isShared && !isGallery && <PersonInvitationDialog key={eventId} eventId={eventId} people={data.people}
       initialPersonId={invitePersonId} onClose={() => setInvitePersonId(null)} />}
     {modal && !gallerySettingsOpen ? <div className={styles.modalBackdrop} onClick={() => setModal(null)}>
@@ -826,7 +958,16 @@ export function PersonSelectAdminBridgeWorkspace({
         <div className={styles.modalBody}>{showUploadModal ? uploadPanel : renderSettingsPanel()}</div>
       </section>
     </div> : null}
-    {previewPhoto ? <BridgeFullscreenFrame name={previewDelivery?.display_name ?? previewPhoto.original_file_name} hint="←→ 사진 이동 · Space 닫기"
+    {photoMenu && menuPhoto ? <OliviaBridgePhotoMenu
+      context={{ x: photoMenu.x, y: photoMenu.y, isPhoto: true, photo: { name: menuPhoto.original_file_name }, files: photoMenu.photoIds }}
+      onClose={closePhotoMenu} onOpen={() => openPreview(photoMenu.photoId)} rating={menuRating} tools={["raw-match"]} excludeLabel="선택에서 빼기"
+      onRating={(value) => markPhotos({ kind: "rating", rating: value as 0 | 1 | 2 | 3 | 4 | 5 }, photoMenu.photoIds)}
+      onColor={(label) => markPhotos({ kind: "color", label }, photoMenu.photoIds)}
+      onExcluded={() => markPhotos({ kind: "remove" }, photoMenu.photoIds)}
+      sendReason={() => rawBusy ? "RAW 작업을 처리하고 있습니다." : undefined}
+      onSend={() => onRawOpen("copy", pathsOf(photoMenu.photoIds))}
+    /> : null}
+    {previewPhoto ? <BridgeFullscreenFrame name={previewDelivery?.display_name ?? previewPhoto.original_file_name} hint={canEditMarks ? "←→ 이동 · 0–5 별점 · 6–9 컬러 · X 빼기 · Space 닫기" : "←→ 사진 이동 · Space 닫기"}
       position={previewIndex + 1} total={navigablePhotoIds.length} rating={ratings[previewPhoto.id] ?? 0} colorLabel={colors[previewPhoto.id]}
       canMovePrevious={previewIndex > 0} canMoveNext={previewIndex >= 0 && previewIndex < navigablePhotoIds.length - 1}
       onMove={(delta) => { rootRef.current?.focus({ preventScroll: true }); movePreview(delta); }} onClose={closePreview}>
@@ -869,7 +1010,7 @@ function PhotoInspector({ eventId, photo, choice, delivery, labels, onDeleteDeli
   onReload: () => Promise<void>;
   onMessage: (message: string) => void;
 }) {
-  const editableChoice = choice && "retouch_keys" in choice ? choice : null;
+  const editableChoice = choice && "retouch_keys" in choice && !isPendingAdminChoice(choice) ? choice : null;
   const labelMap = new Map(labels.map((label) => [label.key, label.label]));
   const memo = choice && "memo" in choice ? choice.memo : "";
   const retouchKeys = choice && "retouch_keys" in choice ? choice.retouch_keys : [];

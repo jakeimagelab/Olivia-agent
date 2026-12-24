@@ -8,7 +8,6 @@ import {
   type RefObject,
 } from "react";
 
-import type { BridgeJpgFile } from "@/lib/photo-bridge/bridgeFiles";
 import type { BridgeVirtualLayout } from "@/lib/photo-bridge/gridWindow";
 import {
   bridgeMarqueeSelection,
@@ -39,7 +38,7 @@ type MarqueeSession = {
 
 type UseOliviaBridgeMarqueeSelectionOptions = {
   selectedIds: ReadonlySet<string>;
-  visibleJpgs: readonly BridgeJpgFile[];
+  visibleJpgs: readonly { id: string }[];
   virtualLayoutRef: RefObject<BridgeVirtualLayout | null>;
   onCommit: (selection: Set<string>, focusedId: string | null) => void;
 };

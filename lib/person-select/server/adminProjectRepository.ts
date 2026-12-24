@@ -1,8 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAllPersonSelectRows } from "../paging";
+import { withChoiceMarkColumns } from "./choiceMarkColumns";
 
 const PERSON_FIELDS = "id,event_id,display_name,login_name,group_label,first_seen_at,last_seen_at,submitted_at,updated_at,orders,orders_updated_at";
 const PERSON_DELIVERY_FIELDS = `${PERSON_FIELDS},delivery_state,delivery_approved_at,delivery_downloaded_at,delivery_files_purged_at,delivery_retention_extended_until`;
+
+type AdminChoiceRow = {
+  id: string;
+  event_id: string;
+  person_id: string;
+  category_key: string;
+  image_id: string;
+  retouch_keys: string[];
+  memo: string;
+  updated_at: string;
+  customer_rating?: number | null;
+  customer_color_label?: number | null;
+  person_select_images: { original_file_name: string; source_rel_path: string; thumb_path: string } | null;
+};
 
 export function isDeliveryCompatibilityError(error: { message?: string; code?: string } | null | undefined) {
   return Boolean(error && /delivery_|schema cache|does not exist/i.test(`${error.message ?? ""} ${error.code ?? ""}`));
@@ -38,11 +53,11 @@ export async function loadAdminProjectBase(db: SupabaseClient, eventId: string) 
   const [eventResult, peopleResult, choices, images] = await Promise.all([
     db.from("person_select_events").select("*").eq("id", eventId).single(),
     loadAdminPeople(db, eventId),
-    readAllPersonSelectRows((from, to) => db.from("person_select_choices")
-      .select("id,event_id,person_id,category_key,image_id,retouch_keys,memo,updated_at,person_select_images(original_file_name,source_rel_path,thumb_path)")
+    withChoiceMarkColumns((markColumns) => readAllPersonSelectRows<AdminChoiceRow>((from, to) => db.from("person_select_choices")
+      .select(`id,event_id,person_id,category_key,image_id,retouch_keys,memo,updated_at${markColumns},person_select_images(original_file_name,source_rel_path,thumb_path)`)
       .eq("event_id", eventId)
       .order("id")
-      .range(from, to)),
+      .range(from, to) as unknown as PromiseLike<{ data: AdminChoiceRow[] | null; error: { message?: string } | null }>)),
     readAllPersonSelectRows((from, to) => db.from("person_select_images")
       .select("id,owner_person_id,owner_group,category_key,original_file_name,source_rel_path,thumb_path,preview_path,sort_order")
       .eq("event_id", eventId)

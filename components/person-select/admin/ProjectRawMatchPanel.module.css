@@ -1,0 +1,12 @@
+.panel { position: absolute; z-index: 60; inset: 0; }
+.select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--tool-line);
+  border-radius: 6px;
+  background: var(--tool-card);
+  color: var(--tool-text);
+  font: inherit;
+  font-size: 12px;
+}

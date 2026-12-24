@@ -105,8 +105,10 @@ async function fallbackSave(input: {
   }
   const extraMax = effectiveExtraMax(input.event);
   for (const category of input.event.categories) {
-    const count = [...selected.values()].filter((choice) => choice.category_key === category.key).length;
-    if (count > pickLimit(category.pick, extraMax)) {
+    const inCategory = (choice: { category_key: string }) => choice.category_key === category.key;
+    const count = [...selected.values()].filter(inCategory).length;
+    // 관리자가 정한 수량보다 많이 골라 둔 상태에서도 고객이 메모를 적거나 줄일 수 있어야 한다.
+    if (count > pickLimit(category.pick, extraMax) && count > (choices ?? []).filter(inCategory).length) {
       throw new PublicSelectionRequestError(`${category.key} 선택 장수를 확인해 주세요.`, 409);
     }
   }

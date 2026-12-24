@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { resolveRemoteJobResult, useRemoteJobPoller } from "@/components/person-select/admin/hooks/useRemoteJobPoller";
 import { usePersonSelectRawConnection } from "@/components/person-select/admin/hooks/usePersonSelectRawConnection";
@@ -9,11 +9,20 @@ import {
   PERSON_SELECT_RAW_LABEL_NAMES,
   resolvePersonSelectRawMatchPathPlan,
   type PersonSelectRawLabelNames,
-  type PersonSelectRawMatchMode,
   type PersonSelectRawMatchSource,
 } from "@/lib/person-select/rawMatch";
 import { resolvePersonSelectAdminRawMatchModel } from "@/lib/person-select/rawMatchAdmin";
+import { PERSON_SELECT_RAW_COPY_SOURCES, type PersonSelectRawCopySource } from "@/lib/person-select/rawCopyResult";
 import { readApiResponse } from "@/lib/http/apiResponse";
+
+function rememberRawCopy(key: string, job: { id: string; source: PersonSelectRawCopySource } | null) {
+  try {
+    if (job) localStorage.setItem(key, JSON.stringify(job));
+    else localStorage.removeItem(key);
+  } catch (error) {
+    console.warn("[person-select] RAW 매칭 작업 번호를 기억하지 못했습니다.", error);
+  }
+}
 
 export function usePersonSelectRawMatchController({
   eventId,
@@ -21,6 +30,7 @@ export function usePersonSelectRawMatchController({
   isShared,
   onLinked,
   load,
+  saveMarks,
   setMessage,
 }: {
   eventId: string;
@@ -28,6 +38,8 @@ export function usePersonSelectRawMatchController({
   isShared: boolean;
   onLinked: (path: string) => void;
   load: () => Promise<void>;
+  /** 화면에서 방금 고친 별점·컬러를 먼저 저장한다. 저장하지 못하면 false. */
+  saveMarks: () => Promise<boolean>;
   setMessage: (message: string) => void;
 }) {
   const [rawRunError, setRawRunError] = useState("");
@@ -44,7 +56,10 @@ export function usePersonSelectRawMatchController({
   const [rawStarting, setRawStarting] = useState(false);
   const [rawResult, setRawResult] = useState<Record<string, unknown> | null>(null);
   const [rawDialogOpen, setRawDialogOpen] = useState(false);
-  const [rawMode, setRawMode] = useState<PersonSelectRawMatchMode>("copy");
+  const [rawPanelOpen, setRawPanelOpen] = useState(false);
+  const [rawPickedPaths, setRawPickedPaths] = useState<string[]>([]);
+  const [rawUsesPicked, setRawUsesPicked] = useState(false);
+  const [rawCopyJob, setRawCopyJob] = useState<{ eventId: string; id: string; source: PersonSelectRawCopySource } | null>(null);
   const [rawSource, setRawSource] = useState<PersonSelectRawMatchSource>("submitted");
   const [rawLabelNames, setRawLabelNames] = useState<PersonSelectRawLabelNames>({ ...PERSON_SELECT_RAW_LABEL_NAMES });
   const [rawReviewerScope, setRawReviewerScope] = useState("all");
@@ -59,11 +74,9 @@ export function usePersonSelectRawMatchController({
     try {
       const raw = localStorage.getItem(`olivia-person-select-raw-options:${eventId}`);
       const stored = JSON.parse(raw ?? "{}") as {
-        mode?: PersonSelectRawMatchMode;
         source?: PersonSelectRawMatchSource;
         labelNames?: Partial<Record<"6" | "7" | "8" | "9", string>>;
       };
-      if (stored.mode === "copy" || stored.mode === "mark") setRawMode(stored.mode);
       if (stored.source === "submitted" || stored.source === "current") {
         setRawSource(stored.source);
         rawSourceSavedRef.current = true;
@@ -90,12 +103,12 @@ export function usePersonSelectRawMatchController({
     try {
       localStorage.setItem(
         `olivia-person-select-raw-options:${eventId}`,
-        JSON.stringify({ mode: rawMode, source: rawSource, labelNames: rawLabelNames }),
+        JSON.stringify({ source: rawSource, labelNames: rawLabelNames }),
       );
     } catch {
       // 저장소 접근 실패는 실행 자체를 막지 않는다.
     }
-  }, [eventId, rawLabelNames, rawMode, rawSource]);
+  }, [eventId, rawLabelNames, rawSource]);
 
   useRemoteJobPoller({
     jobId: rawJobId,
@@ -103,6 +116,43 @@ export function usePersonSelectRawMatchController({
     onTerminal: async (job) => {
       setRawJobId("");
       setRawResult(resolveRemoteJobResult(job));
+      await load();
+    },
+  });
+
+  // RAW 복사·이동은 화면을 닫아도 Mac Studio에서 끝까지 진행되므로, 다시 열었을 때 이어서 결과를 남긴다.
+  const rawCopyKey = `olivia-person-select-raw-copy:${eventId}`;
+  useEffect(() => {
+    setRawPanelOpen(false);
+    setRawCopyJob(null);
+    try {
+      const stored = JSON.parse(localStorage.getItem(rawCopyKey) ?? "null") as { id?: unknown; source?: unknown } | null;
+      const source = PERSON_SELECT_RAW_COPY_SOURCES.find((value) => value === stored?.source);
+      if (typeof stored?.id === "string" && source) setRawCopyJob({ eventId, id: stored.id, source });
+    } catch {
+      // 저장소를 읽지 못하면 이번 화면에서 시작한 작업만 기록한다.
+    }
+  }, [eventId, rawCopyKey]);
+  const trackRawCopy = useCallback((id: string, source: PersonSelectRawCopySource) => {
+    setRawCopyJob({ eventId, id, source });
+    rememberRawCopy(rawCopyKey, { id, source });
+  }, [eventId, rawCopyKey]);
+  useRemoteJobPoller({
+    jobId: rawCopyJob?.eventId === eventId ? rawCopyJob.id : "",
+    label: "RAW 매칭 상태",
+    onTerminal: async (job) => {
+      if (!rawCopyJob) return;
+      if (job.status === "COMPLETED") {
+        const response = await fetch(`/api/person-select/${eventId}/raw-copy-result`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jobId: rawCopyJob.id, source: rawCopyJob.source }),
+        });
+        // 서버가 잠시 멈춘 것이면 다음 확인 때 다시 남긴다.
+        if (response.status >= 500) throw new Error("RAW 매칭 결과를 남기지 못했습니다.");
+      }
+      rememberRawCopy(rawCopyKey, null);
+      setRawCopyJob((current) => current?.id === rawCopyJob.id ? null : current);
+      setRawResult(null);
       await load();
     },
   });
@@ -117,6 +167,13 @@ export function usePersonSelectRawMatchController({
   const rawSubmittedAll = rawMatchModel.submittedAll;
   const rawCurrentAll = rawMatchModel.currentAll;
   const hasRawSelection = rawMatchModel.hasSelection;
+  const rawPanelScope = useMemo(() => rawUsesPicked
+    ? { source: "picked" as const, paths: rawPickedPaths, excludedCount: 0 }
+    : {
+        source: rawSource,
+        paths: rawPreview.targets.map((target) => target.sourceRelPath || target.originalFileName),
+        excludedCount: rawSource === "submitted" ? rawPreview.customerScope?.draftCount ?? rawPreview.currentUnsubmittedCount : 0,
+      }, [rawPickedPaths, rawPreview, rawSource, rawUsesPicked]);
   const rawBusy = rawStarting || Boolean(rawJobId) || rawConnection.linking;
   const rawDisabledReason = !hasRawSelection
     ? "고른 사진이 없어요."
@@ -125,17 +182,33 @@ export function usePersonSelectRawMatchController({
       : !workerOnline
         ? "Mac Studio 연결을 확인해 주세요."
         : !data?.event.source_relative_path
-          ? "RAW 매칭에서 JPG 폴더를 연결하세요."
+          ? "로우 셀렉에서 JPG 폴더를 연결하세요."
           : "";
   // 폴더 연결과 Mac Studio 재확인은 실행 전 확인 창에서 처리한다.
   const rawDisabled = rawBusy || !hasRawSelection;
   const rawPathPlan = resolvePersonSelectRawMatchPathPlan(data?.event.source_relative_path ?? "");
   const displayedRawResult = rawResult ?? data?.event.raw_match_result ?? null;
 
-  function openRawMatchDialog() {
+  function prepareRawSource() {
     const defaultSource = rawSubmittedAll.targets.length === 0 && rawCurrentAll.targets.length > 0 ? "current" : "submitted";
     if (!rawSourceSavedRef.current) setRawSource(defaultSource);
     setRawReviewerScope("all");
+  }
+
+  function openRawPanel(pickedPaths: string[] = []) {
+    prepareRawSource();
+    setRawPickedPaths(pickedPaths);
+    setRawUsesPicked(pickedPaths.length > 0);
+    setRawPanelOpen(true);
+  }
+
+  function changeRawPanelSource(source: PersonSelectRawCopySource) {
+    setRawUsesPicked(source === "picked");
+    if (source !== "picked") changeRawSource(source);
+  }
+
+  function openRawMatchDialog() {
+    prepareRawSource();
     rawConnection.clearError();
     setRawRunError("");
     void rawConnection.checkWorker();
@@ -156,10 +229,16 @@ export function usePersonSelectRawMatchController({
     enqueueing.current = true;
     setRawStarting(true);
     setMessage("");
+    if (!clearMark && !await saveMarks()) {
+      enqueueing.current = false;
+      setRawStarting(false);
+      setRawRunError("방금 고친 별점·컬러를 저장하지 못해 시작하지 않았습니다. 다시 시도해 주세요.");
+      return;
+    }
     setRawResult(null);
     const payload = {
       event_id: eventId,
-      mode: clearMark ? "mark" : rawMode,
+      mode: "mark",
       source: rawSource,
       labelNames: rawLabelNames,
       ...(clearMark ? { clear_mark: true } : {}),
@@ -172,9 +251,9 @@ export function usePersonSelectRawMatchController({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "PERSON_SELECT_RAW_MATCH", payload }),
       });
-      body = await readApiResponse(response, "RAW 매칭");
+      body = await readApiResponse(response, "로우 셀렉");
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "RAW 매칭을 시작하지 못했습니다.";
+      const message = cause instanceof Error ? cause.message : "로우 셀렉을 시작하지 못했습니다.";
       if (clearMark) setMessage(message);
       else {
         setRawRunError(message);
@@ -190,11 +269,7 @@ export function usePersonSelectRawMatchController({
     setRawResult({
       message: clearMark
         ? "로우 셀렉 표시를 이전 값으로 복원하고 있어요."
-        : rawMode === "mark"
-          ? "고객 별점과 컬러를 원본 RAW의 XMP에 기록하고 있어요."
-          : rawSource === "current"
-            ? "제출 전 선택을 포함해 RAW 매칭을 시작했어요."
-            : "최종 제출본 RAW 매칭을 시작했어요.",
+        : "고객 별점과 컬러를 원본 RAW의 XMP에 기록하고 있어요.",
     });
   }
 
@@ -203,8 +278,13 @@ export function usePersonSelectRawMatchController({
     rawRunError,
     rawDialogOpen,
     setRawDialogOpen,
-    rawMode,
-    setRawMode,
+    rawPanelOpen,
+    setRawPanelOpen,
+    openRawPanel,
+    rawPanelScope,
+    rawPickedCount: rawPickedPaths.length,
+    changeRawPanelSource,
+    trackRawCopy: (jobId: string) => trackRawCopy(jobId, rawPanelScope.source),
     rawSource,
     changeRawSource,
     rawLabelNames,

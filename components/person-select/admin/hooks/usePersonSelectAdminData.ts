@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useVisibleSelectionRefresh } from "@/components/person-select/useVisibleSelectionRefresh";
 import type { CustomerBridgeDraft } from "@/lib/select-gallery/customerBridgeTypes";
@@ -29,11 +29,18 @@ export function usePersonSelectAdminData({
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [selectedReviewerId, setSelectedReviewerId] = useState<string | null>(null);
 
+  const loadOrderRef = useRef({ started: 0, applied: 0 });
+
   const load = useCallback(async (options?: { preserveAssignments?: boolean }) => {
     for (let attempt = 0; ; attempt += 1) {
+      const order = loadOrderRef.current;
+      const request = ++order.started;
       try {
         const response = await fetch(`/api/person-select/${eventId}`, { cache: "no-store" });
         const body = await readApiResponse<PersonSelectAdminData & { ok: true }>(response, "사진선택");
+        // 늦게 도착한 옛 응답이 방금 저장한 선택을 덮지 않게 한다.
+        if (request < order.applied) return;
+        order.applied = request;
         setData(body);
         if (!options?.preserveAssignments) {
           setAssignments(Object.fromEntries(body.groups.map((group) => [
@@ -79,7 +86,7 @@ export function usePersonSelectAdminData({
     setData((current) => {
       if (!current?.shared) return current;
       const reviewer = current.shared.reviewers.find((item) => item.id === selectedReviewerId);
-      if (!reviewer || reviewer.draft?.revision === body.draft?.revision) return current;
+      if (!reviewer || (body.draft?.revision ?? 0) <= (reviewer.draft?.revision ?? -1)) return current;
       const imagesById = new Map(current.shared.images.map((image) => [image.id, image]));
       const previousItems = new Map((reviewer.draft?.items ?? []).map((item) => [item.image_id, item]));
       const items: PersonSelectSharedSelectionItem[] = body.draft.selectedImageIds.map((imageId) => {
