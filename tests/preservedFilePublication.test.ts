@@ -1,11 +1,11 @@
 import { constants } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { link, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { copyOrMovePreservingMetadata } from "@/lib/selectMatch/node/preservedFileOperation";
+import { copyOrMovePreservingMetadata, prepareVerifiedMoveCopy, removeSourceAfterVerifiedCopies, restoreCreationTime } from "@/lib/selectMatch/node/preservedFileOperation";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -57,6 +57,33 @@ describe.runIf(process.platform === "darwin")("RAW copy publication on SMB", () 
     await copy();
     expect(rename).toHaveBeenCalledOnce();
     await expectCopy(bytes);
+  });
+
+  // 2026-12-24 사용자 리포트: 촬영 뒤에 NAS로 옮겨 생성일이 수정일보다 늦은 RAW는 "생성일 불일치"로 이동이 멈췄다.
+  describe("a RAW created on this disk after it was shot", () => {
+    const shot = new Date("2026-12-23T01:00:00Z");
+    const added = new Date("2026-12-24T00:00:00Z");
+    beforeEach(async () => {
+      await utimes(source, shot, shot);
+      await restoreCreationTime(source, added.getTime());
+      expect(await stat(source)).toMatchObject({ birthtimeMs: added.getTime(), mtimeMs: shot.getTime() });
+    });
+
+    it("keeps both dates through a verified move", async () => {
+      const original = await prepareVerifiedMoveCopy({ source, metadata: await lstat(source), destinationDirectory });
+      await expect(removeSourceAfterVerifiedCopies({ original, companion: null, destinationDirectory })).resolves.toBe(true);
+      expect(await stat(destination)).toMatchObject({ birthtimeMs: added.getTime(), mtimeMs: shot.getTime() });
+      expect(await readFile(destination)).toEqual(bytes);
+      await expect(stat(source)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
+    it("restores the creation date that touch overwrites, without changing the modification date", async () => {
+      await writeFile(destination, bytes);
+      execFileSync("/usr/bin/touch", ["-r", source, destination]);
+      expect((await stat(destination)).birthtimeMs).toBe(shot.getTime());
+      await restoreCreationTime(destination, added.getTime());
+      expect(await stat(destination)).toMatchObject({ birthtimeMs: added.getTime(), mtimeMs: shot.getTime() });
+    });
   });
 
   function disableRenameAndLinks() {

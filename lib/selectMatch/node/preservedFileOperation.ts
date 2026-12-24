@@ -114,6 +114,19 @@ function copyNativeAttributes(sourceFd: number, destinationFd: number) {
   });
 }
 
+const creationTimeScript = `
+ObjC.import("Foundation");
+function run([file, seconds]) {
+  const attributes = $({ NSFileCreationDate: $.NSDate.dateWithTimeIntervalSince1970(Number(seconds)) });
+  if (!$.NSFileManager.defaultManager.setAttributesOfItemAtPathError(attributes, file, null)) throw new Error("creation date failed");
+}
+`;
+
+/** Changes only the creation date. The caller still verifies every attribute afterwards. */
+export async function restoreCreationTime(file: string, birthtimeMs: number) {
+  await execFileAsync("/usr/bin/osascript", ["-l", "JavaScript", "-e", creationTimeScript, file, String(birthtimeMs / 1000)]);
+}
+
 async function copyNativeExclusive(source: string, destination: string, version: Stats): Promise<Stats> {
   const original = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -366,7 +379,14 @@ async function preserveFile(input: PreservedFileOperationInput, expectedSource?:
     await execFileAsync("/usr/bin/ditto", [source, temporary], { maxBuffer: 4 * 1024 * 1024 });
     // 일부 SMB/NAS 서버는 ditto가 보존한 mtime을 파일 생성 시각으로 다시 쓴다.
     // 원본은 건드리지 않고 복사본의 수정일만 원본과 재동기화한다.
-    await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
+    // 수정일이 이미 같으면 건너뛴다. 생성일이 수정일보다 늦은 파일은 touch가 생성일까지 수정일로 덮어쓴다.
+    if ((await lstat(temporary)).mtimeMs !== sourceMetadata.mtimeMs) {
+      await execFileAsync("/usr/bin/touch", ["-r", source, temporary], { maxBuffer: 4 * 1024 * 1024 });
+    }
+    // 되돌리지 못하는 저장소는 바로 아래 속성 확인에서 그대로 멈춘다.
+    if (Math.trunc((await lstat(temporary)).birthtimeMs / 1000) !== sourceSnapshot.birthtimeSeconds) {
+      await restoreCreationTime(temporary, sourceMetadata.birthtimeMs).catch(() => undefined);
+    }
     const checked = await verifyCopiedFile(source, sourceSnapshot, temporary, contentVerifiedWarnings, false, strict);
     const temporaryVersion = await lstat(temporary);
     if (strict) {
