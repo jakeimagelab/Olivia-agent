@@ -6,7 +6,7 @@ type MemoryError = { message: string; code?: string };
 export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: MemoryError | null }> {
   private filters: Array<(row: MemoryRow) => boolean> = [];
   private operation: "select" | "update" | "insert" | "delete" = "select";
-  private patch: MemoryRow = {};
+  private patch: MemoryRow | MemoryRow[] = {};
   private orderBy: { column: string; ascending: boolean } | null = null;
   private rowLimit: number | null = null;
 
@@ -43,7 +43,7 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
   }
   limit(value: number) { this.rowLimit = value; return this; }
   update(patch: MemoryRow) { this.operation = "update"; this.patch = patch; return this; }
-  insert(row: MemoryRow) { this.operation = "insert"; this.patch = row; return this; }
+  insert(row: MemoryRow | MemoryRow[]) { this.operation = "insert"; this.patch = row; return this; }
   delete() { this.operation = "delete"; return this; }
 
   private matchingRows() {
@@ -62,9 +62,10 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
   private executeMany() {
     if (this.errors[this.table]) return { data: [] as MemoryRow[], error: this.errors[this.table] };
     if (this.operation === "insert") {
-      const row = { id: `${this.table}-${(this.tables[this.table] ?? []).length + 1}`, ...this.patch };
-      (this.tables[this.table] ??= []).push(row);
-      return { data: [{ ...row }], error: null };
+      const target = (this.tables[this.table] ??= []);
+      const rows = (Array.isArray(this.patch) ? this.patch : [this.patch]).map((patch, index) => ({ id: `${this.table}-${target.length + index + 1}`, ...patch }));
+      target.push(...rows);
+      return { data: rows.map((row) => ({ ...row })), error: null };
     }
     const matches = this.matchingRows();
     if (this.operation === "delete") {

@@ -14,7 +14,7 @@ export async function GET() {
 
   const [mailingRes, runsRes, approvalsRes, ideaRes, memosRes, tasksRes] = await Promise.all([
     db.from("mailing_queue")
-      .select("id, type, hospital_name, status, created_at")
+      .select("id, type, hospital_name, status, created_at, updated_at")
       .in("status", ["draft", "ready", "failed"])
       .order("created_at", { ascending: false })
       .limit(100),
@@ -53,7 +53,11 @@ export async function GET() {
       console.error("[dashboard] 지난 일정 조회 실패", error);
       return [];
     }),
-    withoutDismissed(db, "mailing.not_sending", waitingMails).catch((error) => {
+    withoutDismissed(db, "mailing.not_sending", waitingMails).then(async (mails) => {
+      const dated = await withoutDismissed(db, "mailing.stale", mails.map((mail) => ({ id: String(mail.id), date: String(mail.updated_at ?? mail.created_at) })));
+      const shown = new Set(dated.map(({ id }) => id));
+      return mails.filter(({ id }) => shown.has(String(id)));
+    }).catch((error) => {
       console.error("[dashboard] 안 보낼 메일 조회 실패", error);
       return waitingMails;
     }),

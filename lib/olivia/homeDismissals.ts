@@ -1,10 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createEventDeduplicationKey, emitOliviaEvent } from "./events";
 
-/** 대표님이 홈의 확인 목록에서 "안 했음"·"안 보냄"으로 닫은 항목. 일정과 메일 자체는 지우거나 바꾸지 않는다. */
-export type HomeDismissalKind = "schedule.not_done" | "mailing.not_sending";
+/**
+ * 홈의 확인 목록에서 뺀 항목. 일정·메일·승인 자체는 지우거나 바꾸지 않는다.
+ * `not_…`은 대표님이 버튼으로 닫은 것, 나머지는 오래돼서 자동으로 뺀 것이다.
+ */
+export type HomeDismissalKind = "schedule.not_done" | "mailing.not_sending" | "mailing.stale" | "approval.expired";
 
-/** 일정은 날짜까지 함께 적어, 다른 날로 옮기면 다시 물어본다. */
+/** 날짜까지 함께 적으면, 일정을 옮기거나 메일을 고쳤을 때 다시 나온다. */
 const dismissalKey = (kind: HomeDismissalKind, id: string, date?: string) => createEventDeduplicationKey(kind, id, date?.slice(0, 10));
 
 export async function dismissHomeItem(db: SupabaseClient, kind: HomeDismissalKind, item: { id: string; date?: string }): Promise<void> {
@@ -12,6 +15,16 @@ export async function dismissHomeItem(db: SupabaseClient, kind: HomeDismissalKin
     eventType: kind, eventSource: "home_confirm_list", actorType: "admin",
     payload: { itemId: item.id }, deduplicationKey: dismissalKey(kind, item.id, item.date),
   });
+}
+
+/** 여러 건을 한 번에 뺀다. 다른 창이 먼저 뺐으면 전부 저장되지 않고 오류가 난다. */
+export async function dismissHomeItems(db: SupabaseClient, kind: HomeDismissalKind, items: Array<{ id: string; date?: string }>, actorType: "admin" | "system"): Promise<void> {
+  if (!items.length) return;
+  const { error } = await db.from("olivia_events").insert(items.map(({ id, date }) => ({
+    event_type: kind, event_source: "home_confirm_list", actor_type: actorType,
+    payload: { itemId: id }, deduplication_key: dismissalKey(kind, id, date),
+  })));
+  if (error) throw new Error(`확인 목록 정리 저장 실패: ${error.message}`);
 }
 
 /** 이미 닫은 항목을 뺀 나머지. */

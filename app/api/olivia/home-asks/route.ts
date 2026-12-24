@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import { answerHomeAsk, checkHomeAsks } from "@/lib/olivia/homeAsks";
 import { requestPhotoResultCheck } from "@/lib/olivia/photoResultCheck";
+import { tidyHomeConfirmations } from "@/lib/olivia/homeTidy";
 import { reconcilePhotoJobResults } from "@/lib/olivia/photoJobResults";
 import { isAdminSession } from "@/lib/passkey";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -34,9 +35,14 @@ export async function POST(req: NextRequest) {
         console.error("[home-asks] 작업 결과 확인 실패", error);
         return 0;
       });
+      // 자동으로 끝난 일정은 묻지 않도록, 질문을 만들기 전에 정리한다.
+      const tidied = await tidyHomeConfirmations(db, owner.id).catch((error) => {
+        console.error("[home-asks] 확인 목록 자동 정리 실패", error);
+        return 0;
+      });
       const changed = await checkHomeAsks(db, owner.id);
       await requestPhotoResultCheck(db).catch((error) => { console.error("[home-asks] 정리된 폴더 확인 요청 실패", error); });
-      return NextResponse.json({ ok: true, changed: changed + recorded });
+      return NextResponse.json({ ok: true, changed: changed + recorded + tidied, tidied });
     }
     const { askId, answer, projectIds } = body.data;
     const result = await answerHomeAsk(db, { ownerId: owner.id, askId, answer, projectIds });

@@ -1,3 +1,4 @@
+import { withoutDismissed } from "@/lib/olivia/homeDismissals";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -753,11 +754,17 @@ export async function collectStatusPanelData(options: {
     ? consistencyResult.value.slice(0, RECENT_LIMIT)
     : [];
 
+  const pendingApprovals = fulfilledRows(approvalsResult) as ApprovalRow[];
+  const approvals = await withoutDismissed(db, "approval.expired", pendingApprovals).catch((error) => {
+    console.error("[status-panel] 지난 승인 조회 실패", error);
+    return pendingApprovals;
+  });
+
   return buildStatusPanelCollections({
     diagnostics,
     photoProjects: fulfilledRows(photoResult) as PhotoProjectRow[],
     workflowRuns: fulfilledRows(runsResult) as WorkflowRunRow[],
-    approvals: fulfilledRows(approvalsResult) as ApprovalRow[],
+    approvals,
     failedTasks: fulfilledRows(tasksResult) as TaskRow[],
     blockedEvents: fulfilledRows(eventsResult) as EventRow[],
     backups: fulfilledRows(backupsResult) as BackupRow[],
