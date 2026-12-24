@@ -5,7 +5,7 @@ import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeChatChoice, BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
 import { bridgeChatColorNames } from "@/lib/photo-bridge/chatPhotoScope";
 import { bridgePhotoFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
-import { photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
+import { isFilteredBridgeTask, photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
 import { BRIDGE_TASK_HELP, openBridgeTaskTool, bridgeGalleryCustomers, bridgeGalleryLinkedCustomer, bridgePhotoClassificationState, bridgePhotoTaskTitles, startBridgePhotoTask, type BridgePhotoRun } from "./bridgePhotoTask";
 import { callOliviaApi } from "./http";
 
@@ -231,8 +231,10 @@ async function prepareFlow(
 
   const settings = request.task === "resize" ? ` (${request.options.longEdge ?? 4000}px · Q${request.options.quality ?? 95})`
     : request.task === "classification" && request.options.classification && request.options.classification !== "all" ? ` (${request.options.classification}만)` : "";
+  const noRawPicks = request.task === "raw-match" && scope.count === 0;
   return {
-    message: `${heading}${settings}${request.task === "raw-match" ? " 창에서 RAW 찾을 폴더를 선택해 주세요."
+    message: noRawPicks ? `“${folder.label.normalize("NFC")}”에 ${isFilteredBridgeTask(request) ? "조건에 맞는" : "고른"} 사진이 없습니다. Bridge에서 별점이나 컬러로 고른 뒤 다시 요청하거나, RAW 매칭 창에 파일명을 넣어 주세요.`
+      : `${heading}${settings}${request.task === "raw-match" ? " 창에서 RAW 찾을 폴더를 선택해 주세요."
       : request.task === "rename" ? " 미리보기 요청" : " 작업 요청"}`,
     flow,
     repeatKey: key,

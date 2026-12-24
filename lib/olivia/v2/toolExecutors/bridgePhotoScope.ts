@@ -44,7 +44,8 @@ export async function prepareBridgePhotoScope(folder: ResolvedBridgePhotoFolder,
   const sceneTask = isBridgeSceneTask(request.task);
   const filtered = isFilteredBridgeTask(request) && request.task !== "jpg-prep" && !sceneTask;
   const folderLevel = isFolderLevelPhotoTask(request.task);
-  const auto = !filtered && !folderLevel && filter.mode === "auto" && !row?.selected_files.length;
+  // RAW matching needs file names, so an empty selection never turns into the whole folder.
+  const auto = !raw && !filtered && !folderLevel && filter.mode === "auto" && !row?.selected_files.length;
   const whole = request.task === "jpg-prep" || !filtered && (folderLevel || auto || filter.mode === "all");
   let paths = whole ? undefined : row?.selected_files ?? [];
   const sizes = sceneTask || raw ? {} : { ...row?.selection_state.selectedSizes };

@@ -49,6 +49,8 @@ describe("remote worker presence", () => {
   it("derives online status from the last heartbeat", () => {
     expect(isRemoteWorkerOnline("2026-09-13T12:00:05.000Z", now)).toBe(true);
     expect(isRemoteWorkerOnline("2026-09-13T11:59:00.000Z", now)).toBe(false);
+    // 쉬는 워커는 10초 넘게 간격을 두고 신호를 보낸다. 한 번 늦었다고 꺼짐으로 보이면 안 된다.
+    expect(isRemoteWorkerOnline(new Date(now - 25_000).toISOString(), now)).toBe(true);
     expect(isRemoteWorkerOnline(null, now)).toBe(null);
   });
 });

@@ -523,6 +523,11 @@ export function createRemoteWorkerNasDataSource(
   };
 }
 
+/** The worker answered but could not open the remembered folder, for example because its drive is unplugged. */
+export function isRemoteFolderUnavailable(cause: unknown) {
+  return cause instanceof RemoteNasDataSourceError && cause.connection.macStudio === "online";
+}
+
 /** 개인별 사진 셀렉 전용: 기존 NAS 단일 루트와 분리된 Mac Studio 허용 루트 목록을 탐색한다. */
 export function createPersonSelectRemoteDataSource(
   options: Omit<RemoteWorkerNasDataSourceOptions, "action" | "rootName"> = {},

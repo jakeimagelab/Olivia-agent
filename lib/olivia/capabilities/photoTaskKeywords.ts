@@ -14,9 +14,9 @@ export const PHOTO_TASK_KEYWORDS = {
   retouch: ["보정", "리터치", "레타치", "evoto", "이보토"],
   customer: ["고객", "원장", "병원"],
   gallery: ["보내", "공유", "올려", "갤러리", "링크"],
-  selection: ["고른", "선택한", "셀렉한", "찍어둔"],
+  selection: ["고른", "골라둔", "골라놓은", "선택한", "선택된", "선택해둔", "셀렉한", "셀렉된", "찍어둔"],
   importSelection: ["불러", "가져", "반영"],
-  all: ["전체", "모두", "싹"],
+  all: ["전체", "전부", "모두", "모든", "싹"],
   recent: ["어제", "오늘", "아까", "지난번", "방금"],
   question: ["뭐야", "어떻게", "왜", "되나", "할수있어", "할수있나", "가능해", "가능한가", "방법"],
   cancel: ["하지마", "하지말", "말고", "취소", "멈춰", "중지"],
@@ -77,6 +77,19 @@ const patternExpression = /패턴\s*[:=]?\s*(?:["“「]([^"”」]+)["”」]|(
 const prefixExpression = /(?:접두어|접두사)\s*[:=]?\s*(?:["“「]([^"”」]+)["”」]|([^\s]+))/iu;
 const startNumberExpression = /(?:시작\s*번호|번호\s*시작)\s*[:=]?\s*(\d+)|(?<!\d)(\d{1,8})\s*부터/u;
 
+// "JPG전체" is also the name of the folder Olivia creates, and "다 골랐어" says the picking is finished.
+const jpgFolderName = /(?<=\/)\s*jpg\s*전체|jpg\s*전체(?=\s*(?:폴더|에서|안|\/))/giu;
+const everyPhoto = /(?:^|\s)다(?=\s|$)(?!\s*(?:골|고르|고른|선택|셀렉|찍|했|됐|되|끝))/u;
+
+/** True only when the user actually said to use every photo in the folder. */
+export function asksForWholeFolder(input: string, folder?: string) {
+  const message = input.normalize("NFC");
+  const text = (folder ? message.replaceAll(folder.normalize("NFC"), " ") : message).replace(jpgFolderName, " ");
+  const value = compact(text);
+  if (matches(value, words.selection) && !value.includes("말고")) return false;
+  return matches(value, words.all) || everyPhoto.test(text);
+}
+
 function detectTasks(message: string): BridgePhotoTaskKind[] {
   const value = compact(message);
   const has = (aliases: readonly string[]) => matches(value, aliases);
@@ -132,7 +145,7 @@ export function parseBridgePhotoTask(input: string): BridgePhotoRequest | undefi
     : matches(value, ["어도비", "adobe"]) ? "adobe" : matches(value, ["올리비아별", "올리비아라벨"]) ? "olivia" : undefined;
   const filter: BridgePhotoFilter = {
     mode: !tasks.includes("customer-import") && matches(value, words.selection) ? "selection"
-      : (matches(value, words.all) || /(?:^|\s)다(?:\s|$)/u.test(message)) ? "all" : "auto",
+      : asksForWholeFolder(message) ? "all" : "auto",
     ...(rating ? { rating: { value: Number(rating[1] ?? rating[2]), atLeast: /이상/u.test(rating[0]) } } : {}),
     ...(selectedColor ? { color: selectedColor } : {}),
     ...(source ? { source } : {}),

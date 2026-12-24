@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPersonSelectRemoteDataSource,
   createRemoteWorkerNasDataSource,
+  isRemoteFolderUnavailable,
   mapRemoteWorkerFolderResult,
   PERSON_SELECT_FOLDER_TIMEOUT_MS,
   REMOTE_WORKER_NAS_CACHE_TTL_MS,
@@ -284,6 +285,21 @@ describe("Remote Worker NAS data source", () => {
       action: "LIST_FOLDER",
       payload: { root: true, folders_only: true },
     });
+  });
+
+  // 2026-12-24 사용자 리포트: 지난번에 쓴 BackUp(RAID)가 빠져 있으면 폴더 선택창이 오류에서 멈췄다.
+  it("tells an unplugged drive apart from a worker that did not answer", async () => {
+    const failed = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true, job: {
+      id: "missing-drive", action: "LIST_FOLDER", status: "FAILED", error: "선택한 저장소가 워커에 연결되어 있지 않습니다.",
+    } }));
+    const unplugged = await createRemoteWorkerNasDataSource({ fetcher: failed, pollIntervalMs: 0 })
+      .listFolder("drive-old/Projects").catch((cause: unknown) => cause);
+    expect(isRemoteFolderUnavailable(unplugged)).toBe(true);
+    const silent = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true, job: { id: "waiting", action: "LIST_FOLDER", status: "QUEUED" } }));
+    const timedOut = await createRemoteWorkerNasDataSource({ fetcher: silent, pollIntervalMs: 1, timeoutMs: 20 })
+      .listFolder("drive-old/Projects").catch((cause: unknown) => cause);
+    expect(timedOut).toBeInstanceOf(RemoteNasDataSourceError);
+    expect(isRemoteFolderUnavailable(timedOut)).toBe(false);
   });
 
   it("aborts a hanging Worker request at the shared deadline and reports the stage", async () => {

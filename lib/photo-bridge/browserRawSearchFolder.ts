@@ -5,6 +5,9 @@ import { createRemoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataS
 import type { BridgeRawSearchPayload } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { isRawSearchSourceName, RAW_FOLDER_SAMPLE_BYTES, RAW_FOLDER_SAMPLE_LIMIT, type RawSearchFolderSample } from "@/lib/selectMatch/rawSearchFolderLookup";
 
+/** Queue wait plus the worker's own search. Real lookups took 17-20 seconds, so 14 seconds dropped good answers. */
+export const DROPPED_RAW_FOLDER_TIMEOUT_MS = 45_000;
+
 type SourceKind = BridgeRawSearchPayload["sourceKind"];
 export type RawSearchDirectory = { sourceKind: SourceKind; path: string; label: string };
 
@@ -55,7 +58,7 @@ export async function resolveDroppedRawSearchFolder(
   if (!samples.length) throw new Error("드롭한 폴더에서 확인할 RAW 파일을 찾지 못했습니다.");
   const choices = await Promise.all(sources.map(async (sourceKind) => {
     const worker = createRemoteWorkerNasDataSource({
-      timeoutMs: 14_000, targetWorker: sourceKind === "local" ? BRIDGE_LOCAL_WORKER_ID : undefined,
+      timeoutMs: DROPPED_RAW_FOLDER_TIMEOUT_MS, targetWorker: sourceKind === "local" ? BRIDGE_LOCAL_WORKER_ID : undefined,
     });
     const selection = await worker.lookupRawSearchFolder({ folderName: directory.name, samples }, signal);
     return { sourceKind, selection };

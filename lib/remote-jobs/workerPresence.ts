@@ -1,4 +1,5 @@
-export const REMOTE_WORKER_ONLINE_WINDOW_MS = 15_000;
+// An idle worker reports only every 10-15 seconds, so a shorter window shows a running worker as off.
+export const REMOTE_WORKER_ONLINE_WINDOW_MS = 45_000;
 
 export type RemoteWorkerPresence = {
   workerId: string;

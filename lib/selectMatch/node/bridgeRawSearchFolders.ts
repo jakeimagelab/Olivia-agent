@@ -54,7 +54,7 @@ export async function lookupBridgeRawSearchFolder(request: unknown): Promise<{
   mode: "raw-search-drop"; selection: RemoteNasSelection | null;
 }> {
   const { folderName, samples } = normalizeRawSearchFolderLookup(request);
-  const signal = AbortSignal.timeout(8_000);
+  const signal = AbortSignal.timeout(25_000);
   const roots = await photoStorageRoots();
   try {
     const found = await resolveWorkerRootByLocator({ projectKey: folderName, folderName, kind: "raw" }, roots,

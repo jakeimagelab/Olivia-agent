@@ -281,4 +281,77 @@ describe("Hermes first for Bridge photo chat", () => {
     expect(repeat?.message).toContain("이미 완료했습니다.");
     expect(repeat?.start).toBeUndefined();
   });
+
+  // 2026-12-24 사용자 리포트: 고른 사진이 있는데도 채팅 RAW 매칭이 폴더 전체를 대상으로 말했다.
+  describe("RAW matching keeps the photos picked in Bridge", () => {
+    const bridgeLabel = "1205_이경희부사장님(웨딩)";
+    const run = async (reply: string, response: unknown, active: OliviaContextSnapshot, rows: BridgeSelectionRow[]) => {
+      hermesResponds(response);
+      const { request } = await interpretBridgePhotoTurn({ message: reply, context: active, recent });
+      return prepareBridgePhotoTurn({ db: fakeDb(rows), context: active, request, reply });
+    };
+    const picked = { job: { count: 52 }, action: { bridgeChatTask: { folderKey: bridgeKey, selectedPaths: expect.arrayContaining(["IMG_0.JPG", "IMG_51.JPG"]) } } };
+
+    it.each(["로우 매칭해줘", "선택된 파일 로우 매칭해줘", "다 골랐어 로우 매칭해줘", "JPG전체 폴더에서 로우 매칭해줘"])(
+      "uses the 52 picks for “%s” even when Hermes answers with the whole folder", async (reply) => {
+        for (const photoTool of [undefined, jpgTool, { ...jpgTool, tool: "raw-match" as const, windowId: "photo-tool:raw-match", folderKey: bridgeKey, localKey: bridgeKey }]) {
+          const turn = await run(reply, form("raw-match"), { ...context, photoTool }, [localRow(bridgeKey, bridgeLabel, 52)]);
+          expect(turn?.message).toContain("52장 RAW 매칭");
+          expect(turn?.message).not.toContain("전체");
+          await expect(turn?.start?.()).resolves.toMatchObject(picked);
+        }
+      });
+
+    it("uses the saved picks after the Bridge window is closed", async () => {
+      const active = { ...context, photoTool: undefined, bridgeSelection: undefined };
+      const row = localRow(bridgeKey, bridgeLabel, 52);
+      const db = { from: () => ({ select: () => {
+        const query = { eq: () => query, order: () => query, limit: () => query, maybeSingle: async () => ({ data: row, error: null }) };
+        return query;
+      } }) } as unknown as SupabaseClient;
+      hermesResponds(form("raw-match"));
+      const { request } = await interpretBridgePhotoTurn({ message: "로우 매칭해줘", context: active, recent });
+      const turn = await prepareBridgePhotoTurn({ db, context: active, request, reply: "로우 매칭해줘" });
+      await expect(turn?.start?.()).resolves.toMatchObject(picked);
+    });
+
+    it("prefers the folder with picks when the named shoot also has an empty JPG전체 record", async () => {
+      const pickedKey = bridgeKey.replace("/JPG전체", "");
+      const active = { ...context, photoTool: undefined, bridgeSelection: { ...context.bridgeSelection!, folderKey: pickedKey } };
+      const turn = await run("1205 이경희 로우 매칭해줘", form("raw-match", { folder: "1205 이경희" }), active,
+        [localRow(bridgeKey, bridgeLabel + " / JPG전체", 0), localRow(pickedKey, bridgeLabel, 52)]);
+      await expect(turn?.start?.()).resolves.toMatchObject({ job: { count: 52 }, action: { bridgeChatTask: { folderKey: pickedKey } } });
+    });
+
+    it("does not swap in the Bridge picks when another shoot was named", async () => {
+      const otherKey = `local:0a240825-e21e-4335-9d83-5e668da90e7d/${project}`;
+      const turn = await run("1201 벨라비타 로우 매칭해줘", form("raw-match", { folder: project }), context,
+        [localRow(bridgeKey, bridgeLabel, 52), localRow(otherKey, project, 17)]);
+      await expect(turn?.start?.()).resolves.toMatchObject({ job: { count: 17 }, action: { bridgeChatTask: { folderKey: otherKey } } });
+    });
+
+    it("keeps the picks of the open work window when that folder has its own", async () => {
+      const turn = await run("로우 매칭해줘", form("raw-match"), context,
+        [localRow(bridgeKey, bridgeLabel, 52), localRow(jpgTool.folderKey, "김대식", 9)]);
+      await expect(turn?.start?.()).resolves.toMatchObject({ job: { count: 9 }, action: { bridgeChatTask: { folderKey: jpgTool.folderKey } } });
+    });
+
+    it("says the picks are not saved yet instead of falling back to the whole folder", async () => {
+      await expect(run("로우 매칭해줘", form("raw-match"), { ...context, photoTool: undefined }, [localRow(bridgeKey, bridgeLabel, 0)]))
+        .rejects.toThrow("Bridge에서 고른 52장이 아직 저장되지 않았습니다.");
+    });
+
+    it("asks for picks instead of offering the whole folder when nothing is selected", async () => {
+      const active = { ...context, photoTool: undefined, bridgeSelection: { ...context.bridgeSelection!, selectedCount: 0 } };
+      const turn = await run("로우 매칭해줘", form("raw-match"), active, [localRow(bridgeKey, bridgeLabel, 0)]);
+      expect(turn?.message).toContain("고른 사진이 없습니다");
+      expect(turn?.message).not.toContain("폴더 전체");
+      expect(turn?.choices).toBeUndefined();
+    });
+
+    it.each(["폴더 전체 로우 매칭해줘", "선택한 거 말고 전체로 로우 매칭해줘"])("still honours an explicit whole-folder request: %s", async (message) => {
+      hermesResponds(form("raw-match"));
+      expect((await interpret(message)).request).toMatchObject({ tasks: [{ filter: { mode: "all" } }] });
+    });
+  });
 });

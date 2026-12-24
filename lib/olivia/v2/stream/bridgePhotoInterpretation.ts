@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { hermesRulesNotice } from "@/lib/hermes/fallback";
 import { HermesTextError, isHermesTextOffline, parseHermesJson, requestHermesTextCompletion } from "@/lib/hermes/text";
-import { parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import { asksForWholeFolder, parseBridgePhotoTask, parseOpenJpgCommand } from "@/lib/olivia/capabilities/photoTaskKeywords";
 import { BRIDGE_PHOTO_COLORS, BRIDGE_PHOTO_TASKS, type BridgePhotoFilter, type BridgePhotoOptions, type BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 
@@ -98,7 +98,8 @@ function requestFromHermes(content: string, message: string, openTool: OliviaCon
     ...(filter.rating !== null ? { rating: { value: filter.rating, atLeast: filter.ratingAtLeast } } : {}),
     ...(filter.color !== null ? { color: filter.color } : {}),
   } : {
-    mode: filter.kind === "selection" ? "selection" : "all",
+    // Hermes also answers "all" when no scope was given. Only the user's own words may override their picks.
+    mode: filter.kind === "selection" ? "selection" : asksForWholeFolder(message, folder.name ?? undefined) ? "all" : "auto",
   };
 
   return { kind, tasks: [{

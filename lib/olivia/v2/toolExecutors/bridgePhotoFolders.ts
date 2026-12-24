@@ -188,14 +188,31 @@ export async function findNamedBridgePhotoFolders(request: BridgePhotoTask, sour
   return matchBridgePhotoFolders(query, await sources.linked(), request.task);
 }
 
+/** RAW matching without its own star or color condition works on the photos picked in Bridge. */
+function rawMatchUsesPicks({ task, filter, runOpenTool }: BridgePhotoTask) {
+  return task === "raw-match" && !runOpenTool && filter.mode !== "all" && !filter.rating && !filter.color && !filter.source;
+}
+
+function isSameShoot(folder: BridgePhotoFolder, liveKey: string) {
+  const project = (key: string) => bridgeProjectPath(key.replace(/^(?:nas:|local:[^/]+\/)/u, ""));
+  const [found, live] = [project(folder.key), project(liveKey)];
+  if (folder.key.startsWith("nas:") && liveKey.startsWith("nas:")) return fold(found) === fold(live);
+  // A folder opened directly as "JPG전체" does not say which shoot it belongs to.
+  const [foundName, liveName] = [found, live].map((path) => parts(path).at(-1) ?? "");
+  return folder.key === liveKey || !jpgDirectory.test(liveName) && fold(foundName) === fold(liveName);
+}
+
 export async function bridgePhotoFolderCandidates(db: SupabaseClient, context: OliviaContextSnapshot, request: BridgePhotoTask) {
   const open = context.photoTool;
   const openFolder: BridgePhotoFolder | undefined = open ? {
     key: open.folderKey, label: open.label, selectionId: open.selectionId,
     nasPath: open.folderKey.startsWith("nas:") ? open.folderKey.slice(4) : undefined, sourceTool: open,
   } : undefined;
-  if (request.folder?.trim()) {
-    return findNamedBridgePhotoFolders(request, {
+  const live = context.bridgeSelection;
+  const livePicks = live?.selectedCount && rawMatchUsesPicks(request) ? live : undefined;
+  const named = request.folder?.trim();
+  if (named) {
+    const found = await findNamedBridgePhotoFolders(request, {
       saved: async () => {
         const saved = await listSavedFolders(db);
         return openFolder && !saved.some(({ key }) => key === openFolder.key) ? [...saved, openFolder] : saved;
@@ -210,10 +227,14 @@ export async function bridgePhotoFolderCandidates(db: SupabaseClient, context: O
       },
       linked: () => listLinkedFolders(db),
     });
+    // The saved shoot can have several folders. Use the one whose photos are picked on screen.
+    if (!livePicks || named.includes("/") || !found.some((folder) => isSameShoot(folder, livePicks.folderKey))) return found;
+  } else if (openFolder) {
+    const usesBridgeSelection = request.filter.mode === "selection" && Boolean(live?.selectedCount)
+      || livePicks && livePicks.folderKey !== openFolder.key
+        && !(await readBridgeSelection(db, { folderKey: openFolder.key }))?.selected_files.length;
+    if (!usesBridgeSelection) return [openFolder];
   }
-  const live = context.bridgeSelection;
-  const usesBridgeSelection = request.filter.mode === "selection" && Boolean(live?.selectedCount);
-  if (openFolder && !usesBridgeSelection) return [openFolder];
   const row = await readBridgeSelection(db, live ? { folderKey: live.folderKey } : { latest: true });
   const requiresSelection = request.filter.mode === "selection" && !["jpg-prep", "classification-review", "customer-import"].includes(request.task);
   if (live && requiresSelection && (!row || live.selectionId && row.id !== live.selectionId)) {
@@ -241,6 +262,10 @@ export async function resolveChosenBridgeFolder(db: SupabaseClient, candidate: B
   }
   if (requiresSelection && live?.selectionId && row?.selected_files.length !== live.selectedCount) {
     throw new Error("Bridge에서 바뀐 셀렉을 저장한 뒤 다시 요청해 주세요.");
+  }
+  // A late save must not look like an empty selection.
+  if (live?.selectedCount && rawMatchUsesPicks(request) && (row?.selected_files.length ?? 0) < live.selectedCount) {
+    throw new Error(`Bridge에서 고른 ${live.selectedCount.toLocaleString("ko-KR")}장이 아직 저장되지 않았습니다. 잠시 뒤 다시 요청해 주세요.`);
   }
   const nasPath = folder.nasPath;
   const projectPath = nasPath ? bridgeProjectPath(nasPath) : undefined;

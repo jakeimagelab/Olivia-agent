@@ -26,6 +26,7 @@ import {
   toRemoteNasDisplayPath,
 } from "@/lib/remote-nas/path";
 import {
+  isRemoteFolderUnavailable,
   mockRemoteNasDataSource,
   RemoteNasDataSourceError,
 } from "@/lib/remote-nas/remoteNasDataSource";
@@ -128,6 +129,8 @@ export default function RemoteNasBrowser({
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedFolder, setSelectedFolder] = useState<RemoteNasSelection | null>(null);
   const [hintVisible, setHintVisible] = useState(true);
+  const [fallbackNotice, setFallbackNotice] = useState("");
+  const hasOpenedFolder = useRef(false);
   const lastTapRef = useRef<{ path: string; timestamp: number } | null>(null);
   const deferredQuery = useDeferredValue(query);
 
@@ -143,6 +146,7 @@ export default function RemoteNasBrowser({
     request
       .then((nextResult) => {
         if (!active) return;
+        hasOpenedFolder.current = true;
         setResult(nextResult);
         // 폴더를 열거나 상위 경로로 이동했을 때 이전에 골랐던 숨은 하위 폴더를
         // 그대로 적용하지 않는다. 현재 화면의 폴더를 기본 선택으로 맞춘다.
@@ -152,7 +156,14 @@ export default function RemoteNasBrowser({
       })
       .catch((cause: unknown) => {
         if (!active || (cause instanceof DOMException && cause.name === "AbortError")) return;
-        setError(cause instanceof Error ? cause.message : "NAS 폴더를 불러오지 못했습니다.");
+        const reason = cause instanceof Error ? cause.message : "NAS 폴더를 불러오지 못했습니다.";
+        // Only the folder remembered from last time is replaced; a folder the user opens still shows its error.
+        if (explicitSelection && currentPath && !hasOpenedFolder.current && isRemoteFolderUnavailable(cause)) {
+          setFallbackNotice(`지난번 폴더를 열 수 없어 저장소 목록을 열었습니다. ${reason}`);
+          setCurrentPath("");
+          return;
+        }
+        setError(reason);
         if (cause instanceof RemoteNasDataSourceError) setErrorConnection(cause.connection);
       })
       .finally(() => {
@@ -180,6 +191,7 @@ export default function RemoteNasBrowser({
   const navigateTo = (path: string) => {
     const nextPath = normalizeRemoteNasRelativePath(path);
     setQuery("");
+    setFallbackNotice("");
     if (nextPath === currentPath) {
       if (!explicitSelection && result?.path === currentPath) setSelectedFolder(remoteNasSelectionFromFolder(result));
       return;
@@ -305,6 +317,9 @@ export default function RemoteNasBrowser({
 
       {folderPickerHint ? <div className={styles.selectionHint} role="status">
         <Info size={16} aria-hidden="true" /><span>{folderPickerHint}</span>
+      </div> : null}
+      {fallbackNotice ? <div className={styles.selectionHint} role="status">
+        <Info size={16} aria-hidden="true" /><span>{fallbackNotice}</span>
       </div> : null}
       {hintVisible && !explicitSelection ? (
         <div className={styles.selectionHint}>
