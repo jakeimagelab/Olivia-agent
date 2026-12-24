@@ -52,7 +52,8 @@ describe("person select admin UI modules", () => {
     expect(workspace).toContain("listIndividualRawChoices(data.people)");
     expect(workspace).toContain('aria-keyshortcuts="Space"');
     expect(workspace).toContain("data-bridge-photo-id={photo.id}");
-    expect(workspace).toContain('target.closest("input, textarea, select")');
+    expect(workspace).toContain("usePersonSelectAdminPhotoNavigation({");
+    expect(workspace).toContain("<BridgeFullscreenFrame");
     expect(workspace.match(/mergeSelectionMediaUrlRecords\(current, urls\)/g)).toHaveLength(2);
     expect(workspace).toContain("보정본");
     expect(workspace).toContain("PersonSelectAdminStatus");

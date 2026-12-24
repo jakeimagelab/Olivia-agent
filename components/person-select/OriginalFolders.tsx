@@ -36,7 +36,7 @@ export function OriginalFolders({ manifest, current, onOpen, light = false, mobi
       </button>}
     </div>
     {children.length > 0 && <div className={styles.rows}>
-      {children.map(({ path, totalCount, name }) => <button key={path} type="button" title={path} onClick={() => onOpen(path)}>
+      {children.map(({ path, totalCount, name }) => <button key={path} type="button" data-bridge-folder-path={path} title={path} onClick={() => onOpen(path)}>
         <Folder size={20} strokeWidth={1.6} /><strong>{name}</strong>
         <span>{totalCount.toLocaleString("ko-KR")}장</span><ChevronRight size={16} />
       </button>)}

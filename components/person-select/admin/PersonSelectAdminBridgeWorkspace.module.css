@@ -246,7 +246,7 @@
 .zoomButtons button:hover { background: var(--ui2-green-soft); }
 .zoomButtons span { min-width: 24px; color: var(--ui2-dim); font-size: 8px; text-align: center; }
 
-.modalBackdrop, .previewBackdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(25,43,37,.38); }
+.modalBackdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(25,43,37,.38); }
 .workspace[data-gallery="true"] > .modalBackdrop {
   position: absolute;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -263,10 +263,6 @@
 .modal > .galleryWizardHeader { gap: 12px; }
 .modal > .galleryWizardHeader > div { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; }
 .galleryWizardHeader b { flex: 0 0 auto; padding: 6px 11px; border-radius: 999px; color: #fff; background: var(--ui2-green); font-size: 12px; font-weight: 600; }
-.previewDialog { position: relative; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: min(1100px, 95vw); max-height: 92dvh; display: grid; place-items: center; gap: 9px; padding: 14px; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #fff; background: #202020; }
-.previewDialog > button { position: absolute; z-index: 2; right: 10px; top: 10px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.14); border-radius: 7px; color: #fff; background: rgba(0,0,0,.5); cursor: pointer; }
-.previewDialog img { min-width: 0; max-width: 100%; max-height: calc(92dvh - 60px); object-fit: contain; }
-.previewDialog > strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui2-f2); font-weight: 500; }
 
 @container olivia-bridge (max-width: 900px) {
   .workspace[data-desktop-ui="true"][data-gallery="false"] .topBar { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; }

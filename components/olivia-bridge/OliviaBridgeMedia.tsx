@@ -16,7 +16,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { readBridgePhotoFile, type BridgeJpgFile, type BridgeRawFile } from "@/lib/photo-bridge/bridgeFiles";
 import {
@@ -256,18 +256,7 @@ export function BridgePreviewImage({
   ) : <LoaderCircle className={styles.spin} size={24} />;
 }
 
-export function BridgeFullscreenPreview({
-  photo,
-  position,
-  total,
-  rating,
-  colorLabel,
-  canMovePrevious,
-  canMoveNext,
-  onMove,
-  onClose,
-}: {
-  photo: BridgeJpgFile;
+type BridgeFullscreenProps = {
   position: number;
   total: number;
   rating: number;
@@ -276,12 +265,27 @@ export function BridgeFullscreenPreview({
   canMoveNext: boolean;
   onMove: (delta: number) => void;
   onClose: () => void;
-}) {
+};
+
+/** Bridge와 사진프로젝트가 함께 쓰는 전체화면 틀. */
+export function BridgeFullscreenFrame({
+  name,
+  hint,
+  position,
+  total,
+  rating,
+  colorLabel,
+  canMovePrevious,
+  canMoveNext,
+  onMove,
+  onClose,
+  children,
+}: BridgeFullscreenProps & { name: string; hint: string; children: ReactNode }) {
   const color = colorLabel ? BRIDGE_COLOR_LABELS[colorLabel] : null;
   return (
     <section className={styles.fullscreenPreview} role="dialog" aria-modal="true" aria-label="사진 전체화면 미리보기">
       <div className={styles.fullscreenStage}>
-        <BridgePreviewImage photo={photo} />
+        {children}
         <button type="button" className={styles.fullscreenClose} onClick={onClose} aria-label="전체화면 닫기">
           <X size={25} strokeWidth={1.8} />
         </button>
@@ -293,15 +297,23 @@ export function BridgeFullscreenPreview({
         </button>
       </div>
       <footer className={styles.fullscreenLabelBar}>
-        <div><strong>{photo.name}</strong><span>{position.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}</span></div>
+        <div><strong>{name}</strong><span>{position.toLocaleString("ko-KR")} / {total.toLocaleString("ko-KR")}</span></div>
         <div className={styles.fullscreenActiveLabels}>
           {rating ? <span className={styles.fullscreenRating}><Star size={13} fill="currentColor" /> {rating}</span> : null}
           {color ? <span><i style={{ background: color.color }} />{color.name}</span> : null}
           {!rating && !color ? <small>레이블 없음</small> : null}
         </div>
-        <p>1–5 별점 · 0 해제 · 6–9 컬러 · ⌥⌘ 숫자만 보기 · ⌥⌘A 전체</p>
+        <p>{hint}</p>
       </footer>
     </section>
+  );
+}
+
+export function BridgeFullscreenPreview({ photo, ...frame }: BridgeFullscreenProps & { photo: BridgeJpgFile }) {
+  return (
+    <BridgeFullscreenFrame {...frame} name={photo.name} hint="1–5 별점 · 0 해제 · 6–9 컬러 · ⌥⌘ 숫자만 보기 · ⌥⌘A 전체">
+      <BridgePreviewImage photo={photo} />
+    </BridgeFullscreenFrame>
   );
 }
 
