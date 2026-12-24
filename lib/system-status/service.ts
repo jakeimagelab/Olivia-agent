@@ -255,7 +255,7 @@ async function checkWorker(db: SupabaseClient, now: Date): Promise<SystemStatusI
   items.push(base?.nas_connected === true
     ? { id: "nas_connection", group: "mac_studio", label: "NAS", level: "ok", state: "연결됨" }
     : base?.nas_connected === false
-      ? { id: "nas_connection", group: "mac_studio", label: "NAS", level: "error", state: "연결 안 됨", detail: "Worker가 NAS 연결 실패를 보고했습니다.", remedy: SYSTEM_STATUS_GUIDANCE.workstationNotMounted }
+      ? { id: "nas_connection", group: "mac_studio", label: "NAS", level: "error", state: "연결 안 됨", detail: "맥스튜디오에 BackUp(RAID)가 연결돼 있지 않습니다.", remedy: SYSTEM_STATUS_GUIDANCE.nasNotMounted }
       : unknownItem("nas_connection", "mac_studio", "NAS", "Worker가 NAS 연결 상태를 아직 보고하지 않았습니다.", SYSTEM_STATUS_GUIDANCE.workerDiagnosticsMissing));
 
   const diagnostics = worker;

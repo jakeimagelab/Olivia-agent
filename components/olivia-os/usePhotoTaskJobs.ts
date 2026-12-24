@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { RemoteJobProgress } from "@/lib/remote-jobs/progress";
+import { isInternalRemoteJob } from "@/lib/remote-jobs/internalActions";
 import { PHOTO_TASK_ACTIONS, photoTaskNeedsAttention } from "@/lib/remote-jobs/photoTaskQueue";
 import type { BridgeFileAction } from "@/lib/photo-bridge/fileActions";
 
@@ -33,7 +34,7 @@ const COMPLETED_VISIBILITY_MS = 8_000;
 
 export function filterVisiblePhotoTaskJobs(jobs: readonly PhotoTaskJob[], now = Date.now()) {
   return jobs.filter((job) => {
-    if (!PHOTO_TASK_ACTIONS.includes(job.action)) return false;
+    if (!PHOTO_TASK_ACTIONS.includes(job.action) || isInternalRemoteJob(job)) return false;
     if (photoTaskNeedsAttention(job.status) || job.status === "CANCELED") return true;
     return job.status === "COMPLETED" && job.completed_at
       ? now - new Date(job.completed_at).getTime() < COMPLETED_VISIBILITY_MS

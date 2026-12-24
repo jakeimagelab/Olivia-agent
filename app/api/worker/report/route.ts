@@ -7,6 +7,8 @@ import { parseRemoteJobProgress } from "@/lib/remote-jobs/progress";
 import { syncPhotoMergeProject } from "@/lib/photo-storage/mergeSync";
 import { syncPhotoStageProject } from "@/lib/photo-storage/copySync";
 import { syncPhotoClassificationProject } from "@/lib/photo-storage/classificationSync";
+import { applyPhotoResultCheck } from "@/lib/olivia/photoResultCheck";
+import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
 import { recordPhotoJobResult } from "@/lib/olivia/photoJobResults";
 import { syncRawMatchWorkflow } from "@/lib/photo-storage/shootingProgress";
 
@@ -219,8 +221,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (data.action === PHOTO_CHECK_RESULTS_ACTION && status === "COMPLETED") {
+      // 정리하지 못해도 폴더는 확인 목록에 그대로 남고, 다음 확인에서 다시 본다.
+      await applyPhotoResultCheck(supabase, data, body.result).catch((checkError) => { console.error("[worker/report photo result check]", checkError); });
+    }
+
     // 채팅에서 시작한 사진 작업이면 같은 대화에 결과를 남긴다. 분류·JPG정리는 프로젝트, 나머지는 작업 id로 찾는다.
-    if (status !== "RUNNING" && typeof data.action === "string" && data.action.startsWith("PHOTO_")) {
+    if (status !== "RUNNING" && typeof data.action === "string" && data.action.startsWith("PHOTO_") && data.action !== PHOTO_CHECK_RESULTS_ACTION) {
       const trackedId = PHOTO_LIFECYCLE_ACTIONS.has(data.action) ? data.payload?.project_id : data.id;
       try {
         if (typeof trackedId === "string") await recordPhotoJobResult(supabase, trackedId);
@@ -230,11 +237,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const nasConnected = data.action === "LIST_FOLDER" && status === "COMPLETED"
-      ? true
-      : typeof body.nas_connected === "boolean"
-        ? body.nas_connected
-        : undefined;
+    // NAS 연결은 워커가 실제로 확인해 보낸 값만 믿는다. 폴더 목록 성공은 내장 SSD일 수도 있다.
+    const nasConnected = typeof body.nas_connected === "boolean" ? body.nas_connected : undefined;
     const { error: heartbeatError } = await supabase
       .from("remote_workers")
       .upsert({

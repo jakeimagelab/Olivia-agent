@@ -252,6 +252,9 @@
 .photoTaskStatusRow[data-state="cancelled"] { color: #667b76; background: #f4f7f6; }
 .photoTaskStatusRow > span { min-width: 0; flex: 1; display: grid; gap: 2px; }
 .photoTaskStatusRow strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.photoTaskStatusRow .photoTaskLine { display: flex; gap: 6px; }
+.photoTaskLine > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.photoTaskLine > b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
 .photoTaskStatusRow small { color: #5e7671; font-size: 11px; line-height: 1.35; }
 .photoTaskStatusRow[data-state="failed"] small { color: #a83f1e; }
 .photoTaskStatusSpin { animation: widget-spin .8s linear infinite; }
@@ -3473,6 +3476,8 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .headerWorkspaceStatus i[data-tone="ok"] { background: var(--ui2-ok); }
 .headerWorkspaceStatus i[data-tone="error"] { background: #d25a33; }
 .headerWorkspaceStatus i[data-tone="disconnected"] { background: #b83f3a; }
+.headerWorkspaceStatus span[data-tone="error"] { color: #b83f3a; }
+.headerWorkspaceStatus span[data-tone="error"] i { background: #b83f3a; }
 .headerTaskMenu > summary, .desktop .topBar[data-common-header] .caseContextActions button {
   display: inline-flex;
   align-items: center;
@@ -3511,9 +3516,11 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
   z-index: 20;
   top: calc(100% + var(--header-task-gap, 6px));
   right: clamp(8px, 1.5vw, 24px);
-  width: min(360px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 24px));
   max-height: var(--header-task-height, calc(100dvh - 80px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   overflow-y: auto;
   overscroll-behavior: contain;
   box-sizing: border-box;
@@ -3527,10 +3534,19 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .headerTaskMenu:not([open]) .headerTaskPopover { display: none; }
 .headerTaskPopover .statusPanelGroup { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .headerTaskPopover .statusPanelActiveGroup { min-width: 0; max-width: 100%; }
-.headerTaskPopover .statusPanelActiveChip { min-width: 0; }
+.headerTaskPopover .statusPanelActiveGroup { width: 100%; }
+/* 어두운 상단용 흰 글자가 밝은 창에서는 보이지 않아, 아래 작업 카드와 같은 색을 쓴다. */
+.headerTaskPopover .statusPanelActiveChip { width: auto; height: 30px; min-width: 0; flex: 1; border-color: var(--ui2-line); background: transparent; color: var(--ui2-text); }
+.headerTaskPopover .statusPanelActiveChip:hover { background: var(--ui2-green-soft); }
+.headerTaskPopover .statusPanelActiveChip span { text-align: left; font-size: var(--ui2-f2); }
+.headerTaskPopover .statusPanelActiveGauge { background: var(--ui2-green-soft); }
+.headerTaskPopover .statusPanelActiveGauge > i { background: var(--ui-brand-green, #155855); }
+.headerTaskPopover .statusPanelActiveCancel { border-color: var(--ui2-line); background: transparent; color: var(--ui2-text); }
+.headerTaskPopover .statusPanelCancelPending { color: var(--ui2-dim); }
 .headerTaskPopover .statusPanel { position: static; width: 100%; max-height: none; box-shadow: none; }
 .headerTaskPopover > p { margin: 4px; color: var(--ui2-dim); font-size: var(--ui2-f2); }
-.headerTaskJobs { display: grid; gap: 5px; max-height: min(65vh, 550px); overflow-y: auto; }
+/* 스크롤은 바깥 창 하나만 한다. 안쪽에도 두면 카드가 눌려 잘려 보인다. */
+.headerTaskJobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .blockedPhotoTasks { display: grid; gap: 5px; color: var(--ui2-text); }
 .blockedPhotoTasks > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 2px 0; }
 .desktop .topBar[data-common-header] .caseContextActions button[data-active="true"] { background: var(--ui2-green-soft); }

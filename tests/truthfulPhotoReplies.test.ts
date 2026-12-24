@@ -53,10 +53,11 @@ describe("홈 섹션", () => {
       myTurn: [
         entry("a", "photo_first_approval", "/a", 1, "p1"), entry("a-again", "photo_first_approval", "/a?x", 1, "p1"),
         entry("old", "photo_first_approval", "/o", 31, "p2"), entry("month", "photo_first_approval", "/m", 29, "p3"),
+        entry("old-classify", "photo_second_approval", "/c", 31, "p4"), entry("classify", "photo_second_approval", "/d", 29, "p5"),
       ],
       recentActivity: [],
     }, NOW);
-    expect(confirmations.map(({ id }) => id)).toEqual(["a", "month"]);
+    expect(confirmations.map(({ id }) => id)).toEqual(["a", "month", "classify"]);
   });
 
   it("이름은 3건만 적고 나머지는 건수로 줄인다", () => {

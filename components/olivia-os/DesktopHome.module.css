@@ -124,10 +124,6 @@
 .sectionBody:has(.editor) { max-height: 600px; }
 .sectionBody[hidden] { display: none; }
 .empty { margin: 0; padding: 18px 16px; color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
-/* 아래쪽 줄에서 눌러도 결과가 보이게 목록 위에 붙여 둔다. */
-.sectionBody > .notice,
-.sectionBody > .error { position: sticky; z-index: 1; top: 0; background: #fff; border-bottom: 1px solid #EEF1EB; }
-.notice { margin: 0; padding: 8px 16px; color: #2B6B47; font-size: 12px; }
 .error { margin: 0; padding: 8px 16px; color: var(--ui-orange-strong, #C94C22); font-size: var(--ui2-f2, 11px); }
 
 .item + .item,
@@ -144,6 +140,11 @@
 .rowText small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowText strong { color: var(--ui-text, #2F3833); font-size: var(--ui2-f3, 13px); font-weight: 500; }
 .rowText small { color: var(--ui-text-secondary, #626D65); font-size: var(--ui2-f2, 11px); }
+.rowText small[data-state="done"] { color: #2B6B47; }
+.rowText small[data-state="failed"] { color: var(--ui-orange-strong, #C94C22); white-space: normal; }
+.rowError { margin: -4px 0 0; padding: 0 16px 10px; color: var(--ui-orange-strong, #C94C22); font-size: var(--ui2-f2, 11px); }
+.gauge { display: block; height: 3px; margin-top: 2px; overflow: hidden; border-radius: 99px; background: var(--ui-green-soft, #E2EBE3); }
+.gauge > i { display: block; height: 100%; border-radius: inherit; background: var(--ui-brand-green, #155855); transition: width .24s ease; }
 .row[data-done] strong { color: var(--ui-text-secondary, #626D65); text-decoration: line-through; }
 .check { flex: none; width: 36px; height: 44px; display: grid; place-items: center; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ui-brand-green, #155855); cursor: inherit; }

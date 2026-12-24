@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { getPersonSelectRoots } from "@/lib/person-select/sourceRoots";
 import { isHiddenSystemFile } from "@/lib/photo/extensions";
+import { NAS_DISCONNECTED_MESSAGE } from "@/lib/remote-jobs/nasRoot";
+import { isNasConnected, storageDriveId as storageId } from "@/lib/remote-jobs/node/nasMount";
 import { normalizeRemoteNasRelativePath } from "@/lib/remote-nas/path";
 import type { RemoteNasSelection } from "@/lib/remote-nas/types";
 import { BRIDGE_RAW_STORAGE_ROOT } from "@/lib/selectMatch/bridgeRawCopyTypes";
@@ -46,10 +47,6 @@ export async function resolveBridgeRawSearchDirectory(directory: string) {
   return resolveDirectory(directory, await photoStorageRoots());
 }
 
-function storageId(root: string) {
-  return "drive-" + createHash("sha256").update(root.normalize("NFC")).digest("hex").slice(0, 20);
-}
-
 export async function lookupBridgeRawSearchFolder(request: unknown): Promise<{
   mode: "raw-search-drop"; selection: RemoteNasSelection | null;
 }> {
@@ -75,7 +72,11 @@ export async function lookupBridgeRawSearchFolder(request: unknown): Promise<{
     };
   } catch (error) {
     if (signal.aborted) throw new Error("워커에서 드롭한 폴더 확인이 지연됐습니다. 다시 놓거나 폴더 선택을 사용해 주세요.");
-    if (error instanceof RawMatchRootMissingError) return { mode: "raw-search-drop", selection: null };
+    if (error instanceof RawMatchRootMissingError) {
+      // 연결된 드라이브에 없고 NAS도 빠져 있으면, 없는 폴더라고 하지 않고 NAS 연결을 먼저 알린다.
+      if (!await isNasConnected()) throw new Error(NAS_DISCONNECTED_MESSAGE);
+      return { mode: "raw-search-drop", selection: null };
+    }
     throw error;
   }
 }

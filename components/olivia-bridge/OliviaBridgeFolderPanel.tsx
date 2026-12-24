@@ -9,7 +9,7 @@ import { BridgeFolderReadFailure, OliviaBridgeFolderTree, type FolderTreeProps }
 import { bridgeFolderDisplayPath, bridgeFolderKey, type BridgeFolderTreeEntry } from "@/lib/photo-bridge/folderTree";
 import type { BridgeSelectionView } from "@/lib/photo-bridge/labels";
 import type { PhotoQualityFlag } from "@/lib/photo-quality/types";
-import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
+import { NAS_STATE_LABEL, useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import type { CustomerSelectionComparisonFilter } from "@/lib/select-gallery/customerBridge";
 import { useOliviaBridgeNavigator } from "./useOliviaBridgeNavigator";
 import styles from "./OliviaBridgeWorkspace.module.css";
@@ -97,8 +97,9 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
   const rootCount = tree.folderTotals[rootKey];
 
   const navigator = useOliviaBridgeNavigator(root);
-  const { nasTone } = useSharedPhotoWorkerStatus();
-  const nasOnline = nasTone === "ok";
+  // 맥스튜디오 내장 SSD 폴더는 NAS가 빠져 있어도 열 수 있어, 버튼은 맥스튜디오 연결로만 막는다.
+  const { nasTone, workers } = useSharedPhotoWorkerStatus();
+  const studioOnline = workers[0]?.online === true;
   const visibleFilters = ["all", "starred", "raw"].flatMap((key) => {
     const item = [...fileFilters, ...selectionFilters].find((filter) => filter.key === key);
     return item ? [item] : [];
@@ -115,10 +116,10 @@ export const OliviaBridgeFolderPanel = memo(function OliviaBridgeFolderPanel({
         <div className={styles.filterList}>
           <small>위치</small>
           <button type="button" onClick={onPickLocal}><span><HardDrive size={13} /> MacBook / 외장 드라이브</span></button>
-          <button type="button" data-nas-tone={nasTone} disabled={!nasOnline} onClick={onPickNas}><span><HardDrive size={13} /> NAS</span><b>{nasOnline ? "연결" : "미연결"}</b></button>
+          <button type="button" data-nas-tone={nasTone} disabled={!studioOnline} onClick={onPickNas}><span><HardDrive size={13} /> NAS</span><b>{NAS_STATE_LABEL[nasTone]}</b></button>
           {navigator.locations.map(({ entry, disconnected }) => (
-            <button key={bridgeFolderDisplayPath(entry)} type="button" disabled={disconnected || (entry.kind === "remote" && !nasOnline)} onClick={() => tree.onOpenFolder(entry)}>
-              <span>{entry.name}</span>{disconnected || (entry.kind === "remote" && !nasOnline) ? <b>미연결</b> : null}
+            <button key={bridgeFolderDisplayPath(entry)} type="button" disabled={disconnected || (entry.kind === "remote" && !studioOnline)} onClick={() => tree.onOpenFolder(entry)}>
+              <span>{entry.name}</span>{disconnected || (entry.kind === "remote" && !studioOnline) ? <b>미연결</b> : null}
             </button>
           ))}
           <small>즐겨찾기</small>

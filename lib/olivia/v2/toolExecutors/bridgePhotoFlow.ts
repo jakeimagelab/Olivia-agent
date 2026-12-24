@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isBridgeSceneTask, type BridgePhotoRequest, type BridgePhotoTask } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaContextSnapshot } from "@/lib/olivia/v2/types";
 import type { BridgeChatChoice, BridgeChatJob, BridgeChatTaskHandoff } from "@/lib/photo-bridge/chatPhotoTask";
+import { BRIDGE_REPLY_DECLINE, BRIDGE_REPLY_EXPRESSION, BRIDGE_REPLY_NUMBER, BRIDGE_REPLY_POSITIVE } from "@/lib/photo-bridge/chatPhotoReply";
 import { bridgeChatColorNames } from "@/lib/photo-bridge/chatPhotoScope";
 import { bridgePhotoFolderCandidates, resolveChosenBridgeFolder, type BridgePhotoFolder } from "./bridgePhotoFolders";
 import { isFilteredBridgeTask, photoScopeHeading, prepareBridgePhotoScope, type BridgePhotoScope } from "./bridgePhotoScope";
@@ -11,10 +12,6 @@ import { callOliviaApi } from "./http";
 
 const flowLifetime = 15 * 60_000;
 const finishLifetime = 4 * 60 * 60_000;
-const replyExpression = /^사진 작업 (선택|이어서) ([a-f0-9-]{36})(?: (\d+))?$/u;
-const positive = /^(?:네|예|응|ㅇㅇ|ㅇㅋ|좋아|확인|진행|진행해|해줘|전체로 진행|그대로 해)[.! ]*$/u;
-const decline = /^(?:아니|아니요|취소|그만|하지 마|하지마|중지)[.! ]*$/u;
-
 type Decision = { whole: boolean; prepare: boolean; signature?: string };
 const initialDecision: Decision = { whole: false, prepare: false };
 
@@ -51,23 +48,23 @@ export function readBridgePhotoFlow(value: unknown): BridgePhotoFlow | undefined
 }
 
 export function isBridgePhotoButtonReply(message: string) {
-  return replyExpression.test(message);
+  return BRIDGE_REPLY_EXPRESSION.test(message);
 }
 
 export function isBridgePhotoReply(message: string) {
-  return replyExpression.test(message) || positive.test(message) || decline.test(message) || /^[1-9]\d?번?(?:으로)?$/u.test(message);
+  return BRIDGE_REPLY_EXPRESSION.test(message) || BRIDGE_REPLY_POSITIVE.test(message) || BRIDGE_REPLY_DECLINE.test(message) || BRIDGE_REPLY_NUMBER.test(message);
 }
 
 export function bridgePhotoReplyChoice(message: string, flow: BridgePhotoFlow): number | "resume" | undefined {
-  const reply = replyExpression.exec(message);
+  const reply = BRIDGE_REPLY_EXPRESSION.exec(message);
   if (reply) {
     if (reply[2] !== flow.id) return;
     if (reply[1] === "이어서") return "resume";
     return Number(reply[3]);
   }
-  if (decline.test(message)) return 0;
-  if (flow.prompt?.kind !== "folder" && flow.prompt?.kind !== "client" && positive.test(message)) return 1;
-  if (/^[1-9]\d?번?(?:으로)?$/u.test(message)) return Number(message.match(/^\d+/u)?.[0]);
+  if (BRIDGE_REPLY_DECLINE.test(message)) return 0;
+  if (flow.prompt?.kind !== "folder" && flow.prompt?.kind !== "client" && BRIDGE_REPLY_POSITIVE.test(message)) return 1;
+  if (BRIDGE_REPLY_NUMBER.test(message)) return Number(message.match(/^\d+/u)?.[0]);
 }
 
 function ask(flow: BridgePhotoFlow, message: string, labels: readonly string[], prompt: BridgePhotoFlow["prompt"]): PreparedBridgeTurn {
@@ -282,9 +279,12 @@ export async function prepareBridgePhotoTurn(input: {
   const { db, context, request, previous, reply, recentRuns } = input;
   if (request?.kind === "question") return { message: request.tasks.map(({ task }) => BRIDGE_TASK_HELP[task]).join("\n") };
   if (request?.kind === "invalid") return { message: request.message ?? "사진 작업 조건을 확인해 주세요." };
-  if (replyExpression.test(reply) && !previous) return { message: "사진 작업 선택이 만료되었습니다. 작업을 다시 요청해 주세요." };
+  if (BRIDGE_REPLY_EXPRESSION.test(reply) && !previous) return { message: "사진 작업 선택이 만료되었습니다. 작업을 다시 요청해 주세요." };
 
   const selected = previous ? bridgePhotoReplyChoice(reply, previous) : undefined;
+  if (previous && !previous.prompt && typeof selected === "number" && isBridgePhotoButtonReply(reply)) {
+    return { message: "이미 답한 카드예요. 다시 하려면 채팅으로 요청해 주세요.", retainPrevious: true };
+  }
   if (previous && selected !== undefined) {
     if (selected === 0) {
       if (previous.prompt?.kind === "cancel" && previous.waiting) return { message: "현재 작업을 계속합니다.", flow: { ...previous, prompt: undefined } };
@@ -321,7 +321,7 @@ export async function prepareBridgePhotoTurn(input: {
     return prepareFlow(db, context, { ...previous, prompt: undefined, folder: folder ?? previous.folder,
       clientId: clientId ?? previous.clientId }, recentRuns);
   }
-  if (replyExpression.test(reply)) return { message: "사진 작업 선택이 바뀌었습니다. 가장 최근의 버튼을 사용해 주세요.", flow: previous };
+  if (BRIDGE_REPLY_EXPRESSION.test(reply)) return { message: "사진 작업 선택이 바뀌었습니다. 가장 최근의 버튼을 사용해 주세요.", flow: previous };
   if (request?.kind === "cancel") {
     if (previous?.prompt && previous.tasks.some((candidate) => request.tasks.some(({ task }) => task === candidate.task))) {
       if (input.claim && !await input.claim(previous)) return { message: "이미 처리한 사진 작업입니다.", retainPrevious: true };

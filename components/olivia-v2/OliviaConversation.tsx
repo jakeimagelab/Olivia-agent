@@ -1,6 +1,7 @@
 "use client";
 
 import { OliviaBridgePhotoProgress } from "./OliviaBridgePhotoProgress";
+import { bridgeChoiceCardState } from "@/lib/photo-bridge/chatPhotoReply";
 import { isHomeAskHidden, OliviaHomeAskCard } from "./OliviaHomeAskCard";
 import { useDictation } from "./useDictation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -524,10 +525,14 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                   {message.blocks.map((block, index) => {
                     if (block.type === "text") return <MarkdownText key={index} text={message.role === "user" ? bridgeChoiceLabel(block.text, messages) : block.text} isUser={message.role === "user"} />;
                     if (block.type === "status") return <div key={index} className="olivia-message__status">{block.text}</div>;
-                    if (block.type === "bridge_photo_choices") return <div key={index} className="olivia-approval-card__actions">
-                      {block.choices.map((choice) => <button key={choice.value} type="button" title={choice.label}
-                        disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
-                    </div>;
+                    if (block.type === "bridge_photo_choices") {
+                      const cardState = bridgeChoiceCardState(block.choices, messages.slice(messageIndex + 1));
+                      return cardState !== "pending" ? <div key={index} className="olivia-message__status" role="status">{cardState}</div>
+                        : <div key={index} className="olivia-approval-card__actions">
+                          {block.choices.map((choice) => <button key={choice.value} type="button" title={choice.label}
+                            disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
+                        </div>;
+                    }
                     if (block.type === "bridge_photo_job") return <OliviaBridgePhotoProgress key={index} job={block.job} canContinue={!isSending}
                       onContinue={(message) => void sendMessage(message)} />;
                     if (block.type === "progress") return <ProgressTimeline key={index} steps={block.steps} />;

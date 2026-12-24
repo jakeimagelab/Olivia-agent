@@ -117,7 +117,7 @@ describe("POST /api/remote-jobs worker targeting", () => {
 });
 
 describe("checked RAW job admission", () => {
-  async function postCheckedRawMatch(sourceKind: "nas" | "local") {
+  async function postCheckedRawMatch(sourceKind: "nas" | "local", relativePath = "1118_자람한방/JPG전체") {
     const { POST } = await import("@/app/api/remote-jobs/route");
     return POST(new NextRequest("http://localhost/api/remote-jobs", {
       method: "POST",
@@ -125,7 +125,7 @@ describe("checked RAW job admission", () => {
         action: "PHOTO_BRIDGE_RAW_CHECKED",
         ...(sourceKind === "local" ? { target_worker: "jake-macbookpro-01" } : {}),
         payload: { mode: "preview", sourceKind, outputFolder: "Selected_RAW",
-          jpgRoot: { projectKey: "fixture", folderName: "JPG전체", relativePath: "1118_자람한방/JPG전체" },
+          jpgRoot: { projectKey: "fixture", folderName: "JPG전체", relativePath },
           selectedJpgs: [{ name: "A.JPG", relativePath: "A.JPG", size: 1234, captureTimeMs: null }],
         },
       }),
@@ -150,10 +150,17 @@ describe("checked RAW job admission", () => {
 
   it("does not queue a NAS copy when the worker reports the NAS is disconnected", async () => {
     state.worker = { last_seen_at: new Date().toISOString(), nas_connected: false };
-    const response = await postCheckedRawMatch("nas");
+    const response = await postCheckedRawMatch("nas", "Volumes/BackUp(RAID)/Projects/1118_자람한방/JPG전체");
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ ok: false, error: "Mac Studio에서 NAS를 연결해 주세요." });
+    expect(await response.json()).toMatchObject({ ok: false, error: "맥스튜디오에 NAS(BackUp(RAID))가 연결돼 있지 않아요. Finder에서 연결한 뒤 다시 시도해 주세요" });
     expect(state.inserted).toEqual([]);
+  });
+
+  it("still queues work inside the Mac Studio when only the NAS is disconnected", async () => {
+    state.worker = { last_seen_at: new Date().toISOString(), nas_connected: false };
+    const response = await postCheckedRawMatch("nas");
+    expect(response.status).toBe(200);
+    expect(state.inserted).toHaveLength(1);
   });
 });
 

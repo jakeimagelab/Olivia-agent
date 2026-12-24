@@ -1,6 +1,5 @@
 export const RAW_LOCAL_WORKER_OFFLINE = "이 Mac에서 실행하려면 맥북 Olivia Worker를 켜 주세요.";
 export const RAW_STUDIO_WORKER_OFFLINE = "Mac Studio의 Olivia Worker를 켜 주세요.";
-export const RAW_NAS_DISCONNECTED = "Mac Studio에서 NAS를 연결해 주세요.";
 
 export function rawMatchUnavailable(reason: string) {
   return "실행할 수 없어요: " + reason;

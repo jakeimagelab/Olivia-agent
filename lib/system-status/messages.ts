@@ -15,6 +15,7 @@ export const SYSTEM_STATUS_GUIDANCE = {
   mcpSignalUnavailable: "시스템 진단 migration을 적용한 뒤 Hermes MCP 연결을 다시 확인하세요.",
   workerOffline: "Mac Studio의 Olivia Worker와 Remote Bridge가 실행 중인지 확인하세요.",
   workerMissing: "Mac Studio Worker를 한 번 실행해 서버에 heartbeat를 보내세요.",
+  nasNotMounted: "맥스튜디오 Finder에서 BackUp(RAID)를 연결하세요.",
   workstationNotMounted: "Mac Studio에서 Workstation 볼륨이 마운트되어 있는지 확인하세요.",
   workstationPermission: "시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한에서 OliviaWorker.app 권한을 확인하세요.",
   agentstationNotMounted: "Mac Studio에서 Agentstation 볼륨이 마운트되어 있는지 확인하세요.",

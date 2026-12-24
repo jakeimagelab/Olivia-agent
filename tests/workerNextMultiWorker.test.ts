@@ -89,6 +89,13 @@ describe("GET /api/worker/next with multiple workers", () => {
     expect(state.workerUpdates).toBe(0);
   });
 
+  it.each([["true", true], ["false", false], [undefined, null]])("워커가 보낸 NAS 상태 %s를 %s로 저장한다", async (header, stored) => {
+    state.remoteJob = null;
+    const { GET } = await import("@/app/api/worker/next/route");
+    await GET(new NextRequest("http://localhost/api/worker/next", header ? { headers: { "x-olivia-nas-connected": header } } : undefined));
+    expect(state.workerUpserts.at(-1)).toMatchObject({ nas_connected: stored });
+  });
+
   it("preserves primary photo claim order while recording one final heartbeat", async () => {
     state.authenticatedWorker = "jake-macstudio-01";
     const { GET } = await import("@/app/api/worker/next/route");

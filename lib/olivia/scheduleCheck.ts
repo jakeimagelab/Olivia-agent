@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isDailyWorkCalendarTaskDone, createDailyWorkMemo, shiftDailyWorkDate, type DailyWorkMemo } from "./dailyWorkMemo";
+import { withoutDismissed } from "./homeDismissals";
 import { readStoredMemo, saveDailyWorkMemo } from "./dailyWorkMemoStorage";
 
 export type ScheduleTask = {
@@ -52,7 +53,7 @@ export async function applyScheduleChecks<T extends ScheduleTask>(db: SupabaseCl
   return tasks.map((task) => ({ ...task, completed: isScheduleDone(task, memos) }));
 }
 
-/** 어제·오늘 일정 중 끝날 시각이 지났는데 체크하지 않은 것. */
+/** 어제·오늘 일정 중 끝날 시각이 지났는데 체크하지 않은 것. "안 했음"으로 닫은 일정은 뺀다. */
 export async function findOverdueSchedules(db: SupabaseClient, today: string, now = Date.now()): Promise<ScheduleTask[]> {
   const { data, error } = await db.from("calendar_tasks")
     .select("id,title,date,time,end_time,completed,location,category,memo")
@@ -61,7 +62,7 @@ export async function findOverdueSchedules(db: SupabaseClient, today: string, no
     .order("time", { ascending: true, nullsFirst: false });
   if (error) throw new Error(`일정 조회 실패: ${error.message}`);
   const ended = ((data ?? []) as ScheduleTask[]).filter((task) => scheduleEndsAt(task) <= now);
-  return (await applyScheduleChecks(db, ended)).filter((task) => !task.completed);
+  return withoutDismissed(db, "schedule.not_done", (await applyScheduleChecks(db, ended)).filter((task) => !task.completed));
 }
 
 /** 일정 완료 값과 업무 카드에 따로 저장된 체크를 함께 바꾼다. */

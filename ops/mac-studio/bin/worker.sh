@@ -78,6 +78,21 @@ boolean_header_for_root() {
   print -- "x-olivia-${kind}-accessible: $accessible"
 }
 
+# 3초 안에 끝나지 않으면 포기한다. 끊긴 NAS를 읽다가 워커 전체가 멈추지 않게 한다.
+run_with_timeout() {
+  /usr/bin/perl -e 'my $s = shift; my $p = fork; exit 1 unless defined $p; if (!$p) { exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill 9, $p; exit 124 }; alarm $s; waitpid $p, 0; exit($? ? 1 : 0)' 3 "$@"
+}
+
+# 폴더 이름만 남은 경우까지 구분하려고 실제 마운트 목록에 있고 읽히는지 확인한다.
+nas_connected() {
+  local root="${${OLIVIA_NAS_ROOT:-/Volumes/BackUp(RAID)}%/}"
+  if [[ "$root" == /Volumes/* ]]; then
+    run_with_timeout /sbin/mount 2>/dev/null | /usr/bin/grep -qF " on $root (" || { print false; return; }
+  fi
+  if run_with_timeout /bin/ls -1 "$root/" >/dev/null 2>&1; then print true; else print false; fi
+}
+
 poll_once() {
   local job_file http_code curl_status bridge_status
   job_file="$(mktemp "${TMPDIR:-/tmp}/olivia-worker-job.XXXXXX")" || return 1
@@ -85,6 +100,7 @@ poll_once() {
   headers=(
     -H "Authorization: Bearer $WORKER_TOKEN_VALUE"
     -H "x-olivia-worker: $WORKER_ID_VALUE"
+    -H "x-olivia-nas-connected: $(nas_connected)"
     -H "x-olivia-openai-api-key-configured: $([[ -n "${OPENAI_API_KEY:-}" ]] && print true || print false)"
   )
 

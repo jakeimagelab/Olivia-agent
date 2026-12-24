@@ -75,6 +75,7 @@ describe("buildStatusPanelCollections", () => {
     }));
     expect(result.myTurn[0]?.actions).toEqual([
       expect.objectContaining({ endpoint: "/api/photo-storage/projects/photo-1/approve", kind: "api" }),
+      expect.objectContaining({ label: "이미 했음", endpoint: "/api/photo-storage/projects/photo-1/complete", kind: "api" }),
       expect.objectContaining({ endpoint: "/api/photo-storage/projects/photo-1/defer", kind: "api" }),
       expect.objectContaining({ href: "/olivia-bridge?remoteFolder=0927_BLS_TEST%2F%EC%9B%90%EB%B3%B8", kind: "open" }),
     ]);

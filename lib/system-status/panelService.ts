@@ -3,10 +3,11 @@ import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { STEP_INFO } from "@/lib/clientStepInfo";
 import { buildStepAppLink } from "@/lib/clientAppLinks";
-import { ACTIVE_PHOTO_PROJECT_STATUSES, isPhotoProjectPendingVisible } from "@/lib/photo-storage/notificationPolicy";
+import { ACTIVE_PHOTO_PROJECT_STATUSES, isPhotoProjectAwaitingAnswer } from "@/lib/photo-storage/notificationPolicy";
 import { eventForStatus } from "@/lib/photo-storage/server";
 import type { PhotoProjectStatus } from "@/lib/photo-storage/types";
 import { parseRemoteJobProgress } from "@/lib/remote-jobs/progress";
+import { EXCLUDE_INTERNAL_RAW_FILTER, INTERNAL_ACTIONS_DB_LIST, isInternalRemoteJob } from "@/lib/remote-jobs/internalActions";
 import { getConfiguredWorkerId } from "@/lib/remoteWorkerAuth";
 import { getWorkflowDisplayStepKey, STEP_NAME } from "@/lib/workflow";
 import { findWorkflowConsistencyIssues, type WorkflowConsistencyIssue } from "@/lib/workflowAutomation";
@@ -100,11 +101,9 @@ type QueryResult<T> = { data: T[] | null; error: { message?: string } | null };
 
 const JOB_ACTION_LABEL: Record<string, string> = {
   PHOTO_SORT: "사진 분류",
-  LIST_FOLDER: "폴더 조회",
   PHOTO_PREPARE_SOURCE: "JPG정리",
   PHOTO_STAGE_JPG: "JPG 복사",
   PHOTO_CLASSIFY_WORK: "사진 정리",
-  COPY_TEST: "복사 테스트",
   PHOTO_RAW_MATCH: "RAW 매칭",
   PHOTO_RESIZE: "사진 리사이즈",
   PHOTO_AI_SELECT: "AI 컷 정리",
@@ -234,7 +233,8 @@ function photoActions(project: PhotoProjectRow, options: { retry?: boolean } = {
   }
   return [
     apiAction(`approve:${project.id}`, project.status === "MERGE_COMPLETED" ? "분류 시작" : "승인", `/api/photo-storage/projects/${project.id}/approve`, { tone: "primary" }),
-    apiAction(`defer:${project.id}`, "미루기", `/api/photo-storage/projects/${project.id}/defer`),
+    apiAction(`complete:${project.id}`, "이미 했음", `/api/photo-storage/projects/${project.id}/complete`),
+    apiAction(`defer:${project.id}`, "3일 뒤", `/api/photo-storage/projects/${project.id}/defer`),
     openAction(`open:${project.id}`, "열어보기", href),
   ];
 }
@@ -341,7 +341,7 @@ export function buildStatusPanelCollections(input: {
   const failedTasks = input.failedTasks ?? [];
   const blockedEvents = input.blockedEvents ?? [];
   const backups = input.backups ?? [];
-  const remoteJobs = input.remoteJobs ?? [];
+  const remoteJobs = (input.remoteJobs ?? []).filter((job) => !isInternalRemoteJob(job));
   const fallbackRows = input.fallbackRows ?? [];
   const nowMs = input.nowMs ?? Date.now();
   const runById = new Map(workflowRuns.map((run) => [run.id, run]));
@@ -458,7 +458,7 @@ export function buildStatusPanelCollections(input: {
   const representedRuns = new Set<string>();
   for (const project of photoProjects) {
     if (!["READY", "DEFERRED", "MERGE_COMPLETED"].includes(project.status)) continue;
-    if (!isPhotoProjectPendingVisible({
+    if (!isPhotoProjectAwaitingAnswer({
       status: project.status as PhotoProjectStatus,
       notification_deferred_until: project.notification_deferred_until ?? null,
       notification_dismissed_at: project.notification_dismissed_at ?? null,
@@ -519,6 +519,10 @@ export function buildStatusPanelCollections(input: {
       clientId: run?.client_id ?? approval.client_id,
       workflowRunId: approval.workflow_run_id,
       createdAt: approval.created_at,
+      actions: [
+        apiAction(`approve-approval:${approval.id}`, "승인", `/api/agent/approvals/${approval.id}/approve`, { tone: "primary" }),
+        apiAction(`reject-approval:${approval.id}`, "반려", `/api/agent/approvals/${approval.id}/reject`),
+      ],
     });
   }
 
@@ -712,7 +716,7 @@ export async function collectStatusPanelData(options: {
     db.from("worker_events").select("id,event_type,folder_name,file_count,total_bytes,status,created_at")
       .order("created_at", { ascending: false }).limit(RECENT_LIMIT),
     db.from("remote_jobs").select("id,action,status,payload,progress,message,error,cancel_requested_at,created_at,completed_at")
-      .neq("action", "PING").order("created_at", { ascending: false }).limit(200),
+      .not("action", "in", INTERNAL_ACTIONS_DB_LIST).or(EXCLUDE_INTERNAL_RAW_FILTER).order("created_at", { ascending: false }).limit(200),
     db.from("olivia_chat_messages").select("id,metadata,created_at")
       .eq("role", "assistant").not("metadata->>fallbackReason", "is", null).gte("created_at", since24h)
       .order("created_at", { ascending: false }).limit(500),

@@ -27,6 +27,7 @@ import {
   type StatusPanelSectionKey,
   type StatusPanelSectionState,
 } from "@/lib/system-status/panelModel";
+import { isConfirmationEntry } from "@/lib/olivia/desktop/homeSections";
 import type { StatusPanelAction, StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { cancelRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
@@ -47,7 +48,7 @@ import styles from "./OliviaDesktop.module.css";
 
 const TRANSIENT_RECHECK_MS = 30_000;
 
-function StatusPanelButtonContent() {
+function StatusPanelButtonContent({ listedJobIds }: { listedJobIds: ReadonlySet<string> }) {
   const [open, setOpen] = useState(false);
   const { data, loading, error, refresh } = useOliviaRuntimeStatus();
   const [actionStates, setActionStates] = useState<Record<string, StatusPanelEntryActionState>>({});
@@ -116,7 +117,9 @@ function StatusPanelButtonContent() {
     () => data ? systemAttentionItems(data).filter((entry) => !deferredIssueIds.has(entry.id)) : [],
     [data, deferredIssueIds],
   );
-  const badge = statusPanelBadge({ issues, myTurnCount: data?.myTurn.length ?? 0 });
+  // 승인처럼 답이 필요한 것은 홈의 대표님 확인에만 보여준다.
+  const myTurn = useMemo(() => (data?.myTurn ?? []).filter((entry) => !isConfirmationEntry(entry)), [data]);
+  const badge = statusPanelBadge({ issues, myTurnCount: myTurn.length });
   const effectiveBadge = error && !data ? { tone: "orange" as const, count: 1 } : badge;
   const rawServerProgress = data?.progress ?? [];
   const remoteJobProjectIds = new Set(
@@ -144,7 +147,9 @@ function StatusPanelButtonContent() {
     : backgroundJobs.slice(0, remainingBackgroundSlots);
   const hiddenProgressCount = Math.max(0, progressCount - displayedShootingProgress.length - displayedServerProgress.length - displayedBackgroundJobs.length);
   const topBarProgressEntry = useMemo<StatusPanelEntry | null>(() => {
-    const remoteEntry = serverProgress.find((entry) => entry.kind === "remote_job_progress") ?? serverProgress[0];
+    // 바로 아래 작업 카드로 이미 보이는 작업은 한 번 더 띄우지 않는다.
+    const unlisted = serverProgress.filter((entry) => !entry.remoteJob || !listedJobIds.has(entry.remoteJob.id));
+    const remoteEntry = unlisted.find((entry) => entry.kind === "remote_job_progress") ?? unlisted[0];
     if (remoteEntry) return remoteEntry;
     const shooting = visibleShootingProgress[0];
     if (!shooting) return null;
@@ -159,7 +164,7 @@ function StatusPanelButtonContent() {
       workflowRunId: shooting.workflowRunId,
       progressPercent: shooting.progressPercent,
     };
-  }, [serverProgress, visibleShootingProgress]);
+  }, [listedJobIds, serverProgress, visibleShootingProgress]);
 
   useEffect(() => {
     if (!selectedRemoteProgress?.remoteJob) return;
@@ -292,7 +297,7 @@ function StatusPanelButtonContent() {
         onClick={() => setOpen((current) => !current)}
       >
         <UserRoundCheck size={15} />
-        <span>내 차례 {data?.myTurn.length ?? 0}</span>
+        <span>내 차례 {myTurn.length}</span>
       </button>
 
       <div className={styles.statusPanel} role="dialog" aria-label="상태 및 알림" hidden={!open}>
@@ -347,12 +352,12 @@ function StatusPanelButtonContent() {
             <StatusPanelSection
               icon={<UserRoundCheck size={14} />}
               label="내 차례"
-              count={data.myTurn.length}
+              count={myTurn.length}
               open={sections.myTurn}
               onToggle={() => toggleSection("myTurn")}
             >
               <CompactedStatusPanelEntryList
-                entries={data.myTurn}
+                entries={myTurn}
                 empty={<p className={styles.statusPanelEmpty}>지금 직접 확인할 항목이 없습니다.</p>}
                 onOpen={openEntry}
                 onAction={executeAction}
@@ -427,10 +432,10 @@ function StatusPanelButtonContent() {
   );
 }
 
-export function StatusPanelButton() {
+export function StatusPanelButton({ listedJobIds }: { listedJobIds: ReadonlySet<string> }) {
   return (
     <StatusPanelErrorBoundary>
-      <StatusPanelButtonContent />
+      <StatusPanelButtonContent listedJobIds={listedJobIds} />
     </StatusPanelErrorBoundary>
   );
 }

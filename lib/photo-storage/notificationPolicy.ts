@@ -54,6 +54,15 @@ export function isPhotoProjectActionable(project: Pick<PhotoStorageProject, "sta
   return ACTIONABLE_PHOTO_PROJECT_STATUSES.has(project.status);
 }
 
+/** 지금 대표님께 물어볼 폴더. [3일 뒤]로 미룬 동안은 빠지고, 미룬 날이 지나면 다시 나온다. */
+export function isPhotoProjectAwaitingAnswer(
+  project: Pick<PhotoStorageProject, "status" | "notification_deferred_until" | "notification_dismissed_at">,
+  nowMs = Date.now(),
+): boolean {
+  if (!isPhotoProjectActionable(project) || project.notification_dismissed_at) return false;
+  return !project.notification_deferred_until || !(new Date(project.notification_deferred_until).getTime() > nowMs);
+}
+
 export function isPhotoProjectPendingVisible(
   project: Pick<PhotoStorageProject, "status" | "notification_deferred_until" | "notification_dismissed_at">,
   nowMs = Date.now(),

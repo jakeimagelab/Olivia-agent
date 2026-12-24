@@ -24,7 +24,8 @@ export async function GET(request: NextRequest) {
     const supabase = getSupabaseAdmin();
     const now = new Date().toISOString();
     const nasHeader = request.headers.get("x-olivia-nas-connected")?.trim().toLowerCase();
-    const nasConnected = nasHeader === "true" ? true : nasHeader === "false" ? false : undefined;
+    // 확인값을 보내지 않는 예전 워커면 지난 값을 계속 믿지 않고 "모름"으로 되돌린다.
+    const nasConnected = nasHeader === "true" ? true : nasHeader === "false" ? false : null;
     const workerDiagnostics = workerDiagnosticsToRow(readWorkerDiagnostics(request.headers));
 
     // 승인된 촬영 프로젝트를 원격 실행 큐로 넘기는 claim은 DB 함수가 원자적으로 수행한다.
@@ -76,7 +77,7 @@ export async function GET(request: NextRequest) {
         last_seen_at: now,
         worker_status: job ? "busy" : "idle",
         updated_at: now,
-        ...(nasConnected === undefined ? {} : { nas_connected: nasConnected }),
+        nas_connected: nasConnected,
         ...workerDiagnostics,
       }, { onConflict: "worker_id" });
 
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
           last_seen_at: now,
           worker_status: job ? "busy" : "idle",
           updated_at: now,
-          ...(nasConnected === undefined ? {} : { nas_connected: nasConnected }),
+          nas_connected: nasConnected,
         }, { onConflict: "worker_id" });
       if (!fallback.error) heartbeatError = null;
     }

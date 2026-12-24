@@ -4,18 +4,17 @@ import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownload
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Square, TriangleAlert } from "lucide-react";
 import { cancelRemotePhotoSortJob } from "@/lib/photo-classifier/remotePhotoSort";
-import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { useRemotePhotoJobStore } from "@/lib/store/useRemotePhotoJobStore";
 import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhotoProgressDetails";
 import { ModalCloseButton } from "@/components/ui/ModalCloseButton";
-import { usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
+import { PHOTO_TASK_JOBS_CHANGED, usePhotoTaskJobs, type PhotoTaskJob } from "./usePhotoTaskJobs";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
 import { BRIDGE_FILE_ACTION, BRIDGE_FILE_ACTION_LABEL } from "@/lib/photo-bridge/fileActions";
 import { StatusPanelButton } from "./StatusPanelButton";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { useSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
-import { photoTaskNeedsAttention } from "@/lib/remote-jobs/photoTaskQueue";
+import { countActiveRemoteWork } from "@/lib/remote-jobs/photoTaskQueue";
 import styles from "./OliviaDesktop.module.css";
 const DISMISSED_JOB_STORAGE_KEY = "olivia.photo-task.dismissed-job-ids.v1";
 const MAX_DISMISSED_JOB_IDS = 500;
@@ -91,7 +90,6 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
   const { jobs, updateJob, cancelQueued } = usePhotoTaskJobs();
   const { data: runtimeStatus, refresh } = useOliviaRuntimeStatus();
   const { workers, state: workerStatus } = useSharedPhotoWorkerStatus();
-  const backgroundJobs = useBackgroundJobsStore((state) => state.jobs);
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
@@ -156,22 +154,8 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
   const unavailable = visible.filter(({ status, target_worker }) => workerStatus === "connected"
     && status === "QUEUED" && target_worker && !onlineWorkers.has(target_worker));
   const unavailableIds = new Set(unavailable.map(({ id }) => id));
-  const jobStatuses = new Map(jobs.map(({ id, status }) => [id, status]));
-  const workIds = new Set(visible.filter(({ status }) => photoTaskNeedsAttention(status)).map(({ id }) => id));
-  const activeProjectIds = new Set(runtimeStatus?.progress.map((entry) => entry.projectId));
-  for (const { id, status, bridgeProjectId, remoteJobId } of Object.values(backgroundJobs)) {
-    const remoteStatus = remoteJobId ? jobStatuses.get(remoteJobId) : undefined;
-    if (remoteJobId && (workIds.has(remoteJobId) || dismissedJobIds.includes(remoteJobId) || remoteStatus === "CANCELED")) continue;
-    if ((status === "running" || status === "error") && !dismissedJobIds.includes(id)
-      && (!bridgeProjectId || !activeProjectIds.has(bridgeProjectId))) workIds.add(id);
-  }
-  for (const entry of [...(runtimeStatus?.progress ?? []), ...(runtimeStatus?.myTurn ?? [])]) {
-    const id = entry.remoteJob?.id ?? entry.id;
-    const status = jobStatuses.get(id) ?? entry.remoteJob?.status;
-    if (status && !photoTaskNeedsAttention(status)) continue;
-    if (!dismissedJobIds.includes(id)) workIds.add(id);
-  }
-  const workCount = workIds.size;
+  const workCount = countActiveRemoteWork({ jobs, progress: runtimeStatus?.progress ?? [], dismissedIds: dismissedJobIds });
+  const listedJobIds = useMemo(() => new Set(visible.map(({ id }) => id)), [visible]);
   const cancelUnavailable = async () => {
     setCancelingQueued(true);
     setCancelError("");
@@ -215,7 +199,7 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
       <div key={job.id} className={styles.photoTaskStatusItem}>
         <div className={styles.photoTaskStatusRow} data-state={failed || blocked ? "failed" : canceled ? "cancelled" : done ? "done" : "running"} onClick={toggleDetail} role="button" tabIndex={0} aria-expanded={expanded} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") toggleDetail(); }}>
           {failed || blocked ? <TriangleAlert size={15} /> : canceled || done ? <Check size={15} /> : <LoaderCircle size={15} className={styles.photoTaskStatusSpin} />}
-          <span><strong>{operationLabel(job)} · {folderName(job)}</strong><small>{failed ? (job.error || job.message || "작업에 실패했습니다.") : canceled ? (job.message || "작업을 취소했습니다. NAS 원본은 변경되지 않았습니다.") : `${stage}${count ? ` · ${count}` : ""}`}</small>{percent !== null ? <i className={styles.photoTaskGauge}><i style={{ width: `${percent}%` }} /></i> : null}</span>
+          <span><strong className={styles.photoTaskLine}><span title={sourceFolder}>{operationLabel(job)} · {folderName(job)}</span>{count ? <b>{count}</b> : null}</strong><small>{failed ? (job.error || job.message || "작업에 실패했습니다.") : canceled ? (job.message || "작업을 취소했습니다. NAS 원본은 변경되지 않았습니다.") : stage}</small>{percent !== null ? <i className={styles.photoTaskGauge}><i style={{ width: `${percent}%` }} /></i> : null}</span>
           {!failed && !done && !canceled && !cancelRequested ? <button type="button" className={styles.photoTaskCancel} onClick={(event) => void cancel(event)}><Square size={10} fill="currentColor" /> 취소</button> : cancelRequested && !canceled ? <em className={styles.photoTaskCancelPending}>취소 요청됨</em> : null}
           <ModalCloseButton
             className={styles.photoTaskClose}
@@ -236,13 +220,16 @@ export function PhotoTaskStatusBar({ bridgeActive }: { bridgeActive: boolean }) 
   }
 
   return (
-    <details ref={menu} className={styles.headerTaskMenu} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details ref={menu} className={styles.headerTaskMenu} onToggle={(event) => {
+      setOpen(event.currentTarget.open);
+      if (event.currentTarget.open) window.dispatchEvent(new Event(PHOTO_TASK_JOBS_CHANGED));
+    }}>
       <summary ref={trigger} aria-controls={popoverId}>작업 <ChevronDown size={13} aria-hidden="true" />
-        {workCount > 0 ? <b className={styles.headerTaskBadge} aria-label={`확인할 작업 ${workCount}건`}>{workCount}</b> : null}
+        {workCount > 0 ? <b className={styles.headerTaskBadge} aria-label={`진행 중이거나 실패한 작업 ${workCount}건`}>{workCount}</b> : null}
       </summary>
       <div ref={popover} id={popoverId} className={styles.headerTaskPopover} role="region" aria-label="작업 진행 상태">
-        <StatusPanelButton />
-        {workCount === 0 && !visible.length ? <p>진행하거나 확인할 작업이 없습니다.</p> : null}
+        <StatusPanelButton listedJobIds={listedJobIds} />
+        {workCount === 0 && !visible.length ? <p>지금 돌아가거나 실패한 작업이 없습니다.</p> : null}
         {visible.length ? <div className={styles.headerTaskJobs}>
           {visible.filter(({ id }) => !unavailableIds.has(id)).map(renderJob)}
           {unavailable.length ? <section aria-label="실행 못 함" className={styles.blockedPhotoTasks}>

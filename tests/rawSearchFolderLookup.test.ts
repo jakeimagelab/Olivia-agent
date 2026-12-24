@@ -8,6 +8,12 @@ import { lookupBridgeRawSearchFolder } from "@/lib/selectMatch/node/bridgeRawSea
 import { existingAllowedRoots } from "@/lib/selectMatch/node/rawMatchPathResolution";
 
 const listing = vi.hoisted(() => ({ concurrent: 0, peak: 0 }));
+const nas = vi.hoisted(() => ({ connected: true }));
+
+vi.mock("@/lib/remote-jobs/node/nasMount", async (original) => ({
+  ...await original<typeof import("@/lib/remote-jobs/node/nasMount")>(),
+  isNasConnected: async () => nas.connected,
+}));
 
 vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
@@ -51,6 +57,7 @@ describe("RAW search folder drop", () => {
   let root: string;
 
   beforeEach(async () => {
+    nas.connected = true;
     root = await realpath(await mkdtemp(path.join(tmpdir(), "olivia-dropped-raw-")));
     vi.mocked(existingAllowedRoots).mockResolvedValue([root]);
   });
@@ -75,6 +82,13 @@ describe("RAW search folder drop", () => {
     await expect(lookupBridgeRawSearchFolder(payload?.raw_folder_lookup)).resolves.toMatchObject({
       mode: "raw-search-drop", selection: { workerPath: matching },
     });
+  });
+
+  it("says the NAS is disconnected instead of calling the folder missing", async () => {
+    nas.connected = false;
+    await expect(lookupBridgeRawSearchFolder(request)).rejects.toThrow("맥스튜디오에 NAS(BackUp(RAID))가 연결돼 있지 않아요");
+    await fixture("Workstation", header);
+    await expect(lookupBridgeRawSearchFolder(request)).resolves.toMatchObject({ mode: "raw-search-drop", selection: expect.anything() });
   });
 
   it("reports a missing path and does not treat an output folder as a source", async () => {

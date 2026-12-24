@@ -11,8 +11,10 @@ import {
 import { normalizeRemoteJobRequestPayload } from "@/lib/remote-jobs/requestPayload";
 import { BRIDGE_RAW_CHECKED_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
-import { RAW_LOCAL_WORKER_OFFLINE, RAW_NAS_DISCONNECTED, RAW_STUDIO_WORKER_OFFLINE } from "@/lib/photo-bridge/rawMatchWorkerMessages";
+import { RAW_LOCAL_WORKER_OFFLINE, RAW_STUDIO_WORKER_OFFLINE } from "@/lib/photo-bridge/rawMatchWorkerMessages";
+import { NAS_DISCONNECTED_MESSAGE, usesNasPath } from "@/lib/remote-jobs/nasRoot";
 import { isRemoteWorkerOnline } from "@/lib/remote-jobs/workerPresence";
+import { EXCLUDE_INTERNAL_RAW_FILTER } from "@/lib/remote-jobs/internalActions";
 import { PHOTO_TASK_ACTIONS } from "@/lib/remote-jobs/photoTaskQueue";
 import { expireQueuedPhotoTasks } from "@/lib/remote-jobs/node/expirePhotoTasks";
 
@@ -82,15 +84,18 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = getSupabaseAdmin();
 
-    if (action === BRIDGE_RAW_CHECKED_ACTION || action === BRIDGE_FILE_ACTION || action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION) {
+    const usesNas = usesNasPath(payload);
+    const needsPresence = action === BRIDGE_RAW_CHECKED_ACTION || action === BRIDGE_FILE_ACTION || action === RAW_DOWNLOAD_MARKS_CLEANUP_ACTION;
+    if (needsPresence || usesNas) {
       const { data: worker, error: presenceError } = await supabase.from("remote_workers")
         .select("last_seen_at,nas_connected").eq("worker_id", targetWorker).maybeSingle();
       if (presenceError) throw presenceError;
-      if (isRemoteWorkerOnline(worker?.last_seen_at) !== true) {
+      const online = isRemoteWorkerOnline(worker?.last_seen_at) === true;
+      if (needsPresence && !online) {
         return Response.json({ ok: false, error: payload.sourceKind === "local" ? RAW_LOCAL_WORKER_OFFLINE : RAW_STUDIO_WORKER_OFFLINE }, { status: 409 });
       }
-      if (payload.sourceKind === "nas" && !payload.rawSearch && payload.mode !== "open" && worker?.nas_connected === false) {
-        return Response.json({ ok: false, error: RAW_NAS_DISCONNECTED }, { status: 409 });
+      if (usesNas && online && worker?.nas_connected === false) {
+        return Response.json({ ok: false, error: NAS_DISCONNECTED_MESSAGE }, { status: 409 });
       }
     }
 
@@ -189,9 +194,9 @@ export async function GET(request: NextRequest) {
       await expireQueuedPhotoTasks(supabase);
       const [active, recent] = await Promise.all([
         supabase.from("remote_jobs").select(photoJobColumns)
-          .in("action", PHOTO_TASK_ACTIONS).in("status", ["QUEUED", "RUNNING"]).order("created_at", { ascending: false }),
+          .in("action", PHOTO_TASK_ACTIONS).or(EXCLUDE_INTERNAL_RAW_FILTER).in("status", ["QUEUED", "RUNNING"]).order("created_at", { ascending: false }),
         supabase.from("remote_jobs").select(photoJobColumns)
-          .in("action", PHOTO_TASK_ACTIONS).in("status", ["FAILED", "CANCELED", "COMPLETED"]).order("created_at", { ascending: false }).limit(30),
+          .in("action", PHOTO_TASK_ACTIONS).or(EXCLUDE_INTERNAL_RAW_FILTER).in("status", ["FAILED", "CANCELED", "COMPLETED"]).order("created_at", { ascending: false }).limit(30),
       ]);
       if (active.error || recent.error) throw active.error ?? recent.error;
       return Response.json({ ok: true, jobs: [...(active.data ?? []), ...(recent.data ?? [])] });

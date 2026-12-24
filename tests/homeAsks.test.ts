@@ -40,7 +40,7 @@ function project(id: string, status = "READY") {
   return { id, project_name: `폴더 ${id}`, status, updated_at: "2026-12-24T00:00:00Z", notification_deferred_until: null, notification_dismissed_at: null };
 }
 function createDb(tables: MemoryTables = {}) {
-  return memorySupabase({ calendar_tasks: [], photo_storage_projects: [], photo_storage_events: [], olivia_chat_messages: [], ...tables }) as any;
+  return memorySupabase({ calendar_tasks: [], photo_storage_projects: [], photo_storage_events: [], olivia_chat_messages: [], olivia_events: [], ...tables }) as any;
 }
 const messages = (db: any) => db.tables.olivia_chat_messages as any[];
 const asks = (db: any) => messages(db).filter((row) => row.external_message_id.startsWith("home-ask:"));

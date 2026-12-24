@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getOrCreateAssistantConversation, saveAssistantMessage } from "@/lib/assistant/conversations/service";
 import { approveSourceSeparation } from "@/lib/core/commands/photo";
-import { isPhotoProjectPendingVisible, isStalePending, stalePendingCutoff } from "@/lib/photo-storage/notificationPolicy";
+import { isPhotoProjectAwaitingAnswer, isStalePending, stalePendingCutoff } from "@/lib/photo-storage/notificationPolicy";
 import { acknowledgePhotoStorageEvents } from "@/lib/photo-storage/server";
 import type { PhotoStorageProject } from "@/lib/photo-storage/types";
 import { shiftDailyWorkDate } from "./dailyWorkMemo";
@@ -67,17 +67,19 @@ async function writeAsk(db: SupabaseClient, row: AskRow, block: HomeAskBlock, co
 
 type PendingProject = Pick<PhotoStorageProject, "id" | "project_name" | "status" | "updated_at" | "notification_deferred_until" | "notification_dismissed_at">;
 
-/** 승인 대기 폴더를 최근순으로 읽어, 지금 물어볼 것과 30일 넘게 그대로인 것으로 나눈다. */
+const STALE_STATUSES = ["READY", "DEFERRED", "MERGE_COMPLETED"];
+
+/** 승인 대기 폴더를 최근순으로 읽어, 지금 물어볼 JPG정리와 30일 넘게 그대로인 것(분류 대기 포함)으로 나눈다. */
 async function readPendingProjects(db: SupabaseClient, now: number) {
   const { data, error } = await db.from("photo_storage_projects")
     .select("id,project_name,status,updated_at,notification_deferred_until,notification_dismissed_at")
-    .in("status", ["READY", "DEFERRED"]).is("notification_dismissed_at", null)
+    .in("status", STALE_STATUSES).is("notification_dismissed_at", null)
     .order("updated_at", { ascending: false }).limit(1000);
   if (error) throw new Error(`JPG정리 승인 대기 조회 실패: ${error.message}`);
   const named = (projects: PendingProject[]) => projects.map(({ id, project_name }) => ({ id, name: project_name || "이름 없는 폴더" }));
   const rows = (data ?? []) as PendingProject[];
   return {
-    current: named(rows.filter((project) => !isStalePending(project.updated_at, now) && isPhotoProjectPendingVisible(project, now))),
+    current: named(rows.filter((project) => project.status !== "MERGE_COMPLETED" && !isStalePending(project.updated_at, now) && isPhotoProjectAwaitingAnswer(project, now))),
     stale: named(rows.filter((project) => isStalePending(project.updated_at, now))),
   };
 }
@@ -154,7 +156,7 @@ async function archiveStaleProjects(db: SupabaseClient, ids: string[]): Promise<
   for (let start = 0; start < ids.length; start += 100) {
     const { data, error } = await db.from("photo_storage_projects")
       .update({ notification_dismissed_at: new Date(now).toISOString() })
-      .in("id", ids.slice(start, start + 100)).in("status", ["READY", "DEFERRED"])
+      .in("id", ids.slice(start, start + 100)).in("status", STALE_STATUSES)
       .is("notification_dismissed_at", null).lt("updated_at", stalePendingCutoff(now)).select("id");
     if (error) throw new Error(`오래된 승인 대기 보관 실패: ${error.message}`);
     const done = (data ?? []).map(({ id }) => String(id));

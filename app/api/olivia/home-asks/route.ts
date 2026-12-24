@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensurePrimaryAssistantOwner } from "@/lib/assistant/owners/service";
 import { answerHomeAsk, checkHomeAsks } from "@/lib/olivia/homeAsks";
+import { requestPhotoResultCheck } from "@/lib/olivia/photoResultCheck";
 import { reconcilePhotoJobResults } from "@/lib/olivia/photoJobResults";
 import { isAdminSession } from "@/lib/passkey";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
         return 0;
       });
       const changed = await checkHomeAsks(db, owner.id);
+      await requestPhotoResultCheck(db).catch((error) => { console.error("[home-asks] 정리된 폴더 확인 요청 실패", error); });
       return NextResponse.json({ ok: true, changed: changed + recorded });
     }
     const { askId, answer, projectIds } = body.data;

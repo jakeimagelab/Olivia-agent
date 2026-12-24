@@ -18,6 +18,8 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
   const initialMessage = job.kind === "local" ? "작업 창에서 준비 중" : "작업 대기 중";
   const [remote, setRemote] = useState<BridgeJobProgress>(() => (job.kind === "local" ? readFinishedBridgeChatJob(job.id) : undefined)
     ?? { state: "running", text: initialMessage, total: job.count });
+  const toolWindowId = job.task === "classification-review" ? "olivia-bridge" : bridgePhotoToolWindowId(bridgePhotoToolHref(job.task));
+  const toolOpen = useOliviaDesktopStore((state) => Boolean(toolWindowId && state.windows[toolWindowId]));
   const continued = useRef(false);
   const bridgeProjectId = remote.state === "running" && job.kind === "local" ? local?.bridgeProjectId ?? bridgeChatProjectId(job.id) : undefined;
   const progress = local && !bridgeProjectId ? { state: local.status, text: local.msg ?? local.label, current: local.cur, total: local.total } : remote;
@@ -66,6 +68,9 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
     sessionStorage.setItem(key, "1");
     onContinue(job.next);
   }, [canContinue, job.next, onContinue, progress.state]);
+
+  // 작업 창이 닫혀 있고 돌고 있는 작업도 없으면 준비 중이라고 말하지 않는다.
+  if (job.kind === "local" && !local && !bridgeProjectId && progress.state === "running" && !toolOpen) return null;
 
   return <div className={`olivia-progress-timeline__step is-${progress.state === "running" ? "active" : progress.state}`} role="status">
     <span>{progress.text}</span>

@@ -61,6 +61,26 @@ describe("Bridge photo chat target resolution", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
+  it("runs an answered card only once, even when it is pressed again", async () => {
+    const from = vi.fn();
+    const db = { from } as unknown as SupabaseClient;
+    const cardId = "5f0c1a52-6f0e-4d3e-9a39-0d8f1c2b7a10";
+    const card = { id: cardId, expiresAt: Date.now() + 60_000, tasks: [{ task: "jpg-prep" as const, filter: { mode: "all" as const }, options: {} }],
+      decision: { whole: false, prepare: false }, prompt: { kind: "multiple" as const } };
+    const press = (previous: typeof card | Omit<typeof card, "prompt"> & { prompt: undefined }, claimed: boolean, choice: number) => prepareBridgePhotoTurn({
+      db, context, previous, reply: `사진 작업 선택 ${cardId} ${choice}`, claim: async () => claimed });
+
+    expect((await press(card, true, 1))?.start).toBeTypeOf("function");
+    // 다른 창에서 먼저 답해 서버가 카드를 이미 거둔 경우.
+    for (const choice of [0, 1]) {
+      const again = await press(card, false, choice);
+      expect(again).toMatchObject({ message: expect.stringContaining("이미 처리한"), retainPrevious: true });
+      expect(again?.start).toBeUndefined();
+    }
+    const running = { ...card, prompt: undefined };
+    for (const choice of [0, 1]) expect(await press(running, true, choice)).toEqual({ message: "이미 답한 카드예요. 다시 하려면 채팅으로 요청해 주세요.", retainPrevious: true });
+  });
+
   it("rejects the old run request after the JPG tool is closed", async () => {
     const from = vi.fn();
     const reply = "JPG정리 실행";

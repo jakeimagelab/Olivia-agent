@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { withoutDismissed } from "@/lib/olivia/homeDismissals";
 import { applyScheduleChecks, findOverdueSchedules } from "@/lib/olivia/scheduleCheck";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,8 @@ export async function GET() {
   const idea       = ideaRes.data?.[0] ?? null;
   const memos      = memosRes.data ?? [];
   // 업무 카드에서 한 체크도 완료로 보여준다. 그 기록을 못 읽어도 홈 전체를 막지 않는다.
-  const [todayTasks, overdueTasks] = await Promise.all([
+  const waitingMails = mailing.filter(m => m.status === "draft" || m.status === "ready");
+  const [todayTasks, overdueTasks, pendingMails] = await Promise.all([
     applyScheduleChecks(db, tasksRes.data ?? []).catch((error) => {
       console.error("[dashboard] 업무 체크 조회 실패", error);
       return tasksRes.data ?? [];
@@ -50,6 +52,10 @@ export async function GET() {
     findOverdueSchedules(db, todayStr).catch((error) => {
       console.error("[dashboard] 지난 일정 조회 실패", error);
       return [];
+    }),
+    withoutDismissed(db, "mailing.not_sending", waitingMails).catch((error) => {
+      console.error("[dashboard] 안 보낼 메일 조회 실패", error);
+      return waitingMails;
     }),
   ]);
 
@@ -101,7 +107,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     mailing: {
-      pending: mailing.filter(m => m.status === "draft" || m.status === "ready"),
+      pending: pendingMails,
       failed:  mailing.filter(m => m.status === "failed"),
       recent:  mailing.slice(0, 8),
     },

@@ -14,6 +14,19 @@ export const PHOTO_TASK_ACTIONS = [
 export const PHOTO_TASK_EXPIRY_MS = 24 * 60 * 60_000;
 export const PHOTO_TASK_EXPIRED_MESSAGE = "24시간 동안 대기하여 작업이 만료됐습니다.";
 
+type CountedJob = { id: string; status: string };
+
+/** 상단 작업 배지 숫자. 지금 돌아가거나 실패한 원격 작업만 세고, 승인 대기는 대표님 확인에서만 센다. */
+export function countActiveRemoteWork(input: {
+  jobs: readonly CountedJob[];
+  progress: readonly { remoteJob?: CountedJob | null }[];
+  dismissedIds: readonly string[];
+}) {
+  // 같은 작업이 두 조회에 모두 있으면 더 자주 갱신되는 사진 작업 목록의 상태를 따른다.
+  const statuses = new Map([...input.progress.flatMap(({ remoteJob }) => remoteJob ? [remoteJob] : []), ...input.jobs].map(({ id, status }) => [id, status]));
+  return [...statuses].filter(([id, status]) => (status === "RUNNING" || status === "FAILED") && !input.dismissedIds.includes(id)).length;
+}
+
 export function photoTaskNeedsAttention(status: string) {
   return status === "QUEUED" || status === "RUNNING" || status === "FAILED";
 }

@@ -4,6 +4,8 @@ import { RAW_DOWNLOAD_MARKS_CLEANUP_ACTION } from "@/lib/selectMatch/rawDownload
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
+import { assertNasForJob, isNasConnected } from "@/lib/remote-jobs/node/nasMount";
+import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
 import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
@@ -82,7 +84,7 @@ async function reportJob(jobId: string, body: JsonRecord): Promise<void> {
         ? { "x-vercel-protection-bypass": process.env.VERCEL_BYPASS_SECRET.trim() }
         : {}),
     },
-    body: JSON.stringify({ job_id: jobId, ...body }),
+    body: JSON.stringify({ job_id: jobId, nas_connected: await isNasConnected(), ...body }),
   });
   if (!response.ok) {
     const responseBody = await response.text().catch(() => "");
@@ -122,6 +124,8 @@ export async function runClaimedJob(job: ClaimedRemoteJob, repoRoot: string): Pr
   }
   await reportJob(job.job_id, { status: "RUNNING", message: `${job.action} 실행 중` });
   try {
+    // 여러 폴더를 한 번에 보는 확인 작업은 NAS에 있는 폴더만 건너뛴다.
+    if (job.action !== PHOTO_CHECK_RESULTS_ACTION) await assertNasForJob(job.payload);
     const invocation = createRunnerInvocation(job, repoRoot);
     if (!invocation) {
       const sendProgress = (progress: JsonRecord) => reportJob(job.job_id, { status: "RUNNING", progress });

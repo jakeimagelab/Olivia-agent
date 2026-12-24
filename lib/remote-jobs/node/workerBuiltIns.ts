@@ -18,6 +18,8 @@ import {
   normalizeRemoteNasRelativePath,
   toRemoteNasDisplayPath,
 } from "@/lib/remote-nas/path";
+import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
+import { checkPhotoResults, type PhotoResultCheckProject } from "@/lib/photo-classifier/node/photoResultCheck";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import { getStorageRoots } from "@/lib/photo-classifier/node/storageConfig";
 import { lookupBridgeNasFolder } from "@/lib/photo-bridge/node/nasFolderLink";
@@ -248,6 +250,7 @@ export async function executeWorkerBuiltIn(
     });
   }
   if (job.action === "PHOTO_CHECK_WORK_FOLDER") return checkPhotoWorkFolder(job.payload);
+  if (job.action === PHOTO_CHECK_RESULTS_ACTION) return checkPhotoResults((job.payload.projects ?? []) as PhotoResultCheckProject[]);
   if (job.action === FIRST_ROUND_JPG_ACTION) {
     return moveFirstRoundJpgsOnWorker(job.payload as FirstRoundJpgPayload, {
       shouldCancel: options.shouldCancel,

@@ -2,9 +2,13 @@ import { isStalePending } from "@/lib/photo-storage/notificationPolicy";
 import type { StatusPanelData, StatusPanelEntry } from "@/lib/system-status/panelTypes";
 
 const CONFIRMATION_KINDS = new Set(["photo_first_approval", "photo_second_approval", "approval"]);
+const PHOTO_APPROVAL_KINDS = new Set(["photo_first_approval", "photo_second_approval"]);
 const CONTINUE_WINDOW_MS = 14 * 24 * 60 * 60_000;
 
 const movedAt = (entry: StatusPanelEntry) => entry.createdAt ? new Date(entry.createdAt).getTime() : Number.NaN;
+
+/** 대표님이 답해야 하는 항목. 홈의 대표님 확인에만 보여준다. */
+export const isConfirmationEntry = (entry: Pick<StatusPanelEntry, "kind">) => CONFIRMATION_KINDS.has(entry.kind);
 
 /** 같은 항목으로 볼 열쇠. 같은 촬영 폴더는 제목이 달라도 하나로 본다. */
 function entryKeys(entry: StatusPanelEntry) {
@@ -30,11 +34,11 @@ export function splitHomeEntries(panel: Pick<StatusPanelData, "myTurn" | "recent
 } {
   const seen = new Set<string>();
   const confirmations = dedupe((panel?.myTurn ?? []).filter((entry) => (
-    CONFIRMATION_KINDS.has(entry.kind) && !(entry.kind === "photo_first_approval" && isStalePending(entry.createdAt, nowMs))
+    isConfirmationEntry(entry) && !(PHOTO_APPROVAL_KINDS.has(entry.kind) && isStalePending(entry.createdAt, nowMs))
   )), seen);
   const confirmedHrefs = new Set(confirmations.map(({ href }) => href));
   const recent = [...(panel?.myTurn ?? []), ...(panel?.recentActivity ?? [])]
-    .filter((entry) => entry.href && !CONFIRMATION_KINDS.has(entry.kind) && !confirmedHrefs.has(entry.href) && movedAt(entry) >= nowMs - CONTINUE_WINDOW_MS)
+    .filter((entry) => entry.href && !isConfirmationEntry(entry) && !confirmedHrefs.has(entry.href) && movedAt(entry) >= nowMs - CONTINUE_WINDOW_MS)
     .sort((left, right) => movedAt(right) - movedAt(left));
   const hrefs = new Set<string>();
   const continueEntries = dedupe(recent, seen).filter(({ href }) => !hrefs.has(href!) && hrefs.add(href!));

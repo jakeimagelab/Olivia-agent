@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   syncError: false,
   authorizedWorker: "test-worker",
   jobWorker: "test-worker",
+  workerUpserts: [] as Array<Record<string, unknown>>,
 }));
 
 async function recordProjectSync() {
@@ -35,7 +36,7 @@ vi.mock("@/lib/supabase", () => ({
   getSupabaseAdmin: () => ({
     from: (table: string) => {
       if (table === "remote_workers") {
-        return { upsert: async () => ({ error: null }) };
+        return { upsert: async (row: Record<string, unknown>) => { state.workerUpserts.push(row); return { error: null }; } };
       }
       if (table !== "remote_jobs") throw new Error(`Unexpected table: ${table}`);
       return {
@@ -76,7 +77,7 @@ vi.mock("@/lib/photo-storage/shootingProgress", () => ({
   syncRawMatchWorkflow: recordProjectSync,
 }));
 
-async function report(status: "RUNNING" | "COMPLETED") {
+async function report(status: "RUNNING" | "COMPLETED", extra: Record<string, unknown> = {}) {
   const { POST } = await import("@/app/api/worker/report/route");
   return POST(new NextRequest("http://localhost/api/worker/report", {
     method: "POST",
@@ -84,6 +85,7 @@ async function report(status: "RUNNING" | "COMPLETED") {
     body: JSON.stringify({
       job_id: "job-1",
       status,
+      ...extra,
       ...(status === "RUNNING"
         ? { progress: { stage: "ORGANIZING", current: 1, total: 2, message: "분류 중" } }
         : { result: { ok: true, status: "CLASSIFY_COMPLETED", jpgCount: 2, sceneCount: 1 } }),
@@ -93,10 +95,26 @@ async function report(status: "RUNNING" | "COMPLETED") {
 
 beforeEach(() => {
   state.operations.length = 0;
+  state.workerUpserts.length = 0;
   state.action = "PHOTO_CLASSIFY_WORK";
   state.syncError = false;
   state.authorizedWorker = "test-worker";
   state.jobWorker = "test-worker";
+});
+
+describe("POST /api/worker/report NAS 연결", () => {
+  it("LIST_FOLDER가 성공해도 NAS가 연결됐다고 저장하지 않는다", async () => {
+    state.action = "LIST_FOLDER";
+    expect((await report("COMPLETED")).status).toBe(200);
+    expect(state.workerUpserts.length).toBeGreaterThan(0);
+    for (const row of state.workerUpserts) expect(row.nas_connected).not.toBe(true);
+  });
+
+  it.each([true, false])("워커가 확인해 보낸 값(%s)을 그대로 저장한다", async (connected) => {
+    state.action = "LIST_FOLDER";
+    await report("COMPLETED", { nas_connected: connected });
+    expect(state.workerUpserts.at(-1)).toMatchObject({ nas_connected: connected });
+  });
 });
 
 describe("POST /api/worker/report photo lifecycle ordering", () => {
