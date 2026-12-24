@@ -8,14 +8,16 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+// 승인 대기 여러 건을 한 번에 진행할 수 있다.
+export const maxDuration = 120;
 
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("check") }),
   z.object({
     action: z.literal("answer"),
     askId: z.string().startsWith("home-ask:").max(200),
-    answer: z.enum(["done", "approve", "later"]),
-    projectIds: z.array(z.uuid()).max(30).optional(),
+    answer: z.enum(["done", "approve", "archive", "later"]),
+    projectIds: z.array(z.uuid()).max(1000).optional(),
   }),
 ]);
 

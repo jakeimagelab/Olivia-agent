@@ -298,12 +298,10 @@ export function DailyWorkMemoCard() {
             <WorkDayColumn day="today" headingId={`${id}-today`}>
               <h3 id={`${id}-today`}>오늘 할 일 <span className={styles.count}>{memo.todayTasks.length + pendingCalendar.length}</span></h3>
               <p className={styles.help}>직접 추가한 미완료 할 일은 다음 날로 자동 이월돼요.</p>
+              <div className={styles.columnBody}>
               <ul className={styles.items}>
                 {memo.todayTasks.map(item => renderTodayTask(item, "todayTasks"))}
               </ul>
-              <AddWorkLine label="오늘 할 일 추가" onAdd={text => edit(current => ({
-                ...current, todayTasks: [...current.todayTasks, workItem(text)],
-              }))} />
               {pendingCalendar.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="캘린더 일정">
                 {pendingCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
               </ul> : null}
@@ -315,11 +313,16 @@ export function DailyWorkMemoCard() {
                   {completedCalendar.map(({ task, completed, defaultCompleted }) => renderCalendarTask(task, completed, defaultCompleted))}
                 </ul>
               </section> : null}
+              </div>
+              <AddWorkLine label="오늘 할 일 추가" onAdd={text => edit(current => ({
+                ...current, todayTasks: [...current.todayTasks, workItem(text)],
+              }))} />
             </WorkDayColumn>
 
             <WorkDayColumn day="tomorrow" headingId={`${id}-todo`}>
               <h3 id={`${id}-todo`}>내일 할 일 <span className={styles.count}>{memo.todo.length + tomorrowCalendarTasks.length}</span></h3>
               <p className={styles.help}>못 끝낸 항목은 다음 날로 자동 이월</p>
+              <div className={styles.columnBody}>
               <ul className={styles.items}>
                 {memo.todo.map(item => (
                   <WorkTaskRow key={item.id} item={item} list="todo" date={date} completed={item.completed}
@@ -334,13 +337,14 @@ export function DailyWorkMemoCard() {
                   </WorkTaskRow>
                 ))}
               </ul>
-              <AddWorkLine label="할 일 추가" onAdd={text => edit(current => ({
-                ...current, todo: [...current.todo, { ...workItem(text), completed: false, carriedOver: false }],
-              }))} />
               {tomorrowCalendarTasks.length ? <ul className={`${styles.items} ${styles.calendarItems}`} aria-label="내일 캘린더 일정">
                 {tomorrowCalendarTasks.map(task => renderCalendarTask(task, isDailyWorkCalendarTaskDone(task, memo)))}
               </ul> : null}
               {tomorrowCalendar?.error ? <p className={styles.help} role="status">내일 캘린더 일정을 불러오지 못했어요.</p> : null}
+              </div>
+              <AddWorkLine label="할 일 추가" onAdd={text => edit(current => ({
+                ...current, todo: [...current.todo, { ...workItem(text), completed: false, carriedOver: false }],
+              }))} />
             </WorkDayColumn>
 
             <section className={styles.column} aria-labelledby={`${id}-notes`}>

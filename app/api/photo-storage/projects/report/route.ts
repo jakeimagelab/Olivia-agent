@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
     const preservedStatus: PhotoProjectStatus = existing && !REPORTABLE_STATUSES.has(existing.status as PhotoProjectStatus)
       ? existing.status as PhotoProjectStatus
       : statusValue;
+    // 감시기가 다시 켜져 같은 내용을 또 보내도 새로 움직인 폴더로 보지 않는다. 오래된 승인 대기 판단이 이 시각을 쓴다.
+    const unchanged = Boolean(existing?.updated_at) && existing.status === preservedStatus
+      && existing.raw_count === rawCount && existing.jpg_count === jpgCount && existing.jpg_bytes === jpgBytes
+      && (existing.fingerprint ?? null) === fingerprint;
     const patch = {
       project_name: projectName,
       source_relative_path: sourcePath,
@@ -59,7 +63,7 @@ export async function POST(request: NextRequest) {
       jpg_bytes: jpgBytes,
       fingerprint,
       ...(preparedAt ? { prepared_at: preparedAt } : {}),
-      updated_at: new Date().toISOString(),
+      updated_at: unchanged ? existing.updated_at : new Date().toISOString(),
     };
 
     const query = existing

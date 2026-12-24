@@ -26,6 +26,7 @@ export class MemoryQuery implements PromiseLike<{ data: MemoryRow[]; error: Memo
     return this;
   }
   gte(column: string, value: string) { this.filters.push((row) => String(row[column] ?? "") >= value); return this; }
+  lt(column: string, value: string) { this.filters.push((row) => row[column] != null && String(row[column]) < value); return this; }
   not(column: string, _operator: "is", value: unknown) {
     this.filters.push((row) => (column.split("->").reduce<any>((current, key) => current?.[key], row) ?? null) !== value);
     return this;

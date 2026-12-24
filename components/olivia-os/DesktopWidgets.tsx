@@ -9,6 +9,7 @@ import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import { resolveOliviaAppRoute } from "./registry/oliviaAppRegistry";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
 import { splitHomeEntries } from "@/lib/olivia/desktop/homeSections";
+import { checkHomeAsksNow } from "@/lib/olivia/homeAskClient";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { DailyWorkMemoCard } from "./DailyWorkMemoCard";
 import { HomeScheduleSection } from "./HomeScheduleSection";
@@ -48,6 +49,32 @@ function EntryIcon({ entry }: { entry: StatusPanelEntry }) {
   if (entryKind(entry) === "media") return <Images size={17} aria-hidden="true" />;
   if (/conti/.test(`${entry.kind} ${entry.href ?? ""}`)) return <LayoutPanelTop size={17} aria-hidden="true" />;
   return <FileText size={17} aria-hidden="true" />;
+}
+
+/** 승인 대기 줄에서 화면 이동 없이 기존 승인 API를 부르고, 실제 응답만 알린다. */
+function useApproveEntry() {
+  const { refresh } = useOliviaRuntimeStatus();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const approve = async (entry: StatusPanelEntry, endpoint: string) => {
+    if (busyId) return;
+    setBusyId(entry.id);
+    setNotice(null);
+    try {
+      const response = await fetch(endpoint, { method: "POST" });
+      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; idempotent?: boolean; project?: { project_name?: string } } | null;
+      if (!response.ok || !result?.ok) throw new Error(result?.error || "진행하지 못했어요.");
+      const work = entry.kind === "photo_second_approval" ? "분류" : "JPG정리";
+      setNotice({ text: `${result.project?.project_name || entry.title} — ${work}${result.idempotent ? "는 이미 진행 중이에요" : "를 시작했어요"}`, failed: false });
+      await refresh({ force: true });
+      void checkHomeAsksNow().catch((error) => { console.error("[home] 채팅 질문 갱신 실패", error); });
+    } catch (error) {
+      setNotice({ text: `${entry.title} — ${error instanceof Error ? error.message : "진행하지 못했어요."}`, failed: true });
+    } finally {
+      setBusyId(null);
+    }
+  };
+  return { busyId, notice, approve };
 }
 
 function useOpenSections() {
@@ -115,6 +142,7 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
   const { data: panel, initialized: panelLoaded } = useOliviaRuntimeStatus();
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const { open, toggle } = useOpenSections();
+  const { busyId, notice, approve } = useApproveEntry();
   useHomeAsks();
 
   const { confirmations, continueEntries: allContinue } = useMemo(() => splitHomeEntries(panel), [panel]);
@@ -163,20 +191,24 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
     });
   }, [selectedEntry]);
 
-  const entryRow = (entry: StatusPanelEntry) => (
-    <div key={entry.id} className={styles.row}>
+  const entryRow = (entry: StatusPanelEntry) => {
+    const approval = entry.actions?.find(({ id, kind }) => kind === "api" && id.startsWith("approve:"))?.endpoint;
+    return <div key={entry.id} className={styles.row}>
       <button type="button" className={styles.rowMain} disabled={!entry.href} title={entry.href ? undefined : "열 수 있는 화면이 없는 항목이에요"} onClick={() => openEntry(entry)}>
         <span className={styles.rowIcon}><EntryIcon entry={entry} /></span>
         <span className={styles.rowText}><strong>{entry.title}</strong><small>{entry.detail || "이어서 확인하세요"}</small></span>
         <time title={exactTime(entry.createdAt)}>{relativeTime(entry.createdAt)}</time>
       </button>
-      {entry.href ? <button type="button" className={styles.outlineButton} aria-label={`${entry.title} 열기`} onClick={() => openEntry(entry)}>열기</button> : null}
-    </div>
-  );
+      {approval ? (
+        <button type="button" className={styles.outlineButton} aria-label={`${entry.title} 진행`} disabled={busyId !== null} onClick={() => void approve(entry, approval)}>{busyId === entry.id ? "시작하는 중…" : "진행"}</button>
+      ) : entry.href ? <button type="button" className={styles.outlineButton} aria-label={`${entry.title} 열기`} onClick={() => openEntry(entry)}>열기</button> : null}
+    </div>;
+  };
 
   return (
-    <main className={`${shell.homeWorkspace} ${windowMode ? shell.homeWorkspaceWindow : ""}`}>
-      <header className={shell.homeHeading}>
+    <div className={styles.frame}>
+    <main className={`${shell.homeWorkspace} ${windowMode ? shell.homeWorkspaceWindow : ""} ${styles.home}`}>
+      <header className={`${shell.homeHeading} ${styles.heading}`}>
         <div><h1>오늘의 작업</h1><span>{dateHeading()} · 올리비아에게 말하거나, 올리비아의 질문에 답하세요.</span></div>
       </header>
 
@@ -197,7 +229,7 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
             preview={continueEntries[0]?.title ?? (panelLoaded ? "이어할 작업 없음" : "불러오는 중")}>
             {!panelLoaded ? <p className={styles.empty}>작업을 불러오는 중이에요</p> : null}
             {panelLoaded && !panel ? <p className={styles.empty}>작업을 불러오지 못했어요.</p> : null}
-            {panel && !continueEntries.length ? <p className={styles.empty}>이어할 작업이 없습니다.</p> : null}
+            {panel && !continueEntries.length ? <p className={styles.empty}>최근 14일 안에 움직인 작업이 없습니다.</p> : null}
             {continueEntries.map(entryRow)}
           </HomeSection>
 
@@ -207,6 +239,7 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
             {confirmLoading ? <p className={styles.empty}>확인할 내용을 불러오는 중이에요</p> : null}
             {!confirmLoading && (!panel || !data) ? <p className={styles.empty}>{!panel && !data ? "확인할 내용을" : !panel ? "승인 대기를" : "지난 일정과 발송 대기를"} 불러오지 못했어요.</p> : null}
             {panel && data && !confirmCount ? <p className={styles.empty}>지금 확인할 내용이 없습니다.</p> : null}
+            {notice ? <p role={notice.failed ? "alert" : "status"} className={notice.failed ? styles.error : styles.notice}>{notice.text}</p> : null}
             {overdue.map((task) => <OverdueRow key={task.id} task={task} />)}
             {confirmations.map(entryRow)}
             {mailing.map((mail) => (
@@ -221,5 +254,6 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
       </div>
       <DailyWorkMemoCard />
     </main>
+    </div>
   );
 }

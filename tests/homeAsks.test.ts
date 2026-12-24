@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memorySupabase, type MemoryTables } from "./helpers/memorySupabase";
 
 const approve = vi.hoisted(() => vi.fn());
@@ -40,7 +40,7 @@ function project(id: string, status = "READY") {
   return { id, project_name: `폴더 ${id}`, status, updated_at: "2026-12-24T00:00:00Z", notification_deferred_until: null, notification_dismissed_at: null };
 }
 function createDb(tables: MemoryTables = {}) {
-  return memorySupabase({ calendar_tasks: [], photo_storage_projects: [], olivia_chat_messages: [], ...tables }) as any;
+  return memorySupabase({ calendar_tasks: [], photo_storage_projects: [], photo_storage_events: [], olivia_chat_messages: [], ...tables }) as any;
 }
 const messages = (db: any) => db.tables.olivia_chat_messages as any[];
 const asks = (db: any) => messages(db).filter((row) => row.external_message_id.startsWith("home-ask:"));
@@ -85,16 +85,16 @@ describe("먼저 묻기", () => {
     expect(asks(db)[0].content).toBe("오늘 9시 서울온안과 촬영 끝나셨나요?");
   });
 
-  it("[끝남]은 일정을 실제로 체크하고 결과를 한 줄 남긴다", async () => {
+  it("[끝남]은 일정을 실제로 체크하고 질문 자리를 한 줄 결과로 바꾼다", async () => {
     const db = createDb({ calendar_tasks: [schedule()] });
     await checkHomeAsks(db, "owner", NOON);
     const askId = asks(db)[0].external_message_id;
     expect(await answerHomeAsk(db, { ownerId: "owner", askId, answer: "done" })).toMatchObject({ ok: true });
     expect(db.tables.calendar_tasks[0].completed).toBe(true);
-    expect(block(asks(db)[0]).state).toBe("done");
+    expect(block(asks(db)[0])).toMatchObject({ state: "done", result: "✓ 서울온안과 촬영 — 완료로 체크했어요" });
     expect(messages(db).at(-1).content).toBe("✓ 서울온안과 촬영 — 완료로 체크했어요");
     expect(await answerHomeAsk(db, { ownerId: "owner", askId, answer: "done" })).toMatchObject({ ok: true, alreadyAnswered: true });
-    expect(messages(db)).toHaveLength(2);
+    expect(messages(db)).toHaveLength(1);
   });
 
   it("[아직]이라고 답한 일정은 다음 날에도 다시 묻지 않는다", async () => {
@@ -125,7 +125,7 @@ describe("먼저 묻기", () => {
   it("[모두 진행]은 기존 승인 함수를 폴더마다 부르고 작업을 추적한다", async () => {
     const db = createDb({ photo_storage_projects: [project("a"), project("b"), project("c", "MERGING")] });
     await checkHomeAsks(db, "owner", NOON);
-    expect(asks(db)[0].content).toBe("JPG정리 승인 대기 2건이 있어요. 진행할까요?");
+    expect(asks(db)[0].content).toBe("JPG정리 승인 대기 2건이 있어요. 한 번에 진행할까요?");
     await answerHomeAsk(db, { ownerId: "owner", askId: asks(db)[0].external_message_id, answer: "approve" });
     expect(approve.mock.calls.map(([, id]) => id)).toEqual(["a", "b"]);
     expect(messages(db).at(-1).content).toContain("JPG정리 2건을 시작했어요");
@@ -162,5 +162,64 @@ describe("먼저 묻기", () => {
     db.tables.photo_storage_projects[1].status = "MERGE_APPROVED";
     await checkHomeAsks(db, "owner", NEXT_DAY);
     expect(asks(db)).toHaveLength(1);
+  });
+
+  it("승인 대기는 30건을 넘어도 실제 건수를 최근순으로 묻는다", async () => {
+    const db = createDb({ photo_storage_projects: Array.from({ length: 45 }, (_, index) => ({
+      ...project(`p${index}`), updated_at: new Date(Date.UTC(2026, 11, 20, 0, index)).toISOString(),
+    })) });
+    await checkHomeAsks(db, "owner", NOON);
+    expect(asks(db)[0].content).toContain("승인 대기 45건");
+    expect(block(asks(db)[0]).projects.slice(0, 2).map(({ id }: any) => id)).toEqual(["p44", "p43"]);
+  });
+});
+
+describe("오래된 승인 대기", () => {
+  const OLD = "2026-11-01T00:00:00Z";
+  beforeEach(() => { vi.useFakeTimers({ now: NOON, toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const createOld = () => createDb({
+    photo_storage_projects: [project("new"), { ...project("old1"), updated_at: OLD }, { ...project("old2", "DEFERRED"), updated_at: OLD }],
+    photo_storage_events: [{ id: "e1", project_id: "old1", status: "OPEN" }, { id: "e2", project_id: "new", status: "OPEN" }],
+  });
+  const staleAsk = (db: any) => asks(db).find((row) => block(row).kind === "stale_approvals");
+
+  it("30일 넘게 그대로인 폴더는 진행 질문에서 빼고 질문 하나로 묶는다", async () => {
+    const db = createOld();
+    expect(await checkHomeAsks(db, "owner", NOON)).toBe(2);
+    expect(staleAsk(db).content).toBe("오래된 승인 대기 2건 — 정리할까요?");
+    expect(block(asks(db).find((row) => block(row).kind === "jpg_approval")).projects.map(({ id }: any) => id)).toEqual(["new"]);
+    expect(await checkHomeAsks(db, "owner", NOON)).toBe(0);
+  });
+
+  it("[보관 처리]는 알림에서만 치우고 폴더 기록과 상태는 그대로 둔다", async () => {
+    const db = createOld();
+    await checkHomeAsks(db, "owner", NOON);
+    expect(await answerHomeAsk(db, { ownerId: "owner", askId: staleAsk(db).external_message_id, answer: "archive" })).toMatchObject({ ok: true });
+    const [fresh, old1, old2] = db.tables.photo_storage_projects;
+    expect(old1).toMatchObject({ status: "READY", updated_at: OLD, notification_dismissed_at: NOON.toISOString() });
+    expect(old2).toMatchObject({ status: "DEFERRED", updated_at: OLD, notification_dismissed_at: NOON.toISOString() });
+    expect(fresh.notification_dismissed_at).toBeNull();
+    expect(db.tables.photo_storage_events.map(({ status }: any) => status)).toEqual(["ACKNOWLEDGED", "OPEN"]);
+    expect(approve).not.toHaveBeenCalled();
+    expect(staleAsk(db).content).toContain("2건을 보관 처리했어요");
+  });
+
+  it("묻는 사이에 승인된 폴더는 보관하지 않고 그대로 알린다", async () => {
+    const db = createOld();
+    await checkHomeAsks(db, "owner", NOON);
+    db.tables.photo_storage_projects[1].status = "MERGE_APPROVED";
+    await answerHomeAsk(db, { ownerId: "owner", askId: staleAsk(db).external_message_id, answer: "archive" });
+    expect(db.tables.photo_storage_projects[1].notification_dismissed_at).toBeNull();
+    expect(staleAsk(db).content).toContain("1건을 보관 처리했어요");
+    expect(staleAsk(db).content).toContain("1건은 그사이 상태가 바뀌어");
+  });
+
+  it("질문에 맞지 않는 답은 아무것도 바꾸지 않는다", async () => {
+    const db = createOld();
+    await checkHomeAsks(db, "owner", NOON);
+    expect(await answerHomeAsk(db, { ownerId: "owner", askId: staleAsk(db).external_message_id, answer: "approve" })).toMatchObject({ ok: false, status: 400 });
+    expect(approve).not.toHaveBeenCalled();
+    expect(block(staleAsk(db)).state).toBe("pending");
   });
 });

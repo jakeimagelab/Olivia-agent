@@ -1,9 +1,10 @@
 "use client";
 
 import { OliviaBridgePhotoProgress } from "./OliviaBridgePhotoProgress";
-import { OliviaHomeAskCard } from "./OliviaHomeAskCard";
+import { isHomeAskHidden, OliviaHomeAskCard } from "./OliviaHomeAskCard";
+import { useDictation } from "./useDictation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ArrowUp, Maximize2, Minimize2, Minus, Paperclip, Plus, Search, Square } from "lucide-react";
+import { ArrowUp, Maximize2, Mic, Minimize2, Minus, Paperclip, Plus, Search, Square } from "lucide-react";
 import { MarkdownText, OliviaIcon } from "@/components/olivia/OliviaChatPrimitives";
 import { messageText, type OliviaMessageBlock } from "@/lib/olivia/v2/types";
 import { executeOliviaAction } from "@/lib/olivia/agent/actionRouter";
@@ -354,6 +355,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   }, []);
 
   const isHome = variant === "home";
+  const isDesktopHome = activeDockId === "desktop-home";
   const isMobile = variant === "mobile";
   const isEmpty = messages.length === 0;
   // 채팅창 테두리 애니메이션 상태 — 실제 대화 상태(isStreaming/chatFocused/입력값)에만
@@ -361,6 +363,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   const borderState = isStreaming ? "thinking" : chatFocused || input.trim().length > 0 ? "typing" : "idle";
 
   const submit = () => {
+    dictation.stop();
     const attachments = pendingAttachments.flatMap((item) => item.status === "ready" && item.attachment ? [item.attachment] : []);
     const content = input.trim();
     if ((!content && !attachments.length) || isSending || pendingAttachments.some((item) => item.status === "uploading")) return;
@@ -435,10 +438,15 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
       if (!element) return;
       element.style.height = "auto";
       // 모바일은 한 손 입력을 위해 넓게 시작하되 5줄을 넘기면 입력창 안에서만 스크롤한다.
-      element.style.height = `${Math.min(element.scrollHeight, isMobile ? 124 : 152)}px`;
+      element.style.height = `${Math.min(element.scrollHeight, isDesktopHome ? 84 : isMobile ? 124 : 152)}px`;
       if (wasNearBottom && list) list.scrollTo({ top: list.scrollHeight, behavior: "auto" });
     });
   };
+
+  const dictation = useDictation(onInput);
+  const { stop: stopDictation } = dictation;
+  // 홈을 떠나면 마이크 버튼이 보이지 않으므로 듣기도 멈춘다.
+  useEffect(() => { if (!isDesktopHome) stopDictation(); }, [isDesktopHome, stopDictation]);
 
   const prefillHomePrompt = (prefix: string) => {
     onInput(prefix);
@@ -457,7 +465,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             <span className={`olivia-core-mark${isStreaming ? " is-thinking" : ""}`}><OliviaIcon size={15} /></span>
             <div>
               <strong>{isHome ? "Olivia Agent" : "OLIVIA"}</strong>
-              <small>{isStreaming ? agentStatus || "답변 작성 중…" : isMobile ? "업무 명령 채팅" : isHome ? "업무 파트너" : "Context-aware agent"}</small>
+              <small>{isStreaming ? agentStatus || "답변 작성 중…" : isMobile ? "업무 명령 채팅" : isDesktopHome ? "" : isHome ? "업무 파트너" : "Context-aware agent"}</small>
             </div>
           </div>
           <div className="olivia-conversation__controls">
@@ -499,6 +507,8 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
           </div>
         ) : null}
         {messages.map((message, messageIndex) => {
+          const ask = message.blocks.find((block) => block.type === "home_ask");
+          if (ask && isHomeAskHidden(ask)) return null;
           return (
             <Fragment key={`${message.id}:${messageIndex}`}>
               <article
@@ -506,8 +516,8 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                 data-message-id={message.id}
                 className={`olivia-message is-${message.role}`}
               >
-                {message.role === "assistant" ? <span className="olivia-message__avatar"><OliviaIcon size={12} /></span> : null}
-                <div className="olivia-message__body">
+                {message.role === "assistant" && (!ask || ask.state === "pending") ? <span className="olivia-message__avatar" aria-hidden={isDesktopHome || undefined}>{isDesktopHome ? "O" : <OliviaIcon size={12} />}</span> : null}
+                <div className={ask ? "olivia-message__ask" : "olivia-message__body"}>
                   {message.channel && message.channel !== "web" ? (
                     <span className="olivia-message__channel">{message.channel === "telegram" ? "Telegram" : message.channel}</span>
                   ) : null}
@@ -604,7 +614,8 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             ref={textareaRef}
             value={input}
             rows={1}
-            placeholder={activeDockId === "desktop-home" ? "무엇이든 시키세요" : isHome ? "무엇을 도와드릴까요?" : "Olivia에게 무엇이든 말해보세요…"}
+            aria-label={isDesktopHome ? "올리비아에게 말하기" : undefined}
+            placeholder={dictation.listening ? "듣고 있어요. 말씀하세요…" : isDesktopHome ? "올리비아에게 말하기 — “글래드 RAW 매칭 해줘”, “내일 일정 알려줘”" : isHome ? "무엇을 도와드릴까요?" : "Olivia에게 무엇이든 말해보세요…"}
             onChange={(event) => onInput(event.target.value)}
             onFocus={() => { if (blurTimerRef.current) clearTimeout(blurTimerRef.current); setChatFocused(true); }}
             onBlur={() => { blurTimerRef.current = setTimeout(() => setChatFocused(false), 450); }}
@@ -620,6 +631,12 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
               submit();
             }}
           />
+          {isDesktopHome ? (
+            <button type="button" className="is-voice" aria-pressed={dictation.listening} disabled={!dictation.supported}
+              aria-label={dictation.listening ? "음성 입력 멈추기" : "음성으로 말하기"}
+              title={dictation.supported ? undefined : "이 브라우저는 음성 입력을 지원하지 않아요. Chrome에서 쓸 수 있어요."}
+              onClick={() => dictation.listening ? dictation.stop() : dictation.start(input)}><Mic size={18} aria-hidden="true" /></button>
+          ) : null}
           <button
             type="button"
             className={isStreaming ? "is-stop" : "is-send"}
@@ -627,10 +644,11 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             onClick={isStreaming ? stopResponse : submit}
             disabled={!isStreaming && !input.trim() && !pendingAttachments.some((item) => item.status === "ready")}
           >
-            {isStreaming ? <Square size={13} fill="currentColor" /> : activeDockId === "desktop-home" ? <ArrowRight size={17} /> : <ArrowUp size={16} />}
+            {isDesktopHome ? isStreaming ? "중지" : "보내기" : isStreaming ? <Square size={13} fill="currentColor" /> : <ArrowUp size={16} />}
           </button>
         </div>
         </div>
+        {isDesktopHome && dictation.error ? <p className="olivia-composer-note" role="alert">{dictation.error}</p> : null}
       </div>
       {isHome && (isEmpty || activeDockId === "desktop-home") ? (
         <div className="olivia-conversation__suggestions olivia-conversation__suggestions--below-composer">

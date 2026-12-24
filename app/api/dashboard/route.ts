@@ -16,7 +16,7 @@ export async function GET() {
       .select("id, type, hospital_name, status, created_at")
       .in("status", ["draft", "ready", "failed"])
       .order("created_at", { ascending: false })
-      .limit(30),
+      .limit(100),
     db.from("workflow_runs")
       .select("id, client_id, client_name, current_step_key, status, updated_at")
       .eq("status", "active"),

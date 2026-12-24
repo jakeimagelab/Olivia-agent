@@ -1,24 +1,49 @@
+import { isStalePending } from "@/lib/photo-storage/notificationPolicy";
 import type { StatusPanelData, StatusPanelEntry } from "@/lib/system-status/panelTypes";
 
 const CONFIRMATION_KINDS = new Set(["photo_first_approval", "photo_second_approval", "approval"]);
+const CONTINUE_WINDOW_MS = 14 * 24 * 60 * 60_000;
+
+const movedAt = (entry: StatusPanelEntry) => entry.createdAt ? new Date(entry.createdAt).getTime() : Number.NaN;
+
+/** 같은 항목으로 볼 열쇠. 같은 촬영 폴더는 제목이 달라도 하나로 본다. */
+function entryKeys(entry: StatusPanelEntry) {
+  return [entry.id, entry.projectId ? `project:${entry.projectId}` : "", `${entry.title}|${entry.href ?? ""}`].filter(Boolean);
+}
+
+function dedupe(entries: StatusPanelEntry[], seen: Set<string>) {
+  return entries.filter((entry) => {
+    const keys = entryKeys(entry);
+    if (keys.some((key) => seen.has(key))) return false;
+    for (const key of keys) seen.add(key);
+    return true;
+  });
+}
 
 /**
- * 대표님 확인에는 승인이 필요한 것만, 이어할 작업에는 나머지만 넣는다.
- * 같은 항목이나 같은 화면으로 가는 항목이 두 곳에 함께 나오지 않는다.
+ * 대표님 확인에는 승인이 필요한 것만 넣는다. 30일 넘게 그대로인 승인 대기는 채팅에서 따로 묶어 묻는다.
+ * 이어할 작업에는 최근 14일 안에 움직인 나머지를 최근순으로 넣고, 대표님 확인에 있는 것은 뺀다.
  */
-export function splitHomeEntries(panel: Pick<StatusPanelData, "myTurn" | "recentActivity"> | null): {
+export function splitHomeEntries(panel: Pick<StatusPanelData, "myTurn" | "recentActivity"> | null, nowMs = Date.now()): {
   confirmations: StatusPanelEntry[];
   continueEntries: StatusPanelEntry[];
 } {
-  const confirmations = (panel?.myTurn ?? []).filter(({ kind }) => CONFIRMATION_KINDS.has(kind));
-  const seen = new Set(confirmations.flatMap(({ id, href }) => href ? [id, href] : [id]));
-  const continueEntries: StatusPanelEntry[] = [];
-  for (const entry of [...(panel?.myTurn ?? []), ...(panel?.recentActivity ?? [])]) {
-    if (!entry.href || seen.has(entry.id) || seen.has(entry.href)) continue;
-    seen.add(entry.id).add(entry.href);
-    continueEntries.push(entry);
-  }
+  const seen = new Set<string>();
+  const confirmations = dedupe((panel?.myTurn ?? []).filter((entry) => (
+    CONFIRMATION_KINDS.has(entry.kind) && !(entry.kind === "photo_first_approval" && isStalePending(entry.createdAt, nowMs))
+  )), seen);
+  const confirmedHrefs = new Set(confirmations.map(({ href }) => href));
+  const recent = [...(panel?.myTurn ?? []), ...(panel?.recentActivity ?? [])]
+    .filter((entry) => entry.href && !CONFIRMATION_KINDS.has(entry.kind) && !confirmedHrefs.has(entry.href) && movedAt(entry) >= nowMs - CONTINUE_WINDOW_MS)
+    .sort((left, right) => movedAt(right) - movedAt(left));
+  const hrefs = new Set<string>();
+  const continueEntries = dedupe(recent, seen).filter(({ href }) => !hrefs.has(href!) && hrefs.add(href!));
   return { confirmations, continueEntries };
+}
+
+/** 이름이 많으면 앞의 3건만 적고 나머지는 건수로 줄인다. */
+export function summarizeNames(names: string[], limit = 3) {
+  return `${names.slice(0, limit).join(" · ")}${names.length > limit ? ` 외 ${names.length - limit}건` : ""}`;
 }
 
 /** 추가 입력칸 문장을 채팅의 일정 등록 요청으로 만든다. */

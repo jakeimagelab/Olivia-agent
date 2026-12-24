@@ -23,6 +23,18 @@ export const ACTIONABLE_PHOTO_PROJECT_STATUSES = new Set<PhotoStorageProject["st
   "CLASSIFY_FAILED",
 ]);
 
+const STALE_PENDING_MS = 30 * 24 * 60 * 60_000;
+
+/** 이 시각보다 먼저 멈춘 승인 대기는 오래된 것으로 본다. */
+export function stalePendingCutoff(nowMs = Date.now()): string {
+  return new Date(nowMs - STALE_PENDING_MS).toISOString();
+}
+
+/** 승인 대기인 채로 30일 넘게 그대로인 폴더. 홈 목록과 진행 질문에서 빼고 따로 묶어 묻는다. */
+export function isStalePending(updatedAt: string | null | undefined, nowMs = Date.now()): boolean {
+  return Boolean(updatedAt) && new Date(updatedAt!).getTime() < nowMs - STALE_PENDING_MS;
+}
+
 export type SceneClassificationRequirement = "required" | "not_required";
 
 export function sceneClassificationRequirement(

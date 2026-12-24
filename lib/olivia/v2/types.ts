@@ -44,10 +44,11 @@ export type HomeAskBlock = {
   /** expired: 답하기 전에 다른 곳에서 이미 처리됐거나 새 카드로 다시 물은 상태 */
   state: "pending" | "done" | "later" | "expired";
   error?: string;
-  attempts?: number;
+  /** 답한 뒤 말풍선 자리에 남기는 한 줄 결과 */
+  result?: string;
 } & (
   | { kind: "schedule_overdue"; taskId: string; title: string; date: string; time: string | null }
-  | { kind: "jpg_approval"; projects: { id: string; name: string }[] }
+  | { kind: "jpg_approval" | "stale_approvals"; projects: { id: string; name: string }[] }
 );
 
 export type OliviaProgressStep = { id: string; label: string; state: "active" | "done" | "error"; toolCallId?: string };

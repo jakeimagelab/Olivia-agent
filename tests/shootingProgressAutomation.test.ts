@@ -132,6 +132,10 @@ describe("shooting progress automation", () => {
     // 옛 감지기는 장수를 보내지 않는다. 이미 아는 값을 0으로 되돌리지 않는다.
     await registerDetectedPhotoProject(db as any, { folderName: "0911_WINF" });
     expect(row.jpg_count).toBe(12);
+    // 장수만 바뀐 것은 폴더가 움직인 것이 아니다. 오래된 승인 대기가 최근 것으로 바뀌면 안 된다.
+    row.updated_at = "2026-09-11T00:00:00.000Z";
+    await registerDetectedPhotoProject(db as any, { folderName: "0911_WINF", jpgCount: 13 });
+    expect(row).toMatchObject({ jpg_count: 13, updated_at: "2026-09-11T00:00:00.000Z" });
     expect(await updateDetectedPhotoCounts(db as any, "0911_WINF", { rawCount: 10, jpgCount: 15, jpgBytes: 1500 })).toBe(true);
     expect(row.jpg_count).toBe(15);
 

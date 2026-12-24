@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { unstable_cache } from "next/cache";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { isAdminSession } from "@/lib/passkey";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { collectStatusPanelData } from "@/lib/system-status/panelService";
@@ -17,10 +17,12 @@ async function collectLiveStatusPanel() {
   return collectStatusPanelData({ db, diagnostics, now });
 }
 
+const STATUS_PANEL_TAG = "olivia-os-status-panel";
+
 const collectCachedStatusPanel = unstable_cache(
   collectLiveStatusPanel,
   ["olivia-os-status-panel-v3"],
-  { revalidate: 30 },
+  { revalidate: 30, tags: [STATUS_PANEL_TAG] },
 );
 
 export async function GET(request: NextRequest) {
@@ -29,6 +31,12 @@ export async function GET(request: NextRequest) {
   }
 
   let data;
+  // 승인처럼 방금 상태를 바꾼 뒤에는 공유 캐시의 옛 목록을 보여주지 않는다.
+  if (new URL(request.url).searchParams.get("fresh") === "1") {
+    data = await collectLiveStatusPanel();
+    revalidateTag(STATUS_PANEL_TAG);
+    return Response.json(data, { headers: { "Cache-Control": "no-store" } });
+  }
   try {
     data = await collectCachedStatusPanel();
   } catch (error) {

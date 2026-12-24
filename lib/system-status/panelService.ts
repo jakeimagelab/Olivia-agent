@@ -700,11 +700,11 @@ export async function collectStatusPanelData(options: {
     // 연결 컬럼이 실제로 있을 때만 아래 조립 단계에서 사용한다.
     db.from("photo_storage_projects").select("*")
       .in("status", ["READY", "DEFERRED", "MERGE_COMPLETED", "REVIEW_REQUIRED", "ERROR", "MERGE_FAILED", "COPY_FAILED", "CLASSIFY_FAILED", ...ACTIVE_PHOTO_STATUSES])
-      .order("updated_at", { ascending: false }).limit(30),
+      .order("updated_at", { ascending: false }).limit(100),
     db.from("workflow_runs").select("id,client_id,client_name,project_name,current_step_key,status,updated_at")
       .eq("status", "active").order("updated_at", { ascending: false }).limit(100),
     db.from("agent_approvals").select("id,title,description,client_id,workflow_run_id,created_at")
-      .eq("status", "pending").order("created_at", { ascending: true }).limit(30),
+      .eq("status", "pending").order("created_at", { ascending: true }).limit(100),
     db.from("agent_tasks").select("id,title,error_message,client_id,workflow_run_id,updated_at")
       .eq("status", "failed").order("updated_at", { ascending: false }).limit(20),
     db.from("olivia_events").select("id,client_id,workflow_run_id,payload,occurred_at")

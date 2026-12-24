@@ -298,8 +298,8 @@ export async function registerDetectedPhotoProject(
     const patch: Record<string, unknown> = detectedCountPatch(existing, input);
     if (!existing.workflow_run_id && link.workflowRunId) patch.workflow_run_id = link.workflowRunId;
     if (!existing.calendar_task_id && link.calendarTaskId) patch.calendar_task_id = link.calendarTaskId;
+    // 장수를 세거나 일정에 연결한 것은 폴더가 움직인 것이 아니므로 updated_at을 앞당기지 않는다.
     if (Object.keys(patch).length > 0) {
-      patch.updated_at = now;
       const { error } = await db.from("photo_storage_projects").update(patch).eq("id", existing.id);
       if (error) throw error;
     }

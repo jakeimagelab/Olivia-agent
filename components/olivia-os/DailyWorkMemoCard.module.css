@@ -256,7 +256,7 @@
 }
 
 .addLine { display: flex; align-items: center; min-height: 38px; padding: 0 5px; }
-.items:not(:empty) + .addLine { margin-top: 10px; }
+.columnBody + .addLine { margin-top: 10px; }
 .addLine button { color: var(--ui-brand-green); }
 .addLine button:hover { background: var(--ui-green-soft); }
 .addLine input::placeholder { color: var(--ui-text-secondary); }
@@ -293,4 +293,19 @@
 @media (hover: none) {
   .deleteLine { opacity: 1; pointer-events: auto; }
   .dragHandle { flex-basis: 28px; width: 28px; height: 32px; }
+}
+
+/* 홈이 창 높이에 딱 맞을 때(DesktopHome.module.css의 .frame 기준): 카드 높이를 고정하고 목록과 메모 안에서만 스크롤한다. */
+@container (min-width: 1080px) and (min-height: 600px) {
+  .card { position: relative; min-height: 0; display: flex; flex-direction: column; margin-top: 0; }
+  .header,
+  .footer { flex: none; padding-block: 7px; }
+  .columns { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .column { min-height: 0; display: flex; flex-direction: column; padding-block: 10px; }
+  .column > * { flex: none; }
+  .help { margin: 2px 0 6px; }
+  .column > .columnBody { flex: 1; min-height: 0; overflow: auto; }
+  .columnBody + .addLine { margin-top: 6px; }
+  .column > .notes { flex: 1; min-height: 0; resize: none; }
+  .history { position: absolute; z-index: 5; top: 46px; right: var(--memo-inset); width: min(560px, 60%); border: 1px solid var(--ui-border); border-radius: 10px; box-shadow: 0 10px 28px rgba(40, 55, 45, .14); }
 }

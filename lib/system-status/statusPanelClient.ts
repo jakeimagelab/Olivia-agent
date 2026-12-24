@@ -4,6 +4,7 @@ const STATUS_PANEL_CLIENT_TTL_MS = 15_000;
 
 let cached: { expiresAt: number; data: StatusPanelData } | null = null;
 let inFlight: Promise<StatusPanelData> | null = null;
+let inFlightFresh = false;
 const listeners = new Set<() => void>();
 
 export function readHermesState() {
@@ -24,21 +25,26 @@ export function subscribeHermesState(listener: () => void) {
 export function loadStatusPanelData(options: { force?: boolean } = {}) {
   const now = Date.now();
   if (!options.force && cached && cached.expiresAt > now) return Promise.resolve(cached.data);
-  if (inFlight) return inFlight;
+  // 상태를 바꾸기 전에 떠난 요청의 답은 이미 옛것이라 강제 새로고침에 쓰지 않는다.
+  if (inFlight && (!options.force || inFlightFresh)) return inFlight;
 
-  inFlight = fetch("/api/olivia-os/status-panel", {
+  const request: Promise<StatusPanelData> = fetch(`/api/olivia-os/status-panel${options.force ? "?fresh=1" : ""}`, {
     cache: "no-store",
   }).then(async (response) => {
     const body = await response.json().catch(() => null) as (StatusPanelData & { error?: string }) | null;
     if (!response.ok || !body?.ok) throw new Error(body?.error || "상태를 불러오지 못했습니다.");
-    cached = { expiresAt: Date.now() + STATUS_PANEL_CLIENT_TTL_MS, data: body };
-    for (const listener of listeners) listener();
+    if (inFlight === request) {
+      cached = { expiresAt: Date.now() + STATUS_PANEL_CLIENT_TTL_MS, data: body };
+      for (const listener of listeners) listener();
+    }
     return body;
   }).finally(() => {
-    inFlight = null;
+    if (inFlight === request) inFlight = null;
   });
+  inFlight = request;
+  inFlightFresh = Boolean(options.force);
 
-  return inFlight;
+  return request;
 }
 
 export function clearStatusPanelClientCache() {

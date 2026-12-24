@@ -1,0 +1,26 @@
+/* 올리비아가 먼저 묻는 말풍선. 상자 하나에 제목·보조 설명·버튼만 두고, 고르는 목록은 그 아래에 펼친다. */
+.ask { min-width: 0; display: grid; justify-items: start; gap: 8px; }
+.bubble { padding: 12px 15px; border-radius: 4px 14px 14px 14px; background: #F2F5F1; color: var(--ui2-text, #22352C); font-size: 14.5px; line-height: 1.55; }
+.bubble p { margin: 0; }
+.bubble strong { font-weight: 600; }
+.bubble small { display: block; margin-top: 2px; color: var(--ui-text-secondary, #5D6E64); font-size: 12px; }
+.bubble .error { color: var(--ui2-risk, #B0412A); white-space: pre-line; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.primary,
+.secondary { min-height: 34px; display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid #CFD6CA; border-radius: 8px; background: #fff; color: var(--ui2-text, #22352C); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer; }
+.primary { border-color: var(--ui-brand-green, #155855); background: var(--ui-brand-green, #155855); color: #fff; }
+.secondary:hover { background: #F2F5F1; }
+.primary:disabled,
+.secondary:disabled { border-color: #DDE2D8; background: transparent; color: var(--ui-text-secondary, #5D6E64); cursor: default; }
+
+.list { width: min(420px, 100%); box-sizing: border-box; padding: 6px 14px 12px; border: 1px solid #DDE2D8; border-radius: 12px; background: #fff; font-size: 13px; }
+.list ul { margin: 0; padding: 0; list-style: none; }
+.list li { border-bottom: 1px solid #EEF1EB; }
+.list li > * { min-height: 34px; display: flex; align-items: center; gap: 9px; }
+.list label { cursor: pointer; }
+.list input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--ui-brand-green, #155855); }
+.list li span { min-width: 0; overflow-wrap: anywhere; }
+
+.result { width: fit-content; margin: 0; padding: 7px 12px; border-radius: 8px; background: #E8F3EC; color: #2B6B47; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.result[data-state="later"] { background: #F2F5F1; color: var(--ui-text-secondary, #5D6E64); }

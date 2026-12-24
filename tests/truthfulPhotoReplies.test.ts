@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRequest";
 import { buildOliviaRuntimeContext } from "@/lib/olivia/runtime/buildRuntimeContext";
 import { mergeConversationMessages } from "@/lib/olivia/conversationTimeline";
-import { scheduleRequestText, splitHomeEntries } from "@/lib/olivia/desktop/homeSections";
+import { scheduleRequestText, splitHomeEntries, summarizeNames } from "@/lib/olivia/desktop/homeSections";
 import type { OliviaV2Message } from "@/lib/olivia/v2/types";
 
 const runtime = buildOliviaRuntimeContext();
@@ -36,12 +36,39 @@ describe("설정 카드만 여는 답변", () => {
 });
 
 describe("홈 섹션", () => {
+  const NOW = Date.parse("2026-12-24T12:00:00+09:00");
+  const daysAgo = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
+  const entry = (id: string, kind: string, href: string, days = 1, projectId?: string) => ({ id, kind, href, level: "info" as const, title: id, createdAt: daysAgo(days), projectId });
+
+  it("이어할 작업은 최근 14일 안에 움직인 것만 최근순으로 보여준다", () => {
+    const { continueEntries } = splitHomeEntries({
+      myTurn: [entry("old-customer", "waiting_customer", "/old", 15), entry("customer", "waiting_customer", "/new", 13)],
+      recentActivity: [entry("yesterday", "backup", "/y", 1), entry("last-week", "backup", "/w", 7), { ...entry("undated", "backup", "/u"), createdAt: undefined }] as any,
+    }, NOW);
+    expect(continueEntries.map(({ id }) => id)).toEqual(["yesterday", "last-week", "customer"]);
+  });
+
+  it("대표님 확인은 같은 폴더를 한 번만 세고 30일 넘은 승인 대기는 뺀다", () => {
+    const { confirmations } = splitHomeEntries({
+      myTurn: [
+        entry("a", "photo_first_approval", "/a", 1, "p1"), entry("a-again", "photo_first_approval", "/a?x", 1, "p1"),
+        entry("old", "photo_first_approval", "/o", 31, "p2"), entry("month", "photo_first_approval", "/m", 29, "p3"),
+      ],
+      recentActivity: [],
+    }, NOW);
+    expect(confirmations.map(({ id }) => id)).toEqual(["a", "month"]);
+  });
+
+  it("이름은 3건만 적고 나머지는 건수로 줄인다", () => {
+    expect(summarizeNames(["가", "나", "다", "라", "마"])).toBe("가 · 나 · 다 외 2건");
+    expect(summarizeNames(["가", "나", "다"])).toBe("가 · 나 · 다");
+  });
+
   it("대표님 확인에 있는 항목은 이어할 작업에 다시 나오지 않는다", () => {
-    const entry = (id: string, kind: string, href: string) => ({ id, kind, href, level: "info" as const, title: id });
     const { confirmations, continueEntries } = splitHomeEntries({
       myTurn: [entry("approve", "photo_first_approval", "/a"), entry("shoot", "workflow_blocked", "/b")],
       recentActivity: [entry("same-folder", "backup", "/a"), entry("same-run", "remote_job", "/b"), entry("other", "backup", "/c")] as any,
-    });
+    }, NOW);
     expect(confirmations.map(({ id }) => id)).toEqual(["approve"]);
     expect(continueEntries.map(({ id }) => id)).toEqual(["shoot", "other"]);
   });

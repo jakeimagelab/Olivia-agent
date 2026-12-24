@@ -128,11 +128,11 @@ export async function ensurePhotoStorageEvent(
   return { event: data as PhotoStorageEvent, created: true };
 }
 
-export async function acknowledgePhotoStorageEvents(db: SupabaseClient, projectId: string, except?: PhotoProjectEventType): Promise<void> {
+export async function acknowledgePhotoStorageEvents(db: SupabaseClient, projectId: string | string[], except?: PhotoProjectEventType): Promise<void> {
   let query = db
     .from("photo_storage_events")
     .update({ status: "ACKNOWLEDGED", acknowledged_at: new Date().toISOString() })
-    .eq("project_id", projectId)
+    .in("project_id", Array.isArray(projectId) ? projectId : [projectId])
     .eq("status", "OPEN");
   if (except) query = query.neq("event_type", except);
   const { error } = await query;
