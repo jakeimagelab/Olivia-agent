@@ -22,6 +22,8 @@ const RAW_HEADER_BYTES = 4 * 1024 * 1024;
 const WORKER_ROOT_SEARCH_DEPTH = 4;
 const WORKER_ROOT_SEARCH_LIMIT = 50_000;
 const RAW_DROP_READ_CONCURRENCY = 4;
+/** 드롭한 폴더를 찾은 뒤, 다른 저장소에 같은 복사본이 있는지 더 살펴보는 시간. 저장소 전체를 끝까지 뒤지지 않는다. */
+const RAW_DROP_DUPLICATE_CHECK_MS = 2_000;
 
 export class RawMatchSourceMissingError extends Error {}
 export class RawMatchRootMissingError extends Error {}
@@ -299,6 +301,12 @@ async function workerRootSearchQueue(allowedRoots: readonly string[]): Promise<A
   return queue;
 }
 
+async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now())); });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
 /**
  * 브라우저가 넘긴 폴더 이름과 파일 표본만으로 Mac Studio의 실제 마운트 경로를 찾는다.
  * 절대경로 추측은 하지 않으며, 프로젝트별 마지막 성공 경로를 먼저 재검증한다.
@@ -346,8 +354,10 @@ export async function resolveWorkerRootByLocator(
   const visited = new Set<string>();
   const { dropLookupSignal } = options;
   const readConcurrency = dropLookupSignal ? RAW_DROP_READ_CONCURRENCY : 1;
+  let duplicateCheckEndsAt = Infinity;
   for (let offset = 0; offset < queue.length;) {
-    dropLookupSignal?.throwIfAborted();
+    if (Date.now() >= duplicateCheckEndsAt) break;
+    if (!matchedCandidates.length) dropLookupSignal?.throwIfAborted();
     const remaining = WORKER_ROOT_SEARCH_LIMIT - visited.size;
     if (remaining === 0) {
       if (dropLookupSignal) throw new Error("워커에서 드롭한 폴더의 위치를 모두 확인하지 못했습니다. 폴더 선택으로 위치를 지정해 주세요.");
@@ -358,7 +368,7 @@ export async function resolveWorkerRootByLocator(
     offset += batch.length;
     const foldersToRead: typeof queue = [];
     for (const current of batch) {
-      dropLookupSignal?.throwIfAborted();
+      if (!matchedCandidates.length) dropLookupSignal?.throwIfAborted();
       const canonicalKey = current.directory.normalize("NFC");
       if (visited.has(canonicalKey)) continue;
       visited.add(canonicalKey);
@@ -367,16 +377,21 @@ export async function resolveWorkerRootByLocator(
         nameCandidates.push(current.directory);
         if (await candidateMatchesSamples(current.directory, samples)) matchedCandidates.push(current.directory);
         if (dropLookupSignal && matchedCandidates.length > 1) break;
+        if (dropLookupSignal && matchedCandidates.length) {
+          duplicateCheckEndsAt = Math.min(duplicateCheckEndsAt, Date.now() + RAW_DROP_DUPLICATE_CHECK_MS);
+        }
       }
       if (current.depth < WORKER_ROOT_SEARCH_DEPTH) foldersToRead.push(current);
     }
     if (dropLookupSignal && matchedCandidates.length > 1) break;
-    dropLookupSignal?.throwIfAborted();
+    if (!matchedCandidates.length) dropLookupSignal?.throwIfAborted();
 
     // Overlap SMB metadata round-trips while keeping breadth-first order for overlapping roots.
-    const listings = await Promise.all(foldersToRead.map(({ directory }) =>
+    const reading = Promise.all(foldersToRead.map(({ directory }) =>
       readdir(directory, { withFileTypes: true }).catch(() => [] as Dirent[])));
-    dropLookupSignal?.throwIfAborted();
+    const listings = duplicateCheckEndsAt === Infinity ? await reading : await beforeDeadline(reading, duplicateCheckEndsAt);
+    if (!listings) break;
+    if (!matchedCandidates.length) dropLookupSignal?.throwIfAborted();
     for (const [index, current] of foldersToRead.entries()) {
       for (const entry of listings[index]) {
         if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
@@ -385,7 +400,7 @@ export async function resolveWorkerRootByLocator(
       }
     }
   }
-  dropLookupSignal?.throwIfAborted();
+  if (!matchedCandidates.length) dropLookupSignal?.throwIfAborted();
 
   const exact = matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath));
   const preferred = exact.length ? exact : matchedCandidates.filter((candidate) => pathMatchesHint(candidate, requestedPath, volumesRoot));

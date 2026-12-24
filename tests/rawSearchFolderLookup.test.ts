@@ -14,6 +14,7 @@ vi.mock("node:fs/promises", async (original) => {
   return {
     ...fs,
     async readdir(...args: Parameters<typeof fs.readdir>) {
+      if (typeof args[0] === "string" && path.basename(args[0]).startsWith("stuck-backup")) return new Promise<never>(() => undefined);
       if (!(typeof args[0] === "string" && path.basename(args[0]).startsWith("slow-smb-"))) return fs.readdir(...args);
       listing.concurrent += 1;
       listing.peak = Math.max(listing.peak, listing.concurrent);
@@ -85,6 +86,15 @@ describe("RAW search folder drop", () => {
     await fixture("Workstation", header);
     await fixture("Agentstation", header);
     await expect(lookupBridgeRawSearchFolder(request)).rejects.toThrow("후보가 여러 곳");
+  });
+
+  // 2026-12-24 사용자 리포트: 폴더를 이미 찾고도 모든 저장소를 끝까지 뒤져 "지연"으로 실패했다.
+  it("answers soon after the folder is found even when another drive never finishes listing", async () => {
+    const matching = await fixture("Workstation", header);
+    await mkdir(path.join(root, "Agentstation", "stuck-backup"), { recursive: true });
+    const started = Date.now();
+    await expect(lookupBridgeRawSearchFolder(request)).resolves.toMatchObject({ selection: { workerPath: matching } });
+    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   it("overlaps slow folder listings in bounded batches while locating the same RAW folder", async () => {
