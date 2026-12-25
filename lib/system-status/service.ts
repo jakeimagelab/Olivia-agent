@@ -5,6 +5,7 @@ import { getConfiguredWorkerId } from "@/lib/remoteWorkerAuth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { HERMES_MCP_SIGNAL_KEY } from "./mcpSignal";
 import { SYSTEM_STATUS_GUIDANCE } from "./messages";
+import { buildSelfCheckReport, type SelfCheckReport, type SelfCheckWorkerRow } from "./selfCheckReport";
 import type { SystemStatusItem, SystemStatusReport } from "./types";
 
 const WORKER_OFFLINE_MS = 5 * 60 * 1_000;
@@ -32,6 +33,7 @@ const REQUIRED_TABLES = [
 const REQUIRED_COLUMNS = [
   ["photo_storage_projects", "workflow_run_id", "supabase/migrations/20260924_shooting_progress_links.sql"],
   ["remote_jobs", "cancel_requested_at", "supabase/migrations/20261001_remote_job_cancellation.sql"],
+  ["remote_workers", "self_check", "supabase/migrations/20261225120000_remote_worker_self_check.sql"],
   ["workflow_runs", "checks", "supabase/migrations/20261020_workflow_run_checks.sql"],
   ["person_select_events", "access_mode", "supabase/migrations/20261107_person_select_general_uploads.sql"],
   ["person_select_events", "customer_view_mode", "supabase/migrations/20261107_person_select_general_uploads.sql"],
@@ -326,6 +328,15 @@ async function checkWorker(db: SupabaseClient, now: Date): Promise<SystemStatusI
   return items;
 }
 
+/** 새 칸이 아직 없는 DB에서도 워커와 NAS 상태는 보여준다. */
+async function readSelfCheckWorker(db: SupabaseClient): Promise<SelfCheckWorkerRow | null> {
+  const read = (columns: string) => db.from("remote_workers").select(columns).eq("worker_id", getConfiguredWorkerId()).maybeSingle();
+  let result = await read("last_seen_at,nas_connected,worker_status,self_check");
+  if (result.error && isMissingSchemaObject(result.error)) result = await read("last_seen_at,nas_connected,worker_status");
+  if (result.error) throw new Error(result.error.message);
+  return result.data as SelfCheckWorkerRow | null;
+}
+
 export async function collectSystemStatus(options: {
   now?: Date;
   db?: SupabaseClient;
@@ -343,6 +354,11 @@ export async function collectSystemStatus(options: {
     }
   }
 
+  const selfCheckPromise: Promise<SelfCheckReport | undefined> = db
+    ? Promise.all([readSelfCheckWorker(db), sharedHermesHealth()])
+      .then(([worker, tunnel]) => buildSelfCheckReport({ worker, tunnel, now }))
+      .catch((error) => { console.error("[system-status] 자가 점검 조회 실패", error); return undefined; })
+    : Promise.resolve(undefined);
   const hermesPromise = checkHermes(now).catch(() => [unknownItem("hermes_health", "cloud", "Hermes", "Hermes 상태 확인 중 오류가 발생했습니다.", SYSTEM_STATUS_GUIDANCE.hermesOffline)]);
   const envItems = checkEnvironment();
   let databaseItems: SystemStatusItem[];
@@ -394,6 +410,7 @@ export async function collectSystemStatus(options: {
     issueCount,
     summary: issueCount === 0 ? "현재 확인된 시스템 이상이 없습니다." : `${issueCount}개 항목에 문제가 있거나 확인이 필요합니다.`,
     items,
+    selfCheck: await selfCheckPromise,
   };
 }
 

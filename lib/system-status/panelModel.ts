@@ -64,6 +64,7 @@ function normalizeDiagnostics(value: unknown, checkedAt: string): SystemStatusRe
       ? source.summary
       : issueCount ? `${issueCount}개 항목을 확인할 수 없습니다.` : "상태 진단 결과가 없습니다.",
     items,
+    ...(Array.isArray(recordValue(source?.selfCheck)?.items) ? { selfCheck: source!.selfCheck as SystemStatusReport["selfCheck"] } : {}),
   };
 }
 
@@ -84,6 +85,12 @@ export function normalizeStatusPanelData(value: unknown): StatusPanelData {
 
 export function connectionStatusItems(items: SystemStatusItem[]) {
   return items.filter((item) => CONNECTION_IDS.has(item.id));
+}
+
+/** 자가 점검이 더 정확히 보여주는 항목. 점검 결과가 있으면 같은 것을 두 번 보여주지 않는다. */
+export const SELF_CHECKED_IDS = new Set(["worker", "nas_connection", "hermes_health"]);
+export function detailConnectionItems(report: SystemStatusReport | undefined) {
+  return connectionStatusItems(report?.items ?? []).filter(({ id }) => !report?.selfCheck || !SELF_CHECKED_IDS.has(id));
 }
 
 export function systemAttentionItems(data: StatusPanelData): StatusPanelEntry[] {
@@ -164,10 +171,6 @@ export function groupStatusPanelEntries(entries: readonly StatusPanelEntry[]): S
 
 export function limitStatusPanelEntryGroups(groups: readonly StatusPanelEntryGroup[], limit = STATUS_PANEL_DEFAULT_VISIBLE_LIMIT) {
   return groups.slice(0, limit);
-}
-
-export function hasConnectionProblem(items: SystemStatusItem[]) {
-  return connectionStatusItems(items).some((item) => item.level !== "ok");
 }
 
 export function retryableStatusIssueIds(data: StatusPanelData): string[] {

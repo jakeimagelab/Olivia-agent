@@ -78,6 +78,11 @@ export function useMobileConfirm() {
     }
   };
 
+  const closeNasAsk = async (entry: StatusPanelEntry, endpoint: string) => {
+    if (!await rows.runEntryAction(entry, endpoint)) return;
+    showUndo("NAS 알림을 닫았어요", undoing(entryRowKey(entry), () => mobileRequest(endpoint, { method: "DELETE" }), async () => undefined));
+  };
+
   return {
     rows, confirmations, overdue, mailing, photoRows,
     schedule: data?.todayTasks ?? [],
@@ -87,7 +92,7 @@ export function useMobileConfirm() {
     failedToLoad: initialized && state !== "loading" && (!panel || !data),
     scheduleState: state,
     refresh: () => { void refreshDashboard(); rows.afterChange(); },
-    finishTask, finishPhoto, skipMail, decide,
+    finishTask, finishPhoto, skipMail, decide, closeNasAsk,
     startPhoto: (entry: StatusPanelEntry, index: number, work: PhotoWork) => {
       if (nas === "bad") setHomeRowHidden(entryRowKey(entry), false, NAS_BLOCKED_TEXT);
       else void rows.startPhotoWork(entry, "confirm", index, work);

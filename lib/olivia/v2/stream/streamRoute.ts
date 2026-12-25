@@ -28,7 +28,7 @@ import { resolveDeterministicResponse } from "@/lib/olivia/orchestrator/handleRe
 import { classifyRequestKind } from "@/lib/olivia/orchestrator/classifyRequest";
 import { applyAliasRewrite } from "@/lib/olivia/intelligence/aliasResolver";
 import { applyReferentRewrite } from "@/lib/olivia/intelligence/referentResolver";
-import { buildCanonicalRecentUserText, buildLastActionFollowupHint, getOliviaToolDomains, resolveCompletedActionAcknowledgement, resolveRequiredFollowupTool, restoreDocumentContextFromHistory, selectOliviaTools } from "@/lib/olivia/v2/toolSelection";
+import { buildCanonicalRecentUserText, buildLastActionFollowupHint, getOliviaToolDomains, OLIVIA_TOOL_DOMAINS, resolveCompletedActionAcknowledgement, resolveRequiredFollowupTool, restoreDocumentContextFromHistory, selectOliviaTools } from "@/lib/olivia/v2/toolSelection";
 import { listActiveMemories } from "@/lib/olivia/memory/repository";
 import { inferPersistentRunClientName, inferPersistentRunType, shouldCreatePersistentAgentRun } from "@/lib/olivia/v2/persistentRunClassifier";
 import { createAgentRun } from "@/lib/olivia/agentRuns/service";
@@ -46,9 +46,10 @@ import {
   resolvePendingActionContext,
   resolvePendingActionTurn,
 } from "@/lib/olivia/conversation/dialogueState";
-import { isSystemStatusChatRequest } from "@/lib/system-status/chatIntent";
+import { isNasReconnectChatRequest, isSystemStatusChatRequest } from "@/lib/system-status/chatIntent";
 import { collectSystemStatus } from "@/lib/system-status/service";
 import { formatSystemStatusForChat } from "@/lib/system-status/format";
+import { requestNasReconnectFromChat } from "@/lib/olivia/nasRecovery";
 import {
   executePhotoDirectTurn,
   isPhotoDirectExecutionEnabled,
@@ -145,7 +146,8 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const message = referentRewrite.text;
   // Hermes/MCP 자체가 끊긴 상황을 진단하는 요청은 모델이나 MCP에 맡기면 영원히 실행될 수 없다.
   // 그래서 이 의도만큼은 Olivia 서버가 직접 판정하고 아래 스트림 앞단에서 읽기 전용 점검한다.
-  const systemStatusChatRequest = isSystemStatusChatRequest(message);
+  const nasReconnectChatRequest = isNasReconnectChatRequest(message);
+  const systemStatusChatRequest = nasReconnectChatRequest || isSystemStatusChatRequest(message);
   const resolutionApplied = [...aliasRewrite.applied, ...referentRewrite.applied];
   if (resolutionApplied.length) {
     console.info("[OliviaContext] resolved", { rawMessage, message, resolutionApplied });
@@ -229,9 +231,9 @@ export async function handleOliviaStreamPost(req: NextRequest) {
 
       try {
         if (systemStatusChatRequest) {
-          send({ type: "agent_status", status: "Olivia 시스템 연결을 직접 점검하는 중…" });
-          const report = await collectSystemStatus();
-          const text = formatSystemStatusForChat(report);
+          send({ type: "agent_status", status: nasReconnectChatRequest ? "맥스튜디오에 NAS 연결을 맡기는 중…" : "Olivia 시스템 연결을 직접 점검하는 중…" });
+          const report = nasReconnectChatRequest ? null : await collectSystemStatus();
+          const text = report ? formatSystemStatusForChat(report) : await requestNasReconnectFromChat(getSupabaseAdmin());
           send({ type: "text_delta", messageId, delta: text });
 
           // Supabase 자체 장애도 진단할 수 있어야 하므로 진단 응답은 DB 저장보다 먼저 보낸다.
@@ -278,7 +280,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               metadata: {
                 blocks: [{ type: "text", text }],
                 routeDecision: "SYSTEM_STATUS_DIRECT",
-                systemStatusIssueCount: report.issueCount,
+                ...(report ? { systemStatusIssueCount: report.issueCount } : {}),
                 executedTools: [],
               },
             });
@@ -359,7 +361,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           calendarRegistration ? [] : listAssistantMessages(db, owner.id, conversation.id, 30),
           userMessagePromise,
           calendarRegistration ? { data: null } : db.from("assistant_conversations").select("metadata").eq("id",conversation.id).maybeSingle(),
-          calendarRegistration ? [] : listActiveMemories(db, { scopes: memoryScopes }),
+          calendarRegistration ? [] : listActiveMemories(db, { turn: { domains: memoryScopes, knownDomains: OLIVIA_TOOL_DOMAINS } }),
         ]);
         // Telegram inbound는 v2 호출 전에, Web inbound도 이 병렬 구간에서 canonical store에
         // 저장된다. 현재 메시지가 history 조회에 잡히더라도 message 인자와 중복되지 않게 제외한다.

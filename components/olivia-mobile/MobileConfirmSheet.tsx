@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { entryRowKey, mailRowKey, taskRowKey } from "@/components/olivia-os/useHomeConfirmActions";
 import { useHomeDashboardData, type HomeCalendarTask } from "@/components/dashboard/HomeDashboardData";
+import { NAS_ASK_KIND } from "@/lib/olivia/desktop/homeSections";
+import { useMacStudioCheck } from "@/lib/remote-jobs/useMacStudioCheck";
 import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import MobileBottomSheet from "./MobileBottomSheet";
 import { MobileUndoStrip } from "./MobileUndo";
@@ -55,10 +57,19 @@ export function PhotoWorkCard({ row, confirm }: { row: MobileConfirm["photoRows"
 
 export function MobileConfirmList({ confirm, onOpenMail }: { confirm: MobileConfirm; onOpenMail: (id: string) => void }) {
   const { rows, confirmations, overdue, mailing, photoRows, loading, failedToLoad } = confirm;
+  const { reconnect, reconnectNas } = useMacStudioCheck();
   const entryCard = (entry: StatusPanelEntry, index: number) => {
     const endpoint = (prefix: string) => entry.actions?.find(({ id, kind }) => kind === "api" && id.startsWith(prefix))?.endpoint;
     const approve = endpoint("approve-approval:");
     const reject = endpoint("reject-approval:");
+    const closeNas = endpoint("nas-close:");
+    if (entry.kind === NAS_ASK_KIND && closeNas) {
+      return <ConfirmCard key={entryRowKey(entry)} title={entry.title} detail={reconnect.phase === "running" || reconnect.phase === "done" ? reconnect.text : entry.detail}
+        when={relativeDay(entry.createdAt)} error={rows.errors[entryRowKey(entry)] ?? (reconnect.phase === "failed" ? reconnect.text : undefined)} actions={<>
+          <button type="button" className={ui.buttonMain} disabled={reconnect.phase === "running"} onClick={() => void reconnectNas()}>다시 시도</button>
+          <button type="button" className={ui.button} aria-label="NAS 알림 닫기" onClick={() => void confirm.closeNasAsk(entry, closeNas)}>닫기</button>
+        </>} />;
+    }
     const work = entry.actions?.some(({ label }) => label === "분류 시작") ? "분류" as const : "JPG정리" as const;
     return <ConfirmCard key={entryRowKey(entry)} title={entry.title} detail={entry.detail} when={relativeDay(entry.createdAt)} error={rows.errors[entryRowKey(entry)]}
       actions={entry.projectId && endpoint("approve:") ? <>

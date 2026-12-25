@@ -1,4 +1,6 @@
 import { SYSTEM_STATUS_GROUP_LABELS } from "./messages";
+import { SELF_CHECKED_IDS } from "./panelModel";
+import { isSelfCheckProblem } from "./selfCheckReport";
 import type { SystemStatusItem, SystemStatusReport } from "./types";
 
 const GROUP_ORDER = ["cloud", "mac_studio", "database"] as const;
@@ -11,8 +13,17 @@ export function formatSystemStatusForChat(report: SystemStatusReport): string {
     report.summary,
   ];
 
+  if (report.selfCheck) {
+    lines.push("", "[맥스튜디오 점검]");
+    for (const item of report.selfCheck.items) {
+      lines.push(`${LEVEL_ICON[item.level]} ${item.label} · ${item.state}${item.reason ? ` — ${item.reason}` : ""}`);
+      if (isSelfCheckProblem(item) && item.todo) lines.push(`할 일: ${item.todo.replace("[다시 연결]을 누르거나", '"NAS 다시 연결해줘"라고 말하거나')}`);
+    }
+  }
+
+  const details = report.selfCheck ? report.items.filter(({ id }) => !SELF_CHECKED_IDS.has(id)) : report.items;
   for (const group of GROUP_ORDER) {
-    const items = report.items
+    const items = details
       .filter((item) => item.group === group)
       .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
     if (!items.length) continue;

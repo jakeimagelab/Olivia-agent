@@ -1,3 +1,5 @@
+import type { SelfCheckReport } from "./selfCheckReport";
+
 export type SystemStatusGroup = "cloud" | "mac_studio" | "database";
 
 export type SystemStatusLevel = "ok" | "warning" | "error" | "unknown";
@@ -20,6 +22,8 @@ export type SystemStatusReport = {
   issueCount: number;
   summary: string;
   items: SystemStatusItem[];
+  /** 맥스튜디오 자가 점검. PC·모바일·채팅이 같은 값을 쓴다. */
+  selfCheck?: SelfCheckReport;
 };
 
 export type WorkerDiagnosticSnapshot = {

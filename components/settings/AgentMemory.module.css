@@ -1,0 +1,55 @@
+.root { min-width: 0; display: grid; gap: 12px; border: 1px solid #e3e8e3; border-radius: 16px; padding: 24px; background: #fff; color: #22352c; }
+.head { display: grid; gap: 4px; }
+.head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.head p { margin: 0; color: #5a7470; font-size: 12.5px; line-height: 1.5; }
+.add { display: flex; gap: 8px; }
+.add input, .edit textarea { min-width: 0; flex: 1; border: 1px solid #d5dbd3; border-radius: 9px; padding: 8px 12px; background: #fff; color: inherit; font: inherit; font-size: 13px; line-height: 1.5; }
+.add input:focus, .edit textarea:focus { border-color: #155855; outline: 0; }
+.edit { min-width: 0; flex: 1 1 100%; display: flex; align-items: flex-start; gap: 8px; }
+.edit textarea { resize: vertical; }
+
+.addButton, .outline, .weak { min-height: 34px; flex: 0 0 auto; border: 1px solid #155855; border-radius: 9px; padding: 0 13px; background: #fff; color: #155855; font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.weak { border-color: transparent; padding: 0 8px; background: none; color: #5a7470; }
+.weak:hover:not(:disabled) { color: #155855; }
+.addButton:disabled, .outline:disabled { border-color: rgba(0, 0, 0, .1); background: transparent; color: #a8b5b2; cursor: default; }
+.weak:disabled { color: #a8b5b2; cursor: default; }
+
+.rows { min-width: 0; display: grid; border-top: 1px solid #edf0e9; }
+.row { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-bottom: 1px solid #edf0e9; padding: 11px 0; }
+.text { min-width: 0; flex: 1 1 260px; display: grid; gap: 3px; }
+.text strong { overflow-wrap: anywhere; font-size: 13.5px; font-weight: 500; line-height: 1.5; }
+.text small { color: #5a7470; font-size: 12px; }
+.row[data-off="true"] .text strong { color: #7f8d84; }
+.actions { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+
+.switch { min-height: 34px; display: inline-flex; align-items: center; gap: 7px; border: 0; padding: 0 6px 0 0; background: none; color: #5a7470; font: inherit; font-size: 12.5px; cursor: pointer; }
+.switch i { position: relative; width: 36px; height: 21px; border-radius: 999px; background: #c5cec8; transition: background 160ms ease; }
+.switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: transform 160ms ease; }
+.switch[aria-checked="true"] { color: #155855; }
+.switch[aria-checked="true"] i { background: #155855; }
+.switch[aria-checked="true"] i::after { transform: translateX(15px); }
+.switch:disabled { cursor: default; }
+.switch > span { min-width: 2.2em; }
+
+.undo { min-width: 0; display: flex; align-items: center; gap: 8px; margin: 6px 0; border-radius: 9px; padding: 4px 6px 4px 13px; background: #22352c; color: #fff; font-size: 13px; }
+.undo span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undo button { min-height: 32px; flex: 0 0 auto; border: 0; padding: 0 10px; background: none; color: #bfe3cc; font: inherit; font-weight: 600; cursor: pointer; }
+.error { margin: 0; color: #a63f27; font-size: 12.5px; line-height: 1.5; }
+.row .error { flex: 1 1 100%; }
+.empty { margin: 0; padding: 18px 0; color: #5a7470; font-size: 13px; text-align: center; }
+
+.root[data-surface="mobile"] { gap: 10px; border: 0; padding: 0; background: none; }
+.root[data-surface="mobile"] .rows { border: 1px solid var(--ui2-line); border-radius: 14px; padding: 0 14px; background: #fff; }
+.root[data-surface="mobile"] .rows > :last-child { border-bottom: 0; }
+.root[data-surface="mobile"] :is(.add input, .edit textarea) { min-height: 44px; font-size: 16px; }
+.root[data-surface="mobile"] :is(.addButton, .outline, .weak, .switch, .undo button) { min-height: 44px; font-size: 14.5px; }
+.root[data-surface="mobile"] .addButton:not(:disabled) { border-color: var(--ui2-green); background: var(--ui2-green); color: #fff; }
+.root[data-surface="mobile"] .text { flex-basis: 100%; }
+.root[data-surface="mobile"] .text strong { font-size: 15px; }
+.root[data-surface="mobile"] .text small { font-size: 13px; }
+.root[data-surface="mobile"] .actions { width: 100%; }
+.root[data-surface="mobile"] .switch { margin-right: auto; }
+.root[data-surface="mobile"] .edit { flex-wrap: wrap; }
+.root[data-surface="mobile"] .edit textarea { flex-basis: 100%; }
+.root[data-surface="mobile"] .undo { font-size: 14px; }
+.root[data-surface="mobile"] .error { font-size: 13.5px; }

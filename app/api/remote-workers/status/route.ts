@@ -8,6 +8,7 @@ import {
   listConfiguredWorkerIds,
 } from "@/lib/remoteWorkerAuth";
 import { isRemoteWorkerOnline } from "@/lib/remote-jobs/workerPresence";
+import { isNasReconnecting, parseWorkerSelfCheck } from "@/lib/remote-jobs/selfCheck";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,6 +19,7 @@ type WorkerRow = {
   worker_status: string | null;
   nas_connected: boolean | null;
   updated_at: string | null;
+  self_check?: unknown;
 };
 
 type WorkerStatus = {
@@ -26,6 +28,8 @@ type WorkerStatus = {
   last_seen_at: string | null;
   worker_status: string | null;
   nas_connected: boolean | null;
+  /** 워커가 지금 NAS를 다시 연결하는 중이면 true. */
+  nas_reconnecting: boolean;
 };
 
 type WorkerStatusCacheEntry = {
@@ -50,6 +54,7 @@ function unknownWorker(workerId: string): WorkerStatus {
     last_seen_at: null,
     worker_status: null,
     nas_connected: null,
+    nas_reconnecting: false,
   };
 }
 
@@ -60,6 +65,7 @@ function toWorkerStatus(workerId: string, row?: WorkerRow): WorkerStatus {
     last_seen_at: row?.last_seen_at ?? null,
     worker_status: row?.worker_status ?? null,
     nas_connected: row?.nas_connected ?? null,
+    nas_reconnecting: row?.nas_connected !== true && isNasReconnecting(parseWorkerSelfCheck(row?.self_check)),
   };
 }
 
@@ -77,13 +83,14 @@ async function loadWorkerStatuses(workerIds: string[], fresh = false): Promise<W
   if (!fresh && existing) return existing;
 
   const request = (async () => {
-    const { data, error } = await getSupabaseAdmin()
-      .from("remote_workers")
-      .select("worker_id,last_seen_at,worker_status,nas_connected,updated_at")
-      .in("worker_id", workerIds);
+    const read = (columns: string) => getSupabaseAdmin().from("remote_workers").select(columns).in("worker_id", workerIds);
+    const columns = "worker_id,last_seen_at,worker_status,nas_connected,updated_at";
+    let { data, error } = await read(`${columns},self_check`);
+    // 새 칸이 아직 없는 DB에서도 워커와 NAS 상태는 보여준다.
+    if (error?.code === "42703") ({ data, error } = await read(columns));
     if (error) throw error;
 
-    const rows = new Map((data ?? []).map((row) => [row.worker_id, row as WorkerRow]));
+    const rows = new Map(((data ?? []) as unknown as WorkerRow[]).map((row) => [row.worker_id, row]));
     const workers = workerIds.map((workerId) => toWorkerStatus(workerId, rows.get(workerId)));
     workerStatusCache.set(key, { expiresAt: Date.now() + WORKER_STATUS_DB_TTL_MS, workers });
     return workers;
@@ -98,7 +105,7 @@ async function loadWorkerStatuses(workerIds: string[], fresh = false): Promise<W
 
 const loadCachedWorkerStatuses = unstable_cache(
   async (workerIds: string[]) => loadWorkerStatuses(workerIds),
-  ["remote-worker-status-v2"],
+  ["remote-worker-status-v3"],
   { revalidate: 15 },
 );
 

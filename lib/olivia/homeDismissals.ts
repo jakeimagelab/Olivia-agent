@@ -5,7 +5,7 @@ import { createEventDeduplicationKey, emitOliviaEvent } from "./events";
  * 홈의 확인 목록에서 뺀 항목. 일정·메일·승인 자체는 지우거나 바꾸지 않는다.
  * `not_…`은 대표님이 버튼으로 닫은 것, 나머지는 오래돼서 자동으로 뺀 것이다.
  */
-export type HomeDismissalKind = "schedule.not_done" | "mailing.not_sending" | "mailing.stale" | "approval.expired";
+export type HomeDismissalKind = "schedule.not_done" | "mailing.not_sending" | "mailing.stale" | "approval.expired" | "nas.reconnect_failed";
 
 /** 날짜까지 함께 적으면, 일정을 옮기거나 메일을 고쳤을 때 다시 나온다. */
 const dismissalKey = (kind: HomeDismissalKind, id: string, date?: string) => createEventDeduplicationKey(kind, id, date?.slice(0, 10));

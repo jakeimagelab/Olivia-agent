@@ -21,7 +21,7 @@ const STATUS_PANEL_TAG = "olivia-os-status-panel";
 
 const collectCachedStatusPanel = unstable_cache(
   collectLiveStatusPanel,
-  ["olivia-os-status-panel-v3"],
+  ["olivia-os-status-panel-v4"],
   { revalidate: 30, tags: [STATUS_PANEL_TAG] },
 );
 

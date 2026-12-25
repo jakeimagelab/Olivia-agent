@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { assertNasForJob, isNasConnected } from "@/lib/remote-jobs/node/nasMount";
 import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
+import { runSelfCheck } from "@/lib/remote-jobs/node/selfCheck";
 import { executeWorkerBuiltIn } from "@/lib/remote-jobs/node/workerBuiltIns";
 import { BRIDGE_RAW_CHECKED_ACTION, BRIDGE_RAW_COPY_ACTION } from "@/lib/selectMatch/bridgeRawCopyTypes";
 import { FIRST_ROUND_JPG_ACTION } from "@/lib/photo-workspace/firstRoundJpg";
@@ -223,6 +224,12 @@ function argumentValue(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes("--self-check")) {
+    // 끝나지 않는 확인이 다음 점검까지 막지 않게 한다.
+    setTimeout(() => { console.error("[remote-bridge] 자가 점검이 2분 안에 끝나지 않아 멈춥니다."); process.exit(1); }, 120_000).unref();
+    await runSelfCheck();
+    return;
+  }
   const jobFile = argumentValue("--job-file");
   if (!jobFile) throw new Error("--job-file이 필요합니다.");
   const raw = await readFile(jobFile, "utf8");

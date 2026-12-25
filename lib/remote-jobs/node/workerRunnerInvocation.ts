@@ -1,3 +1,4 @@
+import { NAS_RECONNECT_ACTION, SELF_CHECK_ACTION } from "@/lib/remote-jobs/internalActions";
 import path from "node:path";
 import { BRIDGE_FILE_ACTION } from "@/lib/photo-bridge/fileActions";
 import {
@@ -258,6 +259,8 @@ export function createRunnerInvocation(job: WorkerJob, repoRoot: string): Runner
       addString(args, "--source-relative-path", workerStringValue(payload, "source_relative_path", true));
       return videoRunner(repoRoot, args);
     case "PING":
+    case NAS_RECONNECT_ACTION:
+    case SELF_CHECK_ACTION:
     case "COPY_TEST":
     case BRIDGE_FILE_ACTION:
     case "LIST_FOLDER":

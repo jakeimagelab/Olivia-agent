@@ -6,19 +6,29 @@ export function formatMemoryForPrompt(memory: OliviaMemoryRow): string {
   return `- [${scopeLabel}, type=${memory.memory_type}] ${memory.key}: ${JSON.stringify(memory.value)}`;
 }
 
+const ALIAS_TARGET_LABEL: Record<string, string> = { select_match: "RAW 매칭", storyboard: "콘티" };
+
+function readableValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(readableValue).filter(Boolean).join(", ");
+  if (value && typeof value === "object") return Object.entries(value).map(([key, item]) => `${key.replaceAll("_", " ")} ${readableValue(item)}`.trim()).join(" · ");
+  return value === true ? "예" : value === false ? "아니요" : value == null ? "" : String(value);
+}
+
 // 채팅에 "내가 가르친 규칙 보여줘" 응답으로 쓸 형태 — 요청서 26번, raw JSON을 그대로 보여주지
 // 않는다. 알려진 seed 규칙은 자연스러운 한국어로, 그 외 사용자가 새로 가르친 규칙은 값에서
 // 알아볼 수 있는 필드를 최대한 문장으로 풀고, 그마저 없으면 짧게 요약한다.
 export function formatMemoryForUser(memory: OliviaMemoryRow): string {
   const value = memory.value || {};
 
+  if (typeof value.rule === "string" && value.rule) return value.rule;
+
   if (memory.memory_type === "alias") {
     const canonical = typeof value.canonical === "string" ? value.canonical : "";
     const terms = Array.isArray(value.terms) && value.terms.length ? value.terms.join("/") : memory.key;
-    return canonical ? `"${terms}"라고 하면 ${canonical}로 이해` : `"${terms}" 별칭`;
+    return canonical ? `"${terms}"라고 하면 ${ALIAS_TARGET_LABEL[canonical] ?? canonical}로 이해` : `"${terms}" 별칭`;
   }
 
-  if (memory.key === "quote_auto_client_project_creation") {
+  if (memory.key === "quote_auto_client_project_creation" && value.ifClientMissing === "create_client_from_request" && value.ifProjectMissing === "create_project_from_request") {
     return "견적 요청 시 신규 고객이면 자동 등록하고, 프로젝트도 자동 생성한 뒤 바로 견적서를 만듦(고객 등록을 먼저 요구하지 않음)";
   }
   if (memory.key === "storyboard_person_list_split") {
@@ -28,13 +38,16 @@ export function formatMemoryForUser(memory: OliviaMemoryRow): string {
     return "위치 정보는 명시적 근거 없이 층수 등을 추측해서 저장하지 않음";
   }
 
+  if (typeof value.sourceText === "string" && value.sourceText.trim()) return value.sourceText.trim();
+
   const parts: string[] = [];
   if (typeof value.ifClientMissing === "string") parts.push(value.ifClientMissing === "create_client_from_request" ? "고객 없으면 자동 등록" : `고객 처리: ${value.ifClientMissing}`);
   if (typeof value.ifProjectMissing === "string") parts.push(value.ifProjectMissing === "create_project_from_request" ? "프로젝트 없으면 자동 생성" : `프로젝트 처리: ${value.ifProjectMissing}`);
   if (parts.length) return parts.join(", ");
 
-  const summary = JSON.stringify(value);
-  return `${memory.key}: ${summary.length > 120 ? `${summary.slice(0, 120)}…` : summary}`;
+  const details = readableValue(value);
+  const summary = details.length > 120 ? `${details.slice(0, 120)}…` : details;
+  return summary ? `${memory.key.replaceAll("_", " ")}: ${summary}` : memory.key.replaceAll("_", " ");
 }
 
 // Olivia OS 2.0 — Hermes Chat Intelligence Upgrade §2/§3. Hermes에게 넘길 Memory는 raw row가

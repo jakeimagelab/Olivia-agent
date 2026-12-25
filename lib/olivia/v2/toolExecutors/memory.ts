@@ -1,7 +1,8 @@
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { OLIVIA_MEMORY_TYPES, OLIVIA_PROMOTABLE_MEMORY_TYPES, type OliviaMemoryType } from "@/lib/olivia/memory/types";
+import { OLIVIA_PROMOTABLE_MEMORY_TYPES, type OliviaMemoryType } from "@/lib/olivia/memory/types";
 import { createMemory, deactivateMemory, findMemoryByKeyScope, listActiveMemories, updateMemory } from "@/lib/olivia/memory/repository";
 import { formatMemoryForUser } from "@/lib/olivia/memory/format";
+import { approvedRulePatch, mergeMemoryValue, parseMemoryValue, requireMemoryKey, requireMemoryType } from "@/lib/olivia/memory/rules";
 import type { OliviaContextSnapshot, OliviaToolResult } from "@/lib/olivia/v2/types";
 import { text } from "./common";
 import { createVerification } from "./verification";
@@ -19,21 +20,16 @@ export async function executeMemoryTool(
   const db = getSupabaseAdmin();
 
   if (name === "save_agent_memory") {
-    const memoryType = text(input, "memoryType") as OliviaMemoryType;
-    if (!OLIVIA_MEMORY_TYPES.includes(memoryType)) throw new Error("지원하지 않는 규칙 종류예요.");
-    const key = text(input, "key");
-    if (!key) throw new Error("규칙을 식별할 key가 필요해요.");
+    const memoryType = requireMemoryType(text(input, "memoryType"));
+    const key = requireMemoryKey(text(input, "key"));
     const scope = text(input, "scope") || null;
-    let value: Record<string, unknown>;
-    try {
-      value = JSON.parse(text(input, "value") || "{}");
-    } catch {
-      throw new Error("규칙 내용을 이해하지 못했어요.");
-    }
+    const sourceText = text(input, "sourceText");
+    const value = { ...parseMemoryValue(text(input, "value") || "{}"), ...(sourceText ? { sourceText } : {}) };
     const priority = typeof input.priority === "number" ? input.priority : undefined;
     const existing = await findMemoryByKeyScope(db, key, scope);
     const saved = existing
-      ? await updateMemory(db, existing.id, { value, priority })
+      // 꺼 둔 규칙을 다시 가르치면 다시 켠다. 안 그러면 기억했다고 답하고도 쓰지 않는다.
+      ? await updateMemory(db, existing.id, { value, priority, memoryType, isActive: true })
       : await createMemory(db, { memoryType, key, value, scope, priority, source: "user_teaching" });
     if (!saved) throw new Error("업무 규칙 저장에 실패했어요.");
     return {
@@ -50,20 +46,13 @@ export async function executeMemoryTool(
     const existing = await findMemoryByKeyScope(db, key, scope);
     if (!existing) throw new Error(`"${key}" 규칙을 찾지 못했어요. list_agent_memories로 정확한 key를 먼저 확인해주세요.`);
     const rawValue = text(input, "value");
-    let mergedValue: Record<string, unknown> | undefined;
-    if (rawValue) {
-      try {
-        mergedValue = { ...existing.value, ...JSON.parse(rawValue) };
-      } catch {
-        throw new Error("규칙 내용을 이해하지 못했어요.");
-      }
-    }
+    const mergedValue = rawValue ? mergeMemoryValue(existing.value, parseMemoryValue(rawValue)) : undefined;
     const priority = typeof input.priority === "number" ? input.priority : undefined;
     const saved = await updateMemory(db, existing.id, { value: mergedValue, priority });
     if (!saved) throw new Error("업무 규칙 수정에 실패했어요.");
     return {
       tool: name, success: true,
-      data: { id: saved.id, key, scope, summary: formatMemoryForUser(saved) },
+      data: { id: saved.id, key, scope, summary: `${formatMemoryForUser(saved)}${saved.is_active ? "" : " (지금은 꺼져 있어 쓰지 않아요)"}` },
       verification: createVerification({ executed: true, persisted: true, resourceExists: true }),
     };
   }
@@ -120,10 +109,7 @@ export async function executeMemoryTool(
     const existing = await findMemoryByKeyScope(db, key, scope);
     if (!existing) throw new Error(`"${key}" 규칙 후보를 찾지 못했어요.`);
     if (existing.memory_type !== "rule_candidate") throw new Error(`"${key}"는 승인 대기 중인 규칙 후보가 아니에요.`);
-    const value = existing.value as { proposedType?: string; proposedValue?: Record<string, unknown> };
-    const proposedType = value.proposedType as OliviaMemoryType;
-    if (!OLIVIA_PROMOTABLE_MEMORY_TYPES.includes(proposedType)) throw new Error("규칙 후보 내용이 올바르지 않아요.");
-    const saved = await updateMemory(db, existing.id, { memoryType: proposedType, value: value.proposedValue ?? {}, isActive: true });
+    const saved = await updateMemory(db, existing.id, approvedRulePatch(existing));
     if (!saved) throw new Error("규칙 승인에 실패했어요.");
     return {
       tool: name, success: true,

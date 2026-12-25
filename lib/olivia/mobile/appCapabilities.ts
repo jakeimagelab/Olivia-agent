@@ -54,6 +54,7 @@ export const MOBILE_APP_CAPABILITIES: readonly MobileAppCapability[] = [
   { appId: "trend-dashboard", title: "병원 트렌드 분석", description: "분석 대시보드는 데스크톱에서 사용", group: "other", modes: ["desktop-only"], iconName: "trend-analysis", status: "desktop-only", issues: ["모바일 전용 viewer 없음"] },
   { appId: "hospital-brand-image-diagnosis", title: "병원 브랜드 이미지 진단", description: "진단 화면은 데스크톱에서 사용", group: "other", modes: ["desktop-only"], iconName: "brand-image-diagnosis", status: "desktop-only", issues: ["모바일 전용 viewer 없음"] },
   { appId: "channel-analyzer", title: "병원 채널 분석", description: "채널 분석은 데스크톱에서 사용", group: "other", modes: ["desktop-only"], iconName: "channel-analysis", status: "desktop-only", issues: ["모바일 전용 viewer 없음"] },
+  { appId: "settings", title: "설정", description: "올리비아 기억과 파일 저장소 연결", group: "other", modes: ["full"], mobileView: "settings", iconName: "workspace", status: "ready", issues: [] },
   { appId: "legacy-route", title: "기존 기능창", description: "호환 기능은 데스크톱에서 사용", group: "other", modes: ["desktop-only"], iconName: "workspace", status: "desktop-only", issues: ["iframe 호환 화면은 모바일 미지원"] },
 ] as const;
 

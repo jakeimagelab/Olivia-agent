@@ -1,4 +1,5 @@
 import { withoutDismissed } from "@/lib/olivia/homeDismissals";
+import { NAS_ASK_KIND } from "@/lib/olivia/desktop/homeSections";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -334,6 +335,8 @@ export function buildStatusPanelCollections(input: {
   queryIssues?: StatusPanelEntry[];
   watcherProgress?: WorkerWatcherProgress | null;
   healthFindings?: HealthFindingRow[];
+  /** 이번 끊김의 알림을 대표님이 이미 닫았으면 true. */
+  nasAskDismissed?: boolean;
   nowMs?: number;
 }): StatusPanelData {
   const photoProjects = input.photoProjects ?? [];
@@ -480,6 +483,18 @@ export function buildStatusPanelCollections(input: {
       projectId: project.id,
       createdAt: project.updated_at,
       actions: photoActions(project),
+    });
+  }
+
+  const outage = input.diagnostics.selfCheck?.nas.askOutage;
+  if (outage && input.nasAskDismissed !== true) {
+    myTurn.push({
+      id: `nas-reconnect:${outage}`, kind: NAS_ASK_KIND, level: "warning",
+      title: "NAS에 자동으로 다시 연결하지 못했어요", detail: "맥스튜디오 Finder에서 연결해 주세요", createdAt: outage,
+      actions: [
+        apiAction(`nas-retry:${outage}`, "다시 시도", "/api/system-status/self-check", { body: { action: "reconnect" }, tone: "primary" }),
+        apiAction(`nas-close:${outage}`, "닫기", `/api/system-status/nas-alert?outage=${encodeURIComponent(outage)}`),
+      ],
     });
   }
 
@@ -760,8 +775,15 @@ export async function collectStatusPanelData(options: {
     return pendingApprovals;
   });
 
+  const outage = diagnostics.selfCheck?.nas.askOutage;
+  const nasAskDismissed = outage ? await withoutDismissed(db, "nas.reconnect_failed", [{ id: outage }]).then((left) => !left.length, (error) => {
+    console.error("[status-panel] 닫은 NAS 알림 조회 실패", error);
+    return false;
+  }) : false;
+
   return buildStatusPanelCollections({
     diagnostics,
+    nasAskDismissed,
     photoProjects: fulfilledRows(photoResult) as PhotoProjectRow[],
     workflowRuns: fulfilledRows(runsResult) as WorkflowRunRow[],
     approvals,

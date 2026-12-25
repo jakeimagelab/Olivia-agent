@@ -12,9 +12,9 @@ export function useMobileWorkerState() {
   const mac: Tone = worker?.online === true ? "ok" : worker?.online === false ? "bad" : "unknown";
   const nas: Tone = nasTone === "ok" ? "ok" : nasTone === "error" ? "bad" : "unknown";
   return {
-    mac, nas,
+    mac, nas, reconnecting: nasTone === "reconnecting",
     macText: mac === "ok" ? `연결됨 · ${worker?.workerStatus?.toUpperCase() === "BUSY" ? "작업 중" : "대기 중"}` : mac === "bad" ? "꺼져 있어요" : state === "reconnecting" ? "상태를 확인하지 못했어요" : "확인 중",
-    nasText: nas === "ok" ? "연결됨" : nas === "bad" ? "연결 안 됨" : mac === "bad" ? "확인할 수 없어요" : "확인 중",
+    nasText: nas === "ok" ? "연결됨" : nas === "bad" ? "연결 안 됨" : nasTone === "reconnecting" ? "NAS 다시 연결 중" : mac === "bad" ? "확인할 수 없어요" : "확인 중",
   };
 }
 

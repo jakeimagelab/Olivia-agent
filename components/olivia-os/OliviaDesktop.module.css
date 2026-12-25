@@ -3544,6 +3544,8 @@ button.homeSummaryRow:hover { background: var(--ui-green-soft, #E2EBE3); }
 .headerTaskPopover .statusPanelActiveCancel { border-color: var(--ui2-line); background: transparent; color: var(--ui2-text); }
 .headerTaskPopover .statusPanelCancelPending { color: var(--ui2-dim); }
 .headerTaskPopover .statusPanel { position: static; width: 100%; max-height: none; box-shadow: none; }
+/* 홈에서도 "작업" 메뉴 안에서 상태 패널(맥스튜디오 점검)을 열 수 있어야 한다. */
+.topBar[data-home="true"] .headerTaskPopover .statusPanelTrigger { display: inline-flex; color: var(--ui2-text); }
 .headerTaskPopover > p { margin: 4px; color: var(--ui2-dim); font-size: var(--ui2-f2); }
 /* 스크롤은 바깥 창 하나만 한다. 안쪽에도 두면 카드가 눌려 잘려 보인다. */
 .headerTaskJobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }

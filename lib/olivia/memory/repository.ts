@@ -7,7 +7,7 @@ import type { OliviaMemoryRow, OliviaMemoryType } from "./types";
 // (throw하지 않음 — 배포 전 상태에서도 기존 도구/요청 흐름이 절대 깨지면 안 된다).
 function isMissingTableError(error: { code?: string; message?: string } | null) {
   if (!error) return false;
-  return error.code === "42P01" || /relation .* does not exist/i.test(error.message || "");
+  return error.code === "42P01" || error.code === "PGRST205" || /relation .* does not exist/i.test(error.message || "");
 }
 
 // listActiveMemories는 채팅 메시지마다(선택 매칭 트리거 포함) 실행되는 hot path다 — 마이그레이션이
@@ -26,7 +26,7 @@ function isTableKnownMissing() { return Date.now() < tableMissingUntil; }
 // 돌려준다.
 export async function listActiveMemories(
   db: SupabaseClient,
-  input: { scopes?: string[]; memoryTypes?: OliviaMemoryType[] } = {},
+  input: { scopes?: string[]; memoryTypes?: OliviaMemoryType[]; turn?: { domains: readonly string[]; knownDomains: readonly string[] } } = {},
 ): Promise<OliviaMemoryRow[]> {
   if (isTableKnownMissing()) return [];
   try {
@@ -39,7 +39,12 @@ export async function listActiveMemories(
       else console.error("[OliviaMemory] listActiveMemories 실패", error);
       return [];
     }
-    return (data || []) as OliviaMemoryRow[];
+    const rows = (data || []) as OliviaMemoryRow[];
+    const { turn } = input;
+    // 켜 둔 규칙은 빠짐없이 쓴다. 이번 말과 무관한 업무의 규칙만 뺀다.
+    return turn?.domains.length
+      ? rows.filter(({ scope }) => !scope || !turn.knownDomains.includes(scope) || turn.domains.includes(scope))
+      : rows;
   } catch (error) {
     console.error("[OliviaMemory] listActiveMemories 예외", error);
     return [];
@@ -103,6 +108,32 @@ export async function updateMemory(db: SupabaseClient, id: string, patch: Partia
     if (isMissingTableError(error)) throw new Error("Agent Memory 테이블이 아직 없어요. 관리자가 마이그레이션을 적용해야 합니다.");
     throw new Error(error.message || "업무 규칙 수정에 실패했어요.");
   }
+  return data as OliviaMemoryRow;
+}
+
+/** 설정 화면의 목록. 꺼 둔 규칙까지 모두 주고, 읽지 못하면 빈 목록으로 숨기지 않고 알린다. */
+export async function listAllMemories(db: SupabaseClient): Promise<OliviaMemoryRow[]> {
+  const { data, error } = await db.from("olivia_agent_memory").select("*").order("created_at", { ascending: false });
+  if (error) throw new Error("규칙을 불러오지 못했어요.");
+  return (data ?? []) as OliviaMemoryRow[];
+}
+
+export async function findMemoryById(db: SupabaseClient, id: string): Promise<OliviaMemoryRow | null> {
+  const { data, error } = await db.from("olivia_agent_memory").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error("규칙을 불러오지 못했어요.");
+  return (data as OliviaMemoryRow) ?? null;
+}
+
+/** 화면에서 지운 규칙. 지운 행을 돌려줘 바로 되돌릴 수 있게 한다. */
+export async function removeMemory(db: SupabaseClient, id: string): Promise<OliviaMemoryRow | null> {
+  const { data, error } = await db.from("olivia_agent_memory").delete().eq("id", id).select("*").maybeSingle();
+  if (error) throw new Error("규칙을 지우지 못했어요.");
+  return (data as OliviaMemoryRow) ?? null;
+}
+
+export async function restoreMemory(db: SupabaseClient, row: Record<string, unknown>): Promise<OliviaMemoryRow> {
+  const { data, error } = await db.from("olivia_agent_memory").insert(row).select("*").single();
+  if (error) throw new Error(error.code === "23505" ? "같은 규칙이 이미 있어서 되돌리지 않았어요." : "규칙을 되돌리지 못했어요.");
   return data as OliviaMemoryRow;
 }
 

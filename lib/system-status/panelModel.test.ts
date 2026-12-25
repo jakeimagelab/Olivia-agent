@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  detailConnectionItems,
   DEFAULT_STATUS_PANEL_SECTIONS,
   groupStatusPanelEntries,
-  hasConnectionProblem,
   limitStatusPanelEntryGroups,
   normalizeStatusPanelData,
   parseStoredSectionState,
@@ -39,9 +39,14 @@ describe("status panel model", () => {
   });
 
   it("연결이 모두 정상이면 기본 접힘이고 이상이 있으면 자동으로 펼친다", () => {
-    expect(hasConnectionProblem(data("ok").diagnostics.items)).toBe(false);
     expect(resolveSectionState(null, false).connections).toBe(false);
     expect(resolveSectionState(JSON.stringify({ connections: false }), true).connections).toBe(true);
+  });
+
+  it("자가 점검이 보여주는 워커는 아래 목록에 또 보여주지 않는다", () => {
+    const { diagnostics } = data("ok");
+    expect(detailConnectionItems(diagnostics).map(({ id }) => id)).toEqual(["worker"]);
+    expect(detailConnectionItems({ ...diagnostics, selfCheck: { checkedAt: null, items: [], nas: { connected: null, reconnecting: false, askOutage: null } } })).toEqual([]);
   });
 
   it("저장한 접힘 상태를 다시 읽고 손상된 값은 기본값으로 복구한다", () => {

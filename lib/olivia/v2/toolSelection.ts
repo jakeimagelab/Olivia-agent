@@ -36,6 +36,9 @@ const DOMAIN_TOOLS: Record<ToolDomain, readonly string[]> = {
   ],
 };
 
+/** 규칙의 scope가 업무 영역 이름인지 가릴 때 쓴다. 여기 없는 scope의 규칙은 늘 채팅에 넘긴다. */
+export const OLIVIA_TOOL_DOMAINS: readonly string[] = Object.keys(DOMAIN_TOOLS);
+
 const DOMAIN_PATTERNS: Array<[ToolDomain, RegExp]> = [
   ["calendar",/(일정|캘린더|스케줄|오늘\s*할\s*일)/i], ["quote",/(견적|단가|금액|할인|부가세|vat|선금|잔금|결제\s*조건)/i],
   ["contract",/(계약)/i],

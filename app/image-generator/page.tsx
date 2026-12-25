@@ -17,6 +17,7 @@ import {
 import GlobalHeader from "@/components/GlobalHeader";
 import SegmentedTabs from "@/components/ui/SegmentedTabs";
 import Link from "next/link";
+import { readImageResponse } from "@/lib/imageGenerator/response";
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -254,7 +255,7 @@ export default function ImageDirectorPage() {
   async function downloadImage(url: string, index: number) {
     const a = document.createElement("a");
     a.href = url;
-    a.download = `photoclinic-director-${index + 1}.png`;
+    a.download = `photoclinic-director-${index + 1}.jpg`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -276,7 +277,7 @@ export default function ImageDirectorPage() {
       setProgress("1차 시안 4장 생성 중...");
       setStage("generating");
 
-      const res = await fetch("/api/image-director", {
+      const res = await fetch("/api/image-generator", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -293,8 +294,7 @@ export default function ImageDirectorPage() {
         }),
       });
 
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "이미지 생성 실패");
+      const data = await readImageResponse(res);
 
       setGeneratedPrompt(data.prompt || "");
       setImages(data.images || []);
@@ -316,7 +316,7 @@ export default function ImageDirectorPage() {
     setProgress("선택 이미지 정교화 중...");
 
     try {
-      const res = await fetch("/api/image-director", {
+      const res = await fetch("/api/image-generator", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -336,8 +336,7 @@ export default function ImageDirectorPage() {
         }),
       });
 
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "정교화 생성 실패");
+      const data = await readImageResponse(res);
 
       setRefinedImages(data.images || []);
       setStage("checklist");
@@ -358,7 +357,7 @@ export default function ImageDirectorPage() {
   // ─────────────────────────────────────────────────────────
   return (
     <main className="pc-page">
-      <GlobalHeader title="리얼 이미지 디렉터" description="올리비아가 촬영 디렉팅하고 OpenAI gpt-image-1로 실사 병원 이미지를 생성합니다." />
+      <GlobalHeader title="리얼 이미지 디렉터" description="올리비아가 촬영 디렉팅하고 OpenAI로 실사 병원 이미지를 생성합니다." />
       <div style={{ padding: "0 32px" }}>
         <SegmentedTabs<Mode>
           ariaLabel="이미지 생성 모드 선택"
@@ -834,7 +833,7 @@ export default function ImageDirectorPage() {
             >
               <Loader2 size={32} className="spin-icon" style={{ marginBottom: 12 }} />
               <p style={{ fontWeight: 600, marginBottom: 4 }}>{progress}</p>
-              <p style={{ fontSize: "0.82rem", color: "#888" }}>gpt-image-1으로 실사 이미지 생성 중...</p>
+              <p style={{ fontSize: "0.82rem", color: "#888" }}>OpenAI로 실사 이미지 생성 중...</p>
             </div>
           )}
 

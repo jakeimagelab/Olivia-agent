@@ -360,7 +360,9 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   const isDesktopHome = activeDockId === "desktop-home";
   const isMobile = variant === "mobile";
   const isEmpty = messages.length === 0;
-  const nasNotice = useNasNoticeStore((state) => isMobile ? state.notice : null);
+  const localNasNotice = useNasNoticeStore((state) => isMobile ? state.notice : null);
+  // 워커가 대화에 이미 같은 말을 남겼으면 휴대폰의 안내를 한 번 더 보여주지 않는다.
+  const nasNotice = localNasNotice?.state === "back" && messages.some(({ content, createdAt }) => content === NAS_NOTICE_TEXT.back && Math.abs(Date.parse(createdAt ?? "") - localNasNotice.at) < 30 * 60_000) ? null : localNasNotice;
   // 안내가 나온 자리의 메시지가 지금 대화에 없으면(새 대화) 맨 아래에 보여준다.
   const noticeAnchor = nasNotice && messages.some(({ id }) => id === nasNotice.anchorId) ? nasNotice.anchorId : messages.at(-1)?.id;
   const nasLine = nasNotice ? <p className="olivia-chat-notice" data-state={nasNotice.state} role="status">{NAS_NOTICE_TEXT[nasNotice.state]}</p> : null;

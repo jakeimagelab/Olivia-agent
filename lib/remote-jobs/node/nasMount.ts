@@ -22,18 +22,22 @@ function run(command: string, args: string[]): Promise<string | null> {
   });
 }
 
-async function checkNasRoot(root: string): Promise<boolean> {
-  // 연결이 끊긴 뒤에도 /Volumes에 빈 폴더가 남을 수 있어 폴더가 있는 것만으로는 믿지 않는다.
-  if (root.startsWith("/Volumes/")) {
-    const mounts = await run("/sbin/mount", []);
-    if (!mounts?.normalize("NFC").includes(` on ${root.normalize("NFC")} (`)) return false;
-  }
-  return await run("/bin/ls", ["-1", `${root}/`]) !== null;
+/** 연결이 끊긴 뒤에도 /Volumes에 빈 폴더가 남을 수 있어 폴더가 있는 것만으로는 믿지 않는다. */
+export async function isVolumeMounted(target: string): Promise<boolean> {
+  const volume = /^\/Volumes\/[^/]+/u.exec(target.normalize("NFC"))?.[0];
+  if (!volume) return true;
+  const mounts = await run("/sbin/mount", []);
+  return Boolean(mounts?.normalize("NFC").includes(` on ${volume} (`));
 }
 
-export function isNasConnected(): Promise<boolean> {
+async function checkNasRoot(root: string): Promise<boolean> {
+  return await isVolumeMounted(root) && await run("/bin/ls", ["-1", `${root}/`]) !== null;
+}
+
+/** fresh: 10초 동안 기억해 둔 값을 건너뛰고 지금 상태를 본다. */
+export function isNasConnected(options: { fresh?: boolean } = {}): Promise<boolean> {
   const root = configuredNasRoot();
-  if (!cached || cached.root !== root || Date.now() - cached.at > CACHE_MS) {
+  if (options.fresh || !cached || cached.root !== root || Date.now() - cached.at > CACHE_MS) {
     cached = { root, at: Date.now(), value: checkNasRoot(root) };
   }
   return cached.value;

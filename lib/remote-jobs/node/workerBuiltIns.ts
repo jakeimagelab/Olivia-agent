@@ -18,7 +18,8 @@ import {
   normalizeRemoteNasRelativePath,
   toRemoteNasDisplayPath,
 } from "@/lib/remote-nas/path";
-import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
+import { NAS_RECONNECT_ACTION, PHOTO_CHECK_RESULTS_ACTION, SELF_CHECK_ACTION } from "@/lib/remote-jobs/internalActions";
+import { reconnectNasNow, runSelfCheck } from "@/lib/remote-jobs/node/selfCheck";
 import { checkPhotoResults, type PhotoResultCheckProject } from "@/lib/photo-classifier/node/photoResultCheck";
 import { REMOTE_NAS_ROOT_NAME } from "@/lib/remote-nas/types";
 import { getStorageRoots } from "@/lib/photo-classifier/node/storageConfig";
@@ -235,6 +236,8 @@ export async function executeWorkerBuiltIn(
   if (job.action === "PING") {
     return { ok: true, status: "PONG", workerId: options.workerId, at: new Date().toISOString() };
   }
+  if (job.action === NAS_RECONNECT_ACTION) return reconnectNasNow();
+  if (job.action === SELF_CHECK_ACTION) return { ok: true, checkedAt: (await runSelfCheck()).checkedAt };
   if (job.action === "COPY_TEST") return copyTest();
   if (job.action === "LIST_FOLDER") {
     if (job.payload.raw_folder_lookup !== undefined) return lookupBridgeRawSearchFolder(job.payload.raw_folder_lookup);

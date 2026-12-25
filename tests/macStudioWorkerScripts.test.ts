@@ -484,6 +484,40 @@ print -r -- "$1" >> "$FAKE_SLEEP_ARGUMENTS_FILE"
     expect((await readFile(sleepArguments, "utf8")).trim().split("\n")).toEqual(["5", "10", "10", "10"]);
   });
 
+  it("runs the self-check beside polling, repeats it when due, and stops with the worker", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "olivia-worker-self-check-"));
+    temporaryDirectories.push(root);
+    const fakeBin = path.join(root, "bin");
+    const calls = path.join(root, "calls.txt");
+    const fakeBridge = path.join(root, "remote-bridge.sh");
+    await mkdir(fakeBin);
+    await writeFile(path.join(fakeBin, "curl"), "#!/bin/zsh\nwhile (( $# > 0 )); do [[ \"$1\" == \"-o\" ]] && print -r -- '{}' > \"$2\"; shift; done\nprint -n -- '200'\n", "utf8");
+    await writeFile(path.join(fakeBin, "sleep"), "#!/bin/zsh\nexec /bin/sleep 0.1\n", "utf8");
+    // 다음 점검 시각을 이미 지난 시각으로 적어, 다음 확인 때 바로 다시 하게 한다.
+    await writeFile(fakeBridge, `#!/bin/zsh
+[[ "$1" == "--self-check" ]] || exit 3
+print -r -- check >> "${calls}"
+print -r -- 1 > "$OLIVIA_WORKER_HOME/state/self-check-due"
+`, "utf8");
+    await Promise.all([path.join(fakeBin, "curl"), path.join(fakeBin, "sleep"), fakeBridge].map((file) => chmod(file, 0o755)));
+    const worker = execFile("/bin/zsh", [path.join(repoRoot, "ops/mac-studio/bin/worker.sh")], {
+      env: { ...process.env, PATH: `${fakeBin}:/usr/bin:/bin`, OLIVIA_WORKER_HOME: root, OLIVIA_REMOTE_BRIDGE_PATH: fakeBridge,
+        OLIVIA_NAS_ROOT: root, REMOTE_API_BASE: "https://olivia.example.test", OLIVIA_WORKER_TOKEN: "existing-worker-token" },
+    });
+    const count = async () => (await readFile(calls, "utf8").catch(() => "")).split("\n").filter(Boolean).length;
+    try {
+      await vi.waitFor(async () => expect(await count()).toBeGreaterThanOrEqual(2), { timeout: 10_000, interval: 100 });
+    } finally {
+      const closed = new Promise((resolve) => worker.once("exit", resolve));
+      worker.kill("SIGTERM");
+      await closed;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const stopped = await count();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(await count()).toBe(stopped);
+  }, 20_000);
+
   it("polls every second briefly after completing a job, then returns to idle backoff", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "olivia-worker-interactive-"));
     temporaryDirectories.push(root);

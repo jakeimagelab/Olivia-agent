@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, FileText, Images, LayoutPanelTop } from "lucide-react";
+import { ChevronDown, ChevronUp, FileText, HardDrive, Images, LayoutPanelTop } from "lucide-react";
 import { useHomeDashboardData, type HomeCalendarTask } from "@/components/dashboard/HomeDashboardData";
 import OliviaChatDockTarget from "@/components/olivia/OliviaChatDockTarget";
 import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
+import { useMacStudioCheck } from "@/lib/remote-jobs/useMacStudioCheck";
 import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import { resolveOliviaAppRoute } from "./registry/oliviaAppRegistry";
 import { emitShellSelection } from "@/lib/olivia/desktop/shellSelection";
-import { splitHomeEntries } from "@/lib/olivia/desktop/homeSections";
+import { NAS_ASK_KIND, splitHomeEntries } from "@/lib/olivia/desktop/homeSections";
 import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { DailyWorkMemoCard } from "./DailyWorkMemoCard";
 import { HomeScheduleSection } from "./HomeScheduleSection";
@@ -99,8 +100,11 @@ function HomeSection({ id, title, badge, attention, preview, open, onToggle, chi
 }
 
 /** 한 줄과, 그 줄에서 누른 버튼이 실패했을 때의 이유. */
+/** 칸 아래에 걸린 줄에서 눌러도 실패 이유가 잘리지 않게 한다. */
+const showRowError = (node: HTMLParagraphElement | null) => node?.scrollIntoView({ block: "nearest" });
+
 function HomeRow({ children, error }: { children: ReactNode; error?: string }) {
-  return <div className={styles.item}><div className={styles.row}>{children}</div>{error ? <p role="alert" className={styles.rowError}>{error}</p> : null}</div>;
+  return <div className={styles.item}><div className={styles.row}>{children}</div>{error ? <p ref={showRowError} role="alert" className={styles.rowError}>{error}</p> : null}</div>;
 }
 
 function OverdueRow({ task, error, onDone, onSkip }: { task: HomeCalendarTask; error?: string; onDone: () => void; onSkip: () => void }) {
@@ -121,6 +125,7 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const { open, toggle } = useOpenSections();
   const rows = useHomeConfirmActions();
+  const { reconnect, reconnectNas } = useMacStudioCheck();
   useHomeAsks();
 
   const { confirmations: allConfirmations, continueEntries: allContinue } = useMemo(() => splitHomeEntries(panel), [panel]);
@@ -179,6 +184,16 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
     const button = (label: string, className: string, onClick: () => void) => (
       <button type="button" className={className} aria-label={`${entry.title} ${label}`} onClick={onClick}>{label}</button>
     );
+    const closeNas = endpoint("nas-close:");
+    if (entry.kind === NAS_ASK_KIND && closeNas) {
+      return <HomeRow key={entryRowKey(entry)} error={rows.errors[entryRowKey(entry)] ?? (reconnect.phase === "failed" ? reconnect.text : undefined)}>
+        <span className={styles.rowIcon}><HardDrive size={17} aria-hidden="true" /></span>
+        <span className={styles.rowText}><strong>{entry.title}</strong><small role="status">{reconnect.phase === "running" || reconnect.phase === "done" ? reconnect.text : entry.detail}</small></span>
+        <time title={exactTime(entry.createdAt)}>{relativeTime(entry.createdAt)}</time>
+        <button type="button" className={styles.outlineButton} aria-label="NAS 다시 시도" disabled={reconnect.phase === "running"} onClick={() => void reconnectNas()}>다시 시도</button>
+        <button type="button" className={styles.weakButton} aria-label="NAS 알림 닫기" onClick={() => void rows.runEntryAction(entry, closeNas)}>닫기</button>
+      </HomeRow>;
+    }
     return <HomeRow key={entryRowKey(entry)} error={rows.errors[entryRowKey(entry)]}>
       <button type="button" className={styles.rowMain} disabled={!entry.href} title={entry.href ? entry.title : "열 수 있는 화면이 없는 항목이에요"} onClick={() => openEntry(entry)}>
         <span className={styles.rowIcon}><EntryIcon entry={entry} /></span>

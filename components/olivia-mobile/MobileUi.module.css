@@ -215,3 +215,14 @@
 .previewBottom { position: relative; z-index: 19; flex: 0 0 auto; max-height: 56dvh; display: grid; gap: 8px; overflow-y: auto; border-top: 1px solid var(--ui2-line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--ui2-bg); }
 :global([data-mobile-keyboard="open"]) .previewBottom { margin-bottom: var(--mobile-keyboard, 0px); padding-bottom: 8px; }
 .previewBottom .chips { margin-bottom: 0; }
+
+/* 더보기의 맥스튜디오 점검. 문제가 있는 줄만 빨간색으로 쓴다. */
+.checkRow { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 11px; align-items: center; border-bottom: 1px solid #edf0e9; padding: 11px 14px; font-size: 15px; line-height: 1.4; }
+.checkRow > p { grid-column: 2; margin: 0; color: var(--ui2-dim); font-size: 13.5px; line-height: 1.45; }
+.checkRow > button { grid-column: 2; justify-self: start; margin-top: 6px; }
+.checkHead { min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.checkHead > span { color: var(--ui2-dim); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.checkRow[data-tone="bad"] :is(.checkHead, .checkHead > span), .checkRow[data-tone="bad"] > p { color: #a63f27; }
+.checkFoot { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.checkFoot > span { min-width: 0; color: var(--ui2-dim); font-size: 13.5px; line-height: 1.45; }
+.checkFoot > span[data-failed="true"] { color: #a63f27; }

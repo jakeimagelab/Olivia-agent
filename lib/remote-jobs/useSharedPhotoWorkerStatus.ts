@@ -9,13 +9,14 @@ type WorkerRow = {
   online: boolean | null;
   last_seen_at: string | null;
   nas_connected: boolean | null;
+  nas_reconnecting?: boolean;
   worker_status: string | null;
 };
 type Snapshot = {
   workers: readonly RemoteWorkerPresence[];
   state: "idle" | "connected" | "reconnecting";
   /** offline: 맥스튜디오가 꺼져 알 수 없음, unknown: 켜져 있지만 아직 확인값이 없음 */
-  nasTone: "ok" | "offline" | "unknown" | "error";
+  nasTone: "ok" | "offline" | "unknown" | "error" | "reconnecting";
 };
 
 const initial: Snapshot = { workers: [], state: "idle", nasTone: "offline" };
@@ -34,7 +35,7 @@ export function refreshSharedPhotoWorkerStatus(options: { fresh?: boolean } = {}
       nasConnected: row.nas_connected, workerStatus: row.worker_status,
     }));
     const worker = workers[0];
-    const nasTone = worker?.online !== true ? "offline" : worker.nasConnected === true ? "ok" : worker.nasConnected === false ? "error" : "unknown";
+    const nasTone = worker?.online !== true ? "offline" : body.workers?.[0]?.nas_reconnecting ? "reconnecting" : worker.nasConnected === true ? "ok" : worker.nasConnected === false ? "error" : "unknown";
     snapshot = { workers, state: body.stale ? "reconnecting" : "connected", nasTone };
   }).catch(() => {
     snapshot = { ...snapshot, state: "reconnecting" };
@@ -57,7 +58,7 @@ function subscribe(notify: () => void) {
 }
 
 export const NAS_STATE_LABEL: Record<Snapshot["nasTone"], string> = {
-  ok: "연결", error: "연결 안 됨", offline: "확인 안 됨", unknown: "확인 중",
+  ok: "연결", error: "연결 안 됨", offline: "확인 안 됨", unknown: "확인 중", reconnecting: "다시 연결 중",
 };
 
 const getSnapshot = () => snapshot;

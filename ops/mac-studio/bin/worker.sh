@@ -27,7 +27,13 @@ INTERACTIVE_POLL_SECONDS="${OLIVIA_WORKER_INTERACTIVE_POLL_SECONDS:-1}"
 INTERACTIVE_WINDOW_SECONDS="${OLIVIA_WORKER_INTERACTIVE_WINDOW_SECONDS:-30}"
 MAX_POLLS="${OLIVIA_WORKER_MAX_POLLS:-0}"
 CURRENT_BRIDGE_PID=""
+SELF_CHECK_PID=""
 STOP_REQUESTED=0
+
+stop_self_check() {
+  [[ -n "$SELF_CHECK_PID" ]] && kill "$SELF_CHECK_PID" 2>/dev/null
+  SELF_CHECK_PID=""
+}
 
 log() {
   print -u2 -- "[$(date '+%Y-%m-%d %H:%M:%S')] [worker] $*"
@@ -54,6 +60,7 @@ export OLIVIA_WORKER_ID="$WORKER_ID_VALUE"
 
 on_signal() {
   STOP_REQUESTED=1
+  stop_self_check
   if [[ -n "$CURRENT_BRIDGE_PID" ]] && kill -0 "$CURRENT_BRIDGE_PID" 2>/dev/null; then
     kill -TERM "$CURRENT_BRIDGE_PID" 2>/dev/null || true
   fi
@@ -91,6 +98,28 @@ nas_connected() {
     run_with_timeout /sbin/mount 2>/dev/null | /usr/bin/grep -qF " on $root (" || { print false; return; }
   fi
   if run_with_timeout /bin/ls -1 "$root/" >/dev/null 2>&1; then print true; else print false; fi
+}
+
+# 긴 사진 작업 중에도 5분마다 자가 점검을 하고, NAS가 끊기면 다시 연결한다.
+# 다음에 할 시각은 점검 프로그램이 self-check-due에 적고, NAS 상태가 바뀌면 기다리지 않고 바로 점검한다.
+self_check_loop() {
+  local worker_pid="$1"
+  local due_path="$WORKER_HOME/state/self-check-due"
+  local previous="" connected due
+  mkdir -p "$WORKER_HOME/state"
+  while kill -0 "$worker_pid" 2>/dev/null; do
+    connected="$(nas_connected)"
+    due="$(head -n 1 "$due_path" 2>/dev/null | tr -cd '0-9')"
+    if [[ "$connected" != "$previous" ]] || (( $(date '+%s') >= ${due:-0} )); then
+      if ! "$BRIDGE" --self-check; then
+        log "자가 점검을 끝내지 못했습니다."
+        due="$(head -n 1 "$due_path" 2>/dev/null | tr -cd '0-9')"
+        (( ${due:-0} > $(date '+%s') )) || print -- "$(( $(date '+%s') + 300 ))" > "$due_path"
+      fi
+      previous="$connected"
+    fi
+    sleep 10
+  done
 }
 
 poll_once() {
@@ -176,6 +205,10 @@ poll_once() {
 }
 
 log "시작됨(worker=$WORKER_ID_VALUE, api=$REMOTE_BASE, poll=${POLL_SECONDS}s, idle-max=${IDLE_MAX_SECONDS}s, interactive=${INTERACTIVE_POLL_SECONDS}s/${INTERACTIVE_WINDOW_SECONDS}s)"
+if [[ "${OLIVIA_WORKER_ONCE:-0}" != "1" ]] && (( MAX_POLLS == 0 )); then
+  self_check_loop "$$" &
+  SELF_CHECK_PID=$!
+fi
 current_poll_seconds="$POLL_SECONDS"
 interactive_remaining_seconds=0
 poll_count=0
@@ -213,4 +246,5 @@ while (( STOP_REQUESTED == 0 )); do
   fi
   (( STOP_REQUESTED == 0 )) && sleep "$sleep_seconds"
 done
+stop_self_check
 log "종료됨"

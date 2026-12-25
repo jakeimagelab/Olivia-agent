@@ -182,7 +182,7 @@ export const OLIVIA_V2_TOOLS: FunctionTool[] = [
       properties: {
         key: { type: "string" },
         scope: { type: ["string", "null"] },
-        value: { type: "string", description: "바뀐 필드만 담은 JSON 객체 문자열(기존 값과 병합됨)" },
+        value: { type: "string", description: "바뀐 필드만 담은 JSON 객체 문자열(기존 값과 병합됨). 화면에서 문장으로 적은 규칙은 {\"rule\":\"바뀐 규칙 전체 문장\"}으로 넣는다." },
         priority: { type: ["number", "null"] },
       },
       required: ["key", "scope", "value", "priority"],

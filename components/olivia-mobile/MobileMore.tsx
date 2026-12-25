@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { Building2, Camera, ChevronRight, FileText, FolderOpen, LayoutGrid, Mail, Settings } from "lucide-react";
 import { useHomeDashboardData } from "@/components/dashboard/HomeDashboardData";
 import { useOliviaRuntimeStatus } from "@/components/olivia-os/OliviaRuntimeStatusProvider";
@@ -11,6 +10,7 @@ import { mobileRequest } from "@/lib/olivia/mobile/request";
 import { isPhotoProjectActive } from "@/lib/photo-storage/notificationPolicy";
 import { refreshSharedPhotoWorkerStatus } from "@/lib/remote-jobs/useSharedPhotoWorkerStatus";
 import type { MobileDocumentsSection } from "./MobileDocuments";
+import MobileSelfCheck from "./MobileSelfCheck";
 import { useMobileWorkerState } from "./MobileWorkerDots";
 import ui from "./MobileUi.module.css";
 
@@ -39,6 +39,7 @@ export default function MobileMore({ onNavigate, onOpenDocuments }: { onNavigate
   const { mac, nas, macText, nasText } = useMobileWorkerState();
   const { data } = useHomeDashboardData();
   const { data: panel } = useOliviaRuntimeStatus();
+  const selfCheck = panel?.diagnostics.selfCheck;
   const { projects } = usePhotoProjectNotifications();
   const [activeClients, setActiveClients] = useState(0);
   const [waitingDocuments, setWaitingDocuments] = useState(0);
@@ -73,11 +74,13 @@ export default function MobileMore({ onNavigate, onOpenDocuments }: { onNavigate
 
   return <section className={ui.page} aria-label="더보기">
     <header className={ui.top}><h1>더보기</h1></header>
-    <div className={ui.rows}>
-      <div className={ui.row}><i className={ui.dot} data-tone={mac} /><span className={ui.rowText}>Mac Studio</span><span className={ui.rowEnd}>{macText}</span></div>
-      <div className={ui.row}><i className={ui.dot} data-tone={nas} /><span className={ui.rowText}>NAS · BackUp(RAID)</span><span className={ui.rowEnd}>{nasText}</span></div>
-    </div>
-    <MobileNasHelp />
+    {selfCheck ? <MobileSelfCheck report={selfCheck} /> : <>
+      <div className={ui.rows}>
+        <div className={ui.row}><i className={ui.dot} data-tone={mac} /><span className={ui.rowText}>Mac Studio</span><span className={ui.rowEnd}>{macText}</span></div>
+        <div className={ui.row}><i className={ui.dot} data-tone={nas} /><span className={ui.rowText}>NAS · BackUp(RAID)</span><span className={ui.rowEnd}>{nasText}</span></div>
+      </div>
+      <MobileNasHelp />
+    </>}
     {error ? <p className={ui.error} role="alert">{error}</p> : null}
     {groups.map((group) => <section key={group.title} className={ui.section}>
       <h2>{group.title}</h2>
@@ -89,7 +92,7 @@ export default function MobileMore({ onNavigate, onOpenDocuments }: { onNavigate
       <h2>기타</h2>
       <div className={ui.rows}>
         <button type="button" className={ui.row} onClick={() => onNavigate("all-apps")}><LayoutGrid size={20} /><span className={ui.rowText}>전체 기능</span><ChevronRight size={18} /></button>
-        <Link className={ui.row} href="/admin/team-chat-settings"><Settings size={20} /><span className={ui.rowText}>설정<small>파일 저장소 연결</small></span><ChevronRight size={18} /></Link>
+        <button type="button" className={ui.row} onClick={() => onNavigate("settings")}><Settings size={20} /><span className={ui.rowText}>설정<small>올리비아 기억 · 파일 저장소 연결</small></span><ChevronRight size={18} /></button>
       </div>
     </section>
   </section>;

@@ -6,6 +6,11 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
+// gpt-image-1은 2026-10-23에 종료됐다.
+const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare";
+// 한 번에 최대 4장을 돌려준다. PNG로는 서버 응답 한도(4.5MB)를 넘는다.
+const IMAGE_FORMAT = { output_format: "jpeg", output_compression: 85 } as const;
+
 const SIZE_MAP: Record<string, string> = {
   "인스타그램 피드": "1024x1024",
   "릴스 썸네일": "1024x1536",
@@ -138,7 +143,9 @@ export async function POST(req: NextRequest) {
         const blob = new Blob([buffer], { type: mimeType });
 
         const editForm = new FormData();
-        editForm.append("model", "gpt-image-1");
+        editForm.append("model", IMAGE_MODEL);
+        editForm.append("output_format", IMAGE_FORMAT.output_format);
+        editForm.append("output_compression", String(IMAGE_FORMAT.output_compression));
         editForm.append("prompt", finalPrompt);
         editForm.append("n", "1");
         editForm.append("size", openAISize);
@@ -153,10 +160,10 @@ export async function POST(req: NextRequest) {
         if (data.error) throw new Error(data.error.message);
         const b64 = data.data?.[0]?.b64_json;
         if (!b64) throw new Error("No image returned from edits API");
-        return `data:image/png;base64,${b64}`;
+        return `data:image/jpeg;base64,${b64}`;
       }
 
-      // 기본: gpt-image-1 generations
+      // 기본: 새 이미지 생성
       const res = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
         headers: {
@@ -164,18 +171,19 @@ export async function POST(req: NextRequest) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "gpt-image-1",
+          model: IMAGE_MODEL,
           prompt: finalPrompt,
           n: 1,
           size: openAISize,
           quality: "high",
+          ...IMAGE_FORMAT,
         }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error.message);
       const b64 = data.data?.[0]?.b64_json;
       if (!b64) throw new Error("No image returned");
-      return `data:image/png;base64,${b64}`;
+      return `data:image/jpeg;base64,${b64}`;
     };
 
     const images = await Promise.all(Array.from({ length: count }, generateOne));

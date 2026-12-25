@@ -1,7 +1,9 @@
 import { isStalePending } from "@/lib/photo-storage/notificationPolicy";
 import type { StatusPanelData, StatusPanelEntry } from "@/lib/system-status/panelTypes";
 
-const CONFIRMATION_KINDS = new Set(["photo_first_approval", "photo_second_approval", "approval"]);
+/** NAS를 자동으로 다시 연결하지 못했다는 알림. */
+export const NAS_ASK_KIND = "nas_reconnect";
+const CONFIRMATION_KINDS = new Set(["photo_first_approval", "photo_second_approval", "approval", NAS_ASK_KIND]);
 const PHOTO_APPROVAL_KINDS = new Set(["photo_first_approval", "photo_second_approval"]);
 const CONTINUE_WINDOW_MS = 14 * 24 * 60 * 60_000;
 

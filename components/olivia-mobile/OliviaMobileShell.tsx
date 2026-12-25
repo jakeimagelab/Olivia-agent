@@ -12,6 +12,7 @@ import MobileContiFieldView from "./MobileContiFieldView";
 import MobileDocuments, { type MobileDocumentsSection } from "./MobileDocuments";
 import MobileMail from "./MobileMail";
 import MobileMore from "./MobileMore";
+import MobileSettings, { MobileMemory } from "./MobileSettings";
 import MobileWork from "./MobileWork";
 import { MobileQuickMic } from "./MobileInput";
 import { MobileWorkProvider } from "./MobileWorkProvider";
@@ -59,7 +60,7 @@ function currentNavigation(): MobileNavigationState {
 /** 화면 안에 이미 말하는 입력칸이 있거나, 녹음·촬영 조작이 우선인 화면. 나머지는 떠 있는 마이크로 말한다. */
 const VIEWS_WITH_OWN_INPUT = new Set<MobileNavigationState["view"]>(["home", "work", "calendar", "photo-workspace", "photo-pending", "preview", "voice", "prompter", "memo", "conti"]);
 const SCREEN_LABELS: Partial<Record<MobileNavigationState["view"], string>> = {
-  clients: "고객", "person-select": PHOTO_PROJECTS_LABEL, bridge: "폴더 보기", "video-workspace": "영상작업실", documents: "문서", mail: "메일 발송",
+  clients: "고객", "person-select": PHOTO_PROJECTS_LABEL, bridge: "폴더 보기", "video-workspace": "영상작업실", documents: "문서", mail: "메일 발송", memory: "올리비아 기억",
 };
 
 export default function OliviaMobileShell(props: { initialLaunch?: OliviaRootLaunch | null }) {
@@ -98,7 +99,7 @@ function MobileScreens({ initialLaunch }: { initialLaunch?: OliviaRootLaunch | n
 
   useEffect(() => {
     // 홈은 받은 대상을 채팅 칸이 직접 정리한다.
-    if (["work", "more", "mail", "photo-pending", "calendar", "memo", "documents", "all-apps", "bridge", "photo-workspace", "video-workspace", "prompter", "voice"].includes(navigation.view)) {
+    if (["work", "more", "mail", "photo-pending", "calendar", "memo", "documents", "all-apps", "bridge", "photo-workspace", "video-workspace", "prompter", "voice", "settings", "memory"].includes(navigation.view)) {
       useOliviaContextStore.getState().clearWindowLink();
     }
   }, [navigation.view]);
@@ -143,6 +144,8 @@ function MobileScreens({ initialLaunch }: { initialLaunch?: OliviaRootLaunch | n
       onOpenCalendar={() => navigatePrimary("calendar")} onOpenMail={(id) => navigate({ view: "mail", targetId: id })} />;
     if (state.view === "work") return <MobileWork />;
     if (state.view === "more") return <MobileMore onNavigate={navigatePrimary} onOpenDocuments={openDocuments} />;
+    if (state.view === "settings") return <MobileSettings onOpenMemory={() => navigate({ view: "memory" })} onBack={back} />;
+    if (state.view === "memory") return <MobileMemory onBack={back} />;
     if (state.view === "mail") return <MobileMail initialId={state.targetId} onBack={back} />;
     if (state.view === "calendar") return <MobileCalendar onOpenChat={() => openOlivia(null)} />;
     if (state.view === "memo") return <MobileMemo />;

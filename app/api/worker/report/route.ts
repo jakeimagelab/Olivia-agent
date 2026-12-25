@@ -8,7 +8,8 @@ import { syncPhotoMergeProject } from "@/lib/photo-storage/mergeSync";
 import { syncPhotoStageProject } from "@/lib/photo-storage/copySync";
 import { syncPhotoClassificationProject } from "@/lib/photo-storage/classificationSync";
 import { applyPhotoResultCheck } from "@/lib/olivia/photoResultCheck";
-import { PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
+import { NAS_RECONNECT_ACTION, PHOTO_CHECK_RESULTS_ACTION } from "@/lib/remote-jobs/internalActions";
+import { reportNasReconnectToChat } from "@/lib/olivia/nasRecovery";
 import { recordPhotoJobResult } from "@/lib/olivia/photoJobResults";
 import { syncRawMatchWorkflow } from "@/lib/photo-storage/shootingProgress";
 
@@ -224,6 +225,11 @@ export async function POST(request: NextRequest) {
     if (data.action === PHOTO_CHECK_RESULTS_ACTION && status === "COMPLETED") {
       // 정리하지 못해도 폴더는 확인 목록에 그대로 남고, 다음 확인에서 다시 본다.
       await applyPhotoResultCheck(supabase, data, body.result).catch((checkError) => { console.error("[worker/report photo result check]", checkError); });
+    }
+
+    if (data.action === NAS_RECONNECT_ACTION && status !== "RUNNING") {
+      await reportNasReconnectToChat(supabase, data, { result: body.result, error: typeof body.error === "string" ? body.error : null })
+        .catch((chatError) => { console.error("[worker/report nas reconnect]", chatError); });
     }
 
     // 채팅에서 시작한 사진 작업이면 같은 대화에 결과를 남긴다. 분류·JPG정리는 프로젝트, 나머지는 작업 id로 찾는다.

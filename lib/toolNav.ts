@@ -5,7 +5,7 @@ import {
   BarChart2, Share2, Lightbulb, CalendarCheck, Sparkles, ScanSearch, ShieldCheck,
   ImageDown, Activity, TrendingUp, Globe2, Search, Trash2, Images, Trophy, MessageCircle, Mic,
   Fingerprint, Library, ImagePlus, PenTool, LayoutGrid, Megaphone,
-  Target, Scissors, Film, Palette, Clock, FileSignature, Clapperboard, UserCheck,
+  Target, Scissors, Film, Palette, Clock, FileSignature, Clapperboard, UserCheck, Settings,
 } from "lucide-react";
 
 /* /admin 콘솔의 3개 카테고리(관리자 대시보드 / 고객관리 CRM / 개별 기능)와 동일한 분류 —
@@ -34,6 +34,7 @@ export const TOOLS_WORK: ToolDef[] = [
   { title: "문서함", desc: "견적서·계약서·콘티·보고서 등 저장된 문서를 한곳에서 찾고 엽니다.", href: "/admin/documents", icon: Library, meta: "Document Library", orange: false, category: "dashboard", aliases: ["문서함", "문서", "최근 문서", "저장된 문서", "자료함"] },
   { title: "음성 기록", desc: "미팅을 녹음하고 화자를 구분해 내용을 자동 정리합니다.", href: "/voice-recorder", icon: Mic, meta: "Olivia Recorder", orange: false, category: "dashboard", aliases: ["녹음", "음성녹음", "음성 녹음", "음성 기록", "음성기록", "음성메모", "음성 메모", "미팅 녹음", "회의 녹음", "녹음기", "레코더"] },
   { title: "팀 채팅", desc: "스튜디오 팀원들과 채팅방을 만들어 대화하고 파일을 주고받습니다.", href: "/team-chat", icon: MessageCircle, meta: "Team Chat", orange: false, category: "dashboard", aliases: ["팀채팅", "팀 채팅", "팀 대화"] },
+  { title: "설정", desc: "올리비아가 기억하는 업무 규칙과 팀 채팅 파일 저장소를 관리합니다.", href: "/admin/team-chat-settings", icon: Settings, meta: "Settings", orange: false, category: "dashboard", aliases: ["설정", "올리비아 기억", "기억하는 규칙", "업무 규칙"] },
   { title: "업무 캘린더", desc: "날짜별 촬영·미팅·행정 할일을 한 화면에서 관리합니다.", href: "/calendar", icon: Calendar, meta: "Task Calendar", orange: false, category: "dashboard", aliases: ["캘린더", "일정", "달력", "스케줄"] },
   { title: "업무일지", desc: "촬영 일정별 To-do와 장비·렌탈 준비사항을 관리합니다.", href: "/work-journal", icon: ClipboardList, meta: "Shoot Log", orange: false, category: "dashboard", aliases: ["업무일지", "촬영 준비"] },
   { title: "워크스페이스", desc: "팀 채팅·목표·프로젝트·리포트를 한 곳에서 관리합니다.", href: "/team", icon: LayoutGrid, meta: "Workspace", orange: false, category: "dashboard", aliases: ["워크스페이스"] },
@@ -83,7 +84,7 @@ export const TOOLS_CONTENT: ToolDef[] = [
   { title: "병원브랜드이미지 진단", desc: "홈페이지·플레이스·블로그·인스타그램에서 환자에게 전달되는 병원의 전체 인상을 진단합니다.", href: "/hospital-brand-image-diagnosis", icon: Fingerprint, meta: "Brand Image Diagnosis", orange: false, category: "tools", aliases: ["병원브랜드이미지 진단", "브랜드 이미지 진단"] },
   { title: "병원 채널 분석", desc: "인스타그램·홈페이지·네이버 플레이스·블로그를 함께 분석합니다.", href: "/channel-analyzer", icon: Activity, meta: "Channel Analysis", orange: false, category: "tools", aliases: ["채널 분석", "병원 채널 분석"] },
   { title: "병원 트렌드 분석", desc: "SNS·키워드 검색량·경쟁사 현황을 업종별로 수집해 AI 인사이트와 함께 보여줍니다.", href: "/trend-dashboard", icon: TrendingUp, meta: "Trend Dashboard", orange: true, category: "tools", aliases: ["트렌드 분석", "트렌드 대시보드"] },
-  { title: "리얼 이미지 디렉터", desc: "올리비아가 촬영 디렉팅하고 OpenAI gpt-image-1로 실사 병원 이미지를 생성합니다.", href: "/image-generator", icon: Sparkles, meta: "Real Image Director", orange: true, category: "tools", aliases: ["이미지 디렉터", "이미지 생성"] },
+  { title: "리얼 이미지 디렉터", desc: "올리비아가 촬영 디렉팅하고 OpenAI로 실사 병원 이미지를 생성합니다.", href: "/image-generator", icon: Sparkles, meta: "Real Image Director", orange: true, category: "tools", aliases: ["이미지 디렉터", "이미지 생성"] },
   { title: "홈페이지 제작", desc: "병원 홈페이지 제작 요청과 기획 정보를 정리합니다.", href: "/website-builder", icon: Globe2, meta: "Website Builder", orange: false, category: "tools", aliases: ["홈페이지 제작", "웹사이트 제작"] },
   { title: "AI 검색 최적화", desc: "납품 사진의 SEO 파일명·ALT·캡션·메타데이터를 자동 생성합니다.", href: "/seo-delivery", icon: Search, meta: "SEO Delivery", orange: true, category: "tools", aliases: ["SEO", "검색 최적화"] },
   { title: "라이브러리", desc: "명언·비즈니스 영어·마케팅 사례·컨설팅 프레임워크·세계 이슈를 모아둔 개인 지식창고입니다.", href: "/library", icon: Library, meta: "Reference Library", orange: false, category: "tools", aliases: ["라이브러리"] },

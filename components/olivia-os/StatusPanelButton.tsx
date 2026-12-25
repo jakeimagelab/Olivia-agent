@@ -16,9 +16,8 @@ import { usePhotoProjectNotifications } from "@/components/photo-storage/PhotoPr
 import RemotePhotoProgressDetails from "@/components/photo-workspace/RemotePhotoProgressDetails";
 import { ShootingProgressCards } from "@/components/shooting-progress/ShootingProgressCards";
 import {
-  connectionStatusItems,
+  detailConnectionItems,
   DEFAULT_STATUS_PANEL_SECTIONS,
-  hasConnectionProblem,
   parseStoredSectionState,
   retryableStatusIssueIds,
   STATUS_PANEL_STORAGE_KEY,
@@ -27,6 +26,7 @@ import {
   type StatusPanelSectionKey,
   type StatusPanelSectionState,
 } from "@/lib/system-status/panelModel";
+import { isSelfCheckProblem } from "@/lib/system-status/selfCheckReport";
 import { isConfirmationEntry } from "@/lib/olivia/desktop/homeSections";
 import type { StatusPanelAction, StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
@@ -43,6 +43,7 @@ import {
   StatusPanelSection,
   type StatusPanelEntryActionState,
 } from "./StatusPanelParts";
+import { StatusPanelSelfCheck } from "./StatusPanelSelfCheck";
 import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import styles from "./OliviaDesktop.module.css";
 
@@ -106,8 +107,10 @@ function StatusPanelButtonContent({ listedJobIds }: { listedJobIds: ReadonlySet<
     };
   }, [open]);
 
-  const connectionItems = useMemo(() => connectionStatusItems(data?.diagnostics.items ?? []), [data]);
-  const connectionProblem = hasConnectionProblem(data?.diagnostics.items ?? []);
+  const connectionItems = useMemo(() => detailConnectionItems(data?.diagnostics), [data]);
+  const selfCheck = data?.diagnostics.selfCheck;
+  const connectionProblemCount = connectionItems.filter((item) => item.level !== "ok").length + (selfCheck?.items.filter(isSelfCheckProblem).length ?? 0);
+  const connectionProblem = connectionProblemCount > 0;
   useEffect(() => {
     if (!connectionProblem) return;
     setSections((current) => current.connections ? current : { ...current, connections: true });
@@ -402,10 +405,11 @@ function StatusPanelButtonContent({ listedJobIds }: { listedJobIds: ReadonlySet<
             <StatusPanelSection
               icon={<Server size={14} />}
               label="연결 상태"
-              summary={connectionProblem ? `${connectionItems.filter((item) => item.level !== "ok").length}개 확인` : "모두 정상 ✓"}
+              summary={connectionProblem ? `${connectionProblemCount}개 확인` : "모두 정상 ✓"}
               open={sections.connections}
               onToggle={() => toggleSection("connections")}
             >
+              {selfCheck ? <StatusPanelSelfCheck report={selfCheck} /> : null}
               {connectionItems.map((item) => <StatusPanelConnectionRow key={item.id} item={item} />)}
             </StatusPanelSection>
 

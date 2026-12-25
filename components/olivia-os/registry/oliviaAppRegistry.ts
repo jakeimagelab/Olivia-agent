@@ -26,6 +26,7 @@ import { MetadataSelectWindowContent } from "../adapters/MetadataSelectWindowCon
 import { SelectGalleriesWindowContent } from "../adapters/SelectGalleriesWindowContent";
 import { PersonSelectWindowContent } from "../adapters/PersonSelectWindowContent";
 import { SeoDeliveryWindowContent } from "../adapters/SeoDeliveryWindowContent";
+import { SettingsWindowContent } from "../adapters/SettingsWindowContent";
 import { MailingWindowContent } from "../adapters/MailingWindowContent";
 import { WorkJournalWindowContent } from "../adapters/WorkJournalWindowContent";
 import { ReportWindowContent } from "../adapters/ReportWindowContent";
@@ -272,6 +273,16 @@ export const oliviaAppRegistry: OliviaAppDefinition[] = [
     desktopShortcutOrder: 4,
     dockOrder: 10,
     component: DocumentsWindowContent,
+  },
+  {
+    id: "settings",
+    title: "설정",
+    icon: appIcon("workspace"),
+    route: "/admin/team-chat-settings",
+    defaultSize: { width: 760, height: 700 },
+    minSize: { width: 420, height: 420 },
+    singleton: true,
+    component: SettingsWindowContent,
   },
   {
     id: "review-studio",

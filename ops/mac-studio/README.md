@@ -69,6 +69,8 @@ OLIVIA_PHOTO_SOURCE_ROOT="/Volumes/Workstation(M.2SSD)"
 OLIVIA_PHOTO_WORK_ROOT="/Volumes/Agentstation"
 # 개인별 사진 셀렉 전용 허용 루트 — JSON 배열 또는 줄바꿈 목록(콜론 구분 금지)
 OLIVIA_PERSON_SELECT_ROOTS='["/Volumes/Workstation(M.2SSD)","/Users/jakemacstudio/UGnasync"]'
+# NAS가 끊겼을 때 다시 연결할 주소. 괄호가 있으므로 작은따옴표로 감싼다. 비밀번호는 넣지 않는다.
+OLIVIA_NAS_SMB_URL='smb://<NAS주소>/BackUp(RAID)'
 ```
 
 `WORKER_TOKEN`, `WORKER_ID`, `SOURCE_ROOT` 기존 별칭도 호환한다. 새 인증키를 만들지
@@ -81,6 +83,15 @@ Worker는 작업 직후에는 `OLIVIA_WORKER_POLL_SECONDS` 간격으로 확인�
 간격을 두 배씩 늘려 `OLIVIA_WORKER_IDLE_MAX_SECONDS`까지만 기다린다. 새 작업을 받으면 즉시
 기본 간격으로 돌아간다. 이 값들을 생략하면 각각 5초와 10초를 사용한다. JPG정리처럼
 사용자가 바로 실행하는 작업은 유휴 상태에서도 최대 10초 안에 가져온다.
+
+### NAS 자동 재연결과 자가 점검
+
+- Worker는 5분마다 NAS, 헤르메스, 디스크를 실제로 확인해 Olivia에 보고한다. 터널은 Olivia 서버가
+  밖에서 확인한다.
+- NAS가 끊기면 바로 한 번, 그 뒤 1분, 5분, 15분마다 `OLIVIA_NAS_SMB_URL`로 다시 연결한다.
+  값이 없으면 연결을 시도하지 않고 끊김만 알린다.
+- 로그인은 macOS 키체인에 저장된 것만 쓴다. Finder의 "서버에 연결"에서 이 주소로 한 번 연결하며
+  "키체인에 이 암호 저장"을 켜 둔다. 비밀번호가 들어 있는 주소는 Worker가 쓰지 않는다.
 
 ## 4. Worker 재시작과 확인
 

@@ -15,7 +15,9 @@ export type MobilePrimaryView =
   | "bridge"
   | "prompter"
   | "photo-pending"
-  | "conti";
+  | "conti"
+  | "settings"
+  | "memory";
 export type MobileResourceType = "quote" | "contract" | "document" | "storyboard";
 
 export type MobileOliviaTarget = {
@@ -77,6 +79,8 @@ const PRIMARY_VIEWS = new Set<MobilePrimaryView>([
   "prompter",
   "photo-pending",
   "conti",
+  "settings",
+  "memory",
 ]);
 const RESOURCE_TYPES = new Set<MobileResourceType>(["quote", "contract", "document", "storyboard"]);
 
