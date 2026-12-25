@@ -97,6 +97,18 @@ describe("먼저 묻기", () => {
     expect(messages(db)).toHaveLength(1);
   });
 
+  it("[안 했음]은 완료로 바꾸지 않고 정리하며, 답한 카드는 다시 실행되지 않는다", async () => {
+    const db = createDb({ calendar_tasks: [schedule()] });
+    await checkHomeAsks(db, "owner", NOON);
+    const askId = asks(db)[0].external_message_id;
+    expect(await answerHomeAsk(db, { ownerId: "owner", askId, answer: "not_done" })).toMatchObject({ ok: true });
+    expect(db.tables.calendar_tasks[0].completed).toBe(false);
+    expect(block(asks(db)[0])).toMatchObject({ state: "done", result: "서울온안과 촬영 — 안 한 일정으로 정리했어요" });
+    // 다른 기기에 남아 있던 같은 카드에서 [끝남]을 눌러도 첫 답이 그대로다.
+    expect(await answerHomeAsk(db, { ownerId: "owner", askId, answer: "done" })).toMatchObject({ alreadyAnswered: true });
+    expect(db.tables.calendar_tasks[0].completed).toBe(false);
+  });
+
   it("[아직]이라고 답한 일정은 다음 날에도 다시 묻지 않는다", async () => {
     const db = createDb({ calendar_tasks: [schedule()] });
     await checkHomeAsks(db, "owner", NOON);

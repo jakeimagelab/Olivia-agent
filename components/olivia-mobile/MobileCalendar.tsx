@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, MapPin, Pencil, Plus, Repeat2, Trash2 } from "lucide-react";
+import { Bell, Check, ChevronLeft, ChevronRight, Clock3, MapPin, Pencil, Repeat2, Trash2 } from "lucide-react";
 import type { CalendarTodo } from "@/lib/calendarTodos";
 import { CALENDAR_REMINDER_LABEL, CALENDAR_REMINDER_MINUTES, type CalendarReminderMinutes } from "@/lib/calendarReminders";
+import { scheduleRequestText } from "@/lib/olivia/desktop/homeSections";
 import {
-  MOBILE_CALENDAR_HOUR_HEIGHT,
-  getMobileCalendarEventPosition,
   getMobileCalendarMonthGrid,
   getMobileCalendarWeek,
   mobileCalendarDateKey,
@@ -15,9 +14,15 @@ import {
   moveMobileCalendarMonth,
   parseMobileCalendarDate,
 } from "@/lib/olivia/mobile/calendarLayout";
+import { mobileRequest, reasonOf } from "@/lib/olivia/mobile/request";
+import { MobileAskReply, useMobileAsk } from "./MobileAsk";
+import { OverdueCard } from "./MobileConfirmSheet";
+import { MobileInput, MobileInputDock } from "./MobileInput";
+import { MobileUndoStrip } from "./MobileUndo";
+import { useMobileConfirm } from "./useMobileConfirm";
+import ui from "./MobileUi.module.css";
 import styles from "./OliviaMobileShell.module.css";
 
-type CalendarView = "today" | "week" | "month";
 type CalendarTask = {
   id: string;
   title: string;
@@ -27,6 +32,7 @@ type CalendarTask = {
   location?: string | null;
   memo?: string | null;
   category?: string | null;
+  completed?: boolean;
   reminder_enabled?: boolean;
   reminder_minutes_before?: CalendarReminderMinutes;
 };
@@ -45,24 +51,16 @@ type CalendarDraft = {
   category?: string | null;
 };
 
-const VIEW_LABELS: Array<{ id: CalendarView; label: string }> = [
-  { id: "today", label: "오늘" },
-  { id: "week", label: "주간" },
-  { id: "month", label: "월간" },
-];
-
 const CATEGORY_COLORS: Record<string, string> = {
-  shoot: "#e85d2c",
-  client: "#155855",
-  admin: "#d88719",
-  personal: "#718580",
-  general: "#3f79aa",
+  shoot: "#c9822b",
+  client: "#2f5a46",
+  admin: "#8a7a3c",
+  personal: "#7f8d84",
+  general: "#4d7f95",
 };
 
-function formatHeading(value: string, monthOnly = false) {
-  return new Intl.DateTimeFormat("ko-KR", monthOnly
-    ? { year: "numeric", month: "long" }
-    : { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(parseMobileCalendarDate(value));
+function formatHeading(value: string) {
+  return new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(parseMobileCalendarDate(value));
 }
 
 function formatCompactDate(value: string) {
@@ -125,7 +123,7 @@ function WeekStrip({ selectedDate, taskDates, onSelect, onMoveWeek }: {
 
   return (
     <div
-      className={styles.weekStrip}
+      className={ui.week}
       data-mobile-swipe-lock
       onPointerDown={(event) => {
         if (event.pointerType !== "touch") return;
@@ -150,76 +148,19 @@ function WeekStrip({ selectedDate, taskDates, onSelect, onMoveWeek }: {
           <button
             type="button"
             key={key}
-            className={selected ? styles.dateSelected : undefined}
+            aria-pressed={selected}
             data-today={today || undefined}
+            data-has={taskDates.has(key) || undefined}
             onClick={() => onSelect(key)}
             aria-label={`${formatCompactDate(key)}${taskDates.has(key) ? ", 일정 있음" : ""}`}
           >
             <span>{new Intl.DateTimeFormat("ko-KR", { weekday: "short" }).format(parseMobileCalendarDate(key))}</span>
             <strong>{parseMobileCalendarDate(key).getDate()}</strong>
-            {taskDates.has(key) ? <i /> : null}
+            <i aria-hidden="true" />
           </button>
         );
       })}
     </div>
-  );
-}
-
-function TimeAxis({ date, tasks, onOpen }: { date: string; tasks: CalendarTask[]; onOpen: (task: CalendarTask) => void }) {
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const timedTasks = useMemo(() => tasks.filter((task) => mobileCalendarTimeToMinutes(task.time) != null), [tasks]);
-  const allDayTasks = useMemo(() => tasks.filter((task) => mobileCalendarTimeToMinutes(task.time) == null), [tasks]);
-  const isToday = date === mobileCalendarDateKey();
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      const now = new Date();
-      const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const firstMinutes = timedTasks.length
-        ? Math.min(...timedTasks.map((task) => mobileCalendarTimeToMinutes(task.time) ?? 9 * 60))
-        : isToday ? nowMinutes : 9 * 60;
-      if (viewportRef.current) viewportRef.current.scrollTop = Math.max(0, firstMinutes / 60 * MOBILE_CALENDAR_HOUR_HEIGHT - 92);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [date, isToday, timedTasks]);
-
-  const now = new Date();
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  return (
-    <section className={styles.calendarTimelineSection} aria-label={`${formatCompactDate(date)} 시간별 일정`}>
-      {allDayTasks.length ? (
-        <div className={styles.calendarAllDayLane}>
-          <span>종일</span>
-          <div>{allDayTasks.map((task) => <button type="button" key={task.id} onClick={() => onOpen(task)}>{task.title}</button>)}</div>
-        </div>
-      ) : null}
-      <div ref={viewportRef} className={styles.calendarTimelineViewport}>
-        <div className={styles.calendarTimeGrid} style={{ height: MOBILE_CALENDAR_HOUR_HEIGHT * 24 }}>
-          {Array.from({ length: 24 }, (_, hour) => (
-            <div className={styles.calendarHourRow} key={hour} style={{ top: hour * MOBILE_CALENDAR_HOUR_HEIGHT }}>
-              <span>{hour === 0 ? "오전 12시" : hour < 12 ? `오전 ${hour}시` : hour === 12 ? "오후 12시" : `오후 ${hour - 12}시`}</span><i />
-            </div>
-          ))}
-          {timedTasks.map((task) => {
-            const position = getMobileCalendarEventPosition(task.time, task.end_time);
-            const color = CATEGORY_COLORS[task.category || "general"] || CATEGORY_COLORS.general;
-            return (
-              <button
-                type="button"
-                key={task.id}
-                className={styles.calendarTimelineEvent}
-                style={{ top: position.top + 1, height: Math.max(28, position.height - 2), borderColor: color, backgroundColor: `${color}18` }}
-                onClick={() => onOpen(task)}
-              >
-                <strong>{task.title}</strong>
-                {position.height >= 40 ? <span>{formatTimeRange(task)}</span> : null}
-              </button>
-            );
-          })}
-          {isToday ? <div className={styles.calendarNowLine} style={{ top: nowMinutes / 60 * MOBILE_CALENDAR_HOUR_HEIGHT }}><span /></div> : null}
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -327,8 +268,12 @@ function CalendarEventScreen({ task, draft, saving, deleting, error, onBack, onE
   );
 }
 
-export default function MobileCalendar() {
-  const [view, setView] = useState<CalendarView>("today");
+const UPCOMING_LIMIT = 6;
+const OVERDUE_LIMIT = 2;
+
+export default function MobileCalendar({ onOpenChat }: { onOpenChat: () => void }) {
+  const today = mobileCalendarDateKey();
+  const [monthOpen, setMonthOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(mobileCalendarDateKey);
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -338,24 +283,33 @@ export default function MobileCalendar() {
   const [eventError, setEventError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [allUpcoming, setAllUpcoming] = useState(false);
+  const [allOverdue, setAllOverdue] = useState(false);
+  const [text, setText] = useState("");
   const [todos, setTodos] = useState<CalendarTodo[]>([]);
   const [todosLoading, setTodosLoading] = useState(true);
   const [todoError, setTodoError] = useState("");
   const [todoTitle, setTodoTitle] = useState("");
   const [todoSaving, setTodoSaving] = useState(false);
   const [todoBusyId, setTodoBusyId] = useState<string | null>(null);
+  const confirm = useMobileConfirm();
 
-  const monthKey = selectedDate.slice(0, 7);
+  // 주가 두 달에 걸치거나 다음 달 일정이 '다가오는 일정'에 들어올 수 있어 필요한 달을 함께 읽는다.
+  const months = useMemo(() => {
+    const week = getMobileCalendarWeek(selectedDate);
+    return [...new Set([selectedDate, week[0], week[6], today, moveMobileCalendarMonth(today, 1)].map((date) => date.slice(0, 7)))].sort().join(",");
+  }, [selectedDate, today]);
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const response = await fetch(`/api/calendar?month=${monthKey}`, { cache: "no-store" });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error || "일정을 불러오지 못했어요.");
-      setTasks(payload.tasks || []);
-    } catch (loadError) { setError(loadError instanceof Error ? loadError.message : "일정을 불러오지 못했어요."); }
+      const pages = await Promise.all(months.split(",").map((month) => mobileRequest<{ tasks?: CalendarTask[] }>(`/api/calendar?month=${month}`, {}, "일정을 불러오지 못했어요.")));
+      const next = pages.flatMap((page) => page.tasks ?? []).sort((left, right) => `${left.date} ${left.time ?? ""}`.localeCompare(`${right.date} ${right.time ?? ""}`));
+      setTasks(next);
+      return next;
+    } catch (loadError) { setError(reasonOf(loadError)); return null; }
     finally { setLoading(false); }
-  }, [monthKey]);
+  }, [months]);
 
   const loadTodos = useCallback(async () => {
     setTodosLoading(true); setTodoError("");
@@ -368,6 +322,18 @@ export default function MobileCalendar() {
     finally { setTodosLoading(false); }
   }, []);
 
+  // 말로 등록한 일정이 있는 날로 옮겨, 등록된 결과를 이 화면에서 바로 보여준다.
+  const knownIds = useRef<Set<string> | null>(null);
+  const ask = useMobileAsk(() => {
+    const known = knownIds.current;
+    knownIds.current = null;
+    void load().then((next) => {
+      const added = known && next?.find(({ id }) => !known.has(id));
+      if (added) setSelectedDate(added.date);
+    });
+    confirm.refresh();
+  });
+
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void loadTodos(); }, [loadTodos]);
   useEffect(() => {
@@ -378,14 +344,27 @@ export default function MobileCalendar() {
   }, [load, loadTodos]);
 
   const selectedTasks = useMemo(() => tasks.filter((task) => task.date === selectedDate), [selectedDate, tasks]);
+  const upcoming = useMemo(() => tasks.filter((task) => task.date > today && task.date !== selectedDate && !task.completed), [selectedDate, tasks, today]);
   const monthGrid = useMemo(() => getMobileCalendarMonthGrid(selectedDate), [selectedDate]);
   const taskDates = useMemo(() => new Set(tasks.map((task) => task.date)), [tasks]);
   const sortedTodos = useMemo(() => [...todos].sort((left, right) => Number(left.completed) - Number(right.completed) || left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt)), [todos]);
 
   const openTask = (task: CalendarTask) => { setEventError(""); setDraft(null); setActiveTask(task); };
-  const move = (direction: -1 | 1) => {
-    if (view === "month") setSelectedDate((current) => moveMobileCalendarMonth(current, direction));
-    else setSelectedDate((current) => moveMobileCalendarDate(current, (view === "week" ? 7 : 1) * direction));
+  const toggleTask = async (task: CalendarTask) => {
+    const completed = !task.completed;
+    const mark = (value: boolean) => setTasks((current) => current.map((item) => item.id === task.id ? { ...item, completed: value } : item));
+    setCheckingId(task.id); setError(""); mark(completed);
+    try {
+      await mobileRequest("/api/calendar/complete", { method: "POST", body: { id: task.id, completed } });
+      window.dispatchEvent(new CustomEvent("olivia-calendar-updated"));
+      confirm.refresh();
+    } catch (saveError) { mark(!completed); setError(reasonOf(saveError)); }
+    finally { setCheckingId(null); }
+  };
+  const register = (value: string) => {
+    knownIds.current = new Set(tasks.map(({ id }) => id));
+    setText("");
+    ask.send(scheduleRequestText(value));
   };
 
   const save = async () => {
@@ -476,35 +455,71 @@ export default function MobileCalendar() {
       onSave={() => void save()} onDelete={() => void deleteEvent()} />;
   }
 
+  const overdue = allOverdue ? confirm.overdue : confirm.overdue.slice(0, OVERDUE_LIMIT);
+  const month = parseMobileCalendarDate(selectedDate);
   return (
-    <section className={styles.screenWithHeader} aria-label="모바일 캘린더">
-      <div className={`${styles.scrollBody} ${styles.calendarBody}`} data-calendar-view={view}>
-        <div className={styles.segmented}>{VIEW_LABELS.map((item) => <button key={item.id} type="button" className={view === item.id ? styles.segmentedActive : undefined} onClick={() => { setView(item.id); if (item.id === "today") setSelectedDate(mobileCalendarDateKey()); }}>{item.label}</button>)}</div>
-        <div className={styles.dateHeading}>
-          <button type="button" onClick={() => move(-1)} aria-label={view === "month" ? "이전 달" : "이전 날짜"}><ChevronLeft size={20} /></button>
-          <div><h2>{formatHeading(selectedDate, view === "month")}</h2></div>
-          <button type="button" onClick={() => move(1)} aria-label={view === "month" ? "다음 달" : "다음 날짜"}><ChevronRight size={20} /></button>
-        </div>
-        <WeekStrip selectedDate={selectedDate} taskDates={taskDates} onSelect={setSelectedDate} onMoveWeek={(direction) => setSelectedDate((current) => moveMobileCalendarDate(current, direction * 7))} />
+    <section className={ui.page} data-dock="tall" aria-label="일정">
+      <header className={ui.top}>
+        <h1>일정<small>{month.getFullYear()}년 {month.getMonth() + 1}월</small></h1>
+        <button type="button" className={ui.button} disabled={selectedDate === today} onClick={() => setSelectedDate(today)}>오늘</button>
+        <button type="button" className={ui.button} aria-expanded={monthOpen} onClick={() => setMonthOpen(!monthOpen)}>{monthOpen ? "주 보기" : "월 보기"}</button>
+      </header>
 
-        {view === "month" ? <>
-          <div className={styles.monthGrid} data-mobile-swipe-lock>
-            {Array.from("일월화수목금토").map((day) => <span key={day}>{day}</span>)}
-            {monthGrid.map(({ key, inMonth }) => <button type="button" key={key} data-outside={!inMonth || undefined} className={selectedDate === key ? styles.dateSelected : undefined} onClick={() => setSelectedDate(key)}>{parseMobileCalendarDate(key).getDate()}{taskDates.has(key) ? <i /> : null}</button>)}
-          </div>
-          <div className={styles.listHeading}><h3>선택한 날짜</h3><span>{selectedTasks.length}</span></div>
-          <div className={styles.selectedSchedulePanel}>
-            {error ? <div className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void load()}>다시 시도</button></div> : loading ? <div className={styles.emptyState}>일정을 확인하고 있어요...</div> : selectedTasks.length ? <div className={styles.scheduleList}>{selectedTasks.map((task) => <button type="button" key={task.id} onClick={() => openTask(task)}><span className={styles.scheduleTime}>{task.time?.slice(0, 5) || "종일"}</span><span className={styles.scheduleCopy}><strong>{task.title}</strong><small><MapPin size={12} />{task.location || "장소 미정"}</small></span><ChevronRight size={18} /></button>)}</div> : <div className={styles.emptyState}><CalendarDays size={22} /><span>{selectedDate === mobileCalendarDateKey() ? "오늘 예정된 일정이 없어요." : "이날 예정된 일정이 없어요."}</span></div>}
-          </div>
-          <section className={styles.todoSection} aria-labelledby="mobile-calendar-todos">
-            <div className={styles.listHeading}><h3 id="mobile-calendar-todos">할 일</h3><span>{todos.length}</span></div>
-            <form className={styles.todoComposer} onSubmit={(event) => { event.preventDefault(); void addTodo(); }}><input value={todoTitle} onChange={(event) => setTodoTitle(event.target.value)} placeholder="새 할 일을 입력하세요" maxLength={160} aria-label="새 할 일" /><button type="submit" disabled={todoSaving || !todoTitle.trim()} aria-label="할 일 추가"><Plus size={18} /></button></form>
-            {todoError ? <div className={styles.todoError}><span>{todoError}</span><button type="button" onClick={() => void loadTodos()}>다시 시도</button></div> : null}
-            {todosLoading ? <div className={styles.todoEmpty}>할 일을 확인하고 있어요...</div> : sortedTodos.length ? <div className={styles.todoList}>{sortedTodos.map((todo) => <div key={todo.id} className={todo.completed ? styles.todoCompleted : undefined}><button type="button" className={styles.todoToggle} disabled={todoBusyId === todo.id} onClick={() => void toggleTodo(todo)} aria-label={`${todo.title} ${todo.completed ? "미완료로 변경" : "완료"}`} aria-pressed={todo.completed}>{todo.completed ? <Check size={13} /> : null}</button><span>{todo.title}</span><button type="button" className={styles.todoDelete} disabled={todoBusyId === todo.id} onClick={() => void deleteTodo(todo)} aria-label={`${todo.title} 삭제`}><Trash2 size={15} /></button></div>)}</div> : <div className={styles.todoEmpty}>등록된 할 일이 없어요.</div>}
-          </section>
-        </> : error ? <div className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void load()}>다시 시도</button></div> : loading ? <div className={styles.emptyState}>일정을 확인하고 있어요...</div> : <TimeAxis date={selectedDate} tasks={selectedTasks} onOpen={openTask} />}
-      </div>
-      <button type="button" className={styles.floatingAction} onClick={() => { setEventError(""); setDraft(emptyDraft(selectedDate)); }} aria-label="일정 추가"><Plus size={18} /><span>일정 추가</span></button>
+      {monthOpen ? <div className={ui.month} data-mobile-swipe-lock>
+        <div className={ui.monthMove}>
+          <button type="button" aria-label="이전 달" onClick={() => setSelectedDate(moveMobileCalendarMonth(selectedDate, -1))}><ChevronLeft size={21} /></button>
+          <strong>{month.getMonth() + 1}월</strong>
+          <button type="button" aria-label="다음 달" onClick={() => setSelectedDate(moveMobileCalendarMonth(selectedDate, 1))}><ChevronRight size={21} /></button>
+        </div>
+        {Array.from("일월화수목금토").map((day) => <span key={day}>{day}</span>)}
+        {monthGrid.map(({ key, inMonth }) => <button type="button" key={key} data-outside={!inMonth || undefined} data-today={key === today || undefined} data-has={taskDates.has(key) || undefined}
+          aria-pressed={selectedDate === key} aria-label={`${formatCompactDate(key)}${taskDates.has(key) ? ", 일정 있음" : ""}`} onClick={() => setSelectedDate(key)}>{parseMobileCalendarDate(key).getDate()}<i aria-hidden="true" /></button>)}
+      </div> : <WeekStrip selectedDate={selectedDate} taskDates={taskDates} onSelect={setSelectedDate} onMoveWeek={(direction) => setSelectedDate((current) => moveMobileCalendarDate(current, direction * 7))} />}
+
+      <MobileAskReply ask={ask} onOpenChat={onOpenChat} />
+
+      {confirm.overdue.length ? <section className={ui.section}>
+        <h2>지난 일정 확인<b>{confirm.overdue.length}</b></h2>
+        {overdue.map((task) => <OverdueCard key={task.id} task={task} confirm={confirm} />)}
+        {confirm.overdue.length > overdue.length ? <button type="button" className={ui.button} onClick={() => setAllOverdue(true)}>{confirm.overdue.length - overdue.length}건 더 보기</button> : null}
+      </section> : null}
+
+      <section className={ui.section}>
+        <h2>{selectedDate === today ? "오늘" : formatCompactDate(selectedDate)}<b>{selectedTasks.length || ""}</b></h2>
+        {error ? <div className={ui.card} data-tone="fail"><p className={ui.error} role="alert">{error}</p><button type="button" className={ui.button} onClick={() => void load()}>다시 불러오기</button></div> : null}
+        {selectedTasks.length ? <div className={ui.rows}>{selectedTasks.map((task) => <div key={task.id} className={ui.row} data-done={task.completed || undefined}>
+          <button type="button" className={ui.rowCheck} aria-pressed={Boolean(task.completed)} disabled={checkingId === task.id} aria-label={`${task.title} ${task.completed ? "끝남 취소" : "끝남"}`} onClick={() => void toggleTask(task)}><span className={ui.checkBox}>{task.completed ? <Check size={16} strokeWidth={3} /> : null}</span></button>
+          <button type="button" className={ui.rowOpen} onClick={() => openTask(task)}><span className={ui.rowText}>{task.title}{task.location ? <small>{task.location}</small> : null}</span><time>{task.time?.slice(0, 5) || "종일"}</time><ChevronRight size={18} /></button>
+        </div>)}</div> : error ? null : <p className={ui.hint}>{loading ? "일정을 불러오는 중이에요" : selectedDate === today ? "오늘 예정된 일정이 없어요" : "이날 예정된 일정이 없어요"}</p>}
+      </section>
+
+      {upcoming.length ? <section className={ui.section}>
+        <h2>다가오는 일정<b>{upcoming.length}</b></h2>
+        <div className={ui.rows}>{(allUpcoming ? upcoming : upcoming.slice(0, UPCOMING_LIMIT)).map((task) => <button type="button" key={task.id} className={ui.row} onClick={() => openTask(task)}>
+          <span className={ui.rowText}>{task.title}<small>{[formatCompactDate(task.date), task.location].filter(Boolean).join(" · ")}</small></span><time>{task.time?.slice(0, 5) || "종일"}</time><ChevronRight size={18} />
+        </button>)}</div>
+        {!allUpcoming && upcoming.length > UPCOMING_LIMIT ? <button type="button" className={ui.button} onClick={() => setAllUpcoming(true)}>{upcoming.length - UPCOMING_LIMIT}건 더 보기</button> : null}
+      </section> : null}
+
+      <details className={ui.fold}>
+        <summary>할 일<b>{todos.filter(({ completed }) => !completed).length || ""}</b><ChevronRight size={18} aria-hidden="true" /></summary>
+        <form className={ui.addRow} onSubmit={(event) => { event.preventDefault(); void addTodo(); }}>
+          <input value={todoTitle} onChange={(event) => setTodoTitle(event.target.value)} placeholder="새 할 일" maxLength={160} aria-label="새 할 일" />
+          <button type="submit" className={ui.button} disabled={todoSaving || !todoTitle.trim()}>추가</button>
+        </form>
+        {todoError ? <p className={ui.error} role="alert">{todoError} <button type="button" className={ui.button} onClick={() => void loadTodos()}>다시 불러오기</button></p> : null}
+        {todosLoading ? <p className={ui.hint}>할 일을 불러오는 중이에요</p> : sortedTodos.length ? <div className={ui.rows}>{sortedTodos.map((todo) => <div key={todo.id} className={ui.row} data-done={todo.completed || undefined}>
+          <button type="button" className={ui.rowCheck} disabled={todoBusyId === todo.id} onClick={() => void toggleTodo(todo)} aria-label={`${todo.title} ${todo.completed ? "미완료로 변경" : "완료"}`} aria-pressed={todo.completed}><span className={ui.checkBox}>{todo.completed ? <Check size={16} strokeWidth={3} /> : null}</span></button>
+          <span className={ui.rowText}>{todo.title}</span>
+          <button type="button" className={ui.rowCheck} disabled={todoBusyId === todo.id} onClick={() => void deleteTodo(todo)} aria-label={`${todo.title} 삭제`}><Trash2 size={18} /></button>
+        </div>)}</div> : <p className={ui.hint}>등록된 할 일이 없어요</p>}
+      </details>
+
+      <MobileUndoStrip dock />
+      <MobileInputDock>
+        <div className={ui.chips}><button type="button" className={ui.chip} onClick={() => { setEventError(""); setDraft(emptyDraft(selectedDate)); }}>직접 입력해서 추가</button></div>
+        <MobileInput value={text} onChange={setText} onSubmit={register} busy={ask.busy} label="일정 등록" placeholder="월요일 3시 서울온안과 촬영" />
+      </MobileInputDock>
     </section>
   );
 }

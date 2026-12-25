@@ -6,12 +6,13 @@ import { acknowledgePhotoStorageEvents } from "@/lib/photo-storage/server";
 import type { PhotoStorageProject } from "@/lib/photo-storage/types";
 import { shiftDailyWorkDate } from "./dailyWorkMemo";
 import { summarizeNames } from "./desktop/homeSections";
+import { dismissHomeItem } from "./homeDismissals";
 import { buildOliviaRuntimeContext } from "./runtime/buildRuntimeContext";
 import { findOverdueSchedules, setScheduleCompleted, type ScheduleTask } from "./scheduleCheck";
 import type { HomeAskBlock } from "./v2/types";
 import type { TrackedPhotoJob } from "./v2/verifiedWork";
 
-export type HomeAskAnswer = "done" | "approve" | "archive" | "later";
+export type HomeAskAnswer = "done" | "not_done" | "approve" | "archive" | "later";
 
 type AskRow = {
   id: string;
@@ -191,6 +192,10 @@ export async function answerHomeAsk(db: SupabaseClient, input: {
 
   if (block.kind === "schedule_overdue") {
     if (input.answer === "later") return close("later", `${block.title} — 아직 체크하지 않았어요`);
+    if (input.answer === "not_done") {
+      await dismissHomeItem(db, "schedule.not_done", { id: block.taskId, date: block.date });
+      return close("done", `${block.title} — 안 한 일정으로 정리했어요`);
+    }
     if (input.answer !== "done") return mismatch;
     if (!await setScheduleCompleted(db, block.taskId, true)) return { ok: false, status: 404, error: "일정이 이미 삭제됐어요." };
     return close("done", `✓ ${block.title} — 완료로 체크했어요`);

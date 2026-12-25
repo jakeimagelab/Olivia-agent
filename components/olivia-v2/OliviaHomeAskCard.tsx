@@ -12,9 +12,9 @@ import styles from "./OliviaHomeAskCard.module.css";
 
 const LIST_PAGE = 10;
 
-function scheduleWhen(date: string, time: string | null) {
+function scheduleWhen(date: string, time: string | null, mobile?: boolean) {
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
-  const label = date === day(0) ? "오늘" : date === day(-1) ? "어제" : `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`;
+  const label = date === day(0) ? "오늘" : date === day(-1) ? "어제" : mobile && date === day(-2) ? "그제" : `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`;
   if (!time) return label;
   const [hour, minute] = time.split(":").map(Number);
   return `${label} ${hour}시${minute ? ` ${minute}분` : ""}`;
@@ -25,7 +25,7 @@ export function isHomeAskHidden(block: HomeAskBlock) {
   return block.state !== "pending" && !block.result;
 }
 
-export function OliviaHomeAskCard({ block }: { block: HomeAskBlock }) {
+export function OliviaHomeAskCard({ block, mobile = false }: { block: HomeAskBlock; mobile?: boolean }) {
   const launchHref = useDesktopAppLauncher();
   const inDesktop = useOliviaChatDockStore((state) => Boolean(state.activeDockId?.startsWith("desktop")));
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ export function OliviaHomeAskCard({ block }: { block: HomeAskBlock }) {
     <div ref={askRef} className={styles.ask} data-home-ask={block.kind} data-state="pending" aria-busy={busy}>
       <div className={styles.bubble}>
         {block.kind === "schedule_overdue" ? <>
-          <p>대표님, {scheduleWhen(block.date, block.time)} <strong>{block.title}</strong> 끝나셨나요?</p>
+          <p>대표님, {scheduleWhen(block.date, block.time, mobile)} <strong>{block.title}</strong> 끝나셨나요?</p>
           <small>일정 시간이 지났는데 아직 체크되지 않았어요</small>
         </> : <>
           {picking
@@ -82,7 +82,7 @@ export function OliviaHomeAskCard({ block }: { block: HomeAskBlock }) {
         <div className={styles.actions}>
           {block.kind === "schedule_overdue" ? <>
             {button(busy ? "처리 중…" : "끝남", () => void answer("done"), { primary: true })}
-            {button("아직", () => void answer("later"))}
+            {mobile ? button("안 했음", () => void answer("not_done")) : button("아직", () => void answer("later"))}
           </> : picking ? <>
             {button(busy ? "시작하는 중…" : "모두 진행", () => void answer("approve"), { primary: true })}
             {button("골라서", () => setListOpen(!listOpen), { expanded: listOpen })}

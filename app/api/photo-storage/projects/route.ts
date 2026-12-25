@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
       if (!/^[0-9a-f-]{36}$/iu.test(projectId)) return Response.json({ ok: false, error: "촬영 프로젝트 ID를 확인해 주세요." }, { status: 400 });
       const [project, job] = await Promise.all([
         db.from("photo_storage_projects").select("status,jpg_count,merged_jpg_count,classified_jpg_count,scene_count,merge_error,copy_error,classification_error").eq("id", projectId).maybeSingle(),
-        db.from("remote_jobs").select("status,progress,message,error").eq("payload->>project_id", projectId)
+        db.from("remote_jobs").select("id,status,progress,message,error").eq("payload->>project_id", projectId)
           .in("status", ["QUEUED", "RUNNING"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       ]);
       if (project.error || job.error) throw project.error ?? job.error;

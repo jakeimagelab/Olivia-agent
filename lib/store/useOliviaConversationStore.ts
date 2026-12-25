@@ -514,6 +514,7 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
           context,
           pageContext: buildOliviaPageContext(pathname),
           canOpenCards: canOpenSetupCards(),
+          mobile: useOliviaChatDockStore.getState().activeDockId === "mobile-os" || document.querySelector("[data-olivia-mobile-shell]") !== null,
         }),
         signal: requestController.signal,
       });

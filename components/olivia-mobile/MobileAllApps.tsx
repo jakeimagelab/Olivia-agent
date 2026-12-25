@@ -23,7 +23,7 @@ export default function MobileAllApps({ onNavigate, onRequestOlivia }: { onNavig
       if (!items.length) return null;
       return <section key={group.id} className={styles.mobileAppGroup}>
         <h2>{group.label}</h2>
-        <div className={styles.mobileAppGrid}>{items.map((item) => <button type="button" key={item.appId} onClick={() => item.mobileView === "chat" ? onRequestOlivia({ source: "screen", title: item.title }) : onNavigate(item.mobileView!)}>
+        <div className={styles.mobileAppGrid}>{items.map((item) => <button type="button" key={item.appId} onClick={() => item.mobileView === "home" && item.modes.includes("request") ? onRequestOlivia({ source: "screen", title: item.title }) : onNavigate(item.mobileView!)}>
           <span className={styles.mobileAppIcon}><AppIcon name={item.iconName} size={28} /></span>
           <span><strong>{item.title}</strong><small>{item.description}</small></span>
           <ChevronRight size={17} />

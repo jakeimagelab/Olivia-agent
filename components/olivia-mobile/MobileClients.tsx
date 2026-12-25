@@ -1,13 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Building2, CalendarDays, ChevronLeft, ChevronRight, FileSignature, FileText, Images, Layers3, MessageCircle, Pencil, Phone, Plus, Search, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, Phone, Plus } from "lucide-react";
 import ClientFormModal, { type ClientEditSource } from "@/app/(client-hub)/clients/_components/ClientFormModal";
-import type { MobileResourceType } from "@/lib/olivia/mobile/navigation";
+import { usePhotoProjectNotifications } from "@/components/photo-storage/PhotoProjectNotificationProvider";
+import { clientChecklist } from "@/lib/olivia/mobile/clientChecklist";
+import type { MobileOliviaTarget, MobileResourceType } from "@/lib/olivia/mobile/navigation";
 import { PHOTO_PROJECTS_LABEL } from "@/lib/person-select/types";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
+import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
+import type { WorkflowChecksState } from "@/lib/workflowChecks";
 import MobileBottomSheet from "./MobileBottomSheet";
-import styles from "./OliviaMobileShell.module.css";
+import MobileClientSteps from "./MobileClientSteps";
+import { MobileInput, MobileInputDock } from "./MobileInput";
+import { MobileUndoStrip } from "./MobileUndo";
+import { MobileTabs } from "./MobileWork";
+import ui from "./MobileUi.module.css";
 
 type ClientListItem = {
   id: string;
@@ -54,14 +62,10 @@ type ClientDetail = {
 
 type ClientDetailResponse = {
   client: ClientDetail;
-  workflowRun?: { id: string; project_name?: string | null; current_step_key?: string | null; status?: string | null; updated_at?: string | null; created_at?: string | null } | null;
+  workflowRun?: { id: string; project_name?: string | null; shoot_date?: string | null; checks?: WorkflowChecksState | null; current_step_key?: string | null; status?: string | null; updated_at?: string | null; created_at?: string | null } | null;
   workflowRuns?: Array<{ id: string; project_name?: string | null; client_name?: string | null; current_step_key?: string | null; status?: string | null; updated_at?: string | null; created_at?: string | null }>;
-  workflowSummary?: {
-    progressPercent?: number;
-    phases?: Array<{ name?: string; status?: "active" | "completed" | "pending" }>;
-  } | null;
-  activities?: Array<{ id: string; title?: string | null; description?: string | null; created_at?: string | null }>;
   resourceIds?: { quote?: string | null; contract?: string | null; conti?: string | null };
+  resourceMeta?: { quote?: { isApproved?: boolean } | null; contract?: { signed?: boolean; createdAt?: string | null } | null } | null;
   quotes?: Array<{ id: string; quote_number?: string | null; title?: string | null }>;
   contracts?: Array<{ id: string; quote_number?: string | null }>;
   personSelectEvent?: { id: string; title: string } | null;
@@ -82,9 +86,9 @@ function phoneHref(phone: string) {
 }
 
 function recentDate(value?: string | null) {
-  if (!value) return "최근 기록 없음";
+  if (!value) return "";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "최근 기록 없음";
+  if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
 }
 
@@ -92,10 +96,10 @@ function progressText(client: ClientListItem) {
   const action = client.next_action;
   if (action?.label) return action.label;
   if (action?.currentStepName) return `${action.currentStepName} 진행 중`;
-  return client.active_run ? "프로젝트 진행 중" : "최근 진행 기록이 없습니다.";
+  return client.active_run ? "프로젝트 진행 중" : "진행 기록 없음";
 }
 
-export default function MobileClients({ initialClientId, initialWorkflowRunId, onClientChange, onWorkflowRunChange, onOpenPreview, onOpenConti, onOpenPersonSelect }: {
+export default function MobileClients({ initialClientId, initialWorkflowRunId, onClientChange, onWorkflowRunChange, onOpenPreview, onOpenConti, onOpenPersonSelect, onBack, onRequestOlivia }: {
   initialClientId?: string | null;
   initialWorkflowRunId?: string | null;
   onClientChange?: (clientId: string | null) => void;
@@ -103,6 +107,8 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
   onOpenPreview: (resource: { resourceType: MobileResourceType; resourceId: string }) => void;
   onOpenConti: (runId: string) => void;
   onOpenPersonSelect: (eventId: string) => void;
+  onBack: () => void;
+  onRequestOlivia: (target: MobileOliviaTarget) => void;
 }) {
   const [clients, setClients] = useState<ClientListItem[]>([]);
   const [query, setQuery] = useState("");
@@ -115,7 +121,16 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
   const [editOpen, setEditOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [runSheetOpen, setRunSheetOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [focusKey, setFocusKey] = useState(0);
   const detailRequestRef = useRef(0);
+  /** '고객 정보만 보기'를 고른 고객. 이때는 촬영 건을 자동으로 열지 않는다. */
+  const infoOnlyRef = useRef<string | null>(null);
+  const { projects } = usePhotoProjectNotifications();
+  const isSending = useOliviaConversationStore((state) => state.isSending);
+
+  const onWorkflowRunChangeRef = useRef(onWorkflowRunChange);
+  onWorkflowRunChangeRef.current = onWorkflowRunChange;
 
   const loadClients = useCallback(async () => {
     setLoading(true);
@@ -132,11 +147,10 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
     }
   }, []);
 
-  const openClient = useCallback(async (clientId: string, workflowRunId?: string | null) => {
+  const openClient = useCallback(async (clientId: string, workflowRunId?: string | null, quiet = false) => {
     const requestId = ++detailRequestRef.current;
     setSelectedId(clientId);
-    setDetail(null);
-    setDetailLoading(true);
+    if (!quiet) { setDetail(null); setDetailLoading(true); }
     setError("");
     try {
       const [response, eventsResponse] = await Promise.all([
@@ -146,6 +160,12 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
       const [payload, eventsPayload] = await Promise.all([response.json().catch(() => null), eventsResponse?.json().catch(() => null)]);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || "고객 정보를 불러오지 못했어요.");
       if (detailRequestRef.current !== requestId) return;
+      // 진행 중인 촬영 건이 하나뿐이면 고르게 하지 않고 바로 연다.
+      const activeRuns = (payload.workflowRuns ?? []).filter((run: { status?: string | null }) => run.status === "active");
+      if (!workflowRunId && activeRuns.length === 1 && infoOnlyRef.current !== clientId && onWorkflowRunChangeRef.current) {
+        onWorkflowRunChangeRef.current(activeRuns[0].id);
+        return;
+      }
       const personSelectEvent = Array.isArray(eventsPayload?.events) ? eventsPayload.events.find((event: { client_id?: string | null }) => event.client_id === clientId) ?? null : null;
       setDetail({ ...payload, personSelectEvent });
       const client = payload.client as ClientDetail;
@@ -187,6 +207,8 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
     };
   }, [loadClients]);
 
+  const closeRunSheet = useCallback(() => setRunSheetOpen(false), []);
+
   const filteredClients = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("ko-KR");
     return clients.filter((client) => {
@@ -201,10 +223,37 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
     const fallback = clients.find((client) => client.id === selectedId) || null;
     const client = detail?.client || fallback;
     const phone = client?.phone?.trim() || "";
-    const activity = detail?.activities?.[0];
-    const workflow = detail?.workflowSummary;
-    const currentPhase = workflow?.phases?.find((phase) => phase.status === "active")
-      ?? workflow?.phases?.find((phase) => phase.status === "completed");
+    const run = detail?.workflowRun ?? null;
+    const steps = run && detail ? clientChecklist({ checks: run.checks, resourceIds: detail.resourceIds, resourceMeta: detail.resourceMeta }) : [];
+    const quoteId = detail?.resourceIds?.quote || (run ? undefined : detail?.quotes?.[0]?.id);
+    const contractId = detail?.resourceIds?.contract || (run ? undefined : detail?.contracts?.[0]?.id);
+    const contiId = detail?.resourceIds?.conti;
+    const selectEvent = detail?.personSelectEvent;
+    const nasPath = run ? projects.find(({ workflow_run_id }) => workflow_run_id === run.id)?.source_relative_path : undefined;
+    const openQuote = quoteId ? () => onOpenPreview({ resourceType: "quote", resourceId: quoteId }) : undefined;
+    const openContract = contractId ? () => onOpenPreview({ resourceType: "contract", resourceId: contractId }) : undefined;
+    const openConti = contiId ? () => onOpenConti(contiId) : undefined;
+    const openSelect = selectEvent ? () => onOpenPersonSelect(selectEvent.id) : undefined;
+    const closeDetail = () => {
+      detailRequestRef.current += 1;
+      infoOnlyRef.current = null;
+      useOliviaContextStore.getState().clearWindowLink();
+      setSelectedId(null);
+      setDetail(null);
+      setError("");
+      onClientChange?.(null);
+    };
+    const pickRun = (runId: string | null) => {
+      infoOnlyRef.current = runId ? null : selectedId;
+      setRunSheetOpen(false);
+      if (onWorkflowRunChange) onWorkflowRunChange(runId);
+      else void openClient(selectedId, runId);
+    };
+    const ask = (value: string) => {
+      setText("");
+      void useOliviaConversationStore.getState().sendMessage(value);
+      onRequestOlivia({ source: "screen", title: run?.project_name || clientName(client!), clientId: selectedId, clientName: clientName(client!), workflowRunId: run?.id });
+    };
     const editClient: ClientEditSource | null = client ? {
       id: client.id,
       name: clientName(client),
@@ -223,87 +272,74 @@ export default function MobileClients({ initialClientId, initialWorkflowRunId, o
       memo: client.memo || "",
     } : null;
     return (
-      <section className={`${styles.screen} ${styles.mobileClientsScreen}`} aria-label="모바일 고객 상세" data-mobile-swipe-lock>
-        <button type="button" className={styles.mobileClientsBack} onClick={() => {
-          detailRequestRef.current += 1;
-          useOliviaContextStore.getState().clearWindowLink();
-          setSelectedId(null);
-          setDetail(null);
-          setError("");
-          onWorkflowRunChange?.(null);
-          onClientChange?.(null);
-        }}>
-          <ChevronLeft size={18} /> 고객 목록
-        </button>
-        {error ? <div className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void openClient(selectedId, initialWorkflowRunId)}>다시 시도</button></div> : detailLoading || !client ? (
-          <div className={styles.emptyState}>고객 정보를 확인하고 있어요...</div>
-        ) : (
-          <article className={styles.mobileClientDetail}>
-            <span className={styles.mobileClientAvatar}><Building2 size={23} /></span>
-            <h1>{clientName(client)}</h1>
-            <p>{contactName(client)}{client.specialty ? ` · ${client.specialty}` : ""}</p>
-            <div className={styles.mobileClientDetailActions}>
-              <button type="button" className={styles.mobileClientEdit} onClick={() => setEditOpen(true)}><Pencil size={16} />고객 정보 수정</button>
-              <button type="button" className={styles.mobileClientEdit} onClick={() => setRunSheetOpen(true)}><Layers3 size={16} />{detail?.workflowRun ? "촬영 건 변경" : "촬영 건 선택"}</button>
+      <section className={ui.page} aria-label="고객 상세" data-mobile-swipe-lock>
+        <header className={ui.top}>
+          <button type="button" className={ui.back} aria-label="고객 목록" onClick={closeDetail}><ChevronLeft size={24} /></button>
+          <h1>{client ? clientName(client) : "고객"}</h1>
+          {phone ? <a className={ui.button} href={`tel:${phoneHref(phone)}`}><Phone size={17} />전화</a> : null}
+        </header>
+        {error ? <div className={ui.card} data-tone="fail"><p className={ui.error} role="alert">{error}</p><button type="button" className={ui.button} onClick={() => void openClient(selectedId, initialWorkflowRunId)}>다시 불러오기</button></div> : detailLoading || !client || !detail ? (
+          <p className={ui.empty} role="status">고객 정보를 불러오는 중이에요</p>
+        ) : <>
+          <section className={ui.card} aria-label="요약">
+            <div className={ui.cardText}>
+              <strong>{run ? run.project_name || "촬영 건" : clientName(client)}</strong>
+              <span>{run ? [run.shoot_date ? `촬영 ${recentDate(run.shoot_date)}` : "촬영일 미정", `체크 ${steps.filter(({ state }) => state === "done").length} / ${steps.length}`].join(" · ") : [contactName(client), client.specialty].filter(Boolean).join(" · ")}</span>
             </div>
-
-            <div className={styles.mobileClientInfo}>
-              <span><UserRound size={16} />담당자</span><strong>{contactName(client)}</strong>
-              <span><Phone size={16} />연락처</span><strong>{phone || "등록된 연락처가 없습니다."}</strong>
-            </div>
-            {phone ? <div className={styles.mobileClientContactActions}>
-              <a href={`tel:${phoneHref(phone)}`}><Phone size={17} />전화</a>
-              <a href={`sms:${phoneHref(phone)}`}><MessageCircle size={17} />문자</a>
+            {openQuote || openContract || openConti || openSelect || nasPath ? <div className={ui.wrap}>
+              {openQuote ? <button type="button" className={ui.chip} onClick={openQuote}>견적서</button> : null}
+              {openContract ? <button type="button" className={ui.chip} onClick={openContract}>계약서</button> : null}
+              {openConti ? <button type="button" className={ui.chip} onClick={openConti}>콘티</button> : null}
+              {openSelect ? <button type="button" className={ui.chip} onClick={openSelect}>{PHOTO_PROJECTS_LABEL}</button> : null}
+              {nasPath ? <a className={ui.chip} href={`/remote-files?path=${encodeURIComponent(nasPath)}`}>NAS 폴더</a> : null}
             </div> : null}
-
-            <section className={styles.mobileClientProgress}>
-              <span>최근 진행 상황</span>
-              <strong>{currentPhase?.name || detail?.workflowRun?.current_step_key || "진행 중인 프로젝트가 없습니다."}</strong>
-              {typeof workflow?.progressPercent === "number" ? <div><i style={{ width: `${Math.max(0, Math.min(100, workflow.progressPercent))}%` }} /><small>{workflow.progressPercent}%</small></div> : null}
-              {activity?.title || activity?.description ? <p>{activity.title || activity.description}</p> : <p>최근 활동 기록이 없습니다.</p>}
-            </section>
-            <section className={styles.mobileClientDocuments}>
-              <h2>연결 문서</h2>
-              <button type="button" disabled={!detail?.resourceIds?.quote && !detail?.quotes?.[0]?.id} onClick={() => { const id = detail?.resourceIds?.quote || detail?.quotes?.[0]?.id; if (id) onOpenPreview({ resourceType: "quote", resourceId: id }); }}><FileText size={18} /><span><strong>견적서</strong><small>{detail?.resourceIds?.quote || detail?.quotes?.[0]?.id ? "문서 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
-              <button type="button" disabled={!detail?.resourceIds?.contract && !detail?.contracts?.[0]?.id} onClick={() => { const id = detail?.resourceIds?.contract || detail?.contracts?.[0]?.id; if (id) onOpenPreview({ resourceType: "contract", resourceId: id }); }}><FileSignature size={18} /><span><strong>계약서</strong><small>{detail?.resourceIds?.contract || detail?.contracts?.[0]?.id ? "서명·공개 상태 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
-              <button type="button" disabled={!detail?.resourceIds?.conti} onClick={() => detail?.resourceIds?.conti && onOpenConti(detail.resourceIds.conti)}><CalendarDays size={18} /><span><strong>촬영 콘티</strong><small>{detail?.resourceIds?.conti ? "장면 확인" : "연결 문서 없음"}</small></span><ChevronRight size={17} /></button>
-              <button type="button" disabled={!detail?.personSelectEvent} onClick={() => detail?.personSelectEvent && onOpenPersonSelect(detail.personSelectEvent.id)}><Images size={18} /><span><strong>{PHOTO_PROJECTS_LABEL}</strong><small>{detail?.personSelectEvent?.title || "연결 행사 없음"}</small></span><ChevronRight size={17} /></button>
-            </section>
-          </article>
-        )}
+          </section>
+          {run ? <MobileClientSteps key={run.id} steps={steps} workflowRunId={run.id} onChanged={() => openClient(selectedId, run.id, true)}
+            onAsk={(value) => { setText(value); setFocusKey((key) => key + 1); }}
+            onOpen={{
+              quote: openQuote && { label: "견적서 보기", run: openQuote }, contract: openContract && { label: "계약서 보기", run: openContract },
+              conti: openConti && { label: "콘티 보기", run: openConti }, select: openSelect && { label: "셀렉 현황 보기", run: openSelect },
+              raw: openSelect && { label: "RAW 매칭하러 가기", run: openSelect },
+            }} />
+            : <section className={ui.section}>
+              <h2>촬영 건</h2>
+              {detail.workflowRuns?.length ? <div className={ui.rows}>{detail.workflowRuns.map((item) => <button type="button" key={item.id} className={ui.row} onClick={() => pickRun(item.id)}><span className={ui.rowText}>{item.project_name || item.client_name || "촬영 건"}<small>{item.status === "completed" ? "완료" : "진행 중"}</small></span><ChevronRight size={18} /></button>)}</div>
+                : <p className={ui.hint}>진행 중인 촬영 건이 없어요</p>}
+            </section>}
+          <section className={ui.section}>
+            <h2>고객 정보</h2>
+            <div className={ui.rows}>
+              <div className={ui.row}><span className={ui.rowText}>{contactName(client)}<small>{phone || "등록된 연락처가 없어요"}</small></span>{phone ? <a className={ui.button} href={`sms:${phoneHref(phone)}`}>문자</a> : null}</div>
+              <button type="button" className={ui.row} onClick={() => setEditOpen(true)}><span className={ui.rowText}>고객 정보 수정</span><ChevronRight size={18} /></button>
+              {run ? <button type="button" className={ui.row} onClick={() => setRunSheetOpen(true)}><span className={ui.rowText}>다른 촬영 건 보기</span><ChevronRight size={18} /></button> : null}
+            </div>
+          </section>
+          <MobileUndoStrip dock />
+          <MobileInputDock><MobileInput value={text} onChange={setText} onSubmit={ask} focusKey={focusKey} busy={isSending} label={`${clientName(client)} 건 물어보기`} placeholder={`${clientName(client)} 건 물어보기`} /></MobileInputDock>
+        </>}
         <ClientFormModal open={editOpen} mode="edit" client={editClient} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); void loadClients(); void openClient(selectedId, detail?.workflowRun?.id); }} />
-        <MobileBottomSheet open={runSheetOpen} title="촬영 건 선택" description="선택한 촬영 건의 진행 단계와 연결 문서만 표시합니다." onClose={() => setRunSheetOpen(false)}>
-          <div className={styles.mobileRunList}>
-            <button type="button" data-active={!detail?.workflowRun} onClick={() => {
-              setRunSheetOpen(false);
-              if (onWorkflowRunChange) onWorkflowRunChange(null);
-              else void openClient(selectedId, null);
-            }}><span><strong>고객 정보만 보기</strong><small>촬영 건을 연결하지 않음</small></span><ChevronRight size={17} /></button>
-            {(detail?.workflowRuns || []).map((run) => <button type="button" key={run.id} data-active={detail?.workflowRun?.id === run.id} onClick={() => {
-              setRunSheetOpen(false);
-              if (onWorkflowRunChange) onWorkflowRunChange(run.id);
-              else void openClient(selectedId, run.id);
-            }}><span><strong>{run.project_name || run.client_name || "촬영 건"}</strong><small>{run.current_step_key || "단계 미설정"} · {run.status || "상태 미설정"}</small></span><ChevronRight size={17} /></button>)}
-          </div>
+        <MobileBottomSheet open={runSheetOpen} title="촬영 건 선택" description="고른 촬영 건의 체크리스트와 문서만 보여드려요." onClose={closeRunSheet}>
+          <div className={ui.sheetBody}><div className={ui.rows}>
+            {(detail?.workflowRuns || []).map((item) => <button type="button" key={item.id} className={ui.row} onClick={() => pickRun(item.id)}><span className={ui.rowText}>{item.project_name || item.client_name || "촬영 건"}<small>{item.status === "completed" ? "완료" : "진행 중"}</small></span>{item.id === run?.id ? <span className={ui.badge}>보는 중</span> : <ChevronRight size={18} />}</button>)}
+            <button type="button" className={ui.row} onClick={() => pickRun(null)}><span className={ui.rowText}>고객 정보만 보기</span><ChevronRight size={18} /></button>
+          </div></div>
         </MobileBottomSheet>
       </section>
     );
   }
 
   return (
-    <section className={`${styles.screen} ${styles.mobileClientsScreen}`} aria-label="모바일 고객관리" data-mobile-swipe-lock>
-      <div className={styles.mobileClientsTitle}><div><span>고객관리</span><small>최근 등록 순</small></div><div className={styles.mobileClientsTitleActions}><span>{loading ? "" : `${filteredClients.length}`}</span><button type="button" onClick={() => setCreateOpen(true)} aria-label="고객 등록"><Plus size={18} />등록</button></div></div>
-      <label className={styles.searchField}><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="병원명 또는 담당자 검색" /></label>
-      <div className={styles.filterChips}>{(["all", "active", "shooting", "completed"] as const).map((item) => <button type="button" key={item} className={filter === item ? styles.filterActive : undefined} onClick={() => setFilter(item)}>{item === "all" ? "전체" : item === "active" ? "진행 중" : item === "shooting" ? "촬영 예정" : "완료"}</button>)}</div>
-      {error ? <div className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void loadClients()}>다시 시도</button></div> : loading ? <div className={styles.emptyState}>고객을 불러오고 있어요...</div> : filteredClients.length ? (
-        <div className={styles.mobileClientList}>{filteredClients.map((client) => (
-          <button type="button" key={client.id} onClick={() => onClientChange ? onClientChange(client.id) : void openClient(client.id)}>
-            <span className={styles.mobileClientAvatar}><Building2 size={19} /></span>
-            <span className={styles.mobileClientCopy}><strong>{clientName(client)}</strong><small>{contactName(client)}</small><p>{progressText(client)}</p></span>
-            <span className={styles.mobileClientDate}>{recentDate(client.active_run?.updated_at || client.created_at)}<ChevronRight size={16} /></span>
+    <section className={ui.page} aria-label="고객" data-mobile-swipe-lock>
+      <header className={ui.top}><button type="button" className={ui.back} aria-label="뒤로" onClick={onBack}><ChevronLeft size={24} /></button><h1>고객{loading ? null : <small>{filteredClients.length}</small>}</h1><button type="button" className={ui.button} onClick={() => setCreateOpen(true)}><Plus size={17} />등록</button></header>
+      <input type="search" className={ui.field} style={{ flex: "none" }} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="병원명 또는 담당자 검색" aria-label="고객 검색" />
+      <MobileTabs label="고객 나누기" value={filter} onChange={setFilter} tabs={[{ id: "all", label: "전체" }, { id: "active", label: "진행 중" }, { id: "shooting", label: "촬영 예정" }, { id: "completed", label: "완료" }]} />
+      {error ? <div className={ui.card} data-tone="fail"><p className={ui.error} role="alert">{error}</p><button type="button" className={ui.button} onClick={() => void loadClients()}>다시 불러오기</button></div> : loading && !clients.length ? <p className={ui.empty} role="status">고객을 불러오는 중이에요</p> : filteredClients.length ? (
+        <div className={ui.rows}>{filteredClients.map((client) => (
+          <button type="button" key={client.id} className={ui.row} onClick={() => onClientChange ? onClientChange(client.id) : void openClient(client.id)}>
+            <span className={ui.rowText}>{clientName(client)}<small>{contactName(client)} · {progressText(client)}</small></span><time>{recentDate(client.active_run?.updated_at || client.created_at)}</time><ChevronRight size={18} />
           </button>
         ))}</div>
-      ) : <div className={styles.emptyState}><Building2 size={22} /><span>{query ? "검색 결과가 없어요." : "등록된 고객이 없어요."}</span></div>}
+      ) : <p className={ui.empty}>{query || filter !== "all" ? "해당하는 고객이 없어요" : "등록된 고객이 없어요"}</p>}
       <ClientFormModal open={createOpen} mode="create" onClose={() => setCreateOpen(false)} onSaved={(clientId) => {
         setCreateOpen(false);
         void loadClients();

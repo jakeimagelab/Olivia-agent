@@ -3,7 +3,9 @@ import { shouldUseOliviaMobileSurface } from "@/lib/olivia/mobile/adaptiveSurfac
 import {
   buildMobileNavigationUrl,
   parseMobileNavigation,
+  MOBILE_TABS,
   primaryViewForNavigation,
+  mobileTabReturnUrl,
   resolveMobileStartupNavigation,
 } from "@/lib/olivia/mobile/navigation";
 import { auditMobileCapabilityCoverage, mobileCapabilityFor, visibleMobileCapabilities } from "@/lib/olivia/mobile/appCapabilities";
@@ -21,6 +23,8 @@ afterEach(() => vi.unstubAllEnvs());
 describe("Olivia Mobile OS", () => {
   it("starts normal launches at home and keeps explicit customer launches", () => {
     expect(resolveMobileStartupNavigation(null)).toEqual({ view: "home" });
+    expect(resolveMobileStartupNavigation(null, "?mobileView=work")).toEqual({ view: "home" });
+    expect(resolveMobileStartupNavigation(null, mobileTabReturnUrl("work").slice(1))).toEqual({ view: "work" });
     expect(resolveMobileStartupNavigation({ appId: "customer", clientId: "client-a" }))
       .toEqual({ view: "clients", targetId: "client-a" });
   });
@@ -39,13 +43,30 @@ describe("Olivia Mobile OS", () => {
     expect(parseMobileNavigation(new URL(href, "https://olivia.photoclinic.kr").search)).toEqual({
       view: "preview", resourceType: "quote", resourceId: "quote-1", temporaryDocumentId: "temp-1",
     });
-    expect(buildMobileNavigationUrl(`https://olivia.photoclinic.kr${href}`, { view: "chat" })).not.toContain("resourceId");
+    expect(buildMobileNavigationUrl(`https://olivia.photoclinic.kr${href}`, { view: "home" })).not.toContain("resourceId");
     expect(parseMobileNavigation("?mobileView=voice")).toEqual({ view: "voice" });
     expect(parseMobileNavigation("?mobileView=photo-workspace")).toEqual({ view: "photo-workspace" });
     expect(buildMobileNavigationUrl("https://olivia.photoclinic.kr/", { view: "photo-workspace" }))
       .toContain("mobileView=photo-workspace");
     expect(parseMobileNavigation("?mobileView=photo-pending")).toEqual({ view: "photo-pending" });
-    expect(primaryViewForNavigation({ view: "photo-pending" })).toBe("home");
+    expect(primaryViewForNavigation({ view: "photo-pending" })).toBe("more");
+  });
+
+  it("puts five tabs at the bottom and lights the tab each screen belongs to", () => {
+    expect(MOBILE_TABS.map(({ label }) => label)).toEqual(["홈", "일정", "업무", "셀렉", "더보기"]);
+    for (const { view } of MOBILE_TABS) expect(primaryViewForNavigation({ view })).toBe(view);
+    for (const view of ["clients", "documents", "mail", "bridge", "photo-workspace", "photo-pending", "video-workspace", "voice", "prompter", "conti", "memo", "all-apps"] as const) {
+      expect(primaryViewForNavigation({ view })).toBe("more");
+    }
+    expect(primaryViewForNavigation({ view: "preview", resourceType: "quote", resourceId: "q" })).toBeNull();
+    // 예전 Olivia 탭 주소로 들어와도 채팅이 있는 홈으로 온다.
+    expect(parseMobileNavigation("?mobileView=chat")).toEqual({ view: "home" });
+    expect(parseMobileNavigation("?mobileView=work")).toEqual({ view: "work" });
+  });
+
+  it("keeps field features reachable from all apps", () => {
+    const views = visibleMobileCapabilities().map(({ mobileView }) => mobileView);
+    for (const view of ["conti", "voice", "prompter", "video-workspace"]) expect(views).toContain(view);
   });
 
   it("persists an explicitly selected mobile target and clears it on a general app launch", () => {

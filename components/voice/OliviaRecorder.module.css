@@ -410,3 +410,11 @@
 .warning { border: 1px solid rgba(232,93,44,.22); color: #884936; background: #fff7f3; }.complete { color: #276c59; background: #eff8f5; }
 .warning > div { min-width: 0; display: grid; gap: 2px; }.warning span { color: #9a7165; }.warning button { margin-left: auto; min-height: 36px; }
 @media (max-width: 600px) { .recorder { border-radius: 18px; padding: 16px; }.statusCard { grid-template-columns: 1fr; gap: 8px; }.infoGrid { grid-template-columns: 1fr; } }
+
+/* 휴대폰에서는 작은 글씨를 읽을 수 있는 크기로 키운다. PC 화면은 그대로다. */
+@media (max-width: 600px) {
+  .recorder .header p { font-size: 12px; letter-spacing: .06em; }
+  .recorder .header > div > span, .statusCard p, .infoGrid span, .warning, .complete { font-size: 13.5px; }
+  .infoGrid strong { font-size: 14.5px; }
+  .warning button { min-height: 44px; }
+}

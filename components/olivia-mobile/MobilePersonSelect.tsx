@@ -10,10 +10,12 @@ import type { MobileOliviaTarget } from "@/lib/olivia/mobile/navigation";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
 import { PersonInvitationDialog } from "@/components/person-select/admin/PersonInvitationDialog";
 import MobileBottomSheet from "./MobileBottomSheet";
+import MobileSelectList from "./MobileSelectList";
+import kit from "./MobileUi.module.css";
 import styles from "./OliviaMobileShell.module.css";
 import ui from "./MobilePersonSelect.module.css";
 
-type EventRow = {
+export type EventRow = {
   id: string;
   title: string;
   slug: string;
@@ -27,6 +29,8 @@ type EventRow = {
   customer_view_mode?: PersonSelectCustomerViewMode;
   shared_token?: string | null;
   shared_submitted_at?: string | null;
+  source_relative_path?: string | null;
+  raw_matched_at?: string | null;
 };
 
 type Choice = {
@@ -50,13 +54,7 @@ type Person = {
 
 type SharedSelection = { submitted_at: string; items: Array<{ image_id: string; customer_rating: number | null; memo: string; image: { original_file_name: string; thumb_url: string } | null }> };
 type DetailPayload = { event: EventRow & { client_id?: string | null }; people: Person[]; shared?: { image_count: number; selection: SharedSelection | null } | null };
-type EventFilter = "all" | "open" | "urgent" | "closed";
 type PeopleFilter = "all" | "submitted" | "pending";
-
-function isUrgent(event: EventRow) {
-  const remaining = new Date(event.deadline_at).getTime() - Date.now();
-  return event.status === "open" && remaining >= 0 && remaining <= 3 * 24 * 60 * 60 * 1000;
-}
 
 function statusLabel(status: EventRow["status"]) {
   return status === "open" ? "진행 중" : status === "closed" ? "완료" : "준비 중";
@@ -77,7 +75,6 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
   const [events, setEvents] = useState<EventRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
   const [detail, setDetail] = useState<DetailPayload | null>(null);
-  const [eventFilter, setEventFilter] = useState<EventFilter>("all");
   const [peopleFilter, setPeopleFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
   const [invitePersonId, setInvitePersonId] = useState<string | null>(null);
@@ -117,13 +114,6 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
     store.clearWindowLink();
     store.setWorkspace("person-select", selectedId || undefined);
   }, [selectedId]);
-
-  const filteredEvents = useMemo(() => events.filter((event) => {
-    if (eventFilter === "open") return event.status === "open";
-    if (eventFilter === "urgent") return isUrgent(event);
-    if (eventFilter === "closed") return event.status === "closed";
-    return true;
-  }), [eventFilter, events]);
 
   const filteredPeople = useMemo(() => (detail?.people || []).filter((person) => {
     if (peopleFilter === "submitted" && !person.submitted_at) return false;
@@ -293,38 +283,11 @@ export default function MobilePersonSelect({ initialEventId = null, onEventChang
     </section>;
   }
 
-  return <section className={`${styles.screenWithHeader} ${ui.root}`} aria-label={`${PHOTO_PROJECTS_LABEL} 목록`} data-mobile-swipe-lock>
-    <header className={ui.listHeader}>
-      <h1>{PHOTO_PROJECTS_LABEL}</h1>
-      <button type="button" className={ui.primary} onClick={() => { setError(""); setCreating(true); }}><Plus size={17} />새 프로젝트</button>
-    </header>
-    <div className={ui.body}>
-      <div className={ui.filters} role="group" aria-label="프로젝트 상태">
-        {(["all", "open", "urgent", "closed"] as const).map((filter) => <button type="button" key={filter}
-          aria-pressed={eventFilter === filter} onClick={() => setEventFilter(filter)}>{filter === "all" ? "전체" : filter === "open" ? "진행 중" : filter === "urgent" ? "마감 임박" : "완료"}</button>)}
-      </div>
-      {!loading && !error && <div className={ui.columnHead}><span>프로젝트 {filteredEvents.length}개</span><span>제출 현황</span></div>}
-      {error && !creating ? <div role="alert" className={styles.errorState}><span>{error}</span><button type="button" onClick={() => void loadEvents()}>다시 시도</button></div>
-        : loading ? <p className={ui.empty}>프로젝트를 불러오고 있어요.</p>
-        : <div className={ui.list}>{filteredEvents.map((event) => {
-          const shared = event.access_mode === "project_shared";
-          const progress = shared ? (event.shared_submitted_at ? 100 : 0) : percentage(event.submitted_count, event.people_count);
-          return <button type="button" className={ui.event} key={event.id} onClick={() => { setSelectedId(event.id); onEventChange?.(event.id); }}>
-            <div className={ui.identity}>
-              <div className={ui.kicker}><span className={ui.state} data-open={event.status === "open"}>{isUrgent(event) ? "마감 임박" : statusLabel(event.status)}</span>
-                <span>{event.delivery_mode === "gallery" ? "행사 갤러리" : shared ? "공용 셀렉" : "개인별 셀렉"}</span></div>
-              <strong>{event.title}</strong>
-              <small><CalendarClock size={13} />{formatSeoulDeadline(event.deadline_at)} 마감</small>
-            </div>
-            <div className={ui.score}><strong>{shared ? (event.shared_submitted_at ? "제출 완료" : "제출 전") : `${event.submitted_count} / ${event.people_count}명`}</strong>
-              <span className={ui.meter}><i style={{width: `${progress}%`}} /></span>
-              <small>{progress}%</small>
-            </div>
-            <ChevronRight size={17} />
-          </button>;
-        })}</div>}
-      {!loading && !error && !filteredEvents.length && <p className={ui.empty}>해당하는 프로젝트가 없어요.</p>}
-    </div>
+  return <section className={`${kit.page} ${ui.root}`} aria-label={`${PHOTO_PROJECTS_LABEL} 목록`} data-mobile-swipe-lock>
+    <header className={kit.top}><h1>셀렉</h1><button type="button" className={kit.button} onClick={() => { setError(""); setCreating(true); }}><Plus size={17} />새 프로젝트</button></header>
+    {error && !creating ? <div className={kit.card} data-tone="fail"><p role="alert" className={kit.error}>{error}</p><button type="button" className={kit.button} onClick={() => void loadEvents()}>다시 불러오기</button></div>
+      : loading && !events.length ? <p role="status" className={kit.empty}>프로젝트를 불러오고 있어요</p>
+        : <MobileSelectList events={events} onOpen={(id) => { setSelectedId(id); onEventChange?.(id); }} onChanged={loadEvents} />}
     <MobileBottomSheet open={creating} title="새 프로젝트" onClose={closeCreation}>
       <div className={ui.form}>
         <fieldset>

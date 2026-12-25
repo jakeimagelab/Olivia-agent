@@ -6,12 +6,15 @@ import styles from "./OliviaMobileShell.module.css";
 
 const FOCUSABLE = "button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
-export default function MobileBottomSheet({ open, title, description, onClose, children }: {
+export default function MobileBottomSheet({ open, title, description, onClose, children, tall = false, closeLabel }: {
   open: boolean;
   title: string;
   description?: string;
   onClose: () => void;
   children: ReactNode;
+  /** 위쪽 92px만 남기고 올라오는 시트. */
+  tall?: boolean;
+  closeLabel?: ReactNode;
 }) {
   const titleId = useId();
   const sheetRef = useRef<HTMLElement>(null);
@@ -84,11 +87,11 @@ export default function MobileBottomSheet({ open, title, description, onClose, c
     <div className={styles.mobileSheetBackdrop} onPointerDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
-      <section ref={sheetRef} className={styles.mobileBottomSheet} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+      <section ref={sheetRef} className={styles.mobileBottomSheet} data-tall={tall || undefined} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <div className={styles.mobileSheetDragArea} onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
           <span className={styles.mobileSheetHandle} aria-hidden="true" />
         </div>
-        <button type="button" className={styles.mobileSheetClose} onClick={onClose} aria-label="닫기"><X size={20} /></button>
+        <button type="button" className={styles.mobileSheetClose} onClick={onClose} aria-label="닫기" data-text={closeLabel ? true : undefined}>{closeLabel ?? <X size={20} />}</button>
         <div className={styles.mobileSheetHeading}>
           <h2 id={titleId}>{title}</h2>
           {description ? <p>{description}</p> : null}

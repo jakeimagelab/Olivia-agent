@@ -17,6 +17,12 @@ export async function dismissHomeItem(db: SupabaseClient, kind: HomeDismissalKin
   });
 }
 
+/** 방금 뺀 항목을 되돌린다. 다음 조회부터 확인 목록에 다시 나온다. */
+export async function restoreHomeItem(db: SupabaseClient, kind: HomeDismissalKind, item: { id: string; date?: string }): Promise<void> {
+  const { error } = await db.from("olivia_events").delete().eq("deduplication_key", dismissalKey(kind, item.id, item.date));
+  if (error) throw new Error(`확인 목록 되돌리기 실패: ${error.message}`);
+}
+
 /** 여러 건을 한 번에 뺀다. 다른 창이 먼저 뺐으면 전부 저장되지 않고 오류가 난다. */
 export async function dismissHomeItems(db: SupabaseClient, kind: HomeDismissalKind, items: Array<{ id: string; date?: string }>, actorType: "admin" | "system"): Promise<void> {
   if (!items.length) return;

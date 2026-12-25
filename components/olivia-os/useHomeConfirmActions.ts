@@ -34,6 +34,14 @@ async function post(endpoint: string, body?: Record<string, unknown>) {
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : "처리하지 못했어요. 다시 눌러 주세요.";
 
+/** 목록에서 줄을 빼거나(true) 이유와 함께 제자리로 되돌린다(false). 되돌리기가 있는 모바일 확인 시트가 쓴다. */
+export function setHomeRowHidden(key: string, hide: boolean, error?: string) {
+  useRowStore.setState((state) => ({
+    hidden: hide ? { ...state.hidden, [key]: true } : without(state.hidden, key),
+    errors: error ? { ...state.errors, [key]: error } : without(state.errors, key),
+  }));
+}
+
 /** 홈 목록의 줄에서 바로 끝내는 동작. 누르면 줄이 먼저 빠지고, 실패하면 이유와 함께 제자리로 돌아온다. */
 export function useHomeConfirmActions() {
   const { hidden, errors, tracked } = useRowStore();
@@ -48,14 +56,17 @@ export function useHomeConfirmActions() {
     void checkHomeAsksNow().catch((error) => { console.error("[home] 채팅 질문 갱신 실패", error); });
   }, [refreshStatus]);
 
+  /** 저장까지 끝났으면 true. */
   const finishRow = useCallback(async (key: string, action: () => Promise<unknown>) => {
-    if (useRowStore.getState().hidden[key]) return;
+    if (useRowStore.getState().hidden[key]) return false;
     useRowStore.setState((state) => ({ hidden: { ...state.hidden, [key]: true }, errors: without(state.errors, key) }));
     try {
       await action();
       afterChange();
+      return true;
     } catch (error) {
       useRowStore.setState((state) => ({ hidden: without(state.hidden, key), errors: { ...state.errors, [key]: reasonOf(error) } }));
+      return false;
     }
   }, [afterChange]);
 
@@ -116,7 +127,7 @@ export function useHomeConfirmActions() {
   }, [doneIds, dropPhotoWork]);
 
   return {
-    hidden, errors, photoRows, startPhotoWork, retryPhotoWork, dropPhotoWork,
+    hidden, errors, photoRows, afterChange, startPhotoWork, retryPhotoWork, dropPhotoWork,
     completePhoto: (entry: StatusPanelEntry) => finishRow(entryRowKey(entry), () => complete(entry.projectId!)),
     deferPhoto: (entry: StatusPanelEntry) => finishRow(entryRowKey(entry), () => defer(entry.projectId!)),
     runEntryAction: (entry: StatusPanelEntry, endpoint: string) => finishRow(entryRowKey(entry), () => post(endpoint)),

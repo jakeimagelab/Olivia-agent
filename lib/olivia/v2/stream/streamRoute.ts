@@ -497,6 +497,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           if (photoReply && await handleBridgePhotoTurn({
             db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
             context: effectiveContext, reply: rawMessage, messageId, send, save: saveTurnAssistant,
+            stopWithoutNas: body.mobile === true,
           })) return;
 
           const recentFolders = await recentBridgePhotoFolders(db, req.signal).catch((error: unknown) => {
@@ -519,7 +520,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
               context: effectiveContext, request, reply: rawMessage, messageId, send,
               save: (content, metadata) => saveTurnAssistant(content, { ...metadata, photoInterpretation: interpretation }),
-              fallbackNotice,
+              fallbackNotice, stopWithoutNas: body.mobile === true,
             })) return;
           }
           if (usedRules) {

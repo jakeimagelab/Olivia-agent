@@ -24,10 +24,11 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let inFlight: Promise<void> | undefined;
 const subscribers = new Set<() => void>();
 
-export function refreshSharedPhotoWorkerStatus() {
-  if (inFlight) return;
+/** fresh: 저장해 둔 값을 건너뛰고 지금 상태를 읽는다. */
+export function refreshSharedPhotoWorkerStatus(options: { fresh?: boolean } = {}): Promise<void> {
+  if (inFlight) return options.fresh ? inFlight.then(() => refreshSharedPhotoWorkerStatus(options)) : inFlight;
   clearTimeout(timer);
-  inFlight = loadRemoteWorkerStatus<{ workers?: WorkerRow[]; stale?: boolean }>("all=1").then((body) => {
+  inFlight = loadRemoteWorkerStatus<{ workers?: WorkerRow[]; stale?: boolean }>("all=1", options).then((body) => {
     const workers = (body.workers ?? []).map((row): RemoteWorkerPresence => ({
       workerId: row.id, online: row.online, lastSeenAt: row.last_seen_at,
       nasConnected: row.nas_connected, workerStatus: row.worker_status,
@@ -40,13 +41,15 @@ export function refreshSharedPhotoWorkerStatus() {
   }).finally(() => {
     inFlight = undefined;
     for (const notify of subscribers) notify();
-    if (subscribers.size) timer = setTimeout(refreshSharedPhotoWorkerStatus, snapshot.state === "connected" ? 30_000 : 15_000);
+    clearTimeout(timer);
+    if (subscribers.size) timer = setTimeout(() => void refreshSharedPhotoWorkerStatus(), snapshot.state === "connected" ? 30_000 : 15_000);
   });
+  return inFlight;
 }
 
 function subscribe(notify: () => void) {
   subscribers.add(notify);
-  if (subscribers.size === 1) refreshSharedPhotoWorkerStatus();
+  if (subscribers.size === 1) void refreshSharedPhotoWorkerStatus();
   return () => {
     subscribers.delete(notify);
     if (!subscribers.size) clearTimeout(timer);

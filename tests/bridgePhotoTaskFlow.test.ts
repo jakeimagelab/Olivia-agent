@@ -8,6 +8,7 @@ import { findNamedBridgePhotoFolders, matchBridgePhotoFolders, type BridgePhotoF
 import { bridgeWholeFolderConfirmation, prepareBridgePhotoTurn } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
 import { handleBridgePhotoTurn } from "@/lib/olivia/v2/stream/bridgePhotoTurn";
 import type { OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
+import { NAS_DISCONNECTED_MESSAGE } from "@/lib/remote-jobs/nasRoot";
 import { HERMES_OFFLINE_NOTICE } from "@/lib/hermes/fallback";
 import { bridgeChatFilterPaths } from "@/lib/photo-bridge/chatPhotoScope";
 import type { BridgeSelectionRow } from "@/lib/photo-bridge/sharedSelection";
@@ -152,6 +153,16 @@ describe("Bridge photo chat target resolution", () => {
       expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/olivia/quote-reader", expect.anything());
       expect(fetcher).toHaveBeenCalledWith("https://hermes.example.test/health", expect.anything());
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+  });
+
+  it("answers right away on the phone when the NAS is off, without preparing any work", async () => {
+    const worker = { last_seen_at: new Date().toISOString(), nas_connected: false };
+    const from = vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: worker, error: null }) }) }) }));
+    const save = vi.fn();
+    await handleBridgePhotoTurn({ db: { from } as unknown as SupabaseClient, context, metadata: {}, reply: "벨라비타 RAW 매칭해줘", request: { kind: "execute", tasks: [namedRequest("벨라비타")] },
+      ownerId: "owner", conversationId: "conversation", messageId: "message", send: vi.fn(), save, stopWithoutNas: true });
+    expect(save.mock.calls[0][0]).toContain(NAS_DISCONNECTED_MESSAGE);
+    expect(from.mock.calls).toEqual([["remote_workers"]]);
   });
 
   it("returns no candidates when all three catalogs miss", async () => {

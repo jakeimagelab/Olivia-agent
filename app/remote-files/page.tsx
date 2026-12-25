@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import MobileBottomNav from "@/components/olivia-mobile/MobileBottomNav";
 import RemoteNasBrowser from "@/components/remote-nas/RemoteNasBrowser";
 import { remoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
-import type { MobilePrimaryView } from "@/lib/olivia/mobile/navigation";
+import { mobileTabReturnUrl, type MobilePrimaryView } from "@/lib/olivia/mobile/navigation";
 import styles from "./page.module.css";
 
 function RemoteFilesContent() {
@@ -13,7 +13,7 @@ function RemoteFilesContent() {
   const searchParams = useSearchParams();
   const initialPath = searchParams.get("path")?.trim() || "";
   const navigateMobile = (view: MobilePrimaryView) => {
-    router.push(view === "home" ? "/" : `/?mobileView=${encodeURIComponent(view)}`);
+    router.push(mobileTabReturnUrl(view));
   };
 
   return (
@@ -26,7 +26,7 @@ function RemoteFilesContent() {
         />
       </main>
       <div className={styles.mobileDock}>
-        <MobileBottomNav activeView="home" onNavigate={navigateMobile} />
+        <MobileBottomNav activeView="more" onNavigate={navigateMobile} />
       </div>
     </>
   );

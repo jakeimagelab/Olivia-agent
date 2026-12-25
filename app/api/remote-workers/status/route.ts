@@ -67,14 +67,14 @@ function cacheKey(workerIds: readonly string[]) {
   return [...workerIds].sort().join("\u0000");
 }
 
-async function loadWorkerStatuses(workerIds: string[]): Promise<WorkerStatus[]> {
+async function loadWorkerStatuses(workerIds: string[], fresh = false): Promise<WorkerStatus[]> {
   const key = cacheKey(workerIds);
   const now = Date.now();
   const cached = workerStatusCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.workers;
+  if (!fresh && cached && cached.expiresAt > now) return cached.workers;
 
   const existing = workerStatusRequests.get(key);
-  if (existing) return existing;
+  if (!fresh && existing) return existing;
 
   const request = (async () => {
     const { data, error } = await getSupabaseAdmin()
@@ -125,12 +125,14 @@ export async function GET(request: NextRequest) {
   if (requestedWorker && !isKnownWorkerId(requestedWorker)) {
     return Response.json({ ok: false, error: "등록되지 않은 Worker입니다." }, { status: 400 });
   }
+  // [다시 확인]은 저장해 둔 값을 건너뛰고 워커가 마지막에 보고한 값을 바로 읽는다.
+  const fresh = request.nextUrl.searchParams.get("fresh") === "1";
   const workerIds = all ? listConfiguredWorkerIds() : [requestedWorker || getConfiguredWorkerId()];
 
   try {
     let workers: WorkerStatus[];
     try {
-      workers = await loadCachedWorkerStatuses(workerIds);
+      workers = fresh ? await loadWorkerStatuses(workerIds, true) : await loadCachedWorkerStatuses(workerIds);
     } catch (error) {
       if (!(error instanceof Error) || !error.message.includes("incrementalCache missing")) throw error;
       workers = await loadWorkerStatuses(workerIds);

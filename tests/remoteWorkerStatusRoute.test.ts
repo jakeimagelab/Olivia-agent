@@ -50,6 +50,13 @@ describe("GET /api/remote-workers/status", () => {
     expect(body.workers).toBeUndefined();
   });
 
+  it("reads the worker again when the phone asks for a fresh check", async () => {
+    const { GET } = await import("@/app/api/remote-workers/status/route");
+    await GET(new NextRequest("http://localhost/api/remote-workers/status?fresh=1"));
+    await GET(new NextRequest("http://localhost/api/remote-workers/status?fresh=1"));
+    expect(state.requestCount).toBe(2);
+  });
+
   it("returns all configured workers", async () => {
     const { GET } = await import("@/app/api/remote-workers/status/route");
     const response = await GET(new NextRequest("http://localhost/api/remote-workers/status?all=1"));

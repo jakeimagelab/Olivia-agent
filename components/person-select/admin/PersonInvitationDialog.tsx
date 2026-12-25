@@ -11,9 +11,11 @@ type Props = {
   people: Recipient[];
   initialPersonId?: string;
   onClose: () => void;
+  /** 메일이 실제로 나갔을 때만 부른다. */
+  onSent?: (personId: string) => void;
 };
 
-export function PersonInvitationDialog({ eventId, people, initialPersonId, onClose }: Props) {
+export function PersonInvitationDialog({ eventId, people, initialPersonId, onClose, onSent }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [personId, setPersonId] = useState(initialPersonId || people[0]?.id || "");
   const [sending, setSending] = useState(false);
@@ -40,12 +42,12 @@ export function PersonInvitationDialog({ eventId, people, initialPersonId, onClo
         </option>)}
       </select>
     </div> : <p className={styles.summary}>개인별 사진을 먼저 올려 주세요.</p>}
-    {current && <InvitationForm key={`${eventId}/${current.id}`} eventId={eventId} personId={current.id} sending={sending} setSending={setSending} />}
+    {current && <InvitationForm key={`${eventId}/${current.id}`} eventId={eventId} personId={current.id} sending={sending} setSending={setSending} onSent={onSent} />}
   </dialog>;
 }
 
-function InvitationForm({ eventId, personId, sending, setSending }: {
-  eventId: string; personId: string; sending: boolean; setSending: (value: boolean) => void;
+function InvitationForm({ eventId, personId, sending, setSending, onSent }: {
+  eventId: string; personId: string; sending: boolean; setSending: (value: boolean) => void; onSent?: (personId: string) => void;
 }) {
   const endpoint = `/api/person-select/${encodeURIComponent(eventId)}/people/${encodeURIComponent(personId)}/invitation`;
   const [invitation, setInvitation] = useState<PersonInvitation | null>(null);
@@ -124,6 +126,7 @@ function InvitationForm({ eventId, personId, sending, setSending }: {
         return;
       }
       setStep("sent");
+      onSent?.(personId);
     } catch {
       setStep("uncertain");
       setError("발송 결과를 확인하지 못했습니다. 다시 보내기 전에 보낸편지함을 확인해 주세요.");

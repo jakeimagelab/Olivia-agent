@@ -4,6 +4,7 @@ import { OliviaBridgePhotoProgress } from "./OliviaBridgePhotoProgress";
 import { bridgeChoiceCardState } from "@/lib/photo-bridge/chatPhotoReply";
 import { isHomeAskHidden, OliviaHomeAskCard } from "./OliviaHomeAskCard";
 import { useDictation } from "./useDictation";
+import { chatDateLabel, NAS_NOTICE_TEXT, useNasNoticeStore } from "@/lib/olivia/mobile/chatNotices";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Mic, Minimize2, Minus, Paperclip, Plus, Search, Square } from "lucide-react";
 import { MarkdownText, OliviaIcon } from "@/components/olivia/OliviaChatPrimitives";
@@ -359,6 +360,10 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   const isDesktopHome = activeDockId === "desktop-home";
   const isMobile = variant === "mobile";
   const isEmpty = messages.length === 0;
+  const nasNotice = useNasNoticeStore((state) => isMobile ? state.notice : null);
+  // 안내가 나온 자리의 메시지가 지금 대화에 없으면(새 대화) 맨 아래에 보여준다.
+  const noticeAnchor = nasNotice && messages.some(({ id }) => id === nasNotice.anchorId) ? nasNotice.anchorId : messages.at(-1)?.id;
+  const nasLine = nasNotice ? <p className="olivia-chat-notice" data-state={nasNotice.state} role="status">{NAS_NOTICE_TEXT[nasNotice.state]}</p> : null;
   // 채팅창 테두리 애니메이션 상태 — 실제 대화 상태(isStreaming/chatFocused/입력값)에만
   // 연결한다. 가짜 setTimeout으로 만든 상태가 아니라 스토어가 이미 들고 있는 값 그대로다.
   const borderState = isStreaming ? "thinking" : chatFocused || input.trim().length > 0 ? "typing" : "idle";
@@ -447,7 +452,9 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
   const dictation = useDictation(onInput);
   const { stop: stopDictation } = dictation;
   // 홈을 떠나면 마이크 버튼이 보이지 않으므로 듣기도 멈춘다.
-  useEffect(() => { if (!isDesktopHome) stopDictation(); }, [isDesktopHome, stopDictation]);
+  const hasMic = isDesktopHome || activeDockId === "mobile-os";
+  const [micHint, setMicHint] = useState(false);
+  useEffect(() => { if (!hasMic) stopDictation(); }, [hasMic, stopDictation]);
 
   const prefillHomePrompt = (prefix: string) => {
     onInput(prefix);
@@ -509,9 +516,11 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
         ) : null}
         {messages.map((message, messageIndex) => {
           const ask = message.blocks.find((block) => block.type === "home_ask");
-          if (ask && isHomeAskHidden(ask)) return null;
+          if (ask && isHomeAskHidden(ask)) return nasLine && message.id === noticeAnchor ? <Fragment key={`${message.id}:${messageIndex}`}>{nasLine}</Fragment> : null;
+          const dateLabel = isMobile ? chatDateLabel(message.createdAt, messages.slice(0, messageIndex).findLast((item) => item.createdAt)?.createdAt) : "";
           return (
             <Fragment key={`${message.id}:${messageIndex}`}>
+              {dateLabel ? <p className="olivia-chat-date"><span>{dateLabel}</span></p> : null}
               <article
                 ref={(element) => { if (element) messageRefs.current.set(message.id, element); else messageRefs.current.delete(message.id); }}
                 data-message-id={message.id}
@@ -533,7 +542,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                             disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
                         </div>;
                     }
-                    if (block.type === "bridge_photo_job") return <OliviaBridgePhotoProgress key={index} job={block.job} canContinue={!isSending}
+                    if (block.type === "bridge_photo_job") return <OliviaBridgePhotoProgress key={index} job={block.job} canContinue={!isSending} card={isMobile}
                       onContinue={(message) => void sendMessage(message)} />;
                     if (block.type === "progress") return <ProgressTimeline key={index} steps={block.steps} />;
                     if (block.type === "resource_card") return isMobile ? <button key={index} type="button" className="olivia-resource-card olivia-resource-card--mobile" onClick={() => window.dispatchEvent(new CustomEvent("olivia-mobile-open-resource", { detail: block }))}><strong>{block.title || (block.resourceType === "quote" ? "견적서" : block.resourceType === "contract" ? "계약서" : "문서")}</strong><span>{block.summary || "미리보기"}</span><b>미리보기</b></button> : <button key={index} type="button" className="olivia-resource-card olivia-resource-card--desktop" onClick={() => openDesktopResource(block)} disabled={!(["quote", "contract", "storyboard", "conti"].includes(block.resourceType))}><strong>{block.title || block.resourceType}</strong><span>{block.summary || "문서 열기"}</span></button>;
@@ -569,7 +578,7 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                         <button type="button" onClick={() => void snoozeShootConfirmation(block.insightId)}>아직이에요</button>
                       </div> : null}
                     </div>;
-                    if (block.type === "home_ask") return <OliviaHomeAskCard key={index} block={block} />;
+                    if (block.type === "home_ask") return <OliviaHomeAskCard key={index} block={block} mobile={isMobile} />;
                     if (block.type === "client_task") {
                       const definition = getInlineTool(block.task);
                       if (!definition) return null;
@@ -585,9 +594,11 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                   ) : null}
                 </div>
               </article>
+              {nasLine && message.id === noticeAnchor ? nasLine : null}
             </Fragment>
           );
         })}
+        {isEmpty ? nasLine : null}
         {agentStatus && isStreaming ? <div className="olivia-agent-status"><span />{agentStatus}</div> : null}
       </div>
 
@@ -619,8 +630,8 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             ref={textareaRef}
             value={input}
             rows={1}
-            aria-label={isDesktopHome ? "올리비아에게 말하기" : undefined}
-            placeholder={dictation.listening ? "듣고 있어요. 말씀하세요…" : isDesktopHome ? "올리비아에게 말하기 — “글래드 RAW 매칭 해줘”, “내일 일정 알려줘”" : isHome ? "무엇을 도와드릴까요?" : "Olivia에게 무엇이든 말해보세요…"}
+            aria-label={isDesktopHome || isMobile ? "올리비아에게 말하기" : undefined}
+            placeholder={dictation.listening ? "듣고 있어요. 말씀하세요…" : isDesktopHome ? "올리비아에게 말하기 — “글래드 RAW 매칭 해줘”, “내일 일정 알려줘”" : isMobile ? "올리비아에게 말하기" : isHome ? "무엇을 도와드릴까요?" : "Olivia에게 무엇이든 말해보세요…"}
             onChange={(event) => onInput(event.target.value)}
             onFocus={() => { if (blurTimerRef.current) clearTimeout(blurTimerRef.current); setChatFocused(true); }}
             onBlur={() => { blurTimerRef.current = setTimeout(() => setChatFocused(false), 450); }}
@@ -652,8 +663,16 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
             {isDesktopHome ? isStreaming ? "중지" : "보내기" : isStreaming ? <Square size={13} fill="currentColor" /> : <ArrowUp size={16} />}
           </button>
         </div>
+        {isMobile ? <button type="button" className="olivia-mobile-mic" aria-pressed={dictation.listening}
+          aria-label={dictation.listening ? "음성 입력 멈추기" : "말로 입력하기"}
+          onClick={() => {
+            if (!dictation.supported) { setMicHint(true); textareaRef.current?.focus(); }
+            else if (dictation.listening) dictation.stop();
+            else dictation.start(input);
+          }}><Mic size={23} aria-hidden="true" /></button> : null}
         </div>
-        {isDesktopHome && dictation.error ? <p className="olivia-composer-note" role="alert">{dictation.error}</p> : null}
+        {isMobile && micHint && !dictation.error ? <p className="olivia-composer-note" role="alert">이 브라우저는 음성 입력을 지원하지 않아요. 키보드의 마이크로 말해 주세요.</p> : null}
+        {(isDesktopHome || isMobile) && dictation.error ? <p className="olivia-composer-note" role="alert">{dictation.error}</p> : null}
       </div>
       {isHome && (isEmpty || activeDockId === "desktop-home") ? (
         <div className="olivia-conversation__suggestions olivia-conversation__suggestions--below-composer">

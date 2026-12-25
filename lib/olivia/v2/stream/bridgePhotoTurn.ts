@@ -3,12 +3,14 @@ import { mergeAssistantConversationMetadata } from "@/lib/assistant/conversation
 import type { BridgePhotoRequest } from "@/lib/photo-bridge/chatPhotoTask";
 import type { OliviaMessageBlock, OliviaContextSnapshot, OliviaStreamEvent } from "@/lib/olivia/v2/types";
 import { nextBridgePhotoFlow, prepareBridgePhotoTurn, readBridgePhotoFlow, readRecentBridgePhotoRuns, type BridgePhotoFlow } from "@/lib/olivia/v2/toolExecutors/bridgePhotoFlow";
+import { isWorkerNasDisconnected } from "@/lib/remote-jobs/workerNas";
+import { NAS_DISCONNECTED_MESSAGE } from "@/lib/remote-jobs/nasRoot";
 import type { VerifiedWork } from "@/lib/olivia/v2/verifiedWork";
 
 export const bridgePhotoFlowKey = "pendingBridgePhotoTask";
 const bridgePhotoRunsKey = "recentBridgePhotoRuns";
 
-export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save, fallbackNotice }: {
+export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metadata, context, request, reply, messageId, send, save, fallbackNotice, stopWithoutNas = false }: {
   db: SupabaseClient;
   ownerId: string;
   conversationId: string;
@@ -18,6 +20,8 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
   reply: string;
   messageId: string;
   fallbackNotice?: string;
+  /** 모바일: NAS가 끊겨 있으면 작업을 만들지 않고 바로 이유를 답한다. */
+  stopWithoutNas?: boolean;
   send: (event: OliviaStreamEvent) => void;
   save: (message: string, metadata: Record<string, unknown>) => Promise<unknown>;
 }) {
@@ -41,6 +45,8 @@ export async function handleBridgePhotoTurn({ db, ownerId, conversationId, metad
   const blocks: OliviaMessageBlock[] = [];
   let verifiedWork: VerifiedWork | undefined;
   try {
+    if (stopWithoutNas && (!request || request.kind === "execute" || request.kind === "confirm")
+      && await isWorkerNasDisconnected(db)) throw new Error(NAS_DISCONNECTED_MESSAGE);
     const turn = await prepareBridgePhotoTurn({ db, context, request, previous, reply, claim, recentRuns });
     if (!turn) return false;
     const result = await turn.start?.();

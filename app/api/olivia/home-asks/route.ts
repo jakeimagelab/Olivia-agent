@@ -18,7 +18,7 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("answer"),
     askId: z.string().startsWith("home-ask:").max(200),
-    answer: z.enum(["done", "approve", "archive", "later"]),
+    answer: z.enum(["done", "not_done", "approve", "archive", "later"]),
     projectIds: z.array(z.uuid()).max(1000).optional(),
   }),
 ]);

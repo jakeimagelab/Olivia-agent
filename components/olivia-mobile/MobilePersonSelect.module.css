@@ -15,7 +15,7 @@
 .root [role="dialog"] h2 { font-size: 21px; }
 .root [role="dialog"] .customerBody h2 { font-size: 16px; }
 .root [role="dialog"] h2 + p { font-size: 13px; color: var(--ui2-dim); }
-.body, .toolbar, .listHeader {
+.body, .toolbar {
   width: 100%;
   max-width: 620px;
   margin-inline: auto;
@@ -23,9 +23,8 @@
   padding-inline: calc(20px + env(safe-area-inset-left, 0px)) calc(20px + env(safe-area-inset-right, 0px));
 }
 .body { padding-bottom: var(--mobile-dock-content-padding); }
-.toolbar, .listHeader, .summaryLine, .stats, .link, .columnHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.toolbar, .summaryLine, .stats, .link { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .toolbar { padding-block: calc(10px + env(safe-area-inset-top, 0px)) 12px; }
-.listHeader { padding-block: calc(22px + env(safe-area-inset-top, 0px)) 18px; }
 .root .primary, .root .tool, .root .back {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 1px solid var(--ui2-line); border-radius: 10px; background: var(--ui2-card);
@@ -37,13 +36,10 @@
 .root .tool { padding-inline: 11px; min-height: 38px; font-size: 13px; font-weight: 500; }
 .root button:disabled { color: var(--ui2-dim); border-color: var(--ui2-line); background: transparent; opacity: 1; }
 .root :is(button, input, summary, select):focus-visible { outline: 2px solid var(--ui2-green); outline-offset: 2px; }
-.filters { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 4px; background: var(--ui2-green-soft); border-radius: 30px; }
-.filters button, .underlines button {
+.underlines button {
   background: transparent; border: 0; color: var(--ui2-dim); min-height: 39px; border-radius: 26px;
   padding: 0 2px; font-weight: 500; font-size: 14px;
 }
-.filters button[aria-pressed="true"] { color: var(--ui2-green); background: var(--ui2-card); font-weight: 600; }
-.columnHead { padding: 24px 38px 9px 4px; font-size: 13px; color: var(--ui2-dim); font-weight: 500; }
 .list, .summary, .settings { background: var(--ui2-card); border: 1px solid var(--ui2-line); border-radius: 12px; }
 .list:empty { display: none; }
 .list { overflow: hidden; }
@@ -54,21 +50,18 @@
 .list > button:active { background: var(--ui2-green-soft); }
 .list > button + button, .choices article + article { border-top: 1px solid var(--ui2-line); }
 .list > button > svg { color: var(--ui2-dim); }
-.event { grid-template-columns: minmax(0,1fr) auto 17px; }
-.identity, .score, .heading { display: grid; min-width: 0; gap: 6px; }
+.identity, .heading { display: grid; min-width: 0; gap: 6px; }
 .identity strong { font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
 .identity small, .heading p, .kicker, .stats, .help, .link small, .choices small, .choices p {
   color: var(--ui2-dim); font-size: 13px; line-height: 1.5; font-weight: 400;
 }
 .identity small, .heading p, .kicker, .search { display: flex; align-items: center; gap: 6px; }
-.identity small { font-size: 12px; }
+.identity small { font-size: 14px; }
 .identity small svg { flex: none; }
-.kicker { gap: 10px; font-size: 12px; }
-.state { color: var(--ui2-dim); font-weight: 500; font-size: 12px; }
+.kicker { gap: 10px; font-size: 14px; }
+.state { color: var(--ui2-dim); font-weight: 500; font-size: 14px; }
 .state[data-open="true"] { color: var(--ui2-green); font-weight: 600; }
 .state::before { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 5px 2px 0; background: currentColor; content: ""; }
-.score { min-width: 64px; text-align: right; font-size: 13px; color: var(--ui2-green); font-variant-numeric: tabular-nums; }
-.score small { color: var(--ui2-dim); font-size: 12px; }
 .meter { display: block; height: 6px; border-radius: 9px; background: var(--ui2-green-soft); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--ui2-green); border-radius: inherit; }
 .heading { gap: 8px; margin-bottom: 18px; }
@@ -109,9 +102,5 @@
 .root .form input, .root .form select { color-scheme: light; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; background: var(--ui2-sunk); color: var(--ui2-text); font-size: 16px; font-weight: 400; border: 1px solid var(--ui2-line); border-radius: 9px; min-height: 46px; padding: 8px 10px; }
 @media(max-width:359px) {
   .root h1 { font-size: 23px; }
-  .listHeader .primary { padding-inline: 9px; font-size: 13px; }
-  .filters button { font-size: 13px; }
-  .list .event { gap: 6px; padding-inline: 10px; }
   .list .person { grid-template-columns: 36px minmax(0,1fr) auto 14px; gap: 6px; }
-  .score { min-width: 52px; }
 }

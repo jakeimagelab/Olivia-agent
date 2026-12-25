@@ -15,33 +15,15 @@ describe("Olivia mobile PWA shell", () => {
     expect(chat).toContain("scrollToLatestMessage");
     expect(styles).toContain("--mobile-chat-height");
     expect(styles).toContain("--mobile-chat-offset-top");
-    expect(chat).toContain("chatClose");
-    expect(chat).toContain("onClose");
-    expect(chat).toContain("startNewConversation");
-    expect(chat).toContain("chatNewConversation");
-    expect(styles).toContain("padding: calc(env(safe-area-inset-top, 0px) + 58px)");
-    expect(styles).toContain("calc(9px + env(safe-area-inset-bottom, 0px))");
   });
 
   it("keeps mobile navigation usable while removing non-home title bars and the narrow conversation guide", () => {
     const shell = read("components/olivia-mobile/OliviaMobileShell.tsx");
     const conversation = read("components/olivia-v2/OliviaConversation.tsx");
-    const nonHomeScreens = [
-      "components/olivia-mobile/MobileOliviaChat.tsx",
-      "components/olivia-mobile/MobileCalendar.tsx",
-      "components/olivia-mobile/MobileDocuments.tsx",
-      "components/olivia-mobile/MobileMemo.tsx",
-      "components/olivia-mobile/MobileVoice.tsx",
-      "components/olivia-mobile/MobilePhotoWorkspace.tsx",
-      "components/olivia-mobile/MobileResourcePreview.tsx",
-    ];
-
-    expect(shell).toContain('navigation.view === "preview" || navigation.view === "chat" ? null');
-    expect(shell).toContain("onClose={closeOlivia}");
+    expect(shell).toContain('navigation.view === "preview" ? null');
     expect(shell).toContain("window.history.back()");
     expect(conversation).toContain('variant !== "mobile" && exchanges.length >= 4');
     expect(conversation).toContain("if (isMobile) return;");
-    for (const screen of nonHomeScreens) expect(read(screen)).not.toContain("<MobileHeader");
   });
 
   it("uses the installed-PWA safe areas as padding and requests a cover viewport", () => {
@@ -60,7 +42,7 @@ describe("Olivia mobile PWA shell", () => {
     expect(styles).toContain("var(--mobile-dock-content-padding)");
   });
 
-  it("keeps the dock out of chat, preserves calendar gestures, and leaves page scrolling to the browser", () => {
+  it("preserves calendar gestures, and leaves page scrolling to the browser", () => {
     const shell = read("components/olivia-mobile/OliviaMobileShell.tsx");
     const calendar = read("components/olivia-mobile/MobileCalendar.tsx");
     const styles = read("components/olivia-mobile/OliviaMobileShell.module.css");
@@ -69,12 +51,10 @@ describe("Olivia mobile PWA shell", () => {
     expect(shell).not.toContain('document.body.style.overflow = "hidden"');
     expect(styles).toContain("position: relative");
     expect(styles).toContain("overflow: visible");
-    expect(shell).toContain("navigation.view === \"chat\"");
     expect(calendar).toContain("data-mobile-swipe-lock");
-    expect(calendar).toContain("selectedSchedulePanel");
-    expect(calendar).toContain('useState<CalendarView>("today")');
+    expect(calendar).toContain("scheduleRequestText");
+    expect(calendar).toContain("OverdueCard");
     expect(calendar).toContain("calendarEventScreen");
-    expect(calendar).toContain("calendarTimelineEvent");
     expect(calendar).toContain('role="switch"');
     expect(calendar).toContain("calendarDateTimeInputs");
     expect(calendar).toContain("calendarPickerField");
@@ -88,7 +68,7 @@ describe("Olivia mobile PWA shell", () => {
     const shell = read("components/olivia-mobile/OliviaMobileShell.tsx");
     const photoNotification = read("components/photo-storage/PhotoProjectNotification.tsx");
 
-    expect(preview).toContain("previewClose");
+    expect(preview).toContain("PDF 저장");
     expect(preview).not.toContain("previewZoomControls");
     expect(preview).not.toContain("ZoomIn");
     expect(preview).not.toContain("ZoomOut");
@@ -108,7 +88,7 @@ describe("Olivia mobile PWA shell", () => {
 
   it("supports mobile client detail editing and links to connected documents and device apps", () => {
     const clients = read("components/olivia-mobile/MobileClients.tsx");
-    const home = read("components/olivia-mobile/MobileHome.tsx");
+    const more = read("components/olivia-mobile/MobileMore.tsx");
     const navigation = read("lib/olivia/mobile/navigation.ts");
 
     expect(clients).toContain('fetch("/api/clients?scope=list"');
@@ -124,42 +104,8 @@ describe("Olivia mobile PWA shell", () => {
     expect(clients).toContain("onOpenPreview");
     expect(clients).toContain("onOpenConti");
     expect(clients).toContain("onOpenPersonSelect");
-    expect(home).toContain('{ id: "clients", label: "고객"');
+    expect(more).toContain('onNavigate("clients")');
     expect(navigation).toContain('"clients"');
-  });
-
-  it("builds the final mobile home from live resources without persistent empty photo sections", () => {
-    const home = read("components/olivia-mobile/MobileHome.tsx");
-    const styles = read("components/olivia-mobile/OliviaMobileShell.module.css");
-
-    expect(home).toContain('onNavigate("clients")');
-    expect(home).toContain('"photo-workspace"');
-    expect(home).toContain('onNavigate("person-select")');
-    expect(home).toContain("pendingPhotoCount > 0");
-    expect(home).toContain("normalizeMobileDocument");
-    expect(home).toContain("normalizeQuoteResource");
-    expect(home).toContain("normalizeContractResource");
-    expect(home).toContain("uniqueResources");
-    expect(home).toContain("slice(0, 2)");
-    expect(home).toContain("recentDocumentList");
-    expect(home).toContain('navigator.permissions.query({ name: "geolocation" })');
-    expect(home).toContain('permission.state !== "granted"');
-    expect(home).toContain("personSelectEvents");
-    expect(home).toContain("activePersonSelect");
-    expect(styles).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
-    expect(styles).toContain(".pendingPhotoCard");
-  });
-
-  it("controls pending photo projects inline without opening Photo Workspace", () => {
-    const pending = read("components/olivia-mobile/MobilePhotoPending.tsx");
-    const shell = read("components/olivia-mobile/OliviaMobileShell.tsx");
-    expect(pending).toContain("sceneClassificationRequirement(project)");
-    expect(pending).toContain('runAction(project, "approve")');
-    expect(pending).toContain('runAction(project, "defer")');
-    expect(pending).toContain('runAction(project, "complete")');
-    expect(pending).toContain("사진 파일은 삭제되지 않습니다");
-    expect(pending).not.toContain("onOpenProject");
-    expect(shell).not.toContain('onOpenProject={() => navigate({ view: "photo-workspace" })}');
   });
 
   it("uses the existing canonical conti read routes and keeps field completion local", () => {

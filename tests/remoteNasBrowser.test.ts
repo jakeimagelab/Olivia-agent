@@ -110,7 +110,8 @@ describe("Remote NAS mobile folder selection", () => {
     const pickerStyles = readFileSync("components/photo-classifier/PhotoSourcePicker.module.css", "utf8");
 
     expect(page).toContain("MobileBottomNav");
-    expect(page).toContain('activeView="home"');
+    expect(page).toContain('activeView="more"');
+    expect(page).toContain("mobileTabReturnUrl(view)");
     expect(pickerStyles).toContain("var(--mobile-dock-space");
   });
 });

@@ -7,12 +7,15 @@ import { useBackgroundJobsStore } from "@/lib/store/useBackgroundJobsStore";
 import { useOliviaDesktopStore } from "@/lib/store/useOliviaDesktopStore";
 import { bridgePhotoToolHref, bridgePhotoToolWindowId } from "@/lib/photo-bridge/photoToolLink";
 import { bridgeProjectProgress, bridgeRemoteProgress, type BridgeJobProgress } from "@/lib/photo-bridge/chatPhotoProgress";
+import { cancelPhotoJob } from "@/lib/remote-jobs/cancelPhotoJob";
 import { savePhotoJobResult } from "@/lib/photo-bridge/savePhotoJobResult";
 
-export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
+export function OliviaBridgePhotoProgress({ job, canContinue, onContinue, card = false }: {
   job: BridgeChatJob;
   canContinue: boolean;
   onContinue: (message: string) => void;
+  /** 모바일: 작업명·장수·진행 막대·[취소]가 있는 카드로 보여준다. */
+  card?: boolean;
 }) {
   const local = useBackgroundJobsStore((state) => job.kind === "local" ? state.jobs[job.id] : undefined);
   const initialMessage = job.kind === "local" ? "작업 창에서 준비 중" : "작업 대기 중";
@@ -21,6 +24,17 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
   const toolWindowId = job.task === "classification-review" ? "olivia-bridge" : bridgePhotoToolWindowId(bridgePhotoToolHref(job.task));
   const toolOpen = useOliviaDesktopStore((state) => Boolean(toolWindowId && state.windows[toolWindowId]));
   const continued = useRef(false);
+  const [canceling, setCanceling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const cancel = async () => {
+    setCanceling(true);
+    setCancelError("");
+    try { await cancelPhotoJob(job.kind === "project" ? { projectId: job.id } : { jobId: job.id }); }
+    catch (error) {
+      setCanceling(false);
+      setCancelError(error instanceof Error ? error.message : "취소하지 못했어요. 다시 눌러 주세요.");
+    }
+  };
   const bridgeProjectId = remote.state === "running" && job.kind === "local" ? local?.bridgeProjectId ?? bridgeChatProjectId(job.id) : undefined;
   const progress = local && !bridgeProjectId ? { state: local.status, text: local.msg ?? local.label, current: local.cur, total: local.total } : remote;
 
@@ -71,6 +85,18 @@ export function OliviaBridgePhotoProgress({ job, canContinue, onContinue }: {
 
   // 작업 창이 닫혀 있고 돌고 있는 작업도 없으면 준비 중이라고 말하지 않는다.
   if (job.kind === "local" && !local && !bridgeProjectId && progress.state === "running" && !toolOpen) return null;
+
+  if (card) {
+    const running = progress.state === "running";
+    const counted = Boolean(progress.total) && typeof progress.current === "number";
+    return <div className="olivia-job-card" data-state={progress.state} role="status">
+      <strong>{job.label}</strong>
+      <span>{running && counted ? `${progress.current!.toLocaleString("ko-KR")} / ${progress.total!.toLocaleString("ko-KR")}장` : progress.text}</span>
+      {running ? <progress aria-label={`${job.label} 진행률`} {...(counted ? { value: progress.current, max: progress.total } : {})} /> : null}
+      {running && job.kind !== "local" ? <button type="button" disabled={canceling} onClick={() => void cancel()}>{canceling ? "취소 요청함" : "취소"}</button> : null}
+      {cancelError ? <span role="alert" data-error="">{cancelError}</span> : null}
+    </div>;
+  }
 
   return <div className={`olivia-progress-timeline__step is-${progress.state === "running" ? "active" : progress.state}`} role="status">
     <span>{progress.text}</span>

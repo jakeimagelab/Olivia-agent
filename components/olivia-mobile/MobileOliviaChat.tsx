@@ -1,27 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, MessageSquarePlus } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import OliviaChatDockTarget from "@/components/olivia/OliviaChatDockTarget";
 import type { MobileResourceType } from "@/lib/olivia/mobile/navigation";
 import type { MobileOliviaTarget } from "@/lib/olivia/mobile/navigation";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
-import { useOliviaConversationStore } from "@/lib/store/useOliviaConversationStore";
 import styles from "./OliviaMobileShell.module.css";
 
+/** 홈의 채팅 칸. 위쪽(header)은 홈이 채우고, 여기서는 대화 문맥과 키보드 높이만 맡는다. */
 export default function MobileOliviaChat({
   target,
   onOpenPreview,
-  onClose,
+  header,
 }: {
   target: MobileOliviaTarget | null;
   onOpenPreview: (resource: { resourceType: MobileResourceType; resourceId: string; temporaryDocumentId?: string }) => void;
-  onClose: () => void;
+  header: ReactNode;
 }) {
   const rootRef = useRef<HTMLElement>(null);
-  const startNewConversation = useOliviaConversationStore((state) => state.startNewConversation);
-  const [newConversationBusy, setNewConversationBusy] = useState(false);
-  const [newConversationError, setNewConversationError] = useState("");
 
   useEffect(() => {
     const store = useOliviaContextStore.getState();
@@ -51,19 +47,6 @@ export default function MobileOliviaChat({
       });
     }
   }, [target]);
-
-  const createConversation = async () => {
-    if (newConversationBusy) return;
-    setNewConversationBusy(true);
-    setNewConversationError("");
-    try {
-      await startNewConversation();
-    } catch (error) {
-      setNewConversationError(error instanceof Error ? error.message : "새 대화를 만들지 못했어요.");
-    } finally {
-      setNewConversationBusy(false);
-    }
-  };
 
   useEffect(() => {
     const onOpenResource = (event: Event) => {
@@ -125,12 +108,7 @@ export default function MobileOliviaChat({
 
   return (
     <section ref={rootRef} className={`${styles.screenWithHeader} ${styles.chatScreen}`} aria-label="올리비아 채팅">
-      <header className={styles.mobileChatHeader}>
-        <button type="button" className={styles.chatClose} onClick={onClose} aria-label="Olivia 닫고 이전 화면으로 이동"><ArrowLeft size={20} /></button>
-        <div><h1>Olivia</h1><p><span>현재 대상</span>{target?.title || "홈"}</p></div>
-        <button type="button" className={styles.chatNewConversation} onClick={() => void createConversation()} disabled={newConversationBusy} aria-label="새 대화 시작"><MessageSquarePlus size={17} /><span>{newConversationBusy ? "준비 중" : "새 대화"}</span></button>
-      </header>
-      {newConversationError ? <div className={styles.chatActionError} role="alert">{newConversationError}</div> : null}
+      {header}
       <OliviaChatDockTarget id="mobile-os" priority={70} className={styles.chatDock} />
     </section>
   );

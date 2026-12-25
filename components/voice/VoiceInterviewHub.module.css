@@ -73,3 +73,10 @@
   .tabletInterviewFrame .infoCard { position: static; }
   .tabletInterviewFrame .orderCard { grid-column: auto; }
 }
+
+/* 휴대폰: 누르기 쉬운 크기와 읽을 수 있는 글씨. */
+@media (max-width: 600px) {
+  .modeBar button, .toolbar button, .standbyHero button, .cards button, .editorActions button, .readyCard a, .readyCard button, .recent button { min-height: 44px; font-size: 14.5px; font-weight: 500; }
+  .toolbar p, .standbyHero p, .standbyList header p, .recent header p, .questionPicker header p, .orderCard header p { font-size: 12px; }
+  .readyPill, .cards small, .recent button span, .recent button small, .readyCard span, .infoCard > p, .infoCard label { font-size: 13px; }
+}

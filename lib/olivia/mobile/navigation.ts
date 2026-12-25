@@ -3,7 +3,9 @@ export type MobilePrimaryView =
   | "clients"
   | "calendar"
   | "person-select"
-  | "chat"
+  | "work"
+  | "more"
+  | "mail"
   | "all-apps"
   | "memo"
   | "documents"
@@ -44,10 +46,17 @@ export type MobileNavigationState =
   | { view: MobilePrimaryView; targetId?: string; workflowRunId?: string }
   | { view: "preview"; resourceType: MobileResourceType; resourceId: string; temporaryDocumentId?: string };
 
-export function resolveMobileStartupNavigation(launch?: { appId: string; clientId?: string } | null): MobileNavigationState {
+export function resolveMobileStartupNavigation(launch?: { appId: string; clientId?: string } | null, search = ""): MobileNavigationState {
   return launch?.appId === "customer"
     ? { view: "clients", ...(launch.clientId ? { targetId: launch.clientId } : {}) }
-    : { view: "home" };
+    // 앱은 늘 홈에서 시작한다. 폴더 보기의 아래 탭으로 돌아온 때만 누른 탭을 연다.
+    : new URLSearchParams(search).has(MOBILE_TAB_RETURN) ? parseMobileNavigation(search) : { view: "home" };
+}
+
+const MOBILE_TAB_RETURN = "mobileTab";
+
+export function mobileTabReturnUrl(view: MobilePrimaryView) {
+  return view === "home" ? "/" : `/?mobileView=${encodeURIComponent(view)}&${MOBILE_TAB_RETURN}=1`;
 }
 
 const PRIMARY_VIEWS = new Set<MobilePrimaryView>([
@@ -58,7 +67,9 @@ const PRIMARY_VIEWS = new Set<MobilePrimaryView>([
   "all-apps",
   "memo",
   "documents",
-  "chat",
+  "work",
+  "more",
+  "mail",
   "voice",
   "photo-workspace",
   "video-workspace",
@@ -89,6 +100,7 @@ export function parseMobileNavigation(search: string): MobileNavigationState {
 
 export function buildMobileNavigationUrl(currentHref: string, state: MobileNavigationState) {
   const url = new URL(currentHref, "https://olivia.local");
+  url.searchParams.delete(MOBILE_TAB_RETURN);
   if (state.view === "home") url.searchParams.delete("mobileView");
   else url.searchParams.set("mobileView", state.view);
 
@@ -111,8 +123,19 @@ export function buildMobileNavigationUrl(currentHref: string, state: MobileNavig
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-export function primaryViewForNavigation(state: MobileNavigationState): MobilePrimaryView | null {
+/** 아래 탭 5개. 나머지 화면은 모두 더보기 아래에 있다. */
+export const MOBILE_TABS = [
+  { view: "home", label: "홈" },
+  { view: "calendar", label: "일정" },
+  { view: "work", label: "업무" },
+  { view: "person-select", label: "셀렉" },
+  { view: "more", label: "더보기" },
+] as const satisfies ReadonlyArray<{ view: MobilePrimaryView; label: string }>;
+
+export type MobileTab = typeof MOBILE_TABS[number]["view"];
+
+/** 지금 화면이 속한 아래 탭. 문서 미리보기는 탭이 없는 전체 화면이다. */
+export function primaryViewForNavigation(state: MobileNavigationState): MobileTab | null {
   if (state.view === "preview") return null;
-  if (state.view === "photo-pending") return "home";
-  return state.view;
+  return MOBILE_TABS.find(({ view }) => view === state.view)?.view ?? "more";
 }

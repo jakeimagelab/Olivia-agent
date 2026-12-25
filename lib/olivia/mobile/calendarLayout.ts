@@ -1,5 +1,3 @@
-export const MOBILE_CALENDAR_HOUR_HEIGHT = 56;
-
 export function mobileCalendarDateKey(date = new Date()) {
   return date.toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 }
@@ -50,17 +48,4 @@ export function mobileCalendarTimeToMinutes(value?: string | null) {
   const minutes = Number(match[2]);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
   return hours * 60 + minutes;
-}
-
-export function getMobileCalendarEventPosition(time?: string | null, endTime?: string | null) {
-  const startMinutes = mobileCalendarTimeToMinutes(time) ?? 0;
-  const parsedEnd = mobileCalendarTimeToMinutes(endTime);
-  const endMinutes = parsedEnd != null && parsedEnd > startMinutes ? parsedEnd : startMinutes + 60;
-  const durationMinutes = Math.max(30, Math.min(24 * 60 - startMinutes, endMinutes - startMinutes));
-  return {
-    top: startMinutes / 60 * MOBILE_CALENDAR_HOUR_HEIGHT,
-    height: durationMinutes / 60 * MOBILE_CALENDAR_HOUR_HEIGHT,
-    startMinutes,
-    durationMinutes,
-  };
 }
