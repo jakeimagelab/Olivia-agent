@@ -429,7 +429,7 @@ describe("quoteRequestParser", () => {
   it("견적 생성 직접 경로는 create_quote 뒤에 다른 모델 도구를 실행하지 않는다", () => {
     const source = readFileSync("lib/olivia/v2/stream/streamRoute.ts", "utf8");
     const start = source.indexOf('if (directQuoteRequest.kind === "create")');
-    const end = source.indexOf("const compactSummary", start);
+    const end = source.indexOf("historyMs = performance.now()", start);
     const directBranch = source.slice(start, end);
     expect(directBranch).toContain("executeAgentTool(toolCall, quoteContext)");
     expect(directBranch).not.toContain("calendar_add");

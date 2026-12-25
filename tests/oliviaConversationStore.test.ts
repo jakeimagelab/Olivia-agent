@@ -56,6 +56,21 @@ describe("Olivia conversation store", () => {
     expect(next.agentStatus).toBe("확인 중…");
   });
 
+  it("버튼은 먼저 도착한 질문 글 아래에 붙는다", async () => {
+    vi.stubGlobal("document", { querySelector: () => null });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const { responseId: messageId } = JSON.parse(String(init?.body));
+      const block = { type: "calendar_time_choices", choices: [{ label: "오전 3시", value: "a" }, { label: "오후 3시", value: "b" }] };
+      return new Response([
+        { type: "message_start", messageId }, { type: "text_delta", messageId, delta: "오전인가요, 오후인가요?" },
+        { type: "choice_block", messageId, block }, { type: "message_complete", messageId, conversationId: "c" },
+      ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } });
+    }));
+    await useOliviaConversationStore.getState().sendMessage("월요일 3시 촬영");
+    const answer = useOliviaConversationStore.getState().messages.at(-1)!;
+    expect(answer.blocks.filter(({ type }) => type !== "progress").map(({ type }) => type)).toEqual(["text", "calendar_time_choices"]);
+  });
+
   it("새 대화는 이전 대화와 화면의 고객·문서·작업 연결을 함께 초기화한다", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,

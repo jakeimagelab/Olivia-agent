@@ -26,7 +26,7 @@ export async function GET() {
       .eq("status", "pending"),
     db.from("daily_ideas")
       .select("date, marketing_idea, mission")
-      .order("date", { ascending: false })
+      .eq("date", todayStr)
       .limit(1),
     db.from("consultation_memos")
       .select("id, raw_memo, created_at, hospital_id")

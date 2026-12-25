@@ -35,6 +35,7 @@ import { createAgentRun } from "@/lib/olivia/agentRuns/service";
 import { hasDatabaseFastPath, resolveDatabaseFastPath } from "@/lib/olivia/v2/databaseFastPath";
 import { OLIVIA_FALLBACK_MESSAGES } from "@/lib/olivia/output/errorMessages";
 import { resolveDocumentBrand } from "@/lib/olivia/brandResolver";
+import { currentHermesUsage, trackHermesUsage } from "@/lib/hermes/usage";
 import { hermesRequestFailureNotice } from "@/lib/hermes/fallback";
 import type { AssistantChannel } from "@/lib/assistant/types";
 import { sanitizeOliviaAttachments } from "@/lib/olivia/chatAttachments";
@@ -84,7 +85,8 @@ import { isDirectQuoteCandidate, isQuoteCreationTurn, resolveDirectQuoteRequest 
 import { createRemoteWorkerNasDataSource } from "@/lib/remote-nas/remoteNasDataSource";
 import { internalFetcher } from "@/lib/olivia/v2/toolExecutors/http";
 import { resolveRemovedChatFeatureNotice } from "@/lib/olivia/removedChatFeature";
-import { parseDirectCalendarRegistration } from "./calendarRegistration";
+import { mentionsPhotoWork } from "@/lib/olivia/capabilities/photoTaskKeywords";
+import { answersRecentQuestion, parseCalendarRequest } from "./calendarRegistration";
 
 const photoDirectDataSource = createRemoteWorkerNasDataSource({ fetcher: internalFetcher });
 
@@ -168,8 +170,8 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const directQuoteCandidate = isDirectQuoteCandidate(rawMessage);
   const statementCommand = statementChatRequest(rawMessage);
   const quoteCreationTurn = isQuoteCreationTurn(rawMessage);
-  const calendarRegistration = !inboundAttachments.length && !directQuoteCandidate && !statementCommand && isDirectToolExecutionEnabled()
-    ? parseDirectCalendarRegistration(rawMessage, oliviaRuntime.todayISO) : undefined;
+  let calendarRequest = !inboundAttachments.length && !directQuoteCandidate && !statementCommand && isDirectToolExecutionEnabled()
+    ? parseCalendarRequest(rawMessage, oliviaRuntime.todayISO) : undefined;
   const persistentAgentRun = shouldCreatePersistentAgentRun(message, requestClass);
   const recentUserText = optionalString(body.recentUserText);
   let selectedTools = selectOliviaTools({ requestClass, message, context, recentText: recentUserText });
@@ -183,11 +185,11 @@ export async function handleOliviaStreamPost(req: NextRequest) {
   const memoryScopes = getOliviaToolDomains(message, context, recentUserText);
   const databaseFastPath = hasDatabaseFastPath(message, messageChannel === "web");
   const removedFeatureNotice = resolveRemovedChatFeatureNotice(rawMessage);
-  const engineRoute = resolveOliviaEngineRoute({ deterministicAction: Boolean(deterministic || calendarRegistration), databaseFastPath });
+  const engineRoute = resolveOliviaEngineRoute({ deterministicAction: Boolean(deterministic || calendarRequest), databaseFastPath });
 
   console.info("[OliviaRouter]", {
     requestKind,
-    routeDecision: calendarRegistration ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "HERMES",
+    routeDecision: calendarRequest ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "HERMES",
     requestClass,
     clientId: context.activeClientId,
     projectId: context.activeProjectId,
@@ -204,7 +206,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
 
   const encoder = new TextEncoder();
   const responseStream = new ReadableStream<Uint8Array>({
-    async start(controller) {
+    start: (controller) => trackHermesUsage(async () => {
       let activeAgentEngine: "hermes" | "legacy" = engineRoute.actualEngine;
       // 직접 처리, Hermes 응답, 연결 장애를 진단용 메타데이터로 기록한다.
       let chatRouteLabel: ChatRouteLabel | undefined;
@@ -350,7 +352,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
               pageContext,
               requestClass,
               requestKind,
-              routeDecision: calendarRegistration ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "GPT_FALLBACK",
+              routeDecision: calendarRequest ? "CALENDAR_DIRECT" : deterministic?.routeDecision ?? "GPT_FALLBACK",
               requestId,
               resolvedMessage: message !== rawMessage ? message : undefined,
               ...(replyContext ? { replyContext } : {}),
@@ -358,10 +360,10 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             },
           });
         const [historyRows, userMessageResult, conversationMetadataResult, taughtMemories] = await Promise.all([
-          calendarRegistration ? [] : listAssistantMessages(db, owner.id, conversation.id, 30),
+          calendarRequest?.explicit ? [] : listAssistantMessages(db, owner.id, conversation.id, 30),
           userMessagePromise,
-          calendarRegistration ? { data: null } : db.from("assistant_conversations").select("metadata").eq("id",conversation.id).maybeSingle(),
-          calendarRegistration ? [] : listActiveMemories(db, { turn: { domains: memoryScopes, knownDomains: OLIVIA_TOOL_DOMAINS } }),
+          calendarRequest?.explicit ? { data: null } : db.from("assistant_conversations").select("metadata").eq("id",conversation.id).maybeSingle(),
+          calendarRequest?.explicit ? [] : listActiveMemories(db, { turn: { domains: memoryScopes, knownDomains: OLIVIA_TOOL_DOMAINS } }),
         ]);
         // Telegram inbound는 v2 호출 전에, Web inbound도 이 병렬 구간에서 canonical store에
         // 저장된다. 현재 메시지가 history 조회에 잡히더라도 message 인자와 중복되지 않게 제외한다.
@@ -384,6 +386,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         const pendingPhotoDirectExecution = readPendingPhotoDirectExecution(conversationMetadata);
         let photoDirectTurn = false;
         let pendingAction = readPendingAction(conversationMetadata);
+        if (calendarRequest && !calendarRequest.explicit && (pendingAction?.status === "pending" || answersRecentQuestion(history.at(-1)))) calendarRequest = undefined;
         const pendingTurn = resolvePendingActionTurn(rawMessage, pendingAction);
         const pendingPromptHint = pendingTurn === "correction" && pendingAction
           ? `[사용자가 수정한 직전 승인안]\n${pendingAction.prompt}\n기존 입력은 실행하지 말고 이번 메시지의 새 조건으로 다시 계산하거나 확인한다.`
@@ -431,7 +434,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           if (verifiedWork.some((work) => work.kind === "calendar")) send({ type: "calendar_updated" });
           const startedPhotoJobs = trackedPhotoJobs(verifiedWork);
           const enrichedMetadata = withExecutedToolsMetadata(
-            buildAssistantEngineMetadata({ ...metadata, requestId, ...(startedPhotoJobs.length ? { trackedPhotoJobs: startedPhotoJobs } : {}) }, {
+            buildAssistantEngineMetadata({ ...metadata, requestId, hermesUsage: currentHermesUsage(), ...(startedPhotoJobs.length ? { trackedPhotoJobs: startedPhotoJobs } : {}) }, {
               agentEngine: activeAgentEngine,
               fallbackReason,
             }),
@@ -461,7 +464,18 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           return saved.message;
         };
 
-        if (calendarRegistration) {
+        if (calendarRequest?.kind === "ask") {
+          chatRouteLabel = "DIRECT_TOOL";
+          const block = { type: "calendar_time_choices" as const, choices: calendarRequest.choices };
+          send({ type: "text_delta", messageId, delta: calendarRequest.question });
+          send({ type: "choice_block", messageId, block });
+          await saveTurnAssistant(calendarRequest.question, {
+            blocks: [{ type: "text", text: calendarRequest.question }, block], routeDecision: "CALENDAR_DIRECT",
+          });
+          return;
+        }
+        if (calendarRequest) {
+          const { appointments } = calendarRequest;
           chatRouteLabel = "DIRECT_TOOL";
           if (userMessageResult.duplicate && !persistedUserMessageId) {
             send({ type: "calendar_updated" });
@@ -470,8 +484,8 @@ export async function handleOliviaStreamPost(req: NextRequest) {
             return;
           }
           if (req.signal.aborted) return;
-          const name = calendarRegistration.length > 1 ? "calendar_add_bulk" : "calendar_add";
-          const input = name === "calendar_add_bulk" ? { tasks: calendarRegistration } : calendarRegistration[0];
+          const name = appointments.length > 1 ? "calendar_add_bulk" : "calendar_add";
+          const input = name === "calendar_add_bulk" ? { tasks: appointments } : appointments[0];
           const id = crypto.randomUUID();
           const started = performance.now();
           toolRounds += 1;
@@ -493,8 +507,12 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           return;
         }
 
-        if (!directQuoteCandidate && !statementCommand) {
-          const previousPhoto = readBridgePhotoFlow(conversationMetadata[bridgePhotoFlowKey]);
+        const previousPhoto = readBridgePhotoFlow(conversationMetadata[bridgePhotoFlowKey]);
+        // 사진 이야기이거나, 화면에 사진 작업이 열려 있거나, 사진 작업이 답을 기다릴 때만 헤르메스에 묻는다.
+        const mayBePhotoTurn = mentionsPhotoWork(rawMessage) || isBridgePhotoButtonReply(rawMessage)
+          || Boolean(effectiveContext.bridgeSelection || effectiveContext.photoTool
+            || previousPhoto?.waiting || previousPhoto?.prompt || pendingPhotoDirectExecution);
+        if (!directQuoteCandidate && !statementCommand && mayBePhotoTurn) {
           const photoReply = isBridgePhotoButtonReply(rawMessage) || previousPhoto?.prompt && isBridgePhotoReply(rawMessage);
           if (photoReply && await handleBridgePhotoTurn({
             db, ownerId: owner.id, conversationId: conversation.id, metadata: conversationMetadata,
@@ -700,9 +718,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           });
           return;
         }
-        const compactSummary=typeof conversationMetadata.compactSummary==="string"
-          ? conversationMetadata.compactSummary
-          : undefined;
         historyMs = performance.now() - historyStartedAt;
 
         send({ type: "message_start", messageId, conversationId: conversation.id });
@@ -966,7 +981,6 @@ export async function handleOliviaStreamPost(req: NextRequest) {
           historyHint,
           replyContext,
           taughtMemories,
-          compactSummary,
           photoDirectTurn,
           requestId,
           requestClass,
@@ -1035,7 +1049,7 @@ export async function handleOliviaStreamPost(req: NextRequest) {
         closed = true;
         controller.close();
       }
-    },
+    }),
   });
 
   return new Response(responseStream, {

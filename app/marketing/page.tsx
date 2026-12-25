@@ -37,14 +37,14 @@ function TodayIdeaBrief() {
 
   return (
     <div className="mkt-brief-card">
-      <div className="mkt-brief-head"><Lightbulb size={15} /> 오늘의 아이디어</div>
+      <div className="mkt-brief-head"><Lightbulb size={15} /> 최근 아이디어{idea?.date ? ` · ${idea.date}` : ""}</div>
       {loading ? (
         <p className="mkt-brief-empty">불러오는 중…</p>
       ) : !idea ? (
-        <p className="mkt-brief-empty">아직 생성된 아이디어가 없어요.</p>
+        <p className="mkt-brief-empty">만든 아이디어가 없어요. 아이디어 제안 화면에서 직접 만들 수 있어요.</p>
       ) : (
         <>
-          <p className="mkt-brief-title">{idea.marketing_idea?.title ?? "오늘의 마케팅 아이디어"}</p>
+          <p className="mkt-brief-title">{idea.marketing_idea?.title ?? "마케팅 아이디어"}</p>
           <p className="mkt-brief-desc">{idea.marketing_idea?.body ?? ""}</p>
         </>
       )}

@@ -1,9 +1,24 @@
 import type { HermesChatContext } from "@/lib/hermes/types";
 import { formatHermesMemoryBlock } from "@/lib/olivia/memory/format";
 
+/** 비어 있는 값은 알려 주는 것이 없으므로 보내지 않는다. false와 0은 뜻이 있어 남긴다. */
+function withoutEmpty(value: unknown): unknown {
+  if (value === null || value === undefined || value === "") return undefined;
+  if (typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    const items = value.map(withoutEmpty).filter((item) => item !== undefined);
+    return items.length ? items : undefined;
+  }
+  const entries = Object.entries(value).flatMap(([key, item]) => {
+    const kept = withoutEmpty(item);
+    return kept === undefined ? [] : [[key, kept] as const];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 export function buildHermesSystemPrompt(requestId: string, context?: HermesChatContext): string {
   const { memories, compactConversationSummary, ...contextRest } = context ?? {};
-  const contextText = context ? JSON.stringify(contextRest) : "없음";
+  const contextText = JSON.stringify(withoutEmpty(contextRest)) ?? "없음";
   const memoryBlock = memories?.length ? `\n${formatHermesMemoryBlock(memories)}\n` : "";
   const summaryBlock = compactConversationSummary
     ? `\n이전 대화 요약(최근 메시지 목록 밖의 사실만 담음): ${compactConversationSummary}\n`

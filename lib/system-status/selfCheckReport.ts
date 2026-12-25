@@ -49,7 +49,7 @@ function diskItem(id: WorkerDiskCheck["id"], disk: WorkerDiskCheck | undefined, 
 }
 
 /** 기록이 아니라 방금 확인한 값만 정상이라고 한다. 확인하지 못한 것은 정상도 고장도 아닌 '확인 안 됨'이다. */
-export function buildSelfCheckReport(input: { worker: SelfCheckWorkerRow | null; tunnel: { checked: boolean; online: boolean }; now?: Date }): SelfCheckReport {
+export function buildSelfCheckReport(input: { worker: SelfCheckWorkerRow | null; tunnel: { checked: boolean; online: boolean }; /** 오늘 채팅에서 헤르메스를 부른 횟수. 읽지 못했으면 null */ hermesCallsToday?: number | null; now?: Date }): SelfCheckReport {
   const nowMs = (input.now ?? new Date()).getTime();
   const { worker, tunnel } = input;
   const online = isRemoteWorkerOnline(worker?.last_seen_at, nowMs) === true;
@@ -80,6 +80,10 @@ export function buildSelfCheckReport(input: { worker: SelfCheckWorkerRow | null;
     diskItem("workstation", fresh?.disks.find(({ id }) => id === "workstation"), fresh ? "맥스튜디오에 이 디스크의 위치가 설정돼 있지 않아요." : unknownReason),
     diskItem("agentstation", fresh?.disks.find(({ id }) => id === "agentstation"), fresh ? "맥스튜디오에 이 디스크의 위치가 설정돼 있지 않아요." : unknownReason),
   ];
+  if (typeof input.hermesCallsToday === "number") {
+    const hermes = items.find(({ id }) => id === "hermes")!;
+    hermes.state += ` · 오늘 호출 ${input.hermesCallsToday.toLocaleString("ko-KR")}회`;
+  }
   return {
     checkedAt: saved?.checkedAt ?? null, items,
     nas: { connected, reconnecting, askOutage: nasCheck && nasCheck.failures >= NAS_FAILURES_BEFORE_ASK ? nasCheck.disconnectedAt : null },

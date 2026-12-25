@@ -544,6 +544,14 @@ export default function OliviaConversation({ variant = "main", showExpandToggle 
                             disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
                         </div>;
                     }
+                    if (block.type === "calendar_time_choices") {
+                      const reply = messages.slice(messageIndex + 1).find(({ role }) => role === "user");
+                      const picked = reply && block.choices.find(({ value }) => value === messageText(reply).trim());
+                      return reply ? <div key={index} className="olivia-message__status" role="status">{picked ? `${picked.label} 선택함` : "새 말로 답함"}</div>
+                        : <div key={index} className="olivia-approval-card__actions is-equal">
+                          {block.choices.map((choice) => <button key={choice.value} type="button" disabled={isSending} onClick={() => void sendMessage(choice.value)}>{choice.label}</button>)}
+                        </div>;
+                    }
                     if (block.type === "bridge_photo_job") return <OliviaBridgePhotoProgress key={index} job={block.job} canContinue={!isSending} card={isMobile}
                       onContinue={(message) => void sendMessage(message)} />;
                     if (block.type === "progress") return <ProgressTimeline key={index} steps={block.steps} />;

@@ -635,7 +635,9 @@ export const useOliviaConversationStore = create<OliviaConversationState>((set, 
           }
         } else if (event.type === "calendar_updated") {
           if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("olivia-calendar-updated"));
-        } else if (event.type === "bridge_photo_block") {
+        } else if (event.type === "bridge_photo_block" || event.type === "choice_block") {
+          // 모아 둔 글자를 먼저 붙여야 버튼이 질문 아래에 온다.
+          flushPendingDelta(set, responseId);
           set((state) => ({ messages: state.messages.map((message) => message.id === responseId
             ? { ...message, blocks: [...message.blocks, event.block] } : message) }));
         } else if (event.type === "ui_action") {

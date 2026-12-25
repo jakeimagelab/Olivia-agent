@@ -206,7 +206,7 @@ export default function DailyIdeasPage() {
   return (
     <main style={{ minHeight: "100vh", background: C.bg, fontFamily: "'NanumSquare', 'Noto Sans KR', sans-serif", color: C.txt }}>
       <WorkspaceGroupTabs groupId="content" activeToolId="ideas" />
-      <GlobalHeader title="아이디어 제안" description="오늘 제작할 클라이언트 홍보 콘텐츠 아이디어를 AI가 매일 제안합니다." pageActions={<>
+      <GlobalHeader title="아이디어 제안" description="오늘 제작할 클라이언트 홍보 콘텐츠 아이디어를 AI가 제안합니다. 필요한 날 직접 생성하세요." pageActions={<>
           {genMsg && <span style={{ fontSize: 12, fontWeight: 700, color: genMsg.includes("됐") ? "#22876A" : C.orange }}>{genMsg}</span>}
           <button onClick={generate} disabled={generating} className={`pc-btn pc-btn--sm ${hasToday ? "pc-btn--primary" : "pc-btn--orange"}`}>
             {generating ? "생성 중..." : hasToday ? "재생성" : "✨ 생성"}
@@ -247,7 +247,7 @@ export default function DailyIdeasPage() {
               <div className="pc-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 24px", color: C.muted, gap: 10 }}>
                 <div style={{ fontSize: 36 }}>✨</div>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>날짜를 선택하거나 오늘의 아이디어를 생성하세요</div>
-                <div style={{ fontSize: 12 }}>클라이언트 홍보 콘텐츠 아이디어 · 매일 아침 8시 자동 생성</div>
+                <div style={{ fontSize: 12 }}>클라이언트 홍보 콘텐츠 아이디어 · 버튼을 누른 날만 생성</div>
                 <button onClick={generate} disabled={generating} className="pc-btn pc-btn--orange" style={{ marginTop: 6 }}>
                   {generating ? "생성 중..." : "✨ 지금 바로 생성하기"}
                 </button>

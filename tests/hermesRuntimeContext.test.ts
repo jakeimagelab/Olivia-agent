@@ -77,16 +77,30 @@ describe("Hermes Olivia runtime context", () => {
     expect(runtime.context.activeResource).toBeUndefined();
   });
 
-  // TEST 11/12 (§2/§3) — scope로 걸러 넘긴 memories와 §4C compactConversationSummary는
-  // context에 그대로 실려서 buildHermesSystemPrompt까지 전달돼야 한다.
-  it("memories/compactConversationSummary를 context에 그대로 실어 나른다", () => {
+  it("memories를 context에 그대로 실어 나른다", () => {
     const runtime = buildHermesRuntime({
       snapshot: baseSnapshot,
       channel: "web", today: "2026-09-14", message: "견적 만들어줘", history: [],
       memories: [{ id: "m1", type: "business_rule", scope: "quote", content: "k: {}", status: "approved", source: "user_teaching" }],
-      compactConversationSummary: "지난주 견적 3건을 만들었다.",
     });
     expect(runtime.context.memories).toHaveLength(1);
-    expect(runtime.context.compactConversationSummary).toBe("지난주 견적 3건을 만들었다.");
+    expect(runtime.context.compactConversationSummary).toBeUndefined();
+  });
+
+  it("최근 대화 6개만 그대로 보내고, 그 이전은 짧은 요약으로 대신한다", () => {
+    const history = Array.from({ length: 14 }, (_, index) => ({
+      role: index % 2 ? "assistant" : "user", content: `말 ${index} ${"가".repeat(300)}`,
+      metadata: index === 1 ? { resourceType: "quote", resourceId: "quote-1" } : undefined,
+    }));
+    const runtime = buildHermesRuntime({
+      snapshot: { ...baseSnapshot, activeWorkspace: "quote", currentDocumentId: "quote-1", currentDocumentType: "quote" },
+      channel: "web", today: "2026-12-26", message: "금액 알려줘", history, historyHint: "[직전 작업 기록] 견적 열기 성공",
+    });
+    expect(runtime.history.map(({ content }) => content.slice(0, 4).trim())).toEqual(["말 8", "말 9", "말 10", "말 11", "말 12", "말 13", "[직전"]);
+    const summary = runtime.context.compactConversationSummary!.split("\n");
+    // 지금 다루는 견적 이야기(1번)와 바로 앞 6개(2~7번).
+    expect(summary.map((line) => line.match(/말 \d+/u)?.[0])).toEqual(["말 1", "말 2", "말 3", "말 4", "말 5", "말 6", "말 7"]);
+    expect(summary[0].length).toBeGreaterThan(summary[1].length);
+    expect(summary.join("").length).toBeLessThan(450);
   });
 });

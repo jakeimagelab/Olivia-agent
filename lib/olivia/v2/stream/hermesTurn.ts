@@ -40,7 +40,6 @@ type HermesTurnInput = {
   historyHint?: string;
   replyContext?: Record<string, unknown>;
   taughtMemories: Awaited<ReturnType<typeof listActiveMemories>>;
-  compactSummary?: string;
   photoDirectTurn: boolean;
   requestId: string;
   requestClass: string;
@@ -84,7 +83,6 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     historyHint,
     replyContext,
     taughtMemories,
-    compactSummary,
     photoDirectTurn,
     requestId,
     requestClass,
@@ -104,10 +102,10 @@ export async function runHermesTurn(input: HermesTurnInput): Promise<HermesTurnR
     channel: messageChannel,
     today,
     message,
-    history: historyHint ? [...history, { role: "assistant", content: historyHint }] : history,
+    history,
+    historyHint,
     replyContext,
     memories: taughtMemories.map(toHermesMemoryEntry),
-    compactConversationSummary: compactSummary,
   });
   onResolvedContext(hermesRuntime.resolvedContext);
   const hermesContextSnapshot: OliviaContextSnapshot = {

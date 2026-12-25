@@ -13,8 +13,12 @@ export type BridgePhotoMessageBlock =
   | { type: "bridge_photo_choices"; choices: BridgeChatChoice[] }
   | { type: "bridge_photo_job"; job: BridgeChatJob };
 
+/** 오전/오후처럼 답이 정해진 되묻기. 버튼의 value가 그대로 다음 메시지가 된다. */
+export type CalendarTimeChoiceBlock = { type: "calendar_time_choices"; choices: BridgeChatChoice[] };
+
 export type OliviaMessageBlock =
   | BridgePhotoMessageBlock
+  | CalendarTimeChoiceBlock
   | { type: "text"; text: string }
   | { type: "status"; text: string }
   | { type: "resource_card"; resourceType: string; resourceId: string; temporaryDocumentId?: string; title?: string; summary?: string }
@@ -171,6 +175,7 @@ export type OliviaStreamEvent =
   | { type: "calendar_updated" }
   | { type: "ui_action"; action: OliviaUiAction }
   | { type: "bridge_photo_block"; messageId: string; block: BridgePhotoMessageBlock }
+  | { type: "choice_block"; messageId: string; block: CalendarTimeChoiceBlock }
   | {
       type: "message_complete";
       messageId: string;

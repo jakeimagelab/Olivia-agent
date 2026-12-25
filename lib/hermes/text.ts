@@ -1,4 +1,5 @@
 import { getHermesConfig } from "./config";
+import { recordHermesCall } from "./usage";
 
 type Failure = "HERMES_NOT_CONFIGURED" | "HERMES_UNAVAILABLE" | "TIMEOUT" | "SCHEMA_ERROR" | `API_ERROR(${number})`;
 
@@ -21,11 +22,13 @@ export async function requestHermesTextCompletion(input: { instructions: string;
   catch { throw new HermesTextError("HERMES_NOT_CONFIGURED"); }
   const timeout = AbortSignal.timeout(20_000);
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+  const body = JSON.stringify({ instructions: input.instructions, text: input.text });
+  recordHermesCall(body);
   try {
     const response = await fetch(`${config.baseUrl}/olivia/quote-reader`, {
       method: "POST",
       headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ instructions: input.instructions, text: input.text }),
+      body,
       signal, cache: "no-store", redirect: "error",
     });
     if (!response.ok) throw new HermesTextError(`API_ERROR(${response.status})`, response.status);

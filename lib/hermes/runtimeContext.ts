@@ -11,6 +11,9 @@ type ContextMessage = {
   created_at?: unknown;
 };
 
+/** 헤르메스에 그대로 보내는 최근 대화 수. 그 이전은 짧은 요약으로 대신한다. */
+export const HERMES_RECENT_MESSAGES = 6;
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -64,15 +67,28 @@ function resourceTypeFromSnapshot(context: OliviaContextSnapshot) {
   return context.currentDocumentType || (["quote", "contract", "conti"].includes(context.activeWorkspace || "") ? context.activeWorkspace : undefined);
 }
 
+/** 지어내지 않고 원문 앞부분만 남긴다. 지금 다루는 문서와 관련된 말은 조금 더 길게 남긴다. */
+function summarizeEarlierMessages(earlier: ContextMessage[], related: ReadonlySet<ContextMessage>) {
+  const kept = new Set([...earlier.filter((message) => related.has(message)).slice(-8), ...earlier.slice(-6)]);
+  const lines = earlier.flatMap((message) => {
+    if (!kept.has(message) || message.role !== "user" && message.role !== "assistant" || !message.content.trim()) return [];
+    const text = message.content.replace(/\s+/gu, " ").trim();
+    const limit = related.has(message) ? 80 : 40;
+    return [`${message.role === "user" ? "대표님" : "Olivia"}: ${text.length > limit ? `${text.slice(0, limit)}…` : text}`];
+  });
+  return lines.length ? lines.join("\n") : undefined;
+}
+
 export function buildHermesRuntime(input: {
   snapshot: OliviaContextSnapshot;
   channel: AssistantChannel;
   today: string;
   message: string;
   history: ContextMessage[];
+  /** 직전 작업 기록. 대화가 아니라서 최근 대화 수에 넣지 않고 맨 끝에 붙인다. */
+  historyHint?: string;
   replyContext?: unknown;
   memories?: HermesMemoryEntry[];
-  compactConversationSummary?: string;
 }) {
   const replyResource = resourceFromMetadata(input.replyContext);
   const recentResources = [...input.history].reverse().flatMap((message) => {
@@ -153,7 +169,6 @@ export function buildHermesRuntime(input: {
       : undefined,
     workSession,
     memories: input.memories,
-    compactConversationSummary: input.compactConversationSummary,
   };
 
   const related = workSessionId
@@ -164,15 +179,17 @@ export function buildHermesRuntime(input: {
           || (resourceMetadata?.type === resource?.type && resourceMetadata?.id === resource?.id);
       })
     : [];
-  const candidates = [...related.slice(-8), ...input.history.slice(-6)];
+  const recent = input.history.slice(-HERMES_RECENT_MESSAGES);
+  context.compactConversationSummary = summarizeEarlierMessages(input.history.slice(0, -HERMES_RECENT_MESSAGES), new Set(related));
   const seen = new Set<string>();
-  const history = candidates.flatMap((message): HermesChatMessage[] => {
+  const history = recent.flatMap((message): HermesChatMessage[] => {
     if ((message.role !== "user" && message.role !== "assistant") || !message.content) return [];
     const key = `${message.role}:${message.content}`;
     if (seen.has(key)) return [];
     seen.add(key);
     return [{ role: message.role, content: message.content }];
-  }).slice(-12);
+  });
+  if (input.historyHint) history.push({ role: "assistant", content: input.historyHint });
 
   return {
     context,

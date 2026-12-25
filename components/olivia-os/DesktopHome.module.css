@@ -78,6 +78,7 @@
 .chat.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions) { flex-wrap: wrap; gap: 6px; }
 .chat.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions button) { min-height: 34px; padding: 6px 12px; border-color: #CFD6CA; border-radius: 8px; background: #fff; color: var(--ui2-text, #22352C); font-size: 13px; font-weight: 600; }
 .chat.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions button:first-child) { border-color: var(--ui-brand-green, #155855); background: var(--ui-brand-green, #155855); color: #fff; }
+.chat.chat.chat :global(.olivia-conversation--home .olivia-approval-card__actions.is-equal button:first-child) { border-color: #CFD6CA; background: #fff; color: var(--ui2-text, #22352C); }
 
 .chat.chat.chat :global(.olivia-conversation--home .olivia-jump-to-bottom) { bottom: 112px; }
 .chat.chat.chat :global(.olivia-conversation--home .olivia-composer-shell) { padding: 8px 20px 6px; border-top: 1px solid #E3E7DF; }

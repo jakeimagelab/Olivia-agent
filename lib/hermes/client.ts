@@ -1,5 +1,7 @@
 import { getHermesConfig, HermesChatError } from "./config";
 
+import { recordHermesCall } from "@/lib/hermes/usage";
+import { HERMES_RECENT_MESSAGES } from "@/lib/hermes/runtimeContext";
 import { buildHermesSystemPrompt } from "@/lib/hermes/systemPrompt";
 import {
   consumeHermesClientSearch,
@@ -303,6 +305,17 @@ export async function runHermesChat(input: {
   input.signal?.addEventListener("abort", abort, { once: true });
   if (input.signal?.aborted) abort();
 
+  const requestBody = JSON.stringify({
+    model: config.model,
+    stream: true,
+    messages: [
+      { role: "system", content: buildHermesSystemPrompt(requestId, input.context) },
+      // 최근 대화와, 있으면 그 끝에 붙는 직전 작업 기록 1개.
+      ...(input.history ?? []).slice(-(HERMES_RECENT_MESSAGES + 1)),
+      { role: "user", content: input.message },
+    ],
+  });
+  recordHermesCall(requestBody);
   let response: Response;
   try {
     response = await fetch(`${config.baseUrl}/v1/chat/completions`, {
@@ -310,17 +323,11 @@ export async function runHermesChat(input: {
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
         "Content-Type": "application/json",
+        // 헤르메스는 이 열쇠만으로는 지난 대화를 다시 붙이지 않는다(X-Hermes-Session-Id일 때만 붙인다).
+        // 그래서 대화는 아래에서 직접 보내는 것 하나뿐이고, 이 열쇠는 같은 대화의 앞부분 재사용(캐시)에 쓰인다.
         ...(input.conversationId ? { "X-Hermes-Session-Key": `olivia:${input.conversationId}` } : {}),
       },
-      body: JSON.stringify({
-        model: config.model,
-        stream: true,
-        messages: [
-          { role: "system", content: buildHermesSystemPrompt(requestId, input.context) },
-          ...(input.history ?? []).slice(-12),
-          { role: "user", content: input.message },
-        ],
-      }),
+      body: requestBody,
       signal: controller.signal,
       cache: "no-store",
     });

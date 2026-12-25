@@ -29,6 +29,16 @@ export const PHOTO_TASK_KEYWORDS = {
   },
 } as const;
 
+/** 이 말이 하나라도 있을 때만 "사진 작업인지"를 헤르메스에 묻는다. */
+export const PHOTO_JUDGE_WORDS = [
+  "사진", "이미지", "촬영본", "촬영파일", "원본", "폴더", "브릿지", "브리지", "bridge",
+  ...PHOTO_TASK_KEYWORDS.jpg, "raw", "로우", "러우", "매칭", "정리", "분류", "씬", "장면",
+  "리사이즈", "resize", "사이즈", "긴변", "픽셀", "줄여", "축소", ...PHOTO_TASK_KEYWORDS.tcut, ...PHOTO_TASK_KEYWORDS.retouch,
+  "파일명", "파일이름", "리네임", "rename", "넘버링", "셀렉", "갤러리", "별점", "★", "컬러라벨", "라벨",
+  "빨강", "빨간", "노랑", "노란", "초록", "파랑", "파란", "보라",
+  ...PHOTO_TASK_KEYWORDS.selection,
+] as const;
+
 const words = PHOTO_TASK_KEYWORDS;
 const initialKeys = "r R s e E f a q Q t T d w W c z x v g".split(" ");
 const vowelKeys = "k o i O j p u P h hk ho hl y n nj np nl b m ml l".split(" ");
@@ -80,6 +90,11 @@ const startNumberExpression = /(?:시작\s*번호|번호\s*시작)\s*[:=]?\s*(\d
 // "JPG전체" is also the name of the folder Olivia creates, and "다 골랐어" says the picking is finished.
 const jpgFolderName = /(?<=\/)\s*jpg\s*전체|jpg\s*전체(?=\s*(?:폴더|에서|안|\/))/giu;
 const everyPhoto = /(?:^|\s)다(?=\s|$)(?!\s*(?:골|고르|고른|선택|셀렉|찍|했|됐|되|끝))/u;
+
+export function mentionsPhotoWork(message: string) {
+  const text = restorePhotoKeyboardWords(message.normalize("NFC"));
+  return matches(compact(text), PHOTO_JUDGE_WORDS) || ratingExpression.test(text);
+}
 
 /** True only when the user actually said to use every photo in the folder. */
 export function asksForWholeFolder(input: string, folder?: string) {

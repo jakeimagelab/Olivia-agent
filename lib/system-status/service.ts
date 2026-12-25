@@ -5,6 +5,7 @@ import { getConfiguredWorkerId } from "@/lib/remoteWorkerAuth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { HERMES_MCP_SIGNAL_KEY } from "./mcpSignal";
 import { SYSTEM_STATUS_GUIDANCE } from "./messages";
+import { readTodayHermesCalls } from "./hermesUsage";
 import { buildSelfCheckReport, type SelfCheckReport, type SelfCheckWorkerRow } from "./selfCheckReport";
 import type { SystemStatusItem, SystemStatusReport } from "./types";
 
@@ -355,8 +356,8 @@ export async function collectSystemStatus(options: {
   }
 
   const selfCheckPromise: Promise<SelfCheckReport | undefined> = db
-    ? Promise.all([readSelfCheckWorker(db), sharedHermesHealth()])
-      .then(([worker, tunnel]) => buildSelfCheckReport({ worker, tunnel, now }))
+    ? Promise.all([readSelfCheckWorker(db), sharedHermesHealth(), readTodayHermesCalls(db, now)])
+      .then(([worker, tunnel, hermesCallsToday]) => buildSelfCheckReport({ worker, tunnel, hermesCallsToday, now }))
       .catch((error) => { console.error("[system-status] 자가 점검 조회 실패", error); return undefined; })
     : Promise.resolve(undefined);
   const hermesPromise = checkHermes(now).catch(() => [unknownItem("hermes_health", "cloud", "Hermes", "Hermes 상태 확인 중 오류가 발생했습니다.", SYSTEM_STATUS_GUIDANCE.hermesOffline)]);

@@ -71,7 +71,7 @@ export const TOOLS_WORK: ToolDef[] = [
 ];
 
 export const TOOLS_CONTENT: ToolDef[] = [
-  { title: "아이디어 제안", desc: "오늘 제작할 클라이언트 홍보 콘텐츠 아이디어를 AI가 매일 제안합니다.", href: "/daily-ideas", icon: Lightbulb, meta: "Idea Proposal", orange: true, category: "tools", aliases: ["아이디어 제안", "콘텐츠 아이디어"] },
+  { title: "아이디어 제안", desc: "오늘 제작할 클라이언트 홍보 콘텐츠 아이디어를 AI가 제안합니다.", href: "/daily-ideas", icon: Lightbulb, meta: "Idea Proposal", orange: true, category: "tools", aliases: ["아이디어 제안", "콘텐츠 아이디어"] },
   { title: "홍보 콘텐츠 제작", desc: "블로그·인스타·네이버 플레이스 홍보 콘텐츠를 클라이언트별로 제작합니다.", href: "/sns-manager", icon: CalendarCheck, meta: "Content Production", orange: false, category: "tools", aliases: ["홍보 콘텐츠", "SNS 관리"] },
   // href는 그대로 /review-studio를 유지한다 — isIntegratedToolHref/getWorkspaceAwareTools가
   // 이 값을 workspaceGroups.ts의 sourceHrefs와 비교해 이 항목을 단독 카드에서 제외하고, 실제

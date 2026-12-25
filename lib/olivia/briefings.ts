@@ -17,7 +17,7 @@ export async function generateMorningBriefing(db: SupabaseClient, date = getKstD
     db.from("meeting_commitments").select("*").in("status", ["open", "overdue"]).lte("due_at", dueEnd).order("due_at").limit(30),
     db.from("olivia_events").select("*").like("event_type", "client.%").gte("occurred_at", start).lt("occurred_at", end).order("occurred_at", { ascending: false }).limit(30),
     db.from("olivia_actions").select("*").in("status", ["prepared", "waiting_approval", "approved"]).order("created_at", { ascending: false }).limit(30),
-    db.from("daily_ideas").select("date,marketing_idea,content_ideas,mission,trend_keywords").order("date", { ascending: false }).limit(1),
+    db.from("daily_ideas").select("date,marketing_idea,content_ideas,mission,trend_keywords").eq("date", date).limit(1),
     db.from("trend_insights").select("id,industry,summary,highlights,created_at").order("created_at", { ascending: false }).limit(3),
   ]);
 

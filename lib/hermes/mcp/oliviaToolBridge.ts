@@ -47,10 +47,11 @@ function hermesToolShape(executorName: string, description: string | null | unde
   };
 }
 
+// 모든 도구에 붙는 값이라 설명을 도구마다 되풀이하지 않는다. 쓰는 법은 시스템 안내문에 한 번 적혀 있다.
 function schemaWithRequestId(parameters: unknown): JsonSchema {
   const schema = parameters && typeof parameters === "object" && !Array.isArray(parameters) ? parameters as JsonSchema : { type: "object" };
   const properties = schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) ? schema.properties as Record<string, unknown> : {};
-  return { ...schema, properties: { ...properties, requestId: { type: "string", format: "uuid", description: "Optional Olivia request correlation id" } } };
+  return { ...schema, properties: { ...properties, requestId: { type: "string", format: "uuid" } } };
 }
 
 // Hermes는 MCP ListTools 결과를 연결 단위로 캐시한다. 따라서 request별로 다른 목록을 주면
