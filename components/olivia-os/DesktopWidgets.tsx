@@ -18,7 +18,6 @@ import { entryRowKey, mailRowKey, taskRowKey, useHomeConfirmActions, type HomeRo
 import shell from "./OliviaDesktop.module.css";
 import styles from "./DesktopHome.module.css";
 
-export type HomeFilter = "all" | "document" | "media";
 type SectionKey = "schedule" | "continue" | "confirm";
 
 const SECTIONS_STORAGE_KEY = "olivia-home-sections-v1";
@@ -41,7 +40,7 @@ function exactTime(value?: string | null) {
   return value ? new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : undefined;
 }
 
-function entryKind(entry: StatusPanelEntry): Exclude<HomeFilter, "all"> {
+function entryKind(entry: StatusPanelEntry): "document" | "media" {
   const value = `${entry.kind} ${entry.href ?? ""}`.toLowerCase();
   return /(photo|bridge|gallery|select|video|sorting|raw)/.test(value) ? "media" : "document";
 }
@@ -118,7 +117,7 @@ function OverdueRow({ task, error, onDone, onSkip }: { task: HomeCalendarTask; e
   );
 }
 
-export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowMode?: boolean; filter?: HomeFilter }) {
+export function DesktopWidgets({ windowMode = false }: { windowMode?: boolean }) {
   const { data, state } = useHomeDashboardData();
   const launchHref = useDesktopAppLauncher();
   const { data: panel, initialized: panelLoaded } = useOliviaRuntimeStatus();
@@ -133,7 +132,7 @@ export function DesktopWidgets({ windowMode = false, filter = "all" }: { windowM
   const trackedIds = new Set(rows.photoRows.map(({ projectId }) => projectId));
   const shown = (entry: StatusPanelEntry) => !rows.hidden[entryRowKey(entry)] && !(entry.projectId && trackedIds.has(entry.projectId));
   const confirmations = allConfirmations.filter(shown);
-  const continueEntries = allContinue.filter((entry) => (filter === "all" || entryKind(entry) === filter) && shown(entry)).slice(0, CONTINUE_LIMIT);
+  const continueEntries = allContinue.filter(shown).slice(0, CONTINUE_LIMIT);
   const schedule = data?.todayTasks ?? [];
   const overdue = (data?.overdueTasks ?? []).filter((task) => !task.completed && !rows.hidden[taskRowKey(task)]);
   const overdueToday = schedule.filter((task) => overdue.some(({ id }) => id === task.id)).length;

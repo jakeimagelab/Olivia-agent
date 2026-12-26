@@ -4,12 +4,9 @@ import { useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
-  CalendarDays,
   ChevronRight,
   FileText,
   FolderOpen,
-  History,
-  House,
   Images,
   LayoutGrid,
   Maximize,
@@ -24,14 +21,11 @@ import { useDesktopAppLauncher } from "./useDesktopAppLauncher";
 import { getOliviaApp } from "./registry/oliviaAppRegistry";
 import { withWindowContextScope } from "@/lib/olivia/desktop/windowContext";
 import type { ShellSelection, ShellSelectionEventDetail } from "@/lib/olivia/desktop/shellSelection";
-import type { StatusPanelEntry } from "@/lib/system-status/panelTypes";
 import { useOliviaContextStore } from "@/lib/store/oliviaContextStore";
-import { useOliviaRuntimeStatus } from "./OliviaRuntimeStatusProvider";
 import { useDesktopCaseData } from "./useDesktopCaseData";
 import { DesktopAppChatPanel } from "./DesktopAppChatPanel";
 import { DesktopHeaderSlots } from "./DesktopTopBar";
 import { TodayWindowContent } from "./adapters/TodayWindowContent";
-import type { HomeFilter } from "./DesktopWidgets";
 import styles from "./OliviaDesktop.module.css";
 type ShellTab = {
   key: string;
@@ -96,14 +90,13 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
   toolChat?: DesktopToolChat;
 }) {
   const header = useContext(DesktopHeaderSlots);
-  const [homeFilter, setHomeFilter] = useState<HomeFilter>("all");
   const launchHref = useDesktopAppLauncher();
   const openApp = useOliviaDesktopStore((state) => state.openApp);
   const updateWindowContext = useOliviaDesktopStore((state) => state.updateWindowContext);
   const [panelOpen, setPanelOpen] = useState(!DEFAULT_CLOSED_PANEL_APPS.has(appId));
   const [panelTab, setPanelTab] = useState<"info" | "olivia">("info");
   const [focusMode, setFocusMode] = useState(false);
-  const [localTab, setLocalTab] = useState(appId === "home" ? "home" : appId);
+  const [localTab, setLocalTab] = useState(appId);
   const [selection, setSelection] = useState<ShellSelection | null>(null);
   const selectedEntityId = useOliviaContextStore((state) => state.selectedEntityId);
   const selectedEntityType = useOliviaContextStore((state) => state.selectedEntityType);
@@ -120,7 +113,7 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
     setPanelOpen(!DEFAULT_CLOSED_PANEL_APPS.has(appId));
     setPanelTab("info");
     setFocusMode(false);
-    setLocalTab(appId === "home" ? "home" : appId);
+    setLocalTab(appId);
     setSelection(null);
   }, [appId]);
 
@@ -164,17 +157,6 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
     });
   }, [appId, context, selectedEntityId, selectedEntityType]);
 
-  useEffect(() => {
-    if (appId !== "calendar") return;
-    const syncView = (event: Event) => {
-      const viewMode = (event as CustomEvent<{ viewMode?: string }>).detail?.viewMode;
-      if (viewMode === "month") setLocalTab("calendar");
-      if (viewMode === "week") setLocalTab("calendar-week");
-    };
-    window.addEventListener("olivia-calendar-view-mode", syncView);
-    return () => window.removeEventListener("olivia-calendar-view-mode", syncView);
-  }, [appId]);
-
   const verifiedTargetVisible = context?.targetVerified === true || caseEnabled;
   const clientName = caseEnabled
     ? detail?.client?.name ?? detail?.client?.hospital_name
@@ -182,15 +164,8 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
   const run = detail?.workflowRun;
   const progress = detail?.workflowCheckProgress;
 
+  // 탭 줄은 서로 다른 화면·문서로 이동하는 탭이 2개 이상일 때만 보인다. 화면 안에 이미 있는 기능은 탭으로 만들지 않는다.
   const tabs = useMemo<ShellTab[]>(() => {
-    if (appId === "home") return [
-      { key: "home", label: "홈·오늘", icon: House },
-      { key: "recent", label: "최근 작업", icon: History },
-    ];
-    if (appId === "calendar") return [
-      { key: "calendar", label: "월간 일정", subtitle: new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "long" }).format(new Date()), icon: CalendarDays },
-      { key: "calendar-week", label: "주간 일정", subtitle: "이번 주", icon: History },
-    ];
     if (appId === "customer") {
       const result: ShellTab[] = [{ key: "customer", label: "고객관리", subtitle: "전체 촬영건", icon: UsersRound }];
       if (context?.clientName) result.push({
@@ -251,11 +226,9 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
   const contextSubtitle = selection?.title
     ?? (verifiedTargetVisible ? context?.documentTitle ?? clientName ?? run?.project_name ?? context?.projectName : undefined)
     ?? (appId === "home" ? todayLabel() : appId === "conti" ? "새 콘티" : "목록");
-  const currentChildren = appId === "home"
-    ? localTab === "recent" ? <div className={styles.recentWorkspace}><DesktopRecentNotice /></div> : <TodayWindowContent filter={homeFilter} />
-    : children;
-  const headerTarget = appId === "home" ? todayLabel() : appId === "olivia-bridge" ? header.bridge?.folder : contextSubtitle;
-  const headerPath = <>
+  const currentChildren = appId === "home" ? <TodayWindowContent /> : children;
+  const headerTarget = appId === "olivia-bridge" ? header.bridge?.folder : contextSubtitle;
+  const headerPath = appId === "home" ? <span>{todayLabel()}</span> : <>
     <ChevronRight size={13} aria-hidden="true" />
     <strong>{contextTitle}</strong>
     {headerTarget ? <><ChevronRight size={13} aria-hidden="true" /><span title={headerTarget}>{headerTarget}</span></> : null}
@@ -299,16 +272,6 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
               );
             })}
           </nav>
-          {appId === "home" && localTab === "home" ? <>
-            <div className={styles.homeFilters} role="group" aria-label="작업 종류">
-              {([["all", "전체"], ["document", "문서"], ["media", "사진·영상"]] as const).map(([key, label]) => (
-                <button key={key} type="button" data-active={homeFilter === key} onClick={() => setHomeFilter(key)}>{label}</button>
-              ))}
-            </div>
-            <button type="button" className={styles.homePrimaryAction} disabled={!selection?.href} onClick={openSelection}>
-              <ArrowUpRight size={14} /> 이어 열기
-            </button>
-          </> : null}
           </div>
         ) : null}
         <div className={styles.caseChromeContent}>{currentChildren}</div>
@@ -367,22 +330,4 @@ export function DesktopCaseChrome({ appId, context, children, active = true, too
       ) : null}
     </div>
   );
-}
-
-function DesktopRecentNotice() {
-  const launchHref = useDesktopAppLauncher();
-  const { data, initialized, error } = useOliviaRuntimeStatus();
-  const entries = useMemo<StatusPanelEntry[]>(() => {
-    const seen = new Set<string>();
-    return (data?.recentActivity ?? []).filter((entry) => {
-      if (!entry.href || seen.has(entry.href)) return false;
-      seen.add(entry.href);
-      return true;
-    }).slice(0, 8);
-  }, [data]);
-
-  if (!initialized) return <div><History size={20} /><strong>최근 작업을 불러오는 중입니다</strong></div>;
-  if (error && !data) return <div><History size={20} /><strong>최근 작업을 불러오지 못했습니다</strong><p>홈의 이어할 작업에서 다시 확인할 수 있습니다.</p></div>;
-  if (!entries.length) return <div><History size={20} /><strong>최근 작업이 없습니다</strong></div>;
-  return <div><History size={20} /><strong>최근 작업</strong><div>{entries.map((entry) => <button key={entry.id} type="button" onClick={() => entry.href && launchHref(entry.href, entry.title, { clientId: entry.clientId ?? undefined, workflowRunId: entry.workflowRunId ?? undefined, projectId: entry.workflowRunId ?? undefined, featureItemId: entry.id })}><span><b>{entry.title}</b><small>{entry.detail}</small></span><ArrowUpRight size={14} /></button>)}</div></div>;
 }

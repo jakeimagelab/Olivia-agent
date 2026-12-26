@@ -2333,23 +2333,6 @@ export default function CalendarWorkspace() {
   useEffect(() => { window.localStorage.setItem(CALENDAR_VIEW_STORAGE_KEY, viewMode); }, [viewMode]);
 
   useEffect(() => {
-    if (!embedded) return;
-    window.dispatchEvent(new CustomEvent("olivia-calendar-view-mode", { detail: { viewMode } }));
-  }, [embedded, viewMode]);
-
-  useEffect(() => {
-    if (!embedded) return;
-    const handleShellTab = (event: Event) => {
-      const detail = (event as CustomEvent<{ appId?: string; tab?: string }>).detail;
-      if (detail?.appId !== "calendar") return;
-      if (detail.tab === "calendar") setViewMode("month");
-      if (detail.tab === "calendar-week" && !isMobile) setViewMode("week");
-    };
-    window.addEventListener("olivia-shell-tab", handleShellTab);
-    return () => window.removeEventListener("olivia-shell-tab", handleShellTab);
-  }, [embedded, isMobile]);
-
-  useEffect(() => {
     if (!confirmDeleteId) return;
     const close = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
